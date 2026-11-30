@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import init, { WebGame, catalog, compendium } from "../wasm/chesslayer_web";
+import init, { WebGame, catalog, compendium, encounter_catalog } from "../wasm/chesslayer_web";
 import type { Character, Command, EnemyInspection, RunMode, Snapshot } from "../types";
 import type { CompendiumSquad } from "../Compendium";
+import type { EncounterEntry } from "../encounters";
 import { developerProgress } from "../progress";
 import { readSavedRun, useRunStorage } from "./useRunStorage";
 import { useGamePresentation } from "./useGamePresentation";
@@ -14,6 +15,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
   const [ready, setReady] = useState(false);
   const [choices, setChoices] = useState<Character[]>([]);
   const [entries, setEntries] = useState<CompendiumSquad[]>([]);
+  const [encounters, setEncounters] = useState<EncounterEntry[]>([]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [cardMovement, setCardMovement] = useState<{ sequence: number; before: Snapshot; next: Snapshot } | null>(null);
   const cardSequence = useRef(0);
@@ -30,6 +32,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       if (!mounted) return;
       setChoices(JSON.parse(catalog()));
       setEntries(JSON.parse(compendium()));
+      setEncounters(JSON.parse(encounter_catalog()));
       setReady(true);
       load();
     }).catch((cause) => { if (mounted) setError(`게임 엔진을 불러오지 못했습니다. ${String(cause)}`); });
@@ -105,5 +108,5 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       return inspection;
     } catch (cause) { setError(String(cause)); return null; }
   }
-  return { ready, choices, entries, snapshot, cardMovement, runId, error, setError, send, start, resume, inspectEnemy, storage, presentation };
+  return { ready, choices, entries, encounters, snapshot, cardMovement, runId, error, setError, send, start, resume, inspectEnemy, storage, presentation };
 }

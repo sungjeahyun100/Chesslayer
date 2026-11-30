@@ -39,9 +39,12 @@ impl Game {
         Ok(roster)
     }
     pub(super) fn start_battle(&mut self) -> Result<(), String> {
-        let index = self
+        let (index, kind) = self
             .current_node
-            .and_then(|id| self.map.nodes[id].encounter)
+            .and_then(|id| {
+                let node = &self.map.nodes[id];
+                node.encounter.map(|index| (index, node.kind))
+            })
             .ok_or("전투 노드가 아닙니다.")?;
         self.debug_event("battle_start_before", None, None, "전투 시작 전 상태");
         let mut encounter = encounter(index);
@@ -56,22 +59,14 @@ impl Game {
             self.log(format!("{}: 시작 진형을 적용했습니다.", relic.name()));
         }
         let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
-        if self
-            .current_node
-            .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Combat)
-        {
-            content::endless::defend_normal(&mut encounter, &occupied);
-        }
-        self.endless_scaling = (self.mode == RunMode::Endless).then(|| {
-            content::endless::Scaling::for_node(
-                self.seed,
-                self.cleared_stages + 1,
-                self.map.nodes[self.current_node.unwrap()].kind,
-            )
-        });
-        if let Some(scaling) = &self.endless_scaling {
-            scaling.deploy(&mut encounter, &occupied);
-        }
+        self.endless_scaling = (self.mode == RunMode::Endless)
+            .then(|| content::endless::Scaling::for_node(self.seed, self.cleared_stages + 1, kind));
+        content::encounters::deploy(
+            &mut encounter,
+            kind,
+            &occupied,
+            self.endless_scaling.as_ref(),
+        );
         let haste = self.relics.contains(&Relic::Haste);
         let options = BattleOptions {
             enemy_racing_goal: self.relics.contains(&Relic::Omnipotence).then_some(7),

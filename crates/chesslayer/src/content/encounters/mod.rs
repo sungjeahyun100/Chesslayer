@@ -1,4 +1,6 @@
 //! Registered encounters. Indices and deployment order are part of save and replay compatibility.
+use super::endless::{self, Scaling};
+use crate::map::NodeKind;
 use crate::{content::Rng, Encounter, EnemyPiece, Position};
 
 mod definition;
@@ -136,6 +138,21 @@ pub fn encounter(index: usize) -> Encounter {
 pub fn choose_random_royal(index: usize, encounter: &mut Encounter, rng: &mut Rng) {
     if ENCOUNTERS[index].royal_selection == RoyalSelection::UniformDeployed {
         encounter.royal_id = encounter.enemies[rng.index(encounter.enemies.len())].id;
+    }
+}
+
+/// Complete deployment after the royal has been selected and the player's squares are known.
+pub fn deploy(
+    encounter: &mut Encounter,
+    kind: NodeKind,
+    occupied: &[Position],
+    scaling: Option<&Scaling>,
+) {
+    if kind == NodeKind::Combat {
+        endless::defend_normal(encounter, occupied);
+    }
+    if let Some(scaling) = scaling {
+        scaling.deploy(encounter, occupied);
     }
 }
 

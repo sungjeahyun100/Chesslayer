@@ -1,6 +1,6 @@
 //! One immutable, seeded Act graph. Run traversal is kept separately by Game.
 use crate::content::{
-    encounters::{self, ELITES, FLOOR_TWO_ELITES, FLOOR_TWO_NORMALS},
+    encounters::{self, EncounterTier, ELITES, FLOOR_TWO_ELITES, FLOOR_TWO_NORMALS},
     Relic, Rng, ENCOUNTERS, RELIC_REWARD_POOL,
 };
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,15 @@ pub enum NodeKind {
     Boss,
     Event,
     Shop,
+}
+impl From<EncounterTier> for NodeKind {
+    fn from(tier: EncounterTier) -> Self {
+        match tier {
+            EncounterTier::Normal => Self::Combat,
+            EncounterTier::Elite => Self::Elite,
+            EncounterTier::Boss => Self::Boss,
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MapNode {

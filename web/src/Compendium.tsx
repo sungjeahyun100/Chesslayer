@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
 import { CardFace } from "./CardFace";
 import { RelicIcon } from "./ContentArt";
+import { EncounterCompendium } from "./EncounterCompendium";
 import { PieceImage } from "./PieceImage";
 import { UpgradeTree } from "./UpgradeTree";
+import type { EncounterEntry } from "./encounters";
 import { statusCatalog } from "./game/statusCatalog";
 import { rarityNames } from "./rarity";
 import type { CardDefinition, Character, Rarity, RestOption, UpgradePath } from "./types";
@@ -27,7 +29,7 @@ export interface CompendiumPiece {
   upgrades: { from: number; from_key: string; from_name: string; to: number; to_key: string; to_name: string; effect: string; requirement: string; required_pieces: { kind: number; name: string }[] }[];
 }
 
-const categoryNames = { cards: "카드", relics: "유물", pieces: "기물", statuses: "상태이상" } as const;
+const categoryNames = { cards: "카드", relics: "유물", pieces: "기물", monsters: "몬스터", statuses: "상태이상" } as const;
 const rarityOrder: Record<Rarity, number> = { common: 0, rare: 1, epic: 2, legendary: 3 };
 type Category = keyof typeof categoryNames;
 
@@ -63,7 +65,9 @@ function ShootingBoard({ piece }: { piece: CompendiumPiece }) {
   </div>;
 }
 
-export function Compendium({ choices, entries, onBack }: { choices: Character[]; entries: CompendiumSquad[]; onBack: () => void }) {
+export function Compendium({ choices, entries, encounters, onBack }: {
+  choices: Character[]; entries: CompendiumSquad[]; encounters: EncounterEntry[]; onBack: () => void;
+}) {
   const squadId = "avenger";
   const [category, setCategory] = useState<Category>("cards");
   const [pieceKind, setPieceKind] = useState<number | null>(null);
@@ -88,6 +92,13 @@ export function Compendium({ choices, entries, onBack }: { choices: Character[];
   }))) ?? [], [squad]);
   const cardOwners = (kind: string) => entries.filter((entry) => entry.cards.some((card) => card.definition.kind === kind)).length;
   const relicOwners = (id: string) => entries.filter((entry) => entry.relics.some((relic) => relic.id === id)).length;
+  const categoryCounts: Record<Category, number> = {
+    cards: squad?.cards.length ?? 0,
+    relics: squad?.relics.length ?? 0,
+    pieces: squad?.pieces.length ?? 0,
+    monsters: encounters.length,
+    statuses: statusCatalog.length,
+  };
   const restPiece: RestOption | null = selectedPiece ? {
     id: 0, kind: selectedPiece.kind, key: selectedPiece.key, name: selectedPiece.name,
     description: selectedPiece.description, cell: 35, origin: 35, square: "d4", upgrades: [],
@@ -97,11 +108,16 @@ export function Compendium({ choices, entries, onBack }: { choices: Character[];
     <button className="text-button" onClick={onBack}>← 처음으로</button>
     <p className="eyebrow">CHESSLAYER / FIELD GUIDE</p>
     <h1>도감</h1>
-    <p className="muted">복수귀 카드와 유물, 모든 기물과 상태이상을 열람할 수 있습니다.</p>
-    <section className="compendium-head">{category === "pieces" ? <><p className="eyebrow">공용 게임 데이터</p><h2>전체 기물</h2><p>플레이 가능 부대와 관계없이 모든 기물의 정의와 강화 경로를 열람할 수 있습니다.</p></> : category === "statuses" ? <><p className="eyebrow">전투 효과</p><h2>상태이상</h2><p>기물에 적용되는 효과와 해제 시점을 확인할 수 있습니다.</p></> : <><p className="eyebrow">{character?.title}</p><h2>{character?.name}</h2><p>{character?.description}</p></>}</section>
+    <p className="muted">복수귀 카드와 유물, 기물, 몬스터, 상태이상을 열람할 수 있습니다.</p>
+    <section className="compendium-head">
+      {category === "pieces" && <><p className="eyebrow">공용 게임 데이터</p><h2>전체 기물</h2><p>플레이 가능 부대와 관계없이 모든 기물의 정의와 강화 경로를 열람할 수 있습니다.</p></>}
+      {category === "monsters" && <><h2>몬스터</h2><p>전투가 등록된 층을 기준으로 표시합니다. 무한 모드에서는 층과 관계없이 등장할 수 있습니다.</p></>}
+      {category === "statuses" && <><p className="eyebrow">전투 효과</p><h2>상태이상</h2><p>기물에 적용되는 효과와 해제 시점을 확인할 수 있습니다.</p></>}
+      {(category === "cards" || category === "relics") && <><p className="eyebrow">{character?.title}</p><h2>{character?.name}</h2><p>{character?.description}</p></>}
+    </section>
     <nav className="compendium-categories" aria-label="도감 종류">
       {(Object.keys(categoryNames) as Category[]).map((key) => <button key={key} type="button" className={category === key ? "selected" : ""}
-        aria-pressed={category === key} onClick={() => setCategory(key)}>{categoryNames[key]} <small>{key === "statuses" ? statusCatalog.length : squad?.[key].length ?? 0}</small></button>)}
+        aria-pressed={category === key} onClick={() => setCategory(key)}>{categoryNames[key]} <small>{categoryCounts[key]}</small></button>)}
     </nav>
     {!squad && <p>도감 정보를 불러오는 중입니다.</p>}
     {squad && category === "cards" && <div className="compendium-grid">
@@ -140,6 +156,7 @@ export function Compendium({ choices, entries, onBack }: { choices: Character[];
           <p className="muted">정의된 영구 강화 경로가 없습니다.</p>}
       </article>}
     </div>}
+    {category === "monsters" && <EncounterCompendium encounters={encounters} />}
     {category === "statuses" && <div className="compendium-statuses">
       <div className="compendium-status-index">
         <label htmlFor="compendium-status-search">상태이상 찾기</label>

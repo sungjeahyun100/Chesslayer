@@ -1,6 +1,6 @@
 use chesslayer::game::{Command, ExpeditionDebugConfig, Game, Progress, RunMode, SimulatorConfig};
 use chesslayer::map::NodeKind;
-use chesslayer::Position;
+use chesslayer::{Encounter, Position};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -382,9 +382,78 @@ pub fn compendium() -> String {
         .expect("compendium is serializable")
 }
 
+fn formation_pieces(lineup: &Encounter) -> Vec<serde_json::Value> {
+    use chesslayer::content::pieces;
+    lineup
+        .enemies
+        .iter()
+        .map(|piece| {
+            let definition = pieces::definition(piece.kind).expect("registered enemy piece");
+            serde_json::json!({
+                "id": piece.id, "kind": piece.kind, "key": definition.key, "name": definition.name,
+                "cell": piece.position.rank * 8 + piece.position.file,
+            })
+        })
+        .collect()
+}
+
+fn encounter_entries(preview_occupied: Option<&[Position]>) -> Vec<serde_json::Value> {
+    use chesslayer::content::encounters::{self, RoyalSelection, StartRule, ENCOUNTERS};
+    ENCOUNTERS
+        .iter()
+        .enumerate()
+        .map(|(index, definition)| {
+            let lineup = encounters::encounter(index);
+            let random_royal = definition.royal_selection == RoyalSelection::UniformDeployed;
+            let mut entry = serde_json::json!({
+                "index": index, "id": definition.id, "name": definition.name,
+                "description": definition.description, "floor": definition.floor,
+                "final": definition.has_start_rule(StartRule::FinalBoss),
+                "tier": format!("{:?}", definition.tier).to_lowercase(),
+                "random_royal": random_royal,
+                "warehouse_objective": definition.has_start_rule(StartRule::WarehouseObjective),
+            });
+            if let Some(occupied) = preview_occupied {
+                let royal_ids = if random_royal {
+                    lineup.enemies.iter().map(|piece| piece.id).collect()
+                } else {
+                    vec![lineup.royal_id]
+                };
+                let kind = definition.tier.into();
+                let mut formations = Vec::with_capacity(royal_ids.len());
+                for royal_id in royal_ids {
+                    let mut deployed = lineup.clone();
+                    deployed.royal_id = royal_id;
+                    encounters::deploy(&mut deployed, kind, occupied, None);
+                    formations.push(serde_json::json!({
+                        "pieces": formation_pieces(&deployed),
+                        "royal_id": deployed.royal_id,
+                        "additional_royal_ids": deployed.additional_royal_ids,
+                    }));
+                }
+                entry["formations"] = serde_json::Value::Array(formations);
+            } else {
+                entry["pieces"] = serde_json::Value::Array(formation_pieces(&lineup));
+                entry["royal_id"] = lineup.royal_id.into();
+                entry["additional_royal_ids"] = serde_json::json!(lineup.additional_royal_ids);
+            }
+            entry
+        })
+        .collect()
+}
+
+#[wasm_bindgen]
+pub fn encounter_catalog() -> String {
+    let occupied: Vec<_> = chesslayer::content::characters::roster("avenger")
+        .iter()
+        .filter_map(|piece| piece.position)
+        .collect();
+    serde_json::Value::Array(encounter_entries(Some(&occupied))).to_string()
+}
+
 #[wasm_bindgen]
 pub fn simulator_catalog() -> String {
-    use chesslayer::content::{cards, characters, encounters, pieces, ENCOUNTERS};
+    use chesslayer::content::{cards, characters, pieces};
     let squads: Vec<_> = characters::ALL
         .iter()
         .map(|character| {
@@ -406,26 +475,7 @@ pub fn simulator_catalog() -> String {
             })
         })
         .collect();
-    let battles: Vec<_> = ENCOUNTERS.iter().enumerate().map(|(index, definition)| {
-        let lineup = encounters::encounter(index);
-        let pieces: Vec<_> = lineup.enemies.iter().map(|piece| {
-            let name = pieces::definition(piece.kind).expect("registered enemy piece");
-            serde_json::json!({
-                "id": piece.id, "kind": piece.kind, "key": name.key, "name": name.name,
-                "cell": piece.position.rank * 8 + piece.position.file,
-            })
-        }).collect();
-        serde_json::json!({
-            "index": index, "id": definition.id, "name": definition.name,
-            "description": definition.description, "floor": definition.floor,
-            "final": index == encounters::DICTATOR_BOSS,
-            "tier": format!("{:?}", definition.tier).to_lowercase(),
-            "pieces": pieces, "royal_id": lineup.royal_id,
-            "additional_royal_ids": lineup.additional_royal_ids,
-            "random_royal": definition.royal_selection == encounters::RoyalSelection::UniformDeployed,
-        })
-    }).collect();
-    serde_json::json!({"squads": squads, "encounters": battles}).to_string()
+    serde_json::json!({"squads": squads, "encounters": encounter_entries(None)}).to_string()
 }
 
 /// Sandbox state is never saved with an expedition.

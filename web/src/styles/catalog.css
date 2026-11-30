@@ -65,7 +65,7 @@
 .compendium-piece-detail .skill-viewport { height: 360px; }
 .compendium-upgrade-detail { padding: 15px; border: 1px solid var(--line); background: #f5f7ed; line-height: 1.6; }
 .compendium-upgrade-detail p { margin: 5px 0; font-size: 13px; }
-.compendium-statuses { display: grid; grid-template-columns: minmax(210px, 270px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.compendium-statuses, .compendium-monsters { display: grid; grid-template-columns: minmax(210px, 270px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .compendium-status-index label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 700; }
 .compendium-status-index input { width: 100%; margin-bottom: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 5px; background: #fafbf4; color: var(--green); font: inherit; }
 .compendium-status-list { display: grid; gap: 5px; max-height: 660px; overflow: auto; }
@@ -83,8 +83,38 @@
 .compendium-status-detail dl div:last-child { border-bottom: 0; padding-bottom: 0; }
 .compendium-status-detail dt { color: #607258; font-size: 12px; font-weight: 700; }
 .compendium-status-detail dd { margin: 0; font-size: 14px; }
+.compendium-monster-index label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 700; }
+.compendium-monster-index :is(input, select), .compendium-monster-royal select { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: #fafbf4; color: var(--green); font: inherit; }
+.compendium-monster-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 14px; }
+.compendium-monster-filters select { font-size: 14px; }
+.compendium-monster-list { max-height: 560px; overflow: auto; padding: 4px; scrollbar-gutter: stable; }
+.compendium-monster-list section + section { margin-top: 16px; }
+.compendium-monster-list h3 { margin: 0 0 6px; font-size: 13px; }
+.compendium-monster-list button { display: flex; align-items: center; gap: 9px; width: 100%; margin: 0 0 5px; padding: 6px 8px; text-align: left; border: 1px solid var(--line); border-radius: 5px; background: #f7f8ef; color: var(--green); }
+.compendium-monster-list button.selected { border-color: #516e48; background: #e3ebd9; }
+.compendium-monster-list button:not(.selected):hover { background: #edf2e5; }
+.compendium-monster-list button strong { font-size: 14px; }
+.compendium-monster-list button small, .compendium-monster-roster small { display: block; margin-top: 3px; color: #607258; font-size: 12px; }
+.compendium-monster-list button .piece-image, .compendium-monster-roster .piece-image { width: 36px; height: 36px; flex: none; }
+.compendium-monster-detail { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: #fafbf4; }
+.compendium-monster-meta { color: #607258; font-size: 12px; font-weight: 700; }
+.compendium-monster-detail h3 { margin: 4px 0 8px; font: 700 24px "Noto Serif KR", serif; }
+.compendium-monster-detail header p:last-child { line-height: 1.65; }
+.compendium-monster-objective { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 12px; margin: 16px 0 20px; padding: 12px; border-radius: 5px; background: #edf2e5; font-size: 14px; }
+.compendium-monster-objective dt { font-weight: 700; }
+.compendium-monster-objective dd { margin: 0; line-height: 1.55; }
+.compendium-monster-objective small { display: block; margin-top: 2px; color: #607258; }
+.compendium-monster-royal { display: grid; justify-items: start; gap: 4px; margin-top: 8px; font-size: 12px; }
+.compendium-monster-royal select { width: auto; max-width: 100%; font-size: 13px; }
+.compendium-monster-formation { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 18px; }
+.compendium-monster-formation h4 { margin: 0 0 10px; font-size: 16px; }
+.compendium-monster-board .royal-mark { z-index: 5; }
+.compendium-monster-roster { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.compendium-monster-roster li { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; background: #f7f8ef; font-size: 13px; }
+.compendium-monster-roster small { line-height: 1.5; }
 @media (max-width: 720px) { .compendium-pieces { grid-template-columns: 1fr; } .compendium-piece-list { display: flex; overflow-x: auto; max-height: none; } .compendium-piece-list button { flex: 0 0 160px; } .compendium-page { padding: 25px 14px 65px; } }
 @media (max-width: 720px) { .compendium-statuses { grid-template-columns: 1fr; } .compendium-status-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); max-height: 220px; } .compendium-status-detail dl div { grid-template-columns: 78px minmax(0, 1fr); } }
+@media (max-width: 720px) { .compendium-monsters { grid-template-columns: minmax(0, 1fr); } .compendium-monster-list { max-height: 220px; } }
 .developer-access > span { color: #687967; font-size: 12px; }
 .floor-selection { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 22px; }
 .floor-selection button { display: flex; flex-direction: column; gap: 7px; padding: 13px; text-align: left; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); }

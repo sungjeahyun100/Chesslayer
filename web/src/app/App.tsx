@@ -17,7 +17,7 @@ export function App() {
   const [mode, setMode] = useState<RunMode>("campaign");
   const enterGame = useCallback(() => setScreen("game"), []);
   const session = useGameSession(screen === "game", enterGame);
-  const { ready, choices, entries, snapshot, error, setError, storage, presentation } = session;
+  const { ready, choices, entries, encounters, snapshot, error, setError, storage, presentation } = session;
   const { progress, developerMode, hasSave, saveNotice } = storage;
   const { displayState, floorTransition, skipFloorTransition } = presentation;
   function choose(nextMode: RunMode) {
@@ -39,7 +39,7 @@ export function App() {
       mode={mode} developerMode={developerMode} onBack={() => setScreen("home")}
       onStart={() => { if (character === "avenger") session.start(character, startFloor, mode); }}
       onToggleDeveloperMode={() => { if (developerMode) setStartFloor(1); storage.toggleDeveloperMode(); }} ready={ready} />}
-    {screen === "compendium" && <Compendium choices={choices} entries={entries} onBack={() => setScreen("home")} />}
+    {screen === "compendium" && <Compendium choices={choices} entries={entries} encounters={encounters} onBack={() => setScreen("home")} />}
     {screen === "sandbox" && <PieceSandbox entries={entries} onBack={() => setScreen("home")} />}
     {screen === "game" && snapshot && displayState && <GameScreen key={session.runId} snapshot={snapshot} displayState={displayState}
       cardMovement={session.cardMovement}

@@ -1,0 +1,146 @@
+import { useMemo, useState } from "react";
+import { PieceImage } from "./PieceImage";
+import { ChessBoard, squareName } from "./board/ChessBoard";
+import { encounterTierNames, type EncounterEntry, type FormationPiece } from "./encounters";
+
+const tierOrder = { normal: 0, elite: 1, boss: 2 };
+
+function floorKey(encounter: EncounterEntry) {
+  return encounter.final ? "final" : String(encounter.floor);
+}
+
+function floorName(floor: string) {
+  return floor === "final" ? "최종 결전" : `${floor}층`;
+}
+
+function victoryGoal(encounter: EncounterEntry, targetCount: number) {
+  if (encounter.warehouse_objective) return `적 창고 ${targetCount}개 모두 파괴`;
+  if (encounter.random_royal) return "전투마다 주력 기물 중 무작위로 지정되는 로얄 1기 격파";
+  return targetCount === 1 ? "로얄 1기 격파" : `로얄 ${targetCount}기 모두 격파`;
+}
+
+function EncounterDetail({ encounter }: { encounter: EncounterEntry }) {
+  const [royalId, setRoyalId] = useState(encounter.formations[0].royal_id);
+  const formation = encounter.formations.find((item) => item.royal_id === royalId) ?? encounter.formations[0];
+  const targetIds = new Set([formation.royal_id, ...formation.additional_royal_ids]);
+  const targets = formation.pieces.filter((piece) => targetIds.has(piece.id));
+  const piecesByCell = new Map(formation.pieces.map((piece) => [piece.cell, piece]));
+  const piecesByKind = new Map<number, FormationPiece[]>();
+  for (const piece of formation.pieces) {
+    const group = piecesByKind.get(piece.kind);
+    if (group) group.push(piece);
+    else piecesByKind.set(piece.kind, [piece]);
+  }
+
+  return <article className="compendium-monster-detail">
+    <header>
+      <p className="compendium-monster-meta">{floorName(floorKey(encounter))} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
+      <h3>{encounter.name}</h3>
+      <p>{encounter.tier === "normal" && <strong>주력 기물 · </strong>}{encounter.description}</p>
+    </header>
+    <dl className="compendium-monster-objective">
+      <dt>승리 목표</dt>
+      <dd>{victoryGoal(encounter, targets.length)}
+        {encounter.random_royal ? <div className="compendium-monster-royal">
+          <label htmlFor="compendium-monster-royal">미리 볼 로얄 칸</label>
+          <select id="compendium-monster-royal" value={formation.royal_id} onChange={(event) => setRoyalId(Number(event.target.value))}>
+            {encounter.formations.map((variant) => {
+              const royal = variant.pieces.find((piece) => piece.id === variant.royal_id);
+              return royal && <option key={royal.id} value={royal.id}>{squareName(royal.cell)} {royal.name}</option>;
+            })}
+          </select>
+        </div> : <small>{targets.map((piece) => `${piece.name} ${squareName(piece.cell)}`).join(" · ")}</small>}
+      </dd>
+    </dl>
+    <div className="compendium-monster-formation">
+      <div className="compendium-board-wrap">
+        <h4>전투 시작 진형</h4>
+        <ChessBoard className="compendium-board compendium-monster-board" role="img" aria-label={`${encounter.name} 전투 시작 진형`}
+          renderSquare={(cell) => {
+            const piece = piecesByCell.get(cell);
+            const target = piece && targetIds.has(piece.id);
+            const square = squareName(cell);
+            return <div className={`square ${(cell + Math.floor(cell / 8)) % 2 ? "dark" : "light"}`} data-square={square}
+              title={piece ? `${square} · ${piece.name}${target ? " · 승리 목표" : ""}` : square}>
+              {piece && <PieceImage pieceKey={piece.key} owner={1} />}
+              {target && <span className="royal-mark" aria-hidden="true">★</span>}
+            </div>;
+          }} />
+        {targets.length > 0 && <p className="muted">★ 승리 목표</p>}
+        <p className="muted">복수귀 기본 배치 기준입니다. 아군 시작 위치와 무한 모드 증원에 따라 배치가 달라질 수 있습니다.</p>
+      </div>
+      <div>
+        <h4>구성 기물 · {formation.pieces.length}기</h4>
+        <ul className="compendium-monster-roster">
+          {Array.from(piecesByKind.values(), (group) => {
+            const first = group[0];
+            const squares = group.map((piece) => piece.cell).sort((a, b) => a - b).map(squareName);
+            return <li key={first.kind}>
+              <PieceImage pieceKey={first.key} owner={1} />
+              <div><strong>{first.name} ×{group.length}</strong><small>{squares.join(" · ")}</small></div>
+            </li>;
+          })}
+        </ul>
+      </div>
+    </div>
+  </article>;
+}
+
+export function EncounterCompendium({ encounters }: { encounters: EncounterEntry[] }) {
+  const [query, setQuery] = useState("");
+  const [floor, setFloor] = useState("all");
+  const [tier, setTier] = useState("all");
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const ordered = useMemo(() => encounters.slice().sort((a, b) =>
+    Number(a.final) - Number(b.final) || a.floor - b.floor || tierOrder[a.tier] - tierOrder[b.tier] || a.id.localeCompare(b.id)), [encounters]);
+  const floors = [...new Set(ordered.map(floorKey))];
+  const search = query.trim().toLowerCase();
+  const visible = ordered.filter((encounter) =>
+    (floor === "all" || floor === floorKey(encounter)) &&
+    (tier === "all" || tier === encounter.tier) &&
+    (encounter.name.toLowerCase().includes(search) || encounter.id.toLowerCase().includes(search)));
+  const selected = visible.find((encounter) => encounter.index === selectedIndex) ?? visible[0];
+
+  return <div className="compendium-monsters">
+    <div className="compendium-monster-index">
+      <label htmlFor="compendium-monster-search">몬스터 찾기</label>
+      <input id="compendium-monster-search" type="search" placeholder="이름 또는 전투 ID" value={query}
+        onChange={(event) => setQuery(event.target.value)} />
+      <div className="compendium-monster-filters">
+        <div><label htmlFor="compendium-monster-floor">층</label>
+          <select id="compendium-monster-floor" value={floor} onChange={(event) => setFloor(event.target.value)}>
+            <option value="all">모든 층</option>
+            {floors.map((key) => <option key={key} value={key}>{floorName(key)}</option>)}
+          </select>
+        </div>
+        <div><label htmlFor="compendium-monster-tier">등급</label>
+          <select id="compendium-monster-tier" value={tier} onChange={(event) => setTier(event.target.value)}>
+            <option value="all">모든 등급</option>
+            {Object.entries(encounterTierNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select>
+        </div>
+      </div>
+      <nav className="compendium-monster-list" aria-label="몬스터 선택">
+        {floors.map((key) => {
+          const group = visible.filter((encounter) => floorKey(encounter) === key);
+          if (!group.length) return null;
+          return <section key={key}>
+            <h3>{floorName(key)}</h3>
+            {group.map((encounter) => {
+              const active = selected?.index === encounter.index;
+              const formation = encounter.formations[0];
+              const lead = formation.pieces.find((piece) => piece.id === formation.royal_id);
+              return <button key={encounter.index} type="button" aria-pressed={active}
+                className={active ? "selected" : ""} onClick={() => setSelectedIndex(encounter.index)}>
+                {lead && <PieceImage pieceKey={lead.key} owner={1} />}
+                <span><strong>{encounter.name}</strong><small>{encounterTierNames[encounter.tier]}</small></span>
+              </button>;
+            })}
+          </section>;
+        })}
+      </nav>
+      {!visible.length && <p className="muted" role="status">검색 결과가 없습니다.</p>}
+    </div>
+    {selected && <EncounterDetail key={selected.index} encounter={selected} />}
+  </div>;
+}

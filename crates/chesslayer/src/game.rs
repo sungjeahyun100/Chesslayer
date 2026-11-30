@@ -408,11 +408,7 @@ impl Game {
                 id: 0,
                 row: 0,
                 lane: 2,
-                kind: match definition.tier {
-                    content::encounters::EncounterTier::Normal => NodeKind::Combat,
-                    content::encounters::EncounterTier::Elite => NodeKind::Elite,
-                    content::encounters::EncounterTier::Boss => NodeKind::Boss,
-                },
+                kind: definition.tier.into(),
                 encounter: Some(config.encounter),
                 relic: None,
                 next: vec![],
