@@ -23,6 +23,9 @@ struct SavedRun {
     /// Commands saved before the card and event content update.
     #[serde(default)]
     legacy_content_commands: usize,
+    /// Prefix of commands or debugger operations recorded before the ice cream expansion.
+    #[serde(default)]
+    legacy_expansion_steps: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     simulator: Option<SimulatorConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,7 +56,7 @@ impl DebugOp {
     }
 }
 
-const SAVE_VERSION: u32 = 24;
+const SAVE_VERSION: u32 = 25;
 
 /// The only browser state owner. JavaScript sends intentions and renders snapshots.
 #[wasm_bindgen]
@@ -110,6 +113,7 @@ impl WebGame {
                 commands: vec![],
                 legacy_boss_commands: 0,
                 legacy_content_commands: 0,
+                legacy_expansion_steps: 0,
                 simulator: None,
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -134,6 +138,7 @@ impl WebGame {
                 commands: vec![],
                 legacy_boss_commands: 0,
                 legacy_content_commands: 0,
+                legacy_expansion_steps: 0,
                 simulator: Some(config),
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -149,10 +154,19 @@ impl WebGame {
             game,
             developer_mode: true,
             save: SavedRun {
-                version: SAVE_VERSION, character: config.squad.clone(), seed: config.seed,
-                floor: config.floor, mode: RunMode::Campaign, progress: Progress::default(),
-                commands: vec![], legacy_boss_commands: 0, legacy_content_commands: 0,
-                simulator: None, expedition_debugger: Some(config), debug_ops: vec![],
+                version: SAVE_VERSION,
+                character: config.squad.clone(),
+                seed: config.seed,
+                floor: config.floor,
+                mode: RunMode::Campaign,
+                progress: Progress::default(),
+                commands: vec![],
+                legacy_boss_commands: 0,
+                legacy_content_commands: 0,
+                legacy_expansion_steps: 0,
+                simulator: None,
+                expedition_debugger: Some(config),
+                debug_ops: vec![],
             },
         })
     }
@@ -282,7 +296,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     let header: serde_json::Value =
         serde_json::from_str(saved).map_err(|_| "저장된 원정을 읽을 수 없습니다.")?;
     let version = header.get("version").and_then(|v| v.as_u64());
-    if !matches!(version, Some(23) | Some(24)) {
+    if !matches!(version, Some(23..=25)) {
         return Err("이전 게임 규칙으로 저장된 원정입니다. 이어갈 수 없어 새 원정을 시작해야 합니다. 기존 기록은 새 원정을 시작하기 전까지 보존됩니다.".into());
     }
     let mut save: SavedRun =
@@ -293,8 +307,17 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     if version == Some(23) {
         save.legacy_content_commands = save.commands.len();
     }
+    let steps = if save.expedition_debugger.is_some() {
+        save.debug_ops.len()
+    } else {
+        save.commands.len()
+    };
+    if matches!(version, Some(23 | 24)) {
+        save.legacy_expansion_steps = steps;
+    }
     if save.legacy_boss_commands > save.commands.len()
         || save.legacy_content_commands > save.commands.len()
+        || save.legacy_expansion_steps > steps
     {
         return Err("저장된 원정의 진행 기록이 올바르지 않습니다.".into());
     }
@@ -312,10 +335,17 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
             save.mode,
         )?
     };
+    if save.legacy_expansion_steps > 0 {
+        game.begin_legacy_expansion_replay();
+    }
     if save.expedition_debugger.is_some() {
-        if !save.commands.is_empty() { return Err("디버거 기록이 올바르지 않습니다.".into()); }
-        for op in save.debug_ops.clone() {
-            op.apply(&mut game).map_err(|_| "디버거 기록이 올바르지 않습니다.")?;
+        if !save.commands.is_empty() {
+            return Err("디버거 기록이 올바르지 않습니다.".into());
+        }
+        for (index, op) in save.debug_ops.iter().cloned().enumerate() {
+            game.legacy_expansion_content = index < save.legacy_expansion_steps;
+            op.apply(&mut game)
+                .map_err(|_| "디버거 기록이 올바르지 않습니다.")?;
         }
     }
     for (index, command) in save.commands.iter().enumerate() {
@@ -323,6 +353,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
             game.remove_retired_cards();
         }
         game.legacy_content = index < save.legacy_content_commands;
+        game.legacy_expansion_content = index < save.legacy_expansion_steps;
         let result = if index < save.legacy_boss_commands {
             game.replay_legacy_command(command.clone())
         } else {
@@ -337,6 +368,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         game.remove_retired_cards();
     }
     game.legacy_content = false;
+    game.legacy_expansion_content = false;
     Ok((game, save))
 }
 #[wasm_bindgen]
@@ -501,6 +533,7 @@ fn parse_card_kind(kind: &str) -> Result<chesslayer::content::cards::CardKind, J
 #[cfg(test)]
 mod save_tests {
     use super::*;
+    use chesslayer::content::Relic;
 
     #[test]
     fn current_avenger_save_replays_and_removed_squad_is_rejected() {
@@ -515,6 +548,7 @@ mod save_tests {
             commands: vec![],
             legacy_boss_commands: 0,
             legacy_content_commands: 0,
+            legacy_expansion_steps: 0,
             simulator: None,
             expedition_debugger: None,
             debug_ops: vec![],
@@ -527,5 +561,52 @@ mod save_tests {
             .err()
             .unwrap()
             .contains("플레이할 수 없습니다"));
+    }
+
+    #[test]
+    fn restores_old_treasure_rolls_and_the_new_relic_target() {
+        let mut history = serde_json::json!({
+            "version": 24, "character": "avenger", "seed": 54, "floor": 1,
+            "progress": Progress::default(), "commands": [],
+            "expedition_debugger": {
+                "squad": "avenger", "seed": 54, "floor": 1, "gold": 0,
+                "deck": [], "relics": [], "upgrades": []
+            },
+            "debug_ops": [{ "type": "enter_node", "kind": "treasure", "encounter": null }]
+        });
+        let (mut old_run, mut migrated) = restore_saved_run(&history.to_string()).unwrap();
+        assert_eq!(
+            old_run.snapshot().node_reward.unwrap().id,
+            Relic::KingsIndian
+        );
+        assert_eq!(migrated.version, SAVE_VERSION);
+        assert_eq!(migrated.legacy_expansion_steps, 1);
+        let claim = DebugOp::Command {
+            command: Command::ClaimTreasure,
+        };
+        claim.clone().apply(&mut old_run).unwrap();
+        migrated.debug_ops.push(claim.clone());
+        let (old_run, _) = restore_saved_run(&serde_json::to_string(&migrated).unwrap()).unwrap();
+        assert_eq!(old_run.relics, vec![Relic::KingsIndian]);
+
+        history["version"] = SAVE_VERSION.into();
+        history["debug_ops"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::to_value(claim).unwrap());
+        let (mut current, mut save) = restore_saved_run(&history.to_string()).unwrap();
+        assert_eq!(current.relics, vec![Relic::PpongttaIceCream]);
+        assert_eq!(current.snapshot().ppongtta_options.len(), 16);
+        let select = DebugOp::Command {
+            command: Command::ChoosePpongttaPiece { id: 9 },
+        };
+        select.clone().apply(&mut current).unwrap();
+        save.debug_ops.push(select);
+        let (restored, _) = restore_saved_run(&serde_json::to_string(&save).unwrap()).unwrap();
+        assert!(restored.snapshot().ppongtta_options.is_empty());
+        assert_eq!(
+            restored.snapshot().relics[0].status,
+            Some("지정 기물 · 폰 #9".into())
+        );
     }
 }

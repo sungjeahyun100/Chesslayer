@@ -166,7 +166,6 @@ impl Scaling {
             let near =
                 royal.is_some_and(|r| (at.file - r.file).abs().max((at.rank - r.rank).abs()) <= 1);
             let class = battle.piece_class(p.id);
-            let s = battle.stats_mut(p.id);
             let mut health = if i % 2 == 0 { self.health } else { 0 };
             if matches!(self.special, "강화 보스" | "강화 엘리트") && i % 2 == 0 {
                 health += 1;
@@ -194,11 +193,10 @@ impl Scaling {
                 attack += 2;
                 health -= 1;
             }
-            s.max_health = (s.max_health + health).max(1);
-            s.health = s.max_health;
-            s.attack += attack;
-            let (health, max_health) = (s.health, s.max_health);
-            battle.set_health(p.id, health, max_health);
+            let stats = battle.stats(p.id);
+            let max_health = stats.max_health.saturating_add(health).max(1);
+            battle.set_health(p.id, max_health, max_health);
+            battle.set_attack(p.id, stats.attack.saturating_add(attack));
         }
     }
 }

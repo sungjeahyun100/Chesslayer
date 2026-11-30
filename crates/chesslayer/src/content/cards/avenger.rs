@@ -45,6 +45,13 @@ pub const ALL: &[CardKind] = &[
     CardKind::AuthoritarianOrder,
     CardKind::SpiritBomb,
     CardKind::AllArmed,
+    CardKind::SupplySupport,
+    CardKind::Gambeson,
+    CardKind::Anarchist,
+    CardKind::Elitist,
+    CardKind::NerveSeverance,
+    CardKind::StandInHeaven,
+    CardKind::Adrenaline,
 ];
 pub const REWARD_POOL: &[CardKind] = &[
     CardKind::Divinity,
@@ -81,7 +88,15 @@ pub const REWARD_POOL: &[CardKind] = &[
     CardKind::AuthoritarianOrder,
     CardKind::SpiritBomb,
     CardKind::AllArmed,
+    CardKind::SupplySupport,
+    CardKind::Gambeson,
+    CardKind::Anarchist,
+    CardKind::Elitist,
+    CardKind::NerveSeverance,
+    CardKind::StandInHeaven,
+    CardKind::Adrenaline,
 ];
+pub(crate) const LEGACY_REWARD_POOL: &[CardKind] = REWARD_POOL.split_at(REWARD_POOL.len() - 7).0;
 pub fn is_avenger(kind: CardKind) -> bool {
     ALL.contains(&kind)
 }
@@ -126,6 +141,13 @@ pub fn definition(kind: CardKind) -> CardDefinition {
         CardKind::Interference => ("내정 간섭",4,"상대 로얄을 선택한 다른 적 기물로 변경.",Rarity::Legendary,Some(|b| b.avenger_targets(CardKind::Interference))),
         CardKind::AbsoluteAuthority => ("무소불위의 권력",2,"보드 위의 아무 기물 하나에 행마권 1.",Rarity::Epic,Some(|b| b.avenger_targets(CardKind::AbsoluteAuthority))),
         CardKind::AuthoritarianOrder => ("권위적 행동명령",1,"메이져·로얄을 제외한 아군 기물 하나에 행마권 1.",Rarity::Rare,Some(|b| b.avenger_targets(CardKind::AuthoritarianOrder))),
+        CardKind::SupplySupport => ("보급 지원",0,"포탄량 +2.",Rarity::Common,None),
+        CardKind::Gambeson => ("갬비슨",2,"기물 하나의 현재 체력을 2배로 늘립니다.",Rarity::Rare,Some(|b| b.avenger_targets(CardKind::Gambeson))),
+        CardKind::Anarchist => ("아나키스트",0,"보드에 아군 폰이 없으면 아군 기물 하나에 행마권 1을 부여합니다.",Rarity::Epic,Some(|b| b.avenger_targets(CardKind::Anarchist))),
+        CardKind::Elitist => ("엘리트주의자",0,"보드에 아군 마이너 기물이 없으면 마나 3을 얻고 카드 3장을 뽑습니다.",Rarity::Epic,None),
+        CardKind::NerveSeverance => ("신경 절단",1,"기물 하나의 공격력을 0으로 만듭니다.",Rarity::Epic,Some(|b| b.avenger_targets(CardKind::NerveSeverance))),
+        CardKind::StandInHeaven => ("내가 하늘에 서겠다",0,"보드에 아군 메이져 기물이 없으면 이번 턴 동안 모든 아군 비로얄 기물이 행마의 신처럼 움직입니다.",Rarity::Legendary,None),
+        CardKind::Adrenaline => ("아드레날린",1,"기물 하나에 흥분을 부여합니다. 이번 전투 동안 공격력이 늘어날 때마다 행마권 1을 얻습니다.",Rarity::Legendary,Some(|b| b.avenger_targets(CardKind::Adrenaline))),
     };
     let mut d = CardDefinition::new(kind, name, cost, description, |_, _| {
         Err("복수귀 카드 실행 경로를 사용하세요.".into())

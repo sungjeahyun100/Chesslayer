@@ -83,11 +83,12 @@ impl Game {
                     .upgrades
                     .iter()
                     .filter(|u| {
-                        content::pieces::required_owned(u.target).iter().all(|k| {
-                            roster
-                                .iter()
-                                .any(|p| content::pieces::owned_matches_kind(p, *k))
-                        })
+                        Self::expansion_upgrade_allowed(u.target, self.legacy_expansion_content)
+                            && content::pieces::required_owned(u.target).iter().all(|k| {
+                                roster
+                                    .iter()
+                                    .any(|p| content::pieces::owned_matches_kind(p, *k))
+                            })
                     })
                     .map(|u| u.target)
                     .collect();
@@ -96,7 +97,7 @@ impl Game {
             .collect()
     }
     fn event_relics(&self, min: Rarity) -> Vec<Relic> {
-        content::relics::reward_pool(&self.squad_id)
+        self.relic_pool()
             .iter()
             .copied()
             .filter(|r| !self.relics.contains(r) && r.rarity() >= min)

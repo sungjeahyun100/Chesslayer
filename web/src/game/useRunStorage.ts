@@ -9,7 +9,7 @@ function playableSave(value: string | null): boolean {
   if (!value) return false;
   try {
     const save: { character?: unknown; version?: unknown } = JSON.parse(value);
-    return save.character === "avenger" && (save.version === 23 || save.version === 24);
+    return save.character === "avenger" && (save.version === 23 || save.version === 24 || save.version === 25);
   } catch { return false; }
 }
 

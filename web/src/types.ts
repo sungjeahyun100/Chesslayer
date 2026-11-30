@@ -170,6 +170,7 @@ export interface Snapshot {
   shop_bought: number[];
   reinforcement_options: RestOption[];
   hunger_protection_options: RestOption[];
+  ppongtta_options: RestOption[];
   ammo: number | null;
   ammo_capacity: number | null;
   abilities: Ability[];
@@ -201,6 +202,7 @@ export type Command =
   | { type: "special_action"; from: number; to: number }
   | { type: "king_reposition"; from: number; targets: number[] }
   | { type: "protect_hunger"; id: number }
+  | { type: "choose_ppongtta_piece"; id: number }
   | { type: "resolve_effect"; target: number };
 
 export type NodeKind = "combat" | "elite" | "rest" | "treasure" | "boss" | "event" | "shop";

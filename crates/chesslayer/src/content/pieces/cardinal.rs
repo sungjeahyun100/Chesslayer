@@ -27,10 +27,10 @@ pub(super) fn actions(
     let facing = i32::from(board.direction(actor.owner)?);
     let mut out = Vec::new();
     for &(dx, dy) in super::movement::DIAGONAL {
-        let mut pending = vec![(origin, (dx, dy), vec![origin])];
+        let mut pending = vec![(origin, (dx, dy), vec![origin], false)];
         let mut visited = HashSet::new();
-        while let Some((at, (dx, dy), route)) = pending.pop() {
-            if !visited.insert((at, dx, dy)) {
+        while let Some((at, (dx, dy), route, free_move)) = pending.pop() {
+            if !visited.insert((at, dx, dy, free_move)) {
                 continue;
             }
             let next = Position::new(
@@ -42,21 +42,25 @@ pub(super) fn actions(
             } else {
                 None
             };
+            let free_wall =
+                occupant.is_some_and(|p| p.owner == actor.owner && p.kind == super::ELASTIC_BODY);
             let wall = !board.contains(next)
+                || free_wall
                 || occupant
                     .is_some_and(|p| p.owner == actor.owner && p.kind == super::BOUNCING_PAWN);
             if wall {
-                pending.push((at, (-dx, dy), route.clone()));
-                pending.push((at, (dx, -dy), route));
+                pending.push((at, (-dx, dy), route.clone(), free_move || free_wall));
+                pending.push((at, (dx, -dy), route, free_move || free_wall));
             } else if !occupant.is_some_and(|p| p.owner == actor.owner) {
                 let mut next_route = route;
                 next_route.push(next);
                 let mut action =
                     DefaultAction::one(ActionStep::new(origin, next, next, Effect::TakeMove));
                 action.route = Some(next_route.clone());
+                action.free_move = free_move;
                 out.push(action);
                 if occupant.is_none() {
-                    pending.push((next, (dx, dy), next_route));
+                    pending.push((next, (dx, dy), next_route, free_move));
                 }
             }
         }

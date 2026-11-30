@@ -176,6 +176,8 @@ pub struct Battle {
     pub board: Board,
     combat_stats: BTreeMap<PieceId, CombatStats>,
     card_movement: bool,
+    movement_god_this_turn: bool,
+    ppongtta_piece: Option<PieceId>,
     en_passant: Option<(PieceId, Position)>,
     pub enemy_racing_goal: Option<i32>,
     pub turn: PlayerId,
@@ -251,6 +253,8 @@ impl Battle {
                 .collect::<std::collections::BTreeMap<_, _>>(),
             "absorbed": absorbed, "moved_ids": sorted(&self.moved_ids),
             "combat_stats": self.combat_stats,
+            "movement_god_this_turn": self.movement_god_this_turn,
+            "ppongtta_piece": self.ppongtta_piece,
             "battle_events": self.events,
             "mechanics": self.mechanics.debug_state(),
         })
@@ -275,6 +279,8 @@ impl Battle {
         self.board.cells().hash(&mut h);
         self.combat_stats.hash(&mut h);
         self.card_movement.hash(&mut h);
+        self.movement_god_this_turn.hash(&mut h);
+        self.ppongtta_piece.hash(&mut h);
         self.en_passant.hash(&mut h);
         self.king_id.hash(&mut h);
         self.royal_id.hash(&mut h);
@@ -465,6 +471,8 @@ impl Battle {
         let mut battle = Self {
             combat_stats: BTreeMap::new(),
             card_movement: false,
+            movement_god_this_turn: false,
+            ppongtta_piece: None,
             en_passant: None,
             enemy_racing_goal: options.enemy_racing_goal,
             events,
@@ -760,6 +768,8 @@ impl Battle {
             }
         }
         self.combat_stats.clear();
+        self.movement_god_this_turn = false;
+        self.ppongtta_piece = None;
         self.wards.clear();
         self.kind_passives.clear();
         self.gambler_dice.clear();
@@ -919,10 +929,12 @@ impl Battle {
         {
             return Err(Error::WrongTurn);
         }
-        if !self.legal_actions(action.first.from)?.contains(action) {
-            return Err(Error::IllegalAction);
-        }
-        self.apply_piece_action_unchecked(action)
+        let legal = self
+            .legal_actions(action.first.from)?
+            .into_iter()
+            .find(|candidate| candidate == action)
+            .ok_or(Error::IllegalAction)?;
+        self.apply_piece_action_unchecked(&legal)
     }
     pub(crate) fn apply_piece_action_unchecked(
         &mut self,
@@ -974,6 +986,11 @@ impl Battle {
         } else {
             self.warded_victim(action, piece.owner)?
         };
+        let swapped_piece = if action.first.effect == crate::Effect::Shift {
+            self.board.piece_at(action.first.take)?
+        } else {
+            None
+        };
         if let Some(victim) = victim {
             self.wards.remove(&victim.id);
             self.combat_events.push(CombatEvent::StatusTriggered {
@@ -995,6 +1012,11 @@ impl Battle {
                 }
             }
             self.check_king_goal(piece, action.first.from);
+            if let Some(swapped) = swapped_piece {
+                self.moved_ids.insert(swapped.id);
+                self.mechanics.turn_moved.insert(swapped.id);
+                self.check_king_goal(swapped, action.first.take);
+            }
             if matches!(
                 piece.kind,
                 pieces::PROCESSION_FOLLOWER
@@ -1033,7 +1055,8 @@ impl Battle {
             }
         }
         if piece.owner == ENEMY {
-            self.en_passant = if self.matches_kind(piece, PAWN)
+            self.en_passant = if action.first.effect != crate::Effect::Shift
+                && self.matches_kind(piece, PAWN)
                 && (action.first.from.rank - action.first.move_to.rank).abs() == 2
             {
                 Some((
@@ -1051,28 +1074,37 @@ impl Battle {
             self.spend_boss_action(action);
         }
         self.forced_turn_end |= shooting && !boss_actor && !self.card_movement;
-        if self.card_movement && self.turn == PLAYER && action.first.effect == crate::Effect::Catch
+        if self.card_movement
+            && self.turn == PLAYER
+            && matches!(
+                action.first.effect,
+                crate::Effect::Catch | crate::Effect::Shift
+            )
         {
             self.complete_nonmovement_action(piece)
         } else {
-            self.complete_piece_action(piece)
+            self.complete_action(piece, true, !action.free_move)
         }
     }
-    pub(super) fn complete_piece_action(&mut self, piece: Piece) -> Result<(), Error> {
-        self.complete_action(piece, true)
-    }
     fn complete_nonmovement_action(&mut self, piece: Piece) -> Result<(), Error> {
-        self.complete_action(piece, false)
+        self.complete_action(piece, false, false)
     }
-    fn complete_action(&mut self, piece: Piece, moved: bool) -> Result<(), Error> {
+    fn complete_action(
+        &mut self,
+        piece: Piece,
+        moved: bool,
+        spend_move_right: bool,
+    ) -> Result<(), Error> {
         self.mechanics.statuses.entry(piece.id).or_default().dining = false;
         if moved {
             self.moved_ids.insert(piece.id);
         }
         if self.card_movement && self.turn == PLAYER {
             if moved {
-                self.stats_mut(piece.id).move_rights =
-                    self.stats(piece.id).move_rights.saturating_sub(1);
+                if spend_move_right {
+                    let stats = self.stats_mut(piece.id);
+                    stats.move_rights = stats.move_rights.saturating_sub(1);
+                }
             } else {
                 self.normal_actions_used = self.normal_actions_used.saturating_add(1);
             }
@@ -1180,7 +1212,11 @@ fn push_unique_action(
 ) {
     // Small move lists are cheaper to scan. Build the index only for crowded positions.
     if result.len() < 16 {
-        if !result.contains(&action) {
+        if let Some(existing) = result.iter_mut().find(|existing| **existing == action) {
+            if action.free_move && !existing.free_move {
+                *existing = action;
+            }
+        } else {
             result.push(action);
         }
         return;
@@ -1194,7 +1230,10 @@ fn push_unique_action(
     });
     let hash = action_hash(&action);
     let indices = seen.entry(hash).or_default();
-    if indices.iter().any(|&i| result[i] == action) {
+    if let Some(&i) = indices.iter().find(|&&i| result[i] == action) {
+        if action.free_move && !result[i].free_move {
+            result[i] = action;
+        }
         return;
     }
     indices.push(result.len());

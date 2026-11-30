@@ -97,6 +97,24 @@ impl Battle {
             }
         }
     }
+    pub(crate) fn set_attack(&mut self, id: PieceId, attack: i32) {
+        let excited = self
+            .mechanics
+            .statuses
+            .get(&id)
+            .is_some_and(|status| status.excited);
+        let s = self.stats_mut(id);
+        if attack > s.attack && excited {
+            s.move_rights = s.move_rights.saturating_add(1);
+        }
+        s.attack = attack;
+    }
+    pub(crate) fn set_ppongtta_piece(&mut self, id: PieceId) {
+        self.ppongtta_piece = Some(id);
+    }
+    pub(super) fn uses_movement_god(&self, piece: Piece) -> bool {
+        self.movement_god_this_turn && piece.owner == PLAYER && !self.is_royal_piece(piece.id)
+    }
     pub fn stats_mut(&mut self, id: PieceId) -> &mut CombatStats {
         self.combat_stats.entry(id).or_default()
     }
@@ -270,11 +288,12 @@ impl Battle {
         let mut dead = vec![];
         for (&id, s) in &mut self.combat_stats {
             if self.turn == PLAYER {
-                if !self
-                    .mechanics
-                    .statuses
-                    .get(&id)
-                    .is_some_and(|status| status.spirit_bomb)
+                if self.ppongtta_piece != Some(id)
+                    && !self
+                        .mechanics
+                        .statuses
+                        .get(&id)
+                        .is_some_and(|status| status.spirit_bomb)
                 {
                     s.move_rights = 0;
                 }
@@ -292,7 +311,7 @@ impl Battle {
                     }
                 }
                 s.health = s.health.min(s.max_health);
-                s.attack -= s.temporary_attack;
+                s.attack = s.attack.saturating_sub(s.temporary_attack).max(0);
                 s.temporary_health = 0;
                 s.temporary_attack = 0;
                 if s.health <= 0
@@ -316,6 +335,9 @@ impl Battle {
             if owner == Some(self.turn) {
                 s.disarmed = false;
             }
+        }
+        if self.turn == PLAYER {
+            self.movement_god_this_turn = false;
         }
         self.force_remove(&dead)?;
         Ok(())

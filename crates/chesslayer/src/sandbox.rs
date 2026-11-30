@@ -351,8 +351,9 @@ impl Sandbox {
                     .map(|p| p.kind)
                     .unwrap_or(0);
                 let last = action.steps().last().expect("actions have a step");
-                let special =
-                    last.move_to == action.first.from && action.first.take != action.first.from;
+                let special = action.first.effect == Effect::Shift
+                    || (last.move_to == action.first.from
+                        && action.first.take != action.first.from);
                 let target = if special {
                     action.first.take
                 } else {

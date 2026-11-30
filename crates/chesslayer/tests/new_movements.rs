@@ -79,6 +79,132 @@ fn execute(battle: &mut Battle, from: Position, to: Position) {
 }
 
 #[test]
+fn elastic_body_makes_actual_reflections_free_even_without_move_rights() {
+    for (actor, wall_at, destination) in [
+        (pieces::BOUNCING_ROOK, (0, 1), (1, 0)),
+        (pieces::BOUNCING_KNIGHTRIDER, (1, 2), (-2, 1)),
+        (pieces::BOUNCING_TEMPEST_BISHOP, (0, 1), (1, 0)),
+        (pieces::CARDINAL, (1, 1), (-1, 1)),
+    ] {
+        for wall in [pieces::BOUNCING_PAWN, pieces::ELASTIC_BODY] {
+            let mut battle = scene(actor, PLAYER);
+            battle.enable_card_movement();
+            put(&mut battle, PLAYER, wall_at.0, wall_at.1, wall, PLAYER);
+            let from = square(PLAYER, 0, 0);
+            let to = square(PLAYER, destination.0, destination.1);
+            let free = wall == pieces::ELASTIC_BODY;
+            assert_eq!(moves(&battle, from).contains(&to), free, "actor {actor}");
+
+            battle.grant_move_rights(9, 1).unwrap();
+            let mut action = battle
+                .legal_actions(from)
+                .unwrap()
+                .into_iter()
+                .find(|action| action.first.move_to == to)
+                .unwrap_or_else(|| {
+                    panic!("missing reflection for actor {actor}, wall {wall}, to {to:?}")
+                });
+            assert_eq!(action.free_move, free, "actor {actor}");
+            action.free_move = !free; // The public API must use the generated route.
+            battle.apply_piece_action(&action).unwrap();
+            assert_eq!(
+                battle.stats(9).move_rights,
+                u32::from(free),
+                "actor {actor}"
+            );
+        }
+    }
+}
+
+#[test]
+fn typhoon_adjustment_swaps_either_side_without_capturing_or_promoting() {
+    let mut battle = scene(pieces::TYPHOON_PAWN, PLAYER);
+    let from = square(PLAYER, 0, 0);
+    let enemy = square(PLAYER, -1, 4);
+    let ally = square(PLAYER, 2, 0);
+    put(&mut battle, PLAYER, -1, 4, pieces::TYPHOON_KNIGHT, ENEMY);
+    put(
+        &mut battle,
+        PLAYER,
+        2,
+        0,
+        pieces::BOUNCING_TEMPEST_BISHOP,
+        PLAYER,
+    );
+    put(&mut battle, PLAYER, -1, -1, pieces::TYPHOON_PAWN, PLAYER);
+    put(&mut battle, PLAYER, 1, 1, PAWN, ENEMY);
+    let mut tempest = battle.clone();
+    let pawn = battle.board.piece_at(from).unwrap().unwrap();
+    tempest
+        .board
+        .set_piece(
+            from,
+            Some(Piece {
+                kind: TEMPEST_PAWN,
+                ..pawn
+            }),
+        )
+        .unwrap();
+    let actions = battle.legal_actions(from).unwrap();
+    assert_eq!(
+        actions
+            .iter()
+            .filter(|a| a.first.effect != Effect::Shift)
+            .cloned()
+            .collect::<Vec<_>>(),
+        tempest.legal_actions(from).unwrap(),
+    );
+    let swaps: Vec<_> = actions
+        .iter()
+        .filter(|a| a.first.effect == Effect::Shift)
+        .collect();
+    assert_eq!(
+        swaps
+            .iter()
+            .map(|a| a.first.move_to)
+            .collect::<HashSet<_>>(),
+        HashSet::from([ally, enemy])
+    );
+
+    battle.enable_card_movement();
+    let legal = battle.legal_actions(from).unwrap();
+    assert_eq!(legal.len(), 2);
+    assert!(legal.iter().all(|a| a.first.effect == Effect::Shift));
+    let occupant = battle.board.piece_at(enemy).unwrap().unwrap();
+    battle.grant_ward(occupant.id).unwrap();
+    let swap = swaps
+        .into_iter()
+        .find(|a| a.first.move_to == enemy)
+        .unwrap();
+    battle.apply_piece_action(swap).unwrap();
+    assert_eq!(battle.board.piece_at(from).unwrap(), Some(occupant));
+    assert_eq!(battle.board.piece_at(enemy).unwrap(), Some(pawn));
+    assert!(battle.has_ward(occupant.id));
+    assert_eq!(battle.stats(9).move_rights, 0);
+    assert!(battle.legal_actions(enemy).unwrap().is_empty());
+}
+
+#[test]
+fn stand_in_heaven_replaces_movement_for_one_turn_without_changing_kinds() {
+    let mut battle = scene(KNIGHT, PLAYER);
+    let from = square(PLAYER, 0, 0);
+    let king = Position::new(7, 7);
+    let before = moves(&battle, from);
+    let royal_moves = moves(&battle, king);
+    let god_moves = moves(&scene(pieces::MOVEMENT_GOD, PLAYER), from);
+    assert_ne!(before, god_moves);
+    battle
+        .avenger_effect(chesslayer::cards::CardKind::StandInHeaven, None, None)
+        .unwrap();
+    assert_eq!(moves(&battle, from), god_moves);
+    assert_eq!(moves(&battle, king), royal_moves);
+    assert_eq!(battle.board.piece_at(from).unwrap().unwrap().kind, KNIGHT);
+    battle.end_turn().unwrap();
+    battle.end_turn().unwrap();
+    assert_eq!(moves(&battle, from), before);
+}
+
+#[test]
 fn tengu_is_minor_for_both_sides_without_changing_its_score() {
     assert_eq!(classification(pieces::TENGU), (PieceClass::Minor, 9));
     for side in [PLAYER, ENEMY] {

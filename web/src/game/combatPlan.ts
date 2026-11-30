@@ -89,6 +89,7 @@ export function combatPlan(before: Snapshot, next: Snapshot, command: Command,
   const afterActor = next.pieces.find((piece) => piece.id === actor.id);
   const beforeTarget = before.pieces.find((piece) => piece.cell === target && piece.id !== actor.id);
   const afterTarget = beforeTarget && next.pieces.find((piece) => piece.id === beforeTarget.id);
+  if (afterActor?.cell === target && afterTarget?.cell === from) return null;
   const newLog = appendedLog(before.log, next.log);
   const ward = !!beforeTarget?.ward && !afterTarget?.ward && !!afterTarget;
   const corpse = !!beforeTarget && afterTarget?.key === "corpse" && beforeTarget.key !== "corpse";

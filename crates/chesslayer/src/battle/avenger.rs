@@ -3,8 +3,36 @@ use crate::content::cards::CardKind;
 use crate::{ActionStep, Effect};
 
 impl Battle {
+    pub(crate) fn avenger_board_requirement(&self, kind: CardKind) -> Result<(), &'static str> {
+        let (class, reason) = match kind {
+            CardKind::Anarchist => (PieceClass::Pawn, "보드에 아군 폰이 없어야 합니다."),
+            CardKind::Elitist => (
+                PieceClass::Minor,
+                "보드에 아군 마이너 기물이 없어야 합니다.",
+            ),
+            CardKind::StandInHeaven => (
+                PieceClass::Major,
+                "보드에 아군 메이져 기물이 없어야 합니다.",
+            ),
+            _ => return Ok(()),
+        };
+        if self
+            .board
+            .cells()
+            .iter()
+            .flatten()
+            .any(|piece| piece.owner == PLAYER && classification(piece.kind).0 == class)
+        {
+            return Err(reason);
+        }
+        Ok(())
+    }
+
     pub fn avenger_targets(&self, kind: CardKind) -> Vec<PieceId> {
         use CardKind::*;
+        if self.avenger_board_requirement(kind).is_err() {
+            return vec![];
+        }
         if matches!(kind, MakeBaby | BabyRank) {
             if self.family_formations(PLAYER).is_empty() {
                 return vec![];
@@ -46,7 +74,7 @@ impl Battle {
                 Interference => p.owner == ENEMY && !self.is_enemy_royal(p.id),
                 RoyalRevolution => p.owner == PLAYER && !self.is_royal_piece(p.id),
                 BloodOffering | WealthOffering => p.owner == PLAYER && !self.is_royal_piece(p.id),
-                Overestimate | Bounty | TacticalMove | Rename => p.owner == PLAYER,
+                Overestimate | Bounty | TacticalMove | Rename | Anarchist => p.owner == PLAYER,
                 Castling => self.castle_positions(p.id).is_some(),
                 EnPassant => self.en_passant_action(p.id).is_some(),
                 ComeHere => self.king_adjacent_empty().is_some_and(|v| !v.is_empty()),
@@ -187,6 +215,8 @@ impl Battle {
         name: Option<&str>,
     ) -> Result<(), Error> {
         use CardKind::*;
+        self.avenger_board_requirement(kind)
+            .map_err(|_| Error::IllegalAction)?;
         let id = target.unwrap_or(0);
         if kind.definition().targeted && !self.avenger_targets(kind).contains(&id) {
             return Err(Error::IllegalAction);
@@ -196,7 +226,7 @@ impl Battle {
         }
         match kind {
             PawnOrder | MinorOrder | MajorOrder | MindControl | TacticalMove
-            | AbsoluteAuthority | AuthoritarianOrder => {
+            | AbsoluteAuthority | AuthoritarianOrder | Anarchist => {
                 self.grant_move_rights(id, 1)?;
                 if kind == TacticalMove {
                     self.stats_mut(id).disarmed = true;
@@ -246,34 +276,39 @@ impl Battle {
             }
             RoyalRevolution => self.change_player_royal(id)?,
             Interference => self.change_enemy_royal(id)?,
-            Aerobics | FullArmor => {
-                let s = self.stats_mut(id);
-                let n = if kind == FullArmor { 3 } else { 1 };
-                s.health = s.health.saturating_add(n);
-                s.max_health = s.max_health.max(s.health);
-                if id == self.boss_id {
-                    if let Some(boss) = &mut self.boss {
-                        boss.hp = boss.hp.saturating_add(n);
-                        boss.max_health = boss.max_health.max(boss.hp);
-                    }
-                }
+            Aerobics | FullArmor | Gambeson => {
+                let stats = self.stats(id);
+                let health = match kind {
+                    FullArmor => stats.health.saturating_add(3),
+                    Gambeson => stats.health.saturating_mul(2),
+                    _ => stats.health.saturating_add(1),
+                };
+                self.set_health(id, health, stats.max_health);
             }
             Anaerobics | Steroids => {
-                let s = self.stats_mut(id);
-                let requested = if kind == Steroids { s.attack } else { 1 };
-                let n = requested.min(i32::MAX - s.attack);
-                s.attack += n;
+                let previous = self.stats(id).attack;
+                let bonus = if kind == Steroids { previous } else { 1 };
+                let attack = previous.saturating_add(bonus);
+                self.set_attack(id, attack);
                 if kind == Steroids {
-                    s.temporary_attack = s.temporary_attack.saturating_add(n);
+                    let stats = self.stats_mut(id);
+                    stats.temporary_attack =
+                        stats.temporary_attack.saturating_add(attack - previous);
                 }
             }
             SwapStats => {
-                let s = self.stats_mut(id);
-                std::mem::swap(&mut s.health, &mut s.attack);
-                s.max_health = s.max_health.max(s.health);
-                let (health, max_health) = (s.health, s.max_health);
-                self.set_health(id, health, max_health);
+                let stats = self.stats(id);
+                self.set_attack(id, stats.health);
+                self.set_health(id, stats.attack, stats.max_health);
             }
+            NerveSeverance => {
+                self.set_attack(id, 0);
+                self.stats_mut(id).temporary_attack = 0;
+            }
+            Adrenaline => {
+                self.mechanics.statuses.entry(id).or_default().excited = true;
+            }
+            StandInHeaven => self.movement_god_this_turn = true,
             Overestimate => {
                 let s = self.stats_mut(id);
                 s.score_multiplier = s.score_multiplier.saturating_mul(2);
@@ -346,8 +381,8 @@ impl Battle {
                     .map(|p| p.id)
                     .collect();
                 for id in ids {
+                    self.set_attack(id, self.stats(id).attack.saturating_add(3));
                     let s = self.stats_mut(id);
-                    s.attack = s.attack.saturating_add(3);
                     s.health = s.health.saturating_add(3);
                     s.max_health = s.max_health.saturating_add(3);
                 }
@@ -422,7 +457,7 @@ impl Battle {
             }
             // Resource effects and permanent upgrades are resolved in Game.
             BadHand | PotOfGreed | Optimize | ClaudeOptimize | BloodOffering | WealthOffering
-            | Bounty | Divinity => {}
+            | Bounty | Divinity | SupplySupport | Elitist => {}
         }
         Ok(())
     }

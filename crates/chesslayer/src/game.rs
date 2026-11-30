@@ -21,9 +21,9 @@ pub use snapshot::*;
 mod expansion_tests;
 #[cfg(test)]
 mod v1_integration_tests;
-pub use events::{EventKind, EventView};
 pub use debugger::ExpeditionDebugConfig;
-use std::collections::{HashSet, VecDeque};
+pub use events::{EventKind, EventView};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -119,6 +119,9 @@ pub enum Command {
     ProtectHunger {
         id: u32,
     },
+    ChoosePpongttaPiece {
+        id: PieceId,
+    },
     EventChoice {
         choice: String,
     },
@@ -203,6 +206,9 @@ pub struct Game {
     pub deck: Vec<Card>,
     /// Acquisition order, including the starter. Existing relics are never reordered.
     pub relics: Vec<Relic>,
+    carried_health: BTreeMap<PieceId, (i32, i32)>,
+    carried_attack: BTreeMap<PieceId, i32>,
+    ppongtta_piece: Option<PieceId>,
     pub phase: RunPhase,
     pub map: ActMap,
     pub current_node: Option<usize>,
@@ -238,6 +244,8 @@ pub struct Game {
     replaying_command: bool,
     /// Replay version 23's seeded content before the migration boundary.
     pub legacy_content: bool,
+    /// Replay earlier reward pools and upgrade paths.
+    pub legacy_expansion_content: bool,
     legacy_boss_turn: bool,
     legacy_boss_choice: bool,
 }
@@ -302,6 +310,9 @@ impl Game {
             cards: CardCombat::default(),
             deck,
             relics: vec![choice.relic],
+            carried_health: BTreeMap::new(),
+            carried_attack: BTreeMap::new(),
+            ppongtta_piece: None,
             phase: RunPhase::Map,
             map: ActMap::generate(seed),
             current_node: None,
@@ -336,6 +347,7 @@ impl Game {
             boss_sequence_step: 0,
             replaying_command: false,
             legacy_content: false,
+            legacy_expansion_content: false,
             legacy_boss_turn: false,
             legacy_boss_choice: false,
         };
@@ -563,6 +575,10 @@ impl Game {
     }
 
     pub fn dispatch(&mut self, command: Command) -> Result<(), String> {
+        if self.ppongtta_choice_pending() && !matches!(command, Command::ChoosePpongttaPiece { .. })
+        {
+            return Err("뽕따맛 아이스크림을 적용할 기물을 선택하세요.".into());
+        }
         // One dispatch owns one presentation batch. Queries and AI clones never
         // drain or append to the live game's resolved effect records.
         self.battle.combat_events.clear();
@@ -583,12 +599,16 @@ impl Game {
                     })
                     .transpose()?;
                 if !self.perform_action(|battle| {
-                    Ok(battle.generated_legal_actions(from)?.into_iter().find(|a| {
-                        a.action().first.effect != Effect::Catch
-                            && a.action().steps().last().is_some_and(|s| {
-                                s.move_to == to && s.transition.as_deref() == promotion_key
-                            })
-                    }))
+                    Ok(battle
+                        .generated_legal_actions(from)?
+                        .into_iter()
+                        .filter(|a| {
+                            !matches!(a.action().first.effect, Effect::Catch | Effect::Shift)
+                                && a.action().steps().last().is_some_and(|s| {
+                                    s.move_to == to && s.transition.as_deref() == promotion_key
+                                })
+                        })
+                        .min_by_key(|a| !a.action().free_move))
                 })? {
                     return Err("합법적인 이동이 아닙니다.".into());
                 }
@@ -606,6 +626,7 @@ impl Game {
             Command::PlayCard { id, target } => {
                 self.play_card(id, content::cards::CardSelection::single(target))?
             }
+            Command::ChoosePpongttaPiece { id } => self.choose_ppongtta_piece(id)?,
             Command::PlayCardSelection {
                 id,
                 targets,
@@ -680,7 +701,8 @@ impl Game {
                 }
                 if !self.perform_action(|battle| {
                     Ok(battle.generated_legal_actions(from)?.into_iter().find(|a| {
-                        a.action().first.effect == Effect::Catch && a.action().first.take == to
+                        matches!(a.action().first.effect, Effect::Catch | Effect::Shift)
+                            && a.action().first.take == to
                     }))
                 })? {
                     return Err("사용할 수 없는 특수 능력 대상입니다.".into());
@@ -969,7 +991,8 @@ impl Game {
                     .iter()
                     .position(|r| *r == relic)
                     .ok_or("보유하지 않은 유물입니다.")?;
-                let candidates: Vec<_> = content::relics::reward_pool(&self.squad_id)
+                let candidates: Vec<_> = self
+                    .relic_pool()
                     .iter()
                     .copied()
                     .filter(|r| !self.relics.contains(r))
@@ -979,6 +1002,12 @@ impl Game {
                 }
                 let replacement = candidates[self.rng.index(candidates.len())];
                 self.relics.remove(index);
+                match relic {
+                    Relic::StrawberryIceCream => self.carried_health.clear(),
+                    Relic::BlueberryIceCream => self.carried_attack.clear(),
+                    Relic::PpongttaIceCream => self.ppongtta_piece = None,
+                    _ => {}
+                }
                 self.grant_relic(replacement);
                 self.complete_node();
             }

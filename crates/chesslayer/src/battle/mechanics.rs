@@ -49,6 +49,7 @@ pub struct PieceStatus {
     pub incapacitated_fresh: bool,
     pub pest: u8,
     pub spirit_bomb: bool,
+    pub excited: bool,
     pub corpse_bags: u8,
     pub agility: u8,
     pub weakness: u8,
@@ -634,6 +635,21 @@ impl Battle {
             };
             let to = Position::new(i as i32 % 8, i as i32 / 8);
             let d = distance(from, to);
+            if p.kind == pieces::TYPHOON_PAWN && q.kind != pieces::TYPHOON_PAWN {
+                let name = self
+                    .combat_stats
+                    .get(&q.id)
+                    .and_then(|stats| stats.name.as_deref())
+                    .unwrap_or_else(|| piece_name(q.kind));
+                if name.contains("템페스트") || name.contains("태풍") {
+                    out.push(DefaultAction::one(ActionStep::new(
+                        from,
+                        to,
+                        to,
+                        Effect::Shift,
+                    )));
+                }
+            }
             if q.kind == pieces::CORPSE {
                 let adjacent = d == 1 && s.dining;
                 if adjacent {

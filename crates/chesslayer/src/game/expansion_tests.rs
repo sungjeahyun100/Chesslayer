@@ -1,6 +1,212 @@
 use super::*;
 use content::cards::avenger::Rarity;
 
+fn expansion_battle() -> Game {
+    let mut game = Game::new("avenger", 8).unwrap();
+    game.dispatch(Command::SelectNode {
+        id: game.available_nodes()[0],
+    })
+    .unwrap();
+    assert_eq!(game.phase, RunPhase::Combat);
+    game
+}
+
+#[test]
+fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
+    use crate::battle::PieceClass;
+    use CardKind::*;
+    let mut game = expansion_battle();
+    game.cards.mana = 0;
+    game.cards.hand = [Anarchist, Elitist, StandInHeaven, SupplySupport]
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| Card {
+            id: 100 + index as u32,
+            kind,
+        })
+        .collect();
+    for (id, target) in [(100, Some(5)), (101, None), (102, None)] {
+        let card = game
+            .snapshot()
+            .hand
+            .into_iter()
+            .find(|c| c.id == id)
+            .unwrap();
+        assert!(card.disabled_reason.is_some());
+        assert!(game.dispatch(Command::PlayCard { id, target }).is_err());
+    }
+    assert_eq!((game.cards.hand.len(), game.cards.mana), (4, 0));
+
+    game.ammo = Some(7);
+    game.dispatch(Command::PlayCard {
+        id: 103,
+        target: None,
+    })
+    .unwrap();
+    assert_eq!((game.ammo, game.cards.mana), (Some(9), 0));
+
+    for (class, id, target) in [
+        (PieceClass::Pawn, 100, Some(5)),
+        (PieceClass::Minor, 101, None),
+        (PieceClass::Major, 102, None),
+    ] {
+        let ids: Vec<_> = game
+            .battle
+            .board
+            .cells()
+            .iter()
+            .flatten()
+            .filter(|p| p.owner == PLAYER && game.battle.piece_class(p.id) == class)
+            .map(|p| p.id)
+            .collect();
+        game.battle.force_remove(&ids).unwrap();
+        let card = game
+            .snapshot()
+            .hand
+            .into_iter()
+            .find(|c| c.id == id)
+            .unwrap();
+        assert_eq!(card.disabled_reason, None);
+        if id == 100 {
+            assert!(card.targets.contains(&5));
+            assert!(!card.targets.contains(&game.battle.royal_id));
+        }
+        let hand_before = game.cards.hand.len();
+        game.dispatch(Command::PlayCard { id, target }).unwrap();
+        assert_eq!(
+            game.cards.hand.len(),
+            hand_before - 1 + if id == 101 { 3 } else { 0 }
+        );
+    }
+    assert_eq!(game.cards.mana, 3);
+    assert_eq!(game.battle.stats(5).move_rights, 1);
+}
+
+#[test]
+fn excitement_grants_one_right_per_increase_and_can_be_cleared() {
+    use CardKind::*;
+    let mut game = expansion_battle();
+    game.cards.mana = 20;
+    let id = 9;
+    let play = |game: &mut Game, kind: CardKind, target| {
+        let card_id = game.next_card_id;
+        game.next_card_id += 1;
+        game.cards.hand.push(Card { id: card_id, kind });
+        game.dispatch(Command::PlayCard {
+            id: card_id,
+            target,
+        })
+        .unwrap();
+    };
+    play(&mut game, Adrenaline, Some(id));
+    play(&mut game, Adrenaline, Some(id));
+    play(&mut game, Gambeson, Some(id));
+    assert_eq!(game.battle.stats(id).health, 2);
+    assert_eq!(game.battle.stats(id).max_health, 2);
+    assert_eq!(game.battle.stats(id).move_rights, 0);
+    play(&mut game, SwapStats, Some(id));
+    play(&mut game, Anaerobics, Some(id));
+    play(&mut game, Steroids, Some(id));
+    play(&mut game, AllArmed, None);
+    assert_eq!(game.battle.stats(id).attack, 9);
+    assert_eq!(game.battle.stats(id).move_rights, 4);
+    assert!(game.battle.status(id).excited);
+
+    play(&mut game, NerveSeverance, Some(id));
+    assert_eq!(game.battle.stats(id).attack, 0);
+    assert_eq!(game.battle.stats(id).move_rights, 4);
+    play(&mut game, Scp500, Some(id));
+    assert!(!game.battle.status(id).excited);
+    play(&mut game, Anaerobics, Some(id));
+    assert_eq!(game.battle.stats(id).move_rights, 4);
+    game.dispatch(Command::EndTurn).unwrap();
+    assert_eq!(game.battle.stats(id).attack, 1);
+}
+
+#[test]
+fn ice_cream_carries_the_selected_stat_across_battles_by_roster_id() {
+    for (relic, expected) in [
+        (None, (1, 1, 1)),
+        (Some(Relic::StrawberryIceCream), (3, 5, 1)),
+        (Some(Relic::BlueberryIceCream), (1, 1, 6)),
+    ] {
+        let mut game = expansion_battle();
+        game.relics.extend(relic);
+        let (ally, enemy) = (9, game.battle.royal_id);
+        game.battle.set_health(ally, 3, 5);
+        game.battle.set_attack(ally, 6);
+        game.battle
+            .avenger_effect(CardKind::Steroids, Some(ally), None)
+            .unwrap();
+        game.battle.set_health(enemy, 7, 7);
+        game.battle.set_attack(enemy, 10);
+        game.battle.force_remove(&[enemy]).unwrap();
+        game.check_finish().unwrap();
+        assert_eq!(game.phase, RunPhase::Reward);
+        let next = game
+            .snapshot()
+            .next_battle_pieces
+            .into_iter()
+            .find(|p| p.id == ally)
+            .unwrap();
+        assert_eq!(
+            (next.stats.health, next.stats.max_health, next.stats.attack),
+            expected
+        );
+        game.start_battle().unwrap();
+        let stats = game.battle.stats(ally);
+        assert_eq!((stats.health, stats.max_health, stats.attack), expected);
+        assert_eq!(
+            (
+                game.battle.stats(enemy).health,
+                game.battle.stats(enemy).attack
+            ),
+            (1, 1)
+        );
+    }
+}
+
+#[test]
+fn ppongtta_requires_a_living_target_and_keeps_its_rights_on_each_battle() {
+    let mut game = Game::new("avenger", 8).unwrap();
+    let node = game.available_nodes()[0];
+    let original_kind = game.map.nodes[node].kind;
+    game.map.nodes[node].kind = NodeKind::Treasure;
+    game.map.nodes[node].relic = Some(Relic::PpongttaIceCream);
+    game.dispatch(Command::SelectNode { id: node }).unwrap();
+    game.dispatch(Command::ClaimTreasure).unwrap();
+    assert_eq!(game.snapshot().ppongtta_options.len(), 16);
+    assert!(game
+        .dispatch(Command::SelectNode {
+            id: game.available_nodes()[0]
+        })
+        .is_err());
+    assert!(game
+        .dispatch(Command::ChoosePpongttaPiece {
+            id: game.battle.royal_id
+        })
+        .is_err());
+    game.dispatch(Command::ChoosePpongttaPiece { id: 9 })
+        .unwrap();
+    assert!(game.snapshot().ppongtta_options.is_empty());
+    assert!(game
+        .dispatch(Command::ChoosePpongttaPiece { id: 10 })
+        .is_err());
+    game.map.nodes[node].kind = original_kind;
+
+    for _ in 0..2 {
+        game.start_battle().unwrap();
+        assert_eq!(game.battle.stats(9).move_rights, 0);
+        game.battle.grant_move_rights(9, 2).unwrap();
+        game.battle.grant_move_rights(10, 2).unwrap();
+        game.dispatch(Command::EndTurn).unwrap();
+        assert_eq!(game.battle.stats(9).move_rights, 2);
+        assert_eq!(game.battle.stats(10).move_rights, 0);
+        game.battle.force_remove(&[game.battle.royal_id]).unwrap();
+        game.check_finish().unwrap();
+    }
+}
+
 #[test]
 fn summoned_rank_survives_normal_run_battle_boundary() {
     let mut game = Game::new("avenger", 8).unwrap();

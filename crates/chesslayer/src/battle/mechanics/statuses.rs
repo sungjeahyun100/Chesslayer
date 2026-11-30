@@ -120,6 +120,16 @@ impl Battle {
         if s.spirit_bomb {
             result.push("원기옥".into());
         }
+        if s.excited {
+            result.push("흥분".into());
+        }
+        if self.movement_god_this_turn
+            && self
+                .piece_position(id)
+                .is_some_and(|(_, piece)| self.uses_movement_god(piece))
+        {
+            result.push("행마의 신".into());
+        }
         if s.dining {
             result.push("식사의 예법".into());
         }

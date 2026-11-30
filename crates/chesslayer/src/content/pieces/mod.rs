@@ -12,6 +12,7 @@ mod bouncing_tempest_rook;
 mod cardinal;
 mod centaur;
 mod double_king;
+mod elastic_body;
 mod emperor;
 mod gambler;
 mod hill_king;
@@ -39,6 +40,7 @@ mod triple_king;
 mod typhoon_bishop;
 mod typhoon_king;
 mod typhoon_knight;
+mod typhoon_pawn;
 mod typhoon_queen;
 mod typhoon_rook;
 mod unicorn;
@@ -156,6 +158,7 @@ pub use bouncing_tempest_rook::BOUNCING_TEMPEST_ROOK;
 pub use cardinal::CARDINAL;
 pub use centaur::CENTAUR;
 pub use double_king::DOUBLE_KING;
+pub use elastic_body::ELASTIC_BODY;
 pub use emperor::EMPEROR;
 pub use gambler::GAMBLER;
 pub use hill_king::HILL_KING;
@@ -182,6 +185,7 @@ pub use triple_king::TRIPLE_KING;
 pub use typhoon_bishop::TYPHOON_BISHOP;
 pub use typhoon_king::TYPHOON_KING;
 pub use typhoon_knight::TYPHOON_KNIGHT;
+pub use typhoon_pawn::TYPHOON_PAWN;
 pub use typhoon_queen::TYPHOON_QUEEN;
 pub use typhoon_rook::TYPHOON_ROOK;
 pub use unicorn::UNICORN;
@@ -382,6 +386,8 @@ pub const ALL: &[PieceDefinition] = &[
     special_commander::DEFINITION,
     shadow_commander::DEFINITION,
     tribal_dictator::DEFINITION,
+    typhoon_pawn::DEFINITION,
+    elastic_body::DEFINITION,
 ];
 
 /// Permanent-roster prerequisites. The source piece still has to be alive at rest.
@@ -440,7 +446,9 @@ pub fn is_pawn(kind: PieceType) -> bool {
     matches!(
         kind,
         PAWN | TEMPEST_PAWN
+            | TYPHOON_PAWN
             | BOUNCING_PAWN
+            | ELASTIC_BODY
             | PROCESSION_FOLLOWER
             | HUNGRY_FOLLOWER
             | GLUTTON_FOLLOWER

@@ -1,3 +1,4 @@
+use super::movement::BOUNCING_WALLS;
 use super::PieceDefinition;
 use crate::PieceType;
 
@@ -21,10 +22,10 @@ pub(super) fn movement() -> String {
             } else {
                 [(-dx, dy), (dx, -dy)]
             };
-            format!("wall-piece(bouncing_pawn) do take-move({dx},{dy}) while enemy(0,0) not barrier({dx},{dy}) {{ take-move({},{}) repeat(1) }} {{ take-move({},{}) repeat(1) }}", turn_a.0, turn_a.1, turn_b.0, turn_b.1)
+            format!("{BOUNCING_WALLS} do take-move({dx},{dy}) while enemy(0,0) not barrier({dx},{dy}) {{ take-move({},{}) repeat(1) }} {{ take-move({},{}) repeat(1) }}", turn_a.0, turn_a.1, turn_b.0, turn_b.1)
         };
         chains.push(format!(
-            "wall-piece(bouncing_pawn) take-move({x},{y}) {{ {} }} {{ {} }}",
+            "{BOUNCING_WALLS} take-move({x},{y}) {{ {} }} {{ {} }}",
             ray(a),
             ray(b)
         ));
@@ -37,7 +38,7 @@ pub(super) fn movement() -> String {
         };
         for (rx, ry) in reflected {
             let [ra, rb] = [(rx, 0), (0, ry)];
-            chains.push(format!("wall-piece(bouncing_pawn) barrier({x},{y}) {{ take-move({rx},{ry}) {{ take-move({},{}) repeat(1) }} {{ take-move({},{}) repeat(1) }} }}", ra.0, ra.1, rb.0, rb.1));
+            chains.push(format!("{BOUNCING_WALLS} barrier({x},{y}) {{ take-move({rx},{ry}) {{ take-move({},{}) repeat(1) }} {{ take-move({},{}) repeat(1) }} }}", ra.0, ra.1, rb.0, rb.1));
         }
     }
     chains.join("; ")

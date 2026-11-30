@@ -145,7 +145,9 @@ impl Game {
             (destination.file - action.first.from.file).abs(),
             (destination.rank - action.first.from.rank).abs(),
         );
-        let rule = if side != ENEMY {
+        let rule = if action.first.effect == Effect::Shift {
+            " · 태풍 조정"
+        } else if side != ENEMY {
             ""
         } else if piece.kind == content::pieces::UNICORN && !matches!((dx, dy), (1, 2) | (2, 1)) {
             " · 규칙: 빈칸 순간이동"

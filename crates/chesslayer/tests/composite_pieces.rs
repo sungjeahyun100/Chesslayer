@@ -270,9 +270,13 @@ fn tempest_ray_reflects_once_then_ends_at_the_next_wall() {
         let source = all
             .split(';')
             .filter(|chain| {
-                let chain = chain.trim();
-                chain.starts_with("wall-piece(bouncing_pawn) take-move(1,1)")
-                    || chain.starts_with("wall-piece(bouncing_pawn) barrier(1,1)")
+                chain
+                    .trim()
+                    .strip_prefix("wall-piece(bouncing_pawn) free-wall-piece(elastic_body) ")
+                    .is_some_and(|movement| {
+                        movement.starts_with("take-move(1,1)")
+                            || movement.starts_with("barrier(1,1)")
+                    })
             })
             .collect::<Vec<_>>()
             .join(";");

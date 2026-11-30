@@ -32,3 +32,4 @@ pub fn all_directions() -> Vec<(i32, i32)> {
 }
 
 pub(crate) const INITIAL_DOUBLE_STEP: &str = "move(0,1) move(0,1)";
+pub(super) const BOUNCING_WALLS: &str = "wall-piece(bouncing_pawn) free-wall-piece(elastic_body)";

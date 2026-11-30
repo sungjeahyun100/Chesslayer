@@ -71,6 +71,9 @@ impl Game {
         {
             self.battle.enable_card_movement();
         }
+        if let Some(id) = self.ppongtta_piece {
+            self.battle.set_ppongtta_piece(id);
+        }
         if self
             .relics
             .iter()
@@ -96,8 +99,12 @@ impl Game {
                 .map_err(engine_error)?;
         }
         for id in &allies {
-            if self.relics.contains(&Relic::FullyArmed) {
-                self.battle.stats_mut(*id).attack += 1;
+            let stats = self.next_battle_stats(*id);
+            if (stats.health, stats.max_health) != (1, 1) {
+                self.battle.set_health(*id, stats.health, stats.max_health);
+            }
+            if stats.attack != 1 {
+                self.battle.set_attack(*id, stats.attack);
             }
             if self.relics.contains(&Relic::Pride) {
                 self.battle.stats_mut(*id).score_bonus += 2;
@@ -116,6 +123,57 @@ impl Game {
         }
         Ok(())
     }
+    pub(super) fn save_carried_stats(&mut self) {
+        let carry_health = self.relics.contains(&Relic::StrawberryIceCream);
+        let carry_attack = self.relics.contains(&Relic::BlueberryIceCream);
+        self.carried_health.clear();
+        self.carried_attack.clear();
+        if !carry_health && !carry_attack {
+            return;
+        }
+        // Only surviving roster IDs represent the same pieces in the next battle.
+        for piece in self
+            .battle
+            .player_pieces()
+            .iter()
+            .filter(|p| p.position.is_some())
+        {
+            let stats = self.battle.stats(piece.id);
+            if carry_health {
+                let max_health = stats
+                    .max_health
+                    .saturating_sub(stats.temporary_health)
+                    .max(1);
+                self.carried_health
+                    .insert(piece.id, (stats.health.clamp(1, max_health), max_health));
+            }
+            if carry_attack {
+                let attack = stats.attack.saturating_sub(stats.temporary_attack).max(0);
+                self.carried_attack.insert(piece.id, attack);
+            }
+        }
+    }
+    pub(super) fn next_battle_stats(&self, id: PieceId) -> crate::battle::CombatStats {
+        let mut stats = crate::battle::CombatStats::default();
+        if let Some(&(health, max_health)) = self.carried_health.get(&id) {
+            stats.health = health;
+            stats.max_health = max_health;
+        }
+        if let Some(&attack) = self.carried_attack.get(&id) {
+            stats.attack = attack;
+        }
+        if self.relics.contains(&Relic::FullyArmed) {
+            stats.attack = stats.attack.saturating_add(1);
+        }
+        stats
+    }
+    pub(super) fn avenger_card_requirement(&self, kind: CardKind) -> Result<(), &'static str> {
+        match kind {
+            CardKind::Bounty if self.gold < 50 => Err("50골드 이상이 필요합니다."),
+            CardKind::SupplySupport if self.ammo.is_none() => Err("포탄 자원이 없습니다."),
+            _ => self.battle.avenger_board_requirement(kind),
+        }
+    }
     pub(super) fn play_avenger_card(
         &mut self,
         index: usize,
@@ -133,6 +191,7 @@ impl Game {
         if self.cards.mana < d.cost {
             return Err("마나가 부족합니다.".into());
         }
+        self.avenger_card_requirement(card.kind)?;
         if d.targeted
             && !self
                 .battle
@@ -143,9 +202,6 @@ impl Game {
         }
         if !d.targeted && target.is_some() {
             return Err("이 카드는 대상을 선택하지 않습니다.".into());
-        }
-        if card.kind == Bounty && self.gold < 50 {
-            return Err("50골드 이상이 필요합니다.".into());
         }
         // Validate and apply to a staged run, including RNG, resources and royal changes.
         let mut next = self.clone();
@@ -166,7 +222,10 @@ impl Game {
                     .flatten()
                     .filter(|p| p.owner == PLAYER)
                     .filter_map(|p| {
-                        let options = next.battle.temporary_upgrade_options(p.id);
+                        let mut options = next.battle.temporary_upgrade_options(p.id);
+                        options.retain(|&target| {
+                            Self::expansion_upgrade_allowed(target, next.legacy_expansion_content)
+                        });
                         (!options.is_empty())
                             .then(|| (p.id, options[next.rng.index(options.len())]))
                     })
@@ -195,6 +254,11 @@ impl Game {
                 if card.kind == BadHand {
                     next.cards.draw_locked = true;
                 }
+            }
+            SupplySupport => next.ammo = next.ammo.map(|ammo| ammo.saturating_add(2)),
+            Elitist => {
+                next.cards.mana = next.cards.mana.saturating_add(3);
+                next.cards.draw_cards(3, &mut next.rng);
             }
             Optimize | ClaudeOptimize => {
                 for c in next.cards.hand.clone() {

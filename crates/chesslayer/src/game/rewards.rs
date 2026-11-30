@@ -170,12 +170,59 @@ impl Game {
         self.next_card_id += 1;
     }
     pub(super) fn card_pool(&self) -> &'static [CardKind] {
-        if self.legacy_content && self.squad_id == "avenger" {
-            let pool = content::cards::avenger::REWARD_POOL;
-            &pool[..pool.len() - 2]
-        } else {
-            content::cards::reward_pool(&self.squad_id)
+        if self.squad_id == "avenger" {
+            let legacy = content::cards::avenger::LEGACY_REWARD_POOL;
+            if self.legacy_content {
+                return &legacy[..legacy.len() - 2];
+            }
+            if self.legacy_expansion_content {
+                return legacy;
+            }
         }
+        content::cards::reward_pool(&self.squad_id)
+    }
+    pub(super) fn relic_pool(&self) -> &'static [Relic] {
+        if self.legacy_expansion_content && self.squad_id == "avenger" {
+            return content::relics::LEGACY_AVENGER_RELICS;
+        }
+        content::relics::reward_pool(&self.squad_id)
+    }
+    pub(super) fn expansion_upgrade_allowed(target: PieceType, legacy_expansion: bool) -> bool {
+        !legacy_expansion
+            || !matches!(
+                target,
+                content::pieces::TYPHOON_PAWN | content::pieces::ELASTIC_BODY
+            )
+    }
+    pub(super) fn ppongtta_choice_pending(&self) -> bool {
+        self.ppongtta_piece.is_none()
+            && self.relics.contains(&Relic::PpongttaIceCream)
+            && !matches!(self.phase, RunPhase::Victory | RunPhase::Defeat)
+            && self
+                .battle
+                .player_pieces()
+                .iter()
+                .any(|p| p.position.is_some())
+    }
+    pub(super) fn choose_ppongtta_piece(&mut self, id: PieceId) -> Result<(), String> {
+        if !self.ppongtta_choice_pending() {
+            return Err("지금은 뽕따맛 아이스크림의 대상을 선택할 수 없습니다.".into());
+        }
+        let piece = self
+            .battle
+            .player_pieces()
+            .iter()
+            .find(|p| p.id == id && p.position.is_some())
+            .ok_or("살아 있는 아군 기물을 선택하세요.")?;
+        let name = piece_name(piece.kind);
+        self.ppongtta_piece = Some(id);
+        if self.phase == RunPhase::Combat {
+            self.battle.set_ppongtta_piece(id);
+        }
+        self.log(format!(
+            "뽕따맛 아이스크림 · {name}의 행마권이 턴을 넘어 유지됩니다."
+        ));
+        Ok(())
     }
     pub(super) fn grant_relic(&mut self, relic: Relic) {
         if self.relics.contains(&relic) {

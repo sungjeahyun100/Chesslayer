@@ -64,9 +64,9 @@ fn arity(n: &str) -> Option<i8> {
         | "friendly"
         | "barrier" => 2,
         "piece-on" | "color-on" => 3,
-        "wall-piece" | "absolute-x" | "absolute-y" | "piece" | "color" | "repeat" | "label"
-        | "jmp" | "jne" | "write" | "read" | "read-and" | "read-or" | "read-xor"
-        | "write-anchor" | "read-anchor" => 1,
+        "wall-piece" | "free-wall-piece" | "absolute-x" | "absolute-y" | "piece" | "color"
+        | "repeat" | "label" | "jmp" | "jne" | "write" | "read" | "read-and" | "read-or"
+        | "read-xor" | "write-anchor" | "read-anchor" => 1,
         "transition" => -1,
         "not" | "true" | "false" | "end" | "do" | "while" => 0,
         _ => return None,
@@ -151,8 +151,10 @@ impl Program {
                 return Err(Error::Parse(format!("wrong arity: {name}")));
             }
             for (i, v) in args.iter().enumerate() {
-                if !matches!(name, "piece" | "color" | "transition" | "wall-piece")
-                    && !(i == 0 && matches!(name, "piece-on" | "color-on"))
+                if !matches!(
+                    name,
+                    "piece" | "color" | "transition" | "wall-piece" | "free-wall-piece"
+                ) && !(i == 0 && matches!(name, "piece-on" | "color-on"))
                 {
                     int(v)?;
                 }
@@ -226,6 +228,7 @@ impl Program {
                 anchors,
                 trans,
                 wall_piece,
+                free_wall_piece,
                 out,
             } = &mut context;
             let (mut pc, mut fuel) = (0usize, 0usize);
@@ -341,6 +344,7 @@ impl Program {
                     "piece" => frames[top].state = b.piece_name(actor)? == n.args[0],
                     "color" => frames[top].state = b.color_name(actor)? == n.args[0],
                     "wall-piece" => *wall_piece = Some(n.args[0].clone()),
+                    "free-wall-piece" => *free_wall_piece = Some(n.args[0].clone()),
                     "transition" => *trans = n.args.first().cloned(),
                     "write-anchor" => anchors[slot(n)] = Some(frames[top].pos),
                     "read-anchor" => {
@@ -373,15 +377,21 @@ impl Program {
                         let offset = usize::from(matches!(op, "piece-on" | "color-on"));
                         let q = target(frames[top].pos, a(n, offset), a(n, offset + 1), d);
                         let w = wall(b, q, d);
-                        let piece_wall = wall_piece.is_some()
+                        let wall_name = if (wall_piece.is_some() || free_wall_piece.is_some())
                             && b.contains(q)
-                            && b.piece_at(q)?.is_some_and(|piece| {
-                                piece.owner == actor.owner
-                                    && wall_piece.as_ref().is_some_and(|key| {
-                                        b.piece_name(piece).is_ok_and(|name| name == key)
-                                    })
-                            });
+                        {
+                            b.piece_at(q)?
+                                .filter(|piece| piece.owner == actor.owner)
+                                .and_then(|piece| b.piece_name(piece).ok())
+                        } else {
+                            None
+                        };
+                        let free_piece_wall =
+                            wall_name.is_some() && wall_name == free_wall_piece.as_deref();
+                        let piece_wall = free_piece_wall
+                            || (wall_name.is_some() && wall_name == wall_piece.as_deref());
                         if op == "barrier" {
+                            frames[top].free_move |= free_piece_wall;
                             frames[top].state = w != Wall::None || piece_wall;
                         } else if wall_op(op) {
                             frames[top].state = wall_test(op, w)
@@ -429,12 +439,10 @@ impl Program {
                                         extend_route(&mut frames[top].route, q);
                                         emit(
                                             out,
-                                            origin,
-                                            q,
-                                            q,
-                                            Effect::Move,
+                                            ActionStep::new(origin, q, q, Effect::Move),
                                             trans,
                                             frames[top].route.as_deref(),
+                                            frames[top].free_move,
                                         )
                                     }
                                 }
@@ -446,12 +454,10 @@ impl Program {
                                         extend_route(&mut frames[top].route, q);
                                         emit(
                                             out,
-                                            origin,
-                                            q,
-                                            q,
-                                            Effect::TakeMove,
+                                            ActionStep::new(origin, q, q, Effect::TakeMove),
                                             trans,
                                             frames[top].route.as_deref(),
+                                            frames[top].free_move,
                                         );
                                         if enemy {
                                             frames[top].state = false
@@ -468,12 +474,10 @@ impl Program {
                                             extend_route(&mut take_route, q);
                                             emit(
                                                 out,
-                                                origin,
-                                                q,
-                                                q,
-                                                Effect::Take,
+                                                ActionStep::new(origin, q, q, Effect::Take),
                                                 trans,
                                                 take_route.as_deref(),
+                                                frames[top].free_move,
                                             );
                                             frames[top].has_take = true;
                                             frames[top].take = q
@@ -484,13 +488,25 @@ impl Program {
                                     if !enemy {
                                         frames[top].state = false
                                     } else {
-                                        emit(out, origin, q, origin, Effect::Catch, trans, None)
+                                        emit(
+                                            out,
+                                            ActionStep::new(origin, q, origin, Effect::Catch),
+                                            trans,
+                                            None,
+                                            frames[top].free_move,
+                                        )
                                     }
                                 }
                                 "shift" => {
                                     frames[top].pos = q;
                                     if occupant.is_some() {
-                                        emit(out, origin, q, q, Effect::Shift, trans, None)
+                                        emit(
+                                            out,
+                                            ActionStep::new(origin, q, q, Effect::Shift),
+                                            trans,
+                                            None,
+                                            frames[top].free_move,
+                                        )
                                     }
                                 }
                                 "jump" => {
@@ -513,12 +529,10 @@ impl Program {
                                         }
                                         emit(
                                             out,
-                                            origin,
-                                            victim,
-                                            q,
-                                            Effect::TakeJump,
+                                            ActionStep::new(origin, victim, q, Effect::TakeJump),
                                             trans,
                                             frames[top].route.as_deref(),
+                                            frames[top].free_move,
                                         )
                                     }
                                 }
@@ -542,6 +556,7 @@ struct Frame {
     take: Position,
     close: usize,
     route: Option<Vec<Position>>,
+    free_move: bool,
 }
 struct ExecutionContext {
     frames: Vec<Frame>,
@@ -549,6 +564,7 @@ struct ExecutionContext {
     anchors: [Option<Position>; SLOT_COUNT],
     trans: Option<String>,
     wall_piece: Option<String>,
+    free_wall_piece: Option<String>,
     out: Vec<DefaultAction>,
 }
 impl ExecutionContext {
@@ -561,11 +577,13 @@ impl ExecutionContext {
                 take: origin,
                 close: 0,
                 route: Some(vec![origin]),
+                free_move: false,
             }],
             registers: [None; SLOT_COUNT],
             anchors: [None; SLOT_COUNT],
             trans: None,
             wall_piece: None,
+            free_wall_piece: None,
             out: Vec::new(),
         }
     }
@@ -589,17 +607,15 @@ fn target(p: Position, dx: i32, dy: i32, d: i32) -> Position {
 }
 fn emit(
     out: &mut Vec<DefaultAction>,
-    from: Position,
-    take: Position,
-    to: Position,
-    effect: Effect,
+    mut step: ActionStep,
     t: &Option<String>,
     route: Option<&[Position]>,
+    free_move: bool,
 ) {
-    let mut s = ActionStep::new(from, take, to, effect);
-    s.transition = t.clone();
-    let mut action = DefaultAction::one(s);
+    step.transition = t.clone();
+    let mut action = DefaultAction::one(step);
     action.route = route.map(|r| r.to_vec());
+    action.free_move = free_move;
     out.push(action)
 }
 

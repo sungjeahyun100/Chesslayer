@@ -43,7 +43,7 @@ test("복수귀는 카드로 행마권을 얻고 수동 턴 종료와 저장 복
   await expect(page.getByTestId("turn")).toContainText("나의 턴", { timeout: 20000 });
   await expect(page.locator(".hand .playing-card")).toHaveCount(5);
   const saved = await page.evaluate(() => localStorage.getItem("chesslayer.run.v1")!);
-  expect(JSON.parse(saved).version).toBe(24);
+  expect(JSON.parse(saved).version).toBe(25);
   await page.reload();
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.getByTestId("turn")).toContainText("나의 턴");
@@ -79,9 +79,9 @@ test("캐릭터 선택 창에는 복수귀만 표시되고 선택 후 원정이 
   expect(snapshot.state.deck_count).toBe(10);
   expect(snapshot.catalog).toHaveLength(1);
   const catalog = snapshot.catalog.find((c: {id:string}) => c.id === "avenger");
-  expect(catalog.cards).toHaveLength(37);
+  expect(catalog.cards).toHaveLength(44);
   expect(catalog.cards.every((c: {available: boolean}) => c.available)).toBe(true);
-  expect(catalog.relics).toHaveLength(15);
+  expect(catalog.relics).toHaveLength(18);
   expect(catalog.relics.some((r: {id:string}) => r.id === "palace_family")).toBe(true);
   expect(catalog.pieces.some((p: {key:string}) => p.key === "drone")).toBe(true);
 });
@@ -110,4 +110,48 @@ test("무한 원정도 복수귀 선택 창을 거쳐 시작한다", async ({ pa
   await expect(page.locator("main")).toHaveAttribute("data-phase", "map");
   const mode = await page.evaluate(() => JSON.parse(localStorage.getItem("chesslayer.endless.run.v1") ?? "null")?.run);
   expect(mode).toBeTruthy();
+});
+
+test("시뮬레이터에서 뽕따맛 아이스크림 대상은 흥분으로 얻은 행마권을 보존하고 태풍 조정을 쓴다", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("chesslayer.simulator.settings.v1", JSON.stringify({
+      squad: "avenger", encounter: 0,
+      deck: ["adrenaline", "anaerobics", "gambeson"],
+      relics: ["ppongtta_ice_cream"],
+      upgrades: { 9: 99, 10: 8, 11: 100 },
+    }));
+  });
+  await page.goto("/battle-simulator.html");
+  await page.getByRole("button", { name: /전투 시작/ }).click();
+  const choice = page.getByRole("dialog", { name: "뽕따맛 아이스크림" });
+  await expect(choice).toBeVisible();
+  await choice.getByRole("button", { name: /태풍 폰.*a2/ }).click();
+  await expect(choice).toHaveCount(0);
+
+  const typhoon = page.locator('.piece[data-piece-id="9"]');
+  const tempest = page.locator('.piece[data-piece-id="10"]');
+  const board = page.getByRole("group", { name: "체스 보드" });
+  await expect(page.locator('.piece[data-piece-id="11"] img')).toHaveAttribute("data-piece-key", "elastic_body");
+  const a2 = board.getByRole("button", { name: /^a2 백 태풍 폰/ });
+  const b2 = board.getByRole("button", { name: /^b2 백 템페스트 폰/ });
+  await page.locator(".hand").getByRole("button", { name: /아드레날린/ }).click();
+  await a2.click();
+  await page.locator(".hand").getByRole("button", { name: /무산소 운동/ }).click();
+  await a2.click();
+  await expect(typhoon.locator(".piece-stats")).toContainText("↪1");
+  await page.getByRole("button", { name: "턴 종료", exact: true }).click();
+  await expect(page.getByTestId("turn")).toContainText("나의 턴", { timeout: 20_000 });
+  await expect(typhoon.locator(".piece-stats")).toContainText("↪1");
+  await a2.click();
+  await expect(page.getByRole("region", { name: "아군 기물 정보" })).toContainText("흥분");
+  await page.getByRole("button", { name: /태풍 조정/ }).click();
+  await b2.click();
+  await expect(typhoon).toHaveAttribute("data-cell", "49");
+  await expect(tempest).toHaveAttribute("data-cell", "48");
+  await expect(typhoon.locator(".piece-stats")).toContainText("↪1");
+  await board.getByRole("button", { name: /^b2 백 태풍 폰/ }).click();
+  await expect(page.getByRole("button", { name: /태풍 조정/ })).toHaveCount(0);
+  await board.getByRole("button", { name: /^b3 빈 칸/ }).click();
+  await expect(typhoon).toHaveAttribute("data-cell", "41");
+  await expect(typhoon.locator(".piece-stats")).toContainText("↪0");
 });

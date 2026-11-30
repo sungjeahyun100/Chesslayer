@@ -8,9 +8,10 @@ const simpleMovement: Record<string, string> = {
   hill_king: "킹", royal_knight: "킹 + 나이트",
   double_king: "한 행동으로 킹 이동 최대 2단계", triple_king: "한 행동으로 킹 이동 최대 3단계",
   smiling_king: "킹", toast_lord: "킹", ecstatic_lord: "킹",
-  pawn: "폰", bouncing_pawn: "폰", hungry_follower: "폰", procession_follower: "폰",
+  pawn: "폰", bouncing_pawn: "폰", elastic_body: "바운싱 폰", hungry_follower: "폰", procession_follower: "폰",
   unicorn: "나이트 + 빈칸 순간이동", emperor: "킹", hook: "룩 + 직각 꺾기",
   movement_god: "직교·대각 꺾기", tempest_pawn: "폰 + 좌우 이동·2칸 포획",
+  typhoon_pawn: "템페스트 폰",
   drone: "나이트 + 직교 1칸", c4_drone: "나이트 + 직교 1칸",
   machine_gun_drone: "나이트 + 직교 1칸", grenade_launcher_drone: "나이트 + 직교 1칸",
   tactical_nuke_drone: "나이트 + 직교 1칸", tank: "킹 + 직선 2칸",
@@ -40,6 +41,8 @@ const simpleMovement: Record<string, string> = {
 };
 const specialMovement: Record<string, string> = {
   tempest_king: "적 기물 2기의 위치 교환", typhoon_king: "적 기물 2~6기의 위치 뒤섞기",
+  typhoon_pawn: "태풍 조정 · 태풍 폰을 제외한 템페스트·태풍 기물과 위치 교환",
+  elastic_body: "이 기물에 반사하는 아군의 행마권 소모 면제",
   racing_king: "상대 진영의 끝 랭크에 도달하면 승리",
   gambler: "매 자신의 턴 주사위를 굴림",
   jockey: "매 자신의 턴 주사위를 굴림 · 끝 랭크 도달 승리",
@@ -82,7 +85,7 @@ const specialMovement: Record<string, string> = {
 };
 export function movementInfo(piece: Piece): { movement: string; special?: string } {
   const diceMovement = piece.dice_roll ? ["폰", "나이트", "비숍", "룩", "퀸", "킹"][piece.dice_roll - 1] : null;
-  const movement = diceMovement
+  const movement = piece.statuses?.includes("행마의 신") ? simpleMovement.movement_god : diceMovement
     ? `${piece.key === "jockey" ? "킹 + " : ""}🎲 ${piece.dice_roll} · ${diceMovement}`
     : simpleMovement[piece.key] ?? (piece.description.split(".")[0] || piece.name);
   const revised = new Set(["procession_follower", "hungry_follower", "glutton_follower", "inviting_follower",

@@ -8,6 +8,7 @@ test("status catalog covers active battle badges without duplicate entries", () 
   const active = statusVisuals({ statuses: [
     "식재료", "황충의 축복", "공복", "광기 1", "죄책감 1", "민첩 1",
     "전투불능 3", "페스트 3", "시체자루 1", "원기옥", "죽음의 문턱", "다음 수 만찬의 종소리", "임시 기물",
+    "흥분", "행마의 신",
   ], ward: true });
   for (const badge of active) {
     if (badge.kind === "hunger") continue;

@@ -122,7 +122,7 @@ impl Game {
                         .legal_actions(pos(p.cell).unwrap())
                         .unwrap_or_default()
                         .into_iter()
-                        .filter(|a| a.first.effect != Effect::Catch)
+                        .filter(|a| !matches!(a.first.effect, Effect::Catch | Effect::Shift))
                         .map(move |a| MoveView {
                             from: p.cell,
                             to: cell(a.steps().last().unwrap().move_to),
@@ -164,8 +164,8 @@ impl Game {
                     Some("발동 효과의 대상을 먼저 선택하세요.")
                 } else if self.phase != RunPhase::Combat || self.battle.turn != PLAYER {
                     Some("내 턴을 기다리세요.")
-                } else if c.kind == CardKind::Bounty && self.gold < 50 {
-                    Some("50골드 이상이 필요합니다.")
+                } else if let Err(reason) = self.avenger_card_requirement(c.kind) {
+                    Some(reason)
                 } else if self.cards.mana < if d.cost_per_target { 1 } else { d.cost } {
                     Some("마나가 부족합니다.")
                 } else if d.targeted && targets.is_empty() {
@@ -196,7 +196,7 @@ impl Game {
                                     id: p.id,
                                     kind: p.kind,
                                     name: definition.name.into(),
-                                    stats: crate::battle::CombatStats::default(),
+                                    stats: self.next_battle_stats(p.id),
                                     class: crate::battle::classification(p.kind).0,
                                     score: crate::battle::classification(p.kind).1,
                                     key: definition.key,
@@ -298,6 +298,15 @@ impl Game {
             })
             .cloned()
             .collect();
+        let ppongtta_options = if self.ppongtta_choice_pending() {
+            rest_options
+                .iter()
+                .filter(|piece| !piece.dead)
+                .cloned()
+                .collect()
+        } else {
+            vec![]
+        };
         let abilities = if self.phase == RunPhase::Combat && self.battle.turn == PLAYER {
             pieces.iter().filter(|p| p.owner == PLAYER).flat_map(|p| {
                 let from = pos(p.cell).unwrap();
@@ -312,6 +321,24 @@ impl Game {
                     }] } else { vec![] };
                 }
                 let actions = self.battle.legal_actions(from).unwrap_or_default();
+                if p.kind == content::pieces::TYPHOON_PAWN {
+                    let targets: Vec<_> = actions.iter()
+                        .filter(|action| action.first.effect == Effect::Shift)
+                        .map(|action| AbilityTarget {
+                            cell: cell(action.first.take),
+                            chance: None,
+                            blast: vec![],
+                            paths: vec![],
+                        })
+                        .collect();
+                    return if targets.is_empty() { vec![] } else { vec![AbilityView {
+                        piece_id: p.id,
+                        kind: "special",
+                        name: "태풍 조정",
+                        description: "템페스트나 태풍 이름이 붙은 기물과 위치를 교환합니다. 행동 1회를 소모합니다.",
+                        targets,
+                    }] };
+                }
                 let has_self_destruct = actions.iter().any(|a| a.first.effect == Effect::Catch && a.first.take == from);
                 let targets: Vec<_> = actions.into_iter().filter(|a| a.first.effect == Effect::Catch && a.first.take != from).map(|a| {
                     let (blast, paths) = self.battle.shot_effect_preview(p.kind, from, a.first.take);
@@ -333,9 +360,7 @@ impl Game {
         Snapshot {
             relic_exchange_available: self.mode == RunMode::Endless
                 && self.phase == RunPhase::Rest
-                && content::relics::reward_pool(&self.squad_id)
-                    .iter()
-                    .any(|r| !self.relics.contains(r)),
+                && self.relic_pool().iter().any(|r| !self.relics.contains(r)),
             endless_scaling: self.endless_scaling.clone(),
             bosses_defeated: self.bosses_defeated,
             event: self.event_state.active.clone(),
@@ -397,6 +422,7 @@ impl Game {
             shop_bought: self.shop_bought.clone(),
             reinforcement_options,
             hunger_protection_options,
+            ppongtta_options,
             abilities,
             fallout: self
                 .battle
@@ -493,6 +519,12 @@ impl Game {
                         })
                     } else if *r == Relic::IceCream && self.phase == RunPhase::Combat {
                         Some(format!("이번 전투 누적 코스트 잔액 {}", self.cards.mana))
+                    } else if *r == Relic::PpongttaIceCream {
+                        self.ppongtta_piece.and_then(|id| {
+                            roster.iter().find(|piece| piece.id == id).map(|piece| {
+                                format!("지정 기물 · {} #{}", piece_name(piece.kind), id)
+                            })
+                        })
                     } else if self.phase == RunPhase::Combat {
                         self.battle.relic_status(*r)
                     } else {
@@ -823,6 +855,7 @@ pub struct Snapshot {
     pub shop_bought: Vec<usize>,
     pub reinforcement_options: Vec<RestOption>,
     pub hunger_protection_options: Vec<RestOption>,
+    pub ppongtta_options: Vec<RestOption>,
     pub abilities: Vec<AbilityView>,
     pub fallout: Vec<FalloutView>,
     pub plague: Vec<FalloutView>,

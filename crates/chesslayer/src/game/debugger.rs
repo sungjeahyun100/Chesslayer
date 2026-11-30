@@ -172,6 +172,11 @@ impl Game {
     }
 
     pub fn debug_inspect(&self) -> serde_json::Value {
+        let ice_cream = serde_json::json!({
+            "carried_health": self.carried_health,
+            "carried_attack": self.carried_attack,
+            "ppongtta_piece": self.ppongtta_piece,
+        });
         serde_json::json!({
             "phase": self.phase, "floor": self.floor, "current_node": self.current_node,
             "path": self.path, "completed": self.completed,
@@ -181,6 +186,7 @@ impl Game {
             "progress": self.progress,
             "cleared_stages": self.cleared_stages, "bosses_defeated": self.bosses_defeated,
             "cards_burned": self.cards_burned, "ammo": self.ammo,
+            "ice_cream": ice_cream,
             "reinforcement_used": self.reinforcement_used,
             "hunger_protection_used": self.hunger_protection_used,
             "event": {"active": self.event_state.active, "last": self.event_state.last,

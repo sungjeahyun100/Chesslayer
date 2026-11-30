@@ -45,6 +45,13 @@ pub enum CardKind {
     AuthoritarianOrder,
     SpiritBomb,
     AllArmed,
+    SupplySupport,
+    Gambeson,
+    Anarchist,
+    Elitist,
+    NerveSeverance,
+    StandInHeaven,
+    Adrenaline,
 }
 impl CardKind {
     pub fn definition(self) -> CardDefinition {

@@ -38,9 +38,11 @@ pub struct DefaultAction {
     pub continuation: Vec<ActionStep>,
     /// Confirmed landing points from the DSL evaluator. None means the route is unknown.
     pub route: Option<Vec<Position>>,
+    /// The route reflected off a piece declared as a free wall.
+    pub free_move: bool,
 }
 
-// A route describes an action; it is not part of its legality or identity.
+// Routes with the same steps describe the same board change.
 impl PartialEq for DefaultAction {
     fn eq(&self, other: &Self) -> bool {
         self.first == other.first && self.continuation == other.continuation
@@ -54,6 +56,7 @@ impl DefaultAction {
             first,
             continuation: Vec::new(),
             route: None,
+            free_move: false,
         }
     }
 

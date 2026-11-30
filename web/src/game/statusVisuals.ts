@@ -2,7 +2,8 @@ import type { Piece, Snapshot } from "../types";
 
 export type StatusKind = "ingredient" | "blessing" | "hunger" | "madness" | "guilt" | "agility" | "weakness"
   | "incapacitated" | "dining" | "death_threshold" | "bell" | "temporary" | "aimed" | "propellant"
-  | "entrenched_pending" | "entrenched_ready" | "suppressed" | "reckless" | "ward" | "pest" | "corpse_bags" | "spirit_bomb";
+  | "entrenched_pending" | "entrenched_ready" | "suppressed" | "reckless" | "ward" | "pest" | "corpse_bags" | "spirit_bomb"
+  | "excited" | "movement_god";
 export type StatusVisual = { kind: StatusKind; name: string; icon: string; description: string; count: number; label: string };
 export type StatusChange = { id: number; pieceId: number; cell: number; kind: StatusKind; event: "apply" | "stack" | "remove" | "trigger" };
 
@@ -24,6 +25,8 @@ export const statusDefinitions: Record<StatusKind, { name: string; icon: string;
   pest: { name: "페스트", icon: "☣", description: "턴 종료 시 1 감소하고 주변 8칸에 각각 50% 확률로 페스트 3을 전염시킵니다. 0이 되면 사망합니다." },
   corpse_bags: { name: "시체자루", icon: "▣", description: "시체 포획 시 획득하며 수레 특수능력에 1개를 소모합니다." },
   spirit_bomb: { name: "원기옥", icon: "◉", description: "이번 전투 동안 턴 종료 시 남은 행마권을 다음 턴으로 이월합니다." },
+  excited: { name: "흥분", icon: "↟", description: "공격력이 늘어날 때마다 행마권 1을 얻습니다." },
+  movement_god: { name: "행마의 신", icon: "✦", description: "이번 턴 동안 행마의 신처럼 움직입니다." },
   dining: { name: "식사의 예법", icon: "♜", description: "인접한 시체를 먹을 수 있습니다." },
   death_threshold: { name: "죽음의 문턱", icon: "☠", description: "다음 전투 시작 시 살아 있다면 즉시 사망합니다." },
   bell: { name: "다음 수 만찬의 종소리", icon: "♬", description: "만찬의 종소리 대상으로 지정되었습니다. 다음 종소리가 울릴 때 허기가 한 단계 심해집니다." },
@@ -42,6 +45,7 @@ const prefixes: [StatusKind, string][] = [
   ["ingredient", "식재료"], ["blessing", "황충의 축복"], ["madness", "광기"],
   ["guilt", "죄책감"], ["agility", "민첩"], ["weakness", "약화"],
   ["incapacitated", "전투불능"], ["pest", "페스트"], ["corpse_bags", "시체자루"], ["spirit_bomb", "원기옥"], ["dining", "식사의 예법"],
+  ["excited", "흥분"], ["movement_god", "행마의 신"],
   ["death_threshold", "죽음의 문턱"], ["bell", "다음 수 만찬의 종소리"],
   ["temporary", "임시 기물"], ["aimed", "다음 사격 명중률"],
   ["propellant", "다음 관통"], ["entrenched_pending", "진지 유지 중"],

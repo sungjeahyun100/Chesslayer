@@ -1,3 +1,4 @@
+use super::movement::BOUNCING_WALLS;
 use super::PieceDefinition;
 use crate::PieceType;
 
@@ -26,7 +27,7 @@ pub(super) fn movement() -> String {
             } else {
                 ((-x, y), (x, -y))
             };
-            chains.push(format!("wall-piece(bouncing_pawn) do take-move({x},{y}) while enemy(0,0) not barrier({x},{y}) {{ take-move({},{}) repeat(1) }} {{ take-move({},{}) repeat(1) }}", a.0, a.1, b.0, b.1));
+            chains.push(format!("{BOUNCING_WALLS} do take-move({x},{y}) while enemy(0,0) not barrier({x},{y}) {{ take-move({},{}) repeat(1) }} {{ take-move({},{}) repeat(1) }}", a.0, a.1, b.0, b.1));
         }
     }
     chains.join("; ")

@@ -10,11 +10,32 @@ import { RunBoard } from "../board/RunBoard";
 import { ActMap, nodeTypes } from "../ActMap";
 import { BattleRewards } from "../BattleRewards";
 import { ExpeditionStatus } from "../ExpeditionStatus";
+import { PieceImage } from "../PieceImage";
 import { floorLabel } from "../progress";
 import { BattleScreen } from "./BattleScreen";
 import { RestScreen } from "./RestScreen";
 import { OutcomeScreen } from "./OutcomeScreen";
 import type { EndlessRecord } from "../endless";
+
+function PpongttaChoice({ pieces, send }: { pieces: Snapshot["ppongtta_options"]; send: Props["send"] }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const panel = dialog.current;
+    panel?.showModal();
+    return () => panel?.close();
+  }, []);
+  return <dialog className="battle-rewards ppongtta-choice" ref={dialog} aria-labelledby="ppongtta-title"
+    onCancel={(event) => event.preventDefault()}>
+    <h2 id="ppongtta-title">뽕따맛 아이스크림</h2>
+    <p>턴이 지나도 남은 행마권을 유지할 기물을 선택하세요.</p>
+    <div className="postbattle-options">
+      {pieces.map((piece) => <button key={piece.id} onClick={() => send({ type: "choose_ppongtta_piece", id: piece.id })}>
+        <PieceImage pieceKey={piece.key} name={piece.name} />
+        <span>{piece.name}</span><small>{piece.square}</small>
+      </button>)}
+    </div>
+  </dialog>;
+}
 
 interface Props {
   simulator?: boolean;
@@ -47,14 +68,15 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
   const boardRef = useRef<HTMLDivElement>(null);
   const outcomeRef = useRef<HTMLElement>(null);
   const previousPhase = useRef<string | undefined>(undefined);
-  const rewardOpen = !simulator && state.phase === "reward" && !presentationBusy && !rewardUpgradeOpen;
+  const ppongttaChoice = snapshot.ppongtta_options?.length > 0;
+  const rewardOpen = !simulator && state.phase === "reward" && !presentationBusy && !rewardUpgradeOpen && !ppongttaChoice;
   function send(command: Command, directDrag = false) {
     if (statusOpen || presentationBusy) return false;
     const accepted = dispatchCommand(command, directDrag);
     if (accepted && command.type === "claim_upgrade") setRewardUpgradeOpen(false);
     return accepted;
   }
-  const input = useGameInput({ state: snapshot, gate: { modalOpen: statusOpen || rewardOpen, presentationBusy },
+  const input = useGameInput({ state: snapshot, gate: { modalOpen: statusOpen || rewardOpen || ppongttaChoice, presentationBusy },
     rewardUpgradeOpen, send, inspectEnemy, setError, closeRewardUpgrade,
     returnToBoard: () => {
       if (window.matchMedia("(max-width: 1000px)").matches) boardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -104,6 +126,7 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
       onUpgrade={(id, target) => { if (developerMode && !presentationBusy) dispatchCommand({ type: "developer_set_upgrade", id, target }); }} />}
     {rewardOpen && <BattleRewards state={state} send={send} revisit={!!rewardRevisit} embedded={debuggerMode}
       onUpgrade={() => { input.reset(); setRewardUpgradeOpen(true); }} />}
+    {ppongttaChoice && !presentationBusy && <PpongttaChoice pieces={snapshot.ppongtta_options} send={send} />}
     {drag.overlay}
   </>;
 }

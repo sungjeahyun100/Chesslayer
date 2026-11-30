@@ -40,6 +40,9 @@ pub enum Relic {
     PopulationMobilization,
     AmmunitionLine,
     GunMount,
+    StrawberryIceCream,
+    BlueberryIceCream,
+    PpongttaIceCream,
 }
 
 pub const RELIC_REWARD_POOL: &[Relic] = &[
@@ -122,7 +125,11 @@ impl Relic {
             Self::DevilSugar => Epic,
             Self::Sugar => Legendary,
             Self::Omnipotence => Legendary,
-            Self::IceCream | Self::Initiative => Legendary,
+            Self::IceCream
+            | Self::Initiative
+            | Self::StrawberryIceCream
+            | Self::BlueberryIceCream
+            | Self::PpongttaIceCream => Legendary,
             _ => Common,
         }
     }
@@ -163,6 +170,9 @@ impl Relic {
             Self::PopulationMobilization => "인구 동원령",
             Self::AmmunitionLine => "탄약 생산 라인",
             Self::GunMount => "포대 고정 장치",
+            Self::StrawberryIceCream => "딸기 아이스크림",
+            Self::BlueberryIceCream => "블루베리 아이스크림",
+            Self::PpongttaIceCream => "뽕따맛 아이스크림",
         }
     }
     pub fn description(self) -> &'static str {
@@ -202,7 +212,9 @@ impl Relic {
             Self::PopulationMobilization => "매 전투 첫 아군 부활 시 아군 진영의 빈칸에 임시 예비 폰 하나를 배치합니다.",
             Self::AmmunitionLine => "한 턴에 아군 사격이 2회 명중하면 마나 1을 회복합니다. 턴당 한 번입니다.",
             Self::GunMount => "이번 턴 이동하지 않은 아군 기물의 사격 명중률이 15%p 증가합니다.",
-
+            Self::StrawberryIceCream => "살아남은 아군 기물의 체력을 다음 전투에 이월합니다.",
+            Self::BlueberryIceCream => "살아남은 아군 기물의 공격력을 다음 전투에 이월합니다.",
+            Self::PpongttaIceCream => "획득 시 아군 기물 하나를 지정합니다. 지정 기물의 남은 행마권은 턴이 지나도 유지됩니다.",
         }
     }
     pub fn formation(self) -> Option<&'static [(i32, i32); 16]> {
@@ -279,4 +291,9 @@ pub const AVENGER_RELICS: &[Relic] = &[
     Relic::PalaceFamily,
     Relic::DevilSugar,
     Relic::Sugar,
+    Relic::StrawberryIceCream,
+    Relic::BlueberryIceCream,
+    Relic::PpongttaIceCream,
 ];
+pub(crate) const LEGACY_AVENGER_RELICS: &[Relic] =
+    AVENGER_RELICS.split_at(AVENGER_RELICS.len() - 3).0;

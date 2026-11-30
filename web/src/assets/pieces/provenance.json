@@ -2185,5 +2185,41 @@
     "sha256": "287e35aa219af3a4d7446940c1c4766d296866f3786661659329d406e1729228",
     "changes": "Distinct branch mark over the existing king asset.",
     "license": "unverified-extracted-source"
+  },
+  {
+    "key": "typhoon_pawn",
+    "side": "white",
+    "file": "typhoon_pawn-white.svg",
+    "source": "tempest_pawn-white.svg",
+    "sha256": "7464ccbb0bdd86494ac1148e8901591f1d22d901188acd049e48665271753959",
+    "changes": "Gold swirl and arrow over the existing Tempest Pawn.",
+    "license": "unverified-extracted-source"
+  },
+  {
+    "key": "typhoon_pawn",
+    "side": "black",
+    "file": "typhoon_pawn-black.svg",
+    "source": "tempest_pawn-black.svg",
+    "sha256": "6be59c93d1ff8340625abce85b6f4f879b787035b50fc9639335747e8d21b164",
+    "changes": "Gold swirl and arrow over the existing Tempest Pawn.",
+    "license": "unverified-extracted-source"
+  },
+  {
+    "key": "elastic_body",
+    "side": "white",
+    "file": "elastic_body-white.svg",
+    "source": "bouncing_pawn-white.svg",
+    "sha256": "95c94b4aca16d1c605f24818059c82f3bf05712101f1245ced0043b663664d83",
+    "changes": "Violet reflection arrows over the existing Bouncing Pawn.",
+    "license": "unverified-extracted-source"
+  },
+  {
+    "key": "elastic_body",
+    "side": "black",
+    "file": "elastic_body-black.svg",
+    "source": "bouncing_pawn-black.svg",
+    "sha256": "50bb047a2e24c19d5cbc6e4e6b756dbece35ccb4786011838a0ce54ff51a00ff",
+    "changes": "Violet reflection arrows over the existing Bouncing Pawn.",
+    "license": "unverified-extracted-source"
   }
 ]

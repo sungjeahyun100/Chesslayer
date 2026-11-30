@@ -127,6 +127,9 @@ impl Battle {
             .piece_at(action.first.from)?
             .ok_or(Error::IllegalAction)?;
         let captured = action.steps().find_map(|s| {
+            if matches!(s.effect, crate::Effect::Move | crate::Effect::Shift) {
+                return None;
+            }
             self.board
                 .piece_at(s.take)
                 .ok()
@@ -219,18 +222,31 @@ impl Battle {
         {
             return Ok(vec![]);
         }
-        let rolled_kind = self.gambler_die(piece.id).map(|die| {
-            [
-                pieces::PAWN,
-                pieces::KNIGHT,
-                pieces::BISHOP,
-                pieces::ROOK,
-                pieces::QUEEN,
-                pieces::KING,
-            ][usize::from(die - 1)]
-        });
-        let mut actions = self.piece_actions(rolled_kind.unwrap_or(piece.kind), from)?;
-        if self.card_movement && self.turn == PLAYER && self.stats(piece.id).move_rights > 0 {
+        let movement_override = self.uses_movement_god(piece);
+        let rolled_kind = self
+            .gambler_die(piece.id)
+            .filter(|_| !movement_override)
+            .map(|die| {
+                [
+                    pieces::PAWN,
+                    pieces::KNIGHT,
+                    pieces::BISHOP,
+                    pieces::ROOK,
+                    pieces::QUEEN,
+                    pieces::KING,
+                ][usize::from(die - 1)]
+            });
+        let movement_kind = if movement_override {
+            pieces::MOVEMENT_GOD
+        } else {
+            rolled_kind.unwrap_or(piece.kind)
+        };
+        let mut actions = self.piece_actions(movement_kind, from)?;
+        if !movement_override
+            && self.card_movement
+            && self.turn == PLAYER
+            && self.stats(piece.id).move_rights > 0
+        {
             if let Some(action) = self.en_passant_action(piece.id) {
                 actions.push(action);
             }
@@ -239,7 +255,8 @@ impl Battle {
             actions.extend(self.piece_actions(pieces::KING, from)?);
         }
         actions.extend(self.special_actions(from));
-        if piece.owner == PLAYER
+        if !movement_override
+            && piece.owner == PLAYER
             && self.turn == PLAYER
             && self.mechanics.reckless.contains(&piece.id)
         {
@@ -272,7 +289,7 @@ impl Battle {
                 .collect();
             actions.extend(extra);
         }
-        if piece.kind == pieces::EMPEROR || piece.kind == pieces::TRIBAL_DICTATOR {
+        if !movement_override && matches!(piece.kind, pieces::EMPEROR | pieces::TRIBAL_DICTATOR) {
             if let Some(absorbed) = self.absorbed.get(&piece.id) {
                 let mut kinds: Vec<_> = absorbed.iter().copied().collect();
                 kinds.sort_unstable();
@@ -289,8 +306,9 @@ impl Battle {
                 }
             }
         }
-        if (pieces::definition(piece.kind).is_some_and(|d| d.initial_double_step)
-            || rolled_kind == Some(pieces::PAWN))
+        if !movement_override
+            && (pieces::definition(piece.kind).is_some_and(|d| d.initial_double_step)
+                || rolled_kind == Some(pieces::PAWN))
             && !self.moved_ids.contains(&piece.id)
             && from.rank == if piece.owner == PLAYER { 6 } else { 1 }
         {
@@ -322,7 +340,10 @@ impl Battle {
                 continue;
             }
             let destination = action.steps().last().unwrap().move_to;
-            if destination.rank == last_rank && !definition.promotions.is_empty() {
+            if destination.rank == last_rank
+                && action.first.effect != crate::Effect::Shift
+                && !definition.promotions.is_empty()
+            {
                 for &kind in definition.promotions {
                     let mut promoted = action.clone();
                     let step = promoted
@@ -352,10 +373,10 @@ impl Battle {
         }
         if enforce_turn && self.card_movement && self.turn == PLAYER {
             result.retain(|a| {
-                if a.first.effect == crate::Effect::Catch {
+                if matches!(a.first.effect, crate::Effect::Catch | crate::Effect::Shift) {
                     piece.owner == PLAYER && self.normal_actions_used == 0
                 } else {
-                    self.stats(piece.id).move_rights > 0
+                    a.free_move || self.stats(piece.id).move_rights > 0
                 }
             });
         }

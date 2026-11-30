@@ -1,6 +1,8 @@
 .reward-overlay { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 18px; background: #0d1c18b8; animation: reward-shade-in 180ms ease-out; }
 .battle-rewards { width: min(100%, 820px); max-height: calc(100dvh - 36px); overflow-y: auto; overscroll-behavior: contain; padding: clamp(20px, 3vw, 34px); background: #edf1e8; border: 1px solid #d4dfcd; border-radius: 8px; box-shadow: 0 24px 70px #07171280; animation: reward-panel-in 220ms ease-out; }
 .battle-rewards:focus { outline: none; }
+.ppongtta-choice { width: min(520px, calc(100% - 28px)); }
+.ppongtta-choice::backdrop { background: #10261ec4; }
 .battle-rewards h2 { margin: 9px 0; font: 700 29px "Noto Serif KR", serif; color: #284735; }
 .battle-rewards h3 { margin: 14px 0 8px; font-family: "Noto Serif KR", serif; color: #335642; }
 .battle-rewards .reward-intro { max-width: 720px; color: #657b64; font-size: 13px; line-height: 1.7; }

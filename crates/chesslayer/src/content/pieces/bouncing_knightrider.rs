@@ -1,3 +1,4 @@
+use super::movement::BOUNCING_WALLS;
 use super::PieceDefinition;
 use crate::PieceType;
 
@@ -25,6 +26,6 @@ fn movement() -> String {
         ((-1, -2), (2, -1), (-2, 1)),
     ];
     PATHS.iter().map(|&((x, y), (ax, ay), (bx, by))| {
-        format!("wall-piece(bouncing_pawn) do take-move({x},{y}) while enemy(0,0) not barrier({x},{y}) {{ take-move({ax},{ay}) repeat(1) }} {{ take-move({bx},{by}) repeat(1) }}")
+        format!("{BOUNCING_WALLS} do take-move({x},{y}) while enemy(0,0) not barrier({x},{y}) {{ take-move({ax},{ay}) repeat(1) }} {{ take-move({bx},{by}) repeat(1) }}")
     }).collect::<Vec<_>>().join(";")
 }

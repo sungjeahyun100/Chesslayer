@@ -2,8 +2,13 @@
 use super::*;
 
 impl Game {
+    pub fn begin_legacy_expansion_replay(&mut self) {
+        self.legacy_expansion_content = true;
+        self.assign_map_relics();
+    }
+
     pub(super) fn assign_map_relics(&mut self) {
-        let pool = content::relics::reward_pool(&self.squad_id);
+        let pool = self.relic_pool();
         let mut rng = Rng::new(self.seed ^ 0x0300_00ab);
         for node in &mut self.map.nodes {
             if node.relic.is_some() {
@@ -177,6 +182,7 @@ impl Game {
                 });
                 return Ok(());
             }
+            self.save_carried_stats();
             self.battle.reset_after_battle().map_err(engine_error)?;
             self.debug_event("roster_reset", None, None, "생존 위치와 전투 상태 정리");
             self.cards = CardCombat::default();
