@@ -1,9 +1,26 @@
 use super::PieceDefinition;
-use crate::PieceType;
+use crate::{
+    AbilityCondition, AbilityDefinition, AbilityEffect, AbilityId, AbilityLimit, AbilityTargeting,
+    AbilityTrigger, AutomaticTargetOrder, PieceType,
+};
 
 pub const PROCESSION_FOLLOWER: PieceType = 63;
 
+pub(super) const LAST_RANK_REMOVAL: AbilityDefinition = AbilityDefinition {
+    id: AbilityId("procession_last_rank_removal"),
+    trigger: AbilityTrigger::AfterPieceAction,
+    condition: AbilityCondition::AtLastRank,
+    target: AbilityTargeting::EnemyNonroyal {
+        range: None,
+        player_prompt: "행렬의 신도: 제거할 적 비로얄 기물 선택",
+        enemy_order: AutomaticTargetOrder::Board,
+    },
+    effect: AbilityEffect::RemovePiece,
+    limit: AbilityLimit::Unlimited,
+};
+
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    abilities: &[LAST_RANK_REMOVAL],
     value: 10,
     description: "폰 행마. 마지막 랭크에서 승격하지 않고 적 비로얄 기물 하나를 선택해 제거합니다.",
     upgrades: &[super::UpgradeDefinition {

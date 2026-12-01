@@ -678,6 +678,29 @@ mod tests {
     }
 
     #[test]
+    fn cleansing_the_boss_keeps_its_spent_action_slot() {
+        let mut battle = battle(vec![], vec![]);
+        battle.grant_limiter(100).unwrap();
+        battle.end_turn().unwrap();
+        let shot = shotgun(&battle, p(4, 4), p(4, 3));
+        battle.apply_piece_action(&shot).unwrap();
+        battle
+            .execute_effect(
+                EffectSource::BattleRule,
+                EffectCommand::ClearStatuses { target: 100 },
+            )
+            .unwrap();
+        assert_eq!(battle.actions_left, 1);
+        assert_eq!(battle.turn, ENEMY);
+        assert!(battle.boss().unwrap().special_used);
+        assert!(battle
+            .legal_actions(p(4, 4))
+            .unwrap()
+            .iter()
+            .all(Battle::boss_action_is_movement));
+    }
+
+    #[test]
     fn boss_reload_and_copied_shot_share_special_slot_and_allow_movement() {
         let mut reloading = battle(vec![], vec![]);
         reloading.boss.as_mut().unwrap().ammo = 0;
@@ -851,12 +874,31 @@ mod tests {
     }
 
     #[test]
-    fn area_card_removal_damages_boss_without_declaring_a_death() {
+    fn area_removal_uses_its_source_and_finishes_on_the_lethal_hit() {
         let mut battle = battle(vec![], vec![]);
         assert_eq!(battle.remove_nonroyals(&[100]).unwrap(), 0);
         assert_eq!(battle.boss().unwrap().hp, 4);
+        assert_eq!(battle.boss().unwrap().hook, None);
         assert!(battle.piece_position(100).is_some());
         assert_eq!(battle.result, GameResult::Ongoing);
+
+        battle.set_attack(1, 2);
+        let hit = |battle: &mut Battle| {
+            battle.execute_effect(
+                EffectSource::Piece(1),
+                EffectCommand::RemoveNonroyals { targets: &[100] },
+            )
+        };
+        assert_eq!(hit(&mut battle), Ok(EffectOutcome::Removed(0)));
+        assert_eq!(battle.boss().unwrap().hp, 2);
+        assert_eq!(battle.boss().unwrap().hook, Some(1));
+        assert_eq!(hit(&mut battle), Ok(EffectOutcome::Removed(1)));
+        assert!(battle.boss().is_none());
+        assert!(matches!(
+            battle.result,
+            GameResult::Win { winner: PLAYER, .. }
+        ));
+        assert_eq!(battle.phase, Phase::Finished);
     }
 
     #[test]

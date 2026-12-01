@@ -1,12 +1,33 @@
 use super::PieceDefinition;
-use crate::PieceType;
+use crate::{
+    AbilityCondition, AbilityDefinition, AbilityEffect, AbilityId, AbilityLimit, AbilityTargeting,
+    AbilityTrigger, AutomaticTargetOrder, PieceType,
+};
 
 pub const INVITING_FOLLOWER: PieceType = 66;
 
+const CORPSE_INVITATION: AbilityDefinition = AbilityDefinition {
+    id: AbilityId("inviting_corpse_hunger"),
+    trigger: AbilityTrigger::AfterCorpseCapture,
+    condition: AbilityCondition::Always,
+    target: AbilityTargeting::EnemyNonroyal {
+        range: Some(2),
+        player_prompt: "허기를 악화시킬 적 선택",
+        enemy_order: AutomaticTargetOrder::Nearest,
+    },
+    effect: AbilityEffect::WorsenHunger,
+    limit: AbilityLimit::OncePerBattle,
+};
+
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    abilities: &[
+        super::procession_follower::LAST_RANK_REMOVAL,
+        CORPSE_INVITATION,
+    ],
     value: 30,
     description: "굶주린 신도 능력 계승. 전투당 1회 시체 포획 후 2칸 이내 적 비로얄 하나의 허기를 한 단계 악화합니다.",
     initial_double_step: true,
+    allows_ally_jump_over: true,
     ..PieceDefinition::new(INVITING_FOLLOWER, "inviting_follower", "초대의 신도", movement)
 };
 

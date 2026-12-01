@@ -109,8 +109,12 @@ impl Game {
             .map(|p| p.id)
             .collect();
         if self.relics.contains(&Relic::GhostBoots) && !allies.is_empty() {
+            let target = allies[self.rng.index(allies.len())];
             self.battle
-                .grant_move_rights(allies[self.rng.index(allies.len())], 2)
+                .execute_effect(
+                    EffectSource::Relic(Relic::GhostBoots),
+                    EffectCommand::GrantMoveRights { target, count: 2 },
+                )
                 .map_err(engine_error)?;
         }
         for id in &allies {
@@ -281,7 +285,13 @@ impl Game {
             }
             Bounty => {
                 next.battle
-                    .grant_move_rights(id, next.gold / 50)
+                    .execute_effect(
+                        EffectSource::Card(Bounty),
+                        EffectCommand::GrantMoveRights {
+                            target: id,
+                            count: next.gold / 50,
+                        },
+                    )
                     .map_err(engine_error)?;
                 next.gold = 0;
             }

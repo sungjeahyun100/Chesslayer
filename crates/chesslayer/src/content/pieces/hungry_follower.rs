@@ -4,6 +4,7 @@ use crate::PieceType;
 pub const HUNGRY_FOLLOWER: PieceType = 64;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    abilities: &[super::procession_follower::LAST_RANK_REMOVAL],
     value: 20,
     description: "행렬의 신도 능력 계승. 전방 시체를 포획합니다. 아군 무희·사제·수레·귀부인·군주가 이 기물을 뛰어넘을 수 있습니다.",
     upgrades: &[
@@ -21,6 +22,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         },
     ],
     initial_double_step: true,
+    allows_ally_jump_over: true,
     ..PieceDefinition::new(HUNGRY_FOLLOWER, "hungry_follower", "굶주린 신도", movement)
 };
 

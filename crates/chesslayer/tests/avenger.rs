@@ -927,6 +927,7 @@ fn changing_enemy_royal_does_not_transfer_the_dictators_health_or_abilities() {
     })
     .unwrap();
     b.change_enemy_royal(101).unwrap();
+    assert_eq!(b.remove_nonroyals(&[101]).unwrap(), 0);
     assert_eq!(b.stats(100).health, 5);
     assert_eq!(b.stats(101).health, 1);
     b.avenger_effect(CardKind::FullArmor, Some(100), None)

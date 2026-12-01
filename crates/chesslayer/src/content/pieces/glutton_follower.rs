@@ -1,12 +1,26 @@
 use super::PieceDefinition;
-use crate::PieceType;
+use crate::{
+    AbilityCondition, AbilityDefinition, AbilityEffect, AbilityId, AbilityLimit, AbilityTargeting,
+    AbilityTrigger, PieceType,
+};
 
 pub const GLUTTON_FOLLOWER: PieceType = 65;
 
+const CORPSE_REWARD: AbilityDefinition = AbilityDefinition {
+    id: AbilityId("glutton_corpse_reward"),
+    trigger: AbilityTrigger::AfterCorpseCapture,
+    condition: AbilityCondition::Always,
+    target: AbilityTargeting::Actor,
+    effect: AbilityEffect::GrantMoveRights(1),
+    limit: AbilityLimit::Unlimited,
+};
+
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    abilities: &[super::procession_follower::LAST_RANK_REMOVAL, CORPSE_REWARD],
     value: 30,
     description: "굶주린 신도 능력 계승. 시체를 포획할 때마다 행마권 1을 얻습니다.",
     initial_double_step: true,
+    allows_ally_jump_over: true,
     ..PieceDefinition::new(
         GLUTTON_FOLLOWER,
         "glutton_follower",

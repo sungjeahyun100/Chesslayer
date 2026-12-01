@@ -23,12 +23,7 @@ impl Battle {
             .iter()
             .flatten()
             .any(|p| p.owner == ENEMY && key(p.kind) == "eternal_guest");
-        let any_lord = self.board.cells().iter().flatten().any(|p| {
-            matches!(
-                key(p.kind),
-                "smiling_king" | "toast_lord" | "ecstatic_lord" | "eternal_guest"
-            )
-        });
+        let any_lord = self.has_ingredient_lord();
         let carnival = relics.contains(&Relic::CarnivalFlare);
         let enemy_vanguard = self.board.cells().iter().flatten().any(|p| {
             p.owner == ENEMY && matches!(key(p.kind), "vanguard_commander" | "mounted_commander")
@@ -69,13 +64,18 @@ impl Battle {
         }
         let owned = self.mechanics.relics.contains(&relic);
         if enabled && !owned {
-            self.mechanics.relics.push(relic);
             if relic == Relic::RecruitmentOffice {
                 if let Some(cell) = self.friendly_empty_cells(true).first().copied() {
                     let cell = cell - 10000;
-                    self.spawn_reserve_pawn(Position::new((cell % 8) as i32, (cell / 8) as i32))?;
+                    let at = Position::new((cell % 8) as i32, (cell / 8) as i32);
+                    self.execute_effect(
+                        EffectSource::Relic(relic),
+                        EffectCommand::SummonReservePawn { at },
+                    )
+                    .map_err(|e| format!("{e:?}"))?;
                 }
             }
+            self.mechanics.relics.push(relic);
         } else if !enabled {
             self.mechanics.relics.retain(|r| *r != relic);
         }

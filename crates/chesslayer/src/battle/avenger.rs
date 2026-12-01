@@ -32,7 +32,10 @@ impl Battle {
         if choices.is_empty() {
             return Ok(());
         }
-        self.temporary_upgrades(choices)?;
+        self.execute_effect(
+            EffectSource::Card(CardKind::Divinity),
+            EffectCommand::TemporaryUpgrades { choices },
+        )?;
         let Some(mut originals) = self.legacy_divinity.take() else {
             return Ok(());
         };
@@ -232,14 +235,7 @@ impl Battle {
                     && !self.players.iter().any(|p| p.id == *id)
             })
             .ok_or(Error::InvalidSetup)?;
-        self.board.set_piece(
-            at,
-            Some(Piece {
-                id,
-                kind: PAWN,
-                owner: PLAYER,
-            }),
-        )?;
+        self.place_summoned_pawn(id, at)?;
         self.players.push(PlayerPiece {
             id,
             kind: PAWN,
@@ -249,20 +245,6 @@ impl Battle {
             upgrades: vec![],
             persistent: BTreeMap::new(),
         });
-        let lord_present = self.board.cells().iter().flatten().any(|p| {
-            matches!(
-                pieces::definition(p.kind).map(|d| d.key),
-                Some("smiling_king" | "toast_lord" | "ecstatic_lord" | "eternal_guest")
-            )
-        });
-        self.mechanics.statuses.insert(
-            id,
-            PieceStatus {
-                ingredient: lord_present,
-                ..PieceStatus::default()
-            },
-        );
-        self.apply_plague_on_entry(id);
         Ok(id)
     }
     /// Board effects; resources and payment are staged by the run's card transaction.
@@ -282,12 +264,25 @@ impl Battle {
         if id == self.boss_id && self.boss.is_some() {
             self.combat_stats.insert(id, self.stats(id));
         }
+        let source = EffectSource::Card(kind);
         match kind {
             PawnOrder | MinorOrder | MajorOrder | MindControl | TacticalMove
             | AbsoluteAuthority | AuthoritarianOrder | Anarchist => {
-                self.grant_move_rights(id, 1)?;
+                self.execute_effect(
+                    source,
+                    EffectCommand::GrantMoveRights {
+                        target: id,
+                        count: 1,
+                    },
+                )?;
                 if kind == TacticalMove {
-                    self.stats_mut(id).disarmed = true;
+                    self.execute_effect(
+                        source,
+                        EffectCommand::ChangeStatus {
+                            target: id,
+                            change: StatusChange::Disarm,
+                        },
+                    )?;
                 }
             }
             Castling => {
@@ -308,7 +303,13 @@ impl Battle {
             EnPassant => {
                 let action = self.en_passant_action(id).ok_or(Error::IllegalAction)?;
                 if let Some(victim) = self.warded_victim(&action, PLAYER)? {
-                    self.wards.remove(&victim.id);
+                    self.execute_effect(
+                        source,
+                        EffectCommand::ChangeStatus {
+                            target: victim.id,
+                            change: StatusChange::ConsumeWard,
+                        },
+                    )?;
                 } else {
                     self.apply_effect(&action, ActionSource::PieceMove)?;
                 }
@@ -331,7 +332,7 @@ impl Battle {
                     })
                     .map(|p| p.id)
                     .collect();
-                self.force_remove(&ids)?;
+                self.execute_effect(source, EffectCommand::ForceRemove { targets: &ids })?;
             }
             RoyalRevolution => self.change_player_royal(id)?,
             Interference => self.change_enemy_royal(id)?,
@@ -342,13 +343,20 @@ impl Battle {
                     Gambeson => stats.health.saturating_mul(2),
                     _ => stats.health.saturating_add(1),
                 };
-                self.set_health(id, health, stats.max_health);
+                self.execute_effect(
+                    source,
+                    EffectCommand::SetHealth {
+                        target: id,
+                        health,
+                        max_health: stats.max_health,
+                    },
+                )?;
             }
             Anaerobics | Steroids => {
                 let previous = self.stats(id).attack;
                 let bonus = if kind == Steroids { previous } else { 1 };
                 let attack = previous.saturating_add(bonus);
-                self.set_attack(id, attack);
+                self.execute_effect(source, EffectCommand::SetAttack { target: id, attack })?;
                 if kind == Steroids {
                     let stats = self.stats_mut(id);
                     stats.temporary_attack =
@@ -365,7 +373,13 @@ impl Battle {
                 self.stats_mut(id).temporary_attack = 0;
             }
             Adrenaline => {
-                self.mechanics.statuses.entry(id).or_default().excited = true;
+                self.execute_effect(
+                    source,
+                    EffectCommand::ChangeStatus {
+                        target: id,
+                        change: StatusChange::Excite,
+                    },
+                )?;
             }
             StandInHeaven => self.movement_god_this_turn = true,
             Overestimate => {
@@ -384,25 +398,7 @@ impl Battle {
                 self.stats_mut(id).dies_next_turn = true;
             }
             Scp500 => {
-                self.mechanics.statuses.insert(id, PieceStatus::default());
-                self.mechanics.pending_agility.remove(&id);
-                self.mechanics.suppressed.remove(&id);
-                self.limiter.remove(&id);
-                let s = self.stats_mut(id);
-                s.disarmed = false;
-                s.dies_next_turn = false;
-                if let Some(p) = self.players.iter_mut().find(|p| p.id == id) {
-                    for key in [
-                        "hunger",
-                        "madness",
-                        "guilt",
-                        "incapacitated",
-                        "death_threshold",
-                        "hunger_worsened",
-                    ] {
-                        p.persistent.remove(key);
-                    }
-                }
+                self.execute_effect(source, EffectCommand::ClearStatuses { target: id })?;
             }
             AllCharge => {
                 let ids: Vec<_> = self
@@ -427,7 +423,13 @@ impl Battle {
                     .map(|p| p.id)
                     .collect();
                 for id in ids {
-                    self.mechanics.statuses.entry(id).or_default().spirit_bomb = true;
+                    self.execute_effect(
+                        source,
+                        EffectCommand::ChangeStatus {
+                            target: id,
+                            change: StatusChange::GrantSpiritBomb,
+                        },
+                    )?;
                 }
             }
             AllArmed => {
@@ -440,10 +442,22 @@ impl Battle {
                     .map(|p| p.id)
                     .collect();
                 for id in ids {
-                    self.set_attack(id, self.stats(id).attack.saturating_add(3));
-                    let s = self.stats_mut(id);
-                    s.health = s.health.saturating_add(3);
-                    s.max_health = s.max_health.saturating_add(3);
+                    let stats = self.stats(id);
+                    self.execute_effect(
+                        source,
+                        EffectCommand::SetAttack {
+                            target: id,
+                            attack: stats.attack.saturating_add(3),
+                        },
+                    )?;
+                    self.execute_effect(
+                        source,
+                        EffectCommand::SetHealth {
+                            target: id,
+                            health: stats.health.saturating_add(3),
+                            max_health: stats.max_health.saturating_add(3),
+                        },
+                    )?;
                 }
             }
             DisarmAll => {
@@ -456,17 +470,28 @@ impl Battle {
                     .map(|p| p.id)
                     .collect();
                 for id in ids {
-                    self.stats_mut(id).disarmed = true;
+                    self.execute_effect(
+                        source,
+                        EffectCommand::ChangeStatus {
+                            target: id,
+                            change: StatusChange::Disarm,
+                        },
+                    )?;
                 }
             }
             MakeBaby | BabyRank => {
                 let cell = id - 10_000;
                 let at = Position::new(cell as i32 % 8, cell as i32 / 8);
                 if kind == MakeBaby {
-                    self.spawn_pawn(at)?;
+                    self.execute_effect(source, EffectCommand::SummonPawn { at })?;
                 } else {
                     for file in 0..8 {
-                        self.spawn_pawn(Position::new(file, at.rank))?;
+                        self.execute_effect(
+                            source,
+                            EffectCommand::SummonPawn {
+                                at: Position::new(file, at.rank),
+                            },
+                        )?;
                     }
                 }
             }
@@ -495,7 +520,7 @@ impl Battle {
                         .map(|p| p.id)
                     })
                     .collect();
-                self.force_remove(&ids)?;
+                self.execute_effect(source, EffectCommand::ForceRemove { targets: &ids })?;
                 if kind == GunBarrage {
                     for id in formation {
                         let status = self.mechanics.statuses.entry(id).or_default();
@@ -507,12 +532,7 @@ impl Battle {
             ComeHere => {
                 let empty = self.king_adjacent_empty().ok_or(Error::IllegalAction)?;
                 let to = empty[self.mechanics.rng.index(empty.len())];
-                let (from, p) = self.piece_position(id).ok_or(Error::IllegalAction)?;
-                self.board.set_piece(from, None)?;
-                self.board.set_piece(to, Some(p))?;
-                self.apply_plague_on_entry(id);
-                self.sync_players();
-                self.update_result(ResultReason::RoyalCaptured);
+                self.execute_effect(source, EffectCommand::Relocate { target: id, to })?;
             }
             // Game resolves resource effects and rolls Divinity's paths with the run RNG.
             BadHand | PotOfGreed | Optimize | ClaudeOptimize | BloodOffering | WealthOffering

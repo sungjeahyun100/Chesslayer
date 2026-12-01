@@ -75,8 +75,7 @@ impl Battle {
                 }
                 ChoiceEffect::Hunger => self.worsen_hunger(target),
                 ChoiceEffect::RelieveHunger => {
-                    let s = self.mechanics.statuses.entry(target).or_default();
-                    s.hunger = s.hunger.saturating_sub(1);
+                    self.apply_status_change(target, StatusChange::RelieveHunger);
                 }
                 ChoiceEffect::Madness(n) => {
                     let s = self.mechanics.statuses.entry(target).or_default();
@@ -84,10 +83,9 @@ impl Battle {
                     self.resolve_conscience(target)
                         .map_err(|e| format!("{e:?}"))?;
                 }
-                ChoiceEffect::Remove => {
-                    if let Some((at, _)) = self.piece_position(target) {
-                        self.kill_at(at, false).map_err(|e| format!("{e:?}"))?;
-                    }
+                ChoiceEffect::Ability { source, effect } => {
+                    self.execute_effect(source, EffectCommand::ApplyPieceEffect { target, effect })
+                        .map_err(|e| format!("{e:?}"))?;
                 }
                 ChoiceEffect::Relocate(id) => {
                     let (from, p) = self.piece_position(id).ok_or("기물이 없습니다.")?;
@@ -126,7 +124,15 @@ impl Battle {
                 ChoiceEffect::ReservePawn => {
                     let cell = target.checked_sub(10000).ok_or("빈 칸을 선택하세요.")?;
                     let at = Position::new((cell % 8) as i32, (cell / 8) as i32);
-                    self.spawn_reserve_pawn(at)?;
+                    self.execute_effect(
+                        EffectSource::BattleRule,
+                        EffectCommand::SummonReservePawn { at },
+                    )
+                    .map_err(|e| match e {
+                        Error::IllegalAction => "아군 진영의 빈칸을 선택하세요.".into(),
+                        Error::Board(e) => format!("{e:?}"),
+                        e => format!("{e:?}"),
+                    })?;
                 }
                 ChoiceEffect::Revenge(enemy_id) => {
                     self.free_counterattack(target, enemy_id, false)?;

@@ -2,6 +2,24 @@
 use super::*;
 
 impl Battle {
+    /// Empty-square movement from a rule effect, independent of a piece's legal actions.
+    pub(super) fn relocate_for_effect(
+        &mut self,
+        target: PieceId,
+        to: Position,
+    ) -> Result<(), Error> {
+        let (from, piece) = self.piece_position(target).ok_or(Error::IllegalAction)?;
+        if self.board.piece_at(to)?.is_some() {
+            return Err(Error::IllegalAction);
+        }
+        self.board.set_piece(to, Some(piece))?;
+        self.board.set_piece(from, None)?;
+        self.apply_plague_on_entry(target);
+        self.sync_players();
+        self.update_result(ResultReason::RoyalCaptured);
+        Ok(())
+    }
+
     /// Targets for the king board manipulation action.
     pub fn king_reposition_targets(&self, from: Position) -> Result<Vec<Position>, Error> {
         let actor = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
@@ -449,12 +467,8 @@ impl Battle {
                 let occupant = self.board.piece_at(square)?;
                 if occupant.is_some_and(|piece| {
                     piece.owner == owner
-                        && matches!(
-                            piece.kind,
-                            pieces::HUNGRY_FOLLOWER
-                                | pieces::GLUTTON_FOLLOWER
-                                | pieces::INVITING_FOLLOWER
-                        )
+                        && pieces::definition(piece.kind)
+                            .is_some_and(|definition| definition.allows_ally_jump_over)
                 }) {
                     crossed_follower = true;
                 } else if occupant

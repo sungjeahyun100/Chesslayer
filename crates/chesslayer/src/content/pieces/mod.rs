@@ -207,6 +207,7 @@ pub enum PieceFamily {
 pub type NativeMovement = fn(&Board, Position) -> Result<Vec<DefaultAction>, MovementError>;
 
 pub struct PieceDefinition {
+    pub abilities: &'static [crate::AbilityDefinition],
     /// Optional variant-specific class and game score, independent of royal status and AI value.
     pub combat_profile: Option<(crate::battle::PieceClass, i32)>,
     pub kind: PieceType,
@@ -214,6 +215,8 @@ pub struct PieceDefinition {
     pub name: &'static str,
     pub movement: fn() -> String,
     pub native_movement: Option<NativeMovement>,
+    /// Eligible allied pieces can pass through this piece with their jump moves.
+    pub allows_ally_jump_over: bool,
     pub value: i32,
     pub description: &'static str,
     pub upgrades: &'static [UpgradeDefinition],
@@ -271,11 +274,13 @@ impl PieceDefinition {
         movement: fn() -> String,
     ) -> Self {
         Self {
+            abilities: &[],
             kind,
             key,
             name,
             movement,
             native_movement: None,
+            allows_ally_jump_over: false,
             combat_profile: None,
             value: 10,
             description: "",

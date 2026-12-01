@@ -23,7 +23,10 @@ pub(in crate::battle) enum ChoiceEffect {
     Hunger,
     RelieveHunger,
     Madness(u8),
-    Remove,
+    Ability {
+        source: EffectSource,
+        effect: AbilityEffect,
+    },
     Formation,
     Relocate(PieceId),
     ReservePawn,
@@ -36,6 +39,20 @@ pub(in crate::battle) enum ChoiceEffect {
 struct PendingChoice {
     view: EffectChoice,
     effect: ChoiceEffect,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum StatusChange {
+    GrantWard,
+    ConsumeWard,
+    GrantAgility(u8),
+    Disarm,
+    Excite,
+    GrantDeathThreshold,
+    GrantSpiritBomb,
+    WorsenHunger,
+    RelieveHunger,
+    ApplyPest,
 }
 
 #[derive(Clone, Default, Debug, Hash, Serialize)]
@@ -297,7 +314,7 @@ impl Mechanics {
 fn key(kind: PieceType) -> &'static str {
     pieces::definition(kind).map_or("", |d| d.key)
 }
-fn distance(a: Position, b: Position) -> i32 {
+pub(super) fn distance(a: Position, b: Position) -> i32 {
     (a.file - b.file).abs().max((a.rank - b.rank).abs())
 }
 #[derive(Clone, Copy)]
@@ -502,7 +519,7 @@ impl Battle {
                 .map(|p| (Position::new(i as i32 % 8, i as i32 / 8), p))
         })
     }
-    fn living(&self, owner: PlayerId) -> Vec<(Position, Piece)> {
+    pub(super) fn living(&self, owner: PlayerId) -> Vec<(Position, Piece)> {
         self.board
             .cells()
             .iter()
@@ -522,15 +539,9 @@ impl Battle {
             .map(|(i, _)| 10000 + i as PieceId)
             .collect()
     }
-    fn spawn_reserve_pawn(&mut self, at: Position) -> Result<(), String> {
-        if at.rank < 4
-            || self
-                .board
-                .piece_at(at)
-                .map_err(|e| format!("{e:?}"))?
-                .is_some()
-        {
-            return Err("아군 진영의 빈칸을 선택하세요.".into());
+    pub(in crate::battle) fn spawn_reserve_pawn(&mut self, at: Position) -> Result<PieceId, Error> {
+        if at.rank < 4 || self.board.piece_at(at)?.is_some() {
+            return Err(Error::IllegalAction);
         }
         let id = self
             .players
@@ -540,20 +551,48 @@ impl Battle {
             .max()
             .unwrap_or(100)
             .max(100)
-            + 1;
-        self.board
-            .set_piece(
-                at,
-                Some(Piece {
-                    id,
-                    kind: PAWN,
-                    owner: PLAYER,
-                }),
-            )
-            .map_err(|e| format!("{e:?}"))?;
+            .checked_add(1)
+            .ok_or(Error::InvalidSetup)?;
+        self.place_summoned_pawn(id, at)?;
         self.mechanics.temporary_pieces.insert(id);
-        self.apply_plague_on_entry(id);
         self.events.push(format!("예비 폰 배치: {}.", square(at)));
+        Ok(id)
+    }
+
+    pub(in crate::battle) fn has_ingredient_lord(&self) -> bool {
+        self.board.cells().iter().flatten().any(|p| {
+            matches!(
+                p.kind,
+                pieces::SMILING_KING
+                    | pieces::TOAST_LORD
+                    | pieces::ECSTATIC_LORD
+                    | pieces::ETERNAL_GUEST
+            )
+        })
+    }
+
+    pub(in crate::battle) fn place_summoned_pawn(
+        &mut self,
+        id: PieceId,
+        at: Position,
+    ) -> Result<(), Error> {
+        self.board.set_piece(
+            at,
+            Some(Piece {
+                id,
+                kind: PAWN,
+                owner: PLAYER,
+            }),
+        )?;
+        let ingredient = self.has_ingredient_lord();
+        self.mechanics.statuses.insert(
+            id,
+            PieceStatus {
+                ingredient,
+                ..PieceStatus::default()
+            },
+        );
+        self.apply_plague_on_entry(id);
         Ok(())
     }
     pub(super) fn side_actions(&self, owner: PlayerId) -> u8 {
@@ -989,6 +1028,35 @@ mod smoke {
         b.end_turn().unwrap();
         b.end_turn().unwrap();
         assert_eq!(b.stats(1).move_rights, 2);
+    }
+    #[test]
+    fn cleansing_recounts_only_remaining_actions_of_the_active_side() {
+        let mut b = fixture(ROOK);
+        b.grant_agility(1, 2);
+        b.grant_limiter(1).unwrap();
+        b.grant_agility(5, 1);
+        b.grant_agility(101, 3);
+        b.grant_limiter(101).unwrap();
+        let king_at = b.piece_position(5).unwrap().0;
+        let step = b.legal_actions(king_at).unwrap().into_iter().next().unwrap();
+        b.apply_piece_action(&step).unwrap();
+        b.mechanics.pending_agility.insert(5, 4);
+        assert_eq!(b.actions_left, 6);
+
+        for (target, remaining, has_limiter) in [(101, 6, true), (1, 1, false), (5, 0, false)] {
+            b.execute_effect(
+                EffectSource::BattleRule,
+                EffectCommand::ClearStatuses { target },
+            )
+            .unwrap();
+            assert_eq!(b.actions_left, remaining);
+            assert_eq!(b.limiter_turn, has_limiter);
+            assert_eq!(b.normal_actions_used, 1);
+            assert_eq!(b.turn, PLAYER);
+            if target != 5 {
+                assert_eq!(b.mechanics.pending_agility.get(&5), Some(&4));
+            }
+        }
     }
     #[test]
     fn follower_last_rank_chooses_a_nonroyal_enemy_to_remove() {

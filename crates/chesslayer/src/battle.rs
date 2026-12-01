@@ -7,15 +7,23 @@ use chessembly::{Error as DslError, Program};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
+mod abilities;
+pub use abilities::{
+    AbilityCondition, AbilityDefinition, AbilityEffect, AbilityId, AbilityLimit, AbilityTargeting,
+    AbilityTrigger, AutomaticTargetOrder, BattleEvent,
+};
 mod avenger;
 mod boss;
 mod combat_state;
+mod effect_command;
 pub use combat_state::{classification, CombatStats, PieceClass};
+pub(crate) use effect_command::{EffectCommand, EffectOutcome, EffectSource};
 mod effects;
 mod mechanics;
 mod movement;
 pub use boss::BossState;
 pub(crate) use mechanics::shot_preview;
+pub(crate) use mechanics::StatusChange;
 pub use mechanics::{EffectChoice, PieceStatus};
 pub const PLAYER: PlayerId = 0;
 pub const ENEMY: PlayerId = 1;
@@ -214,6 +222,7 @@ pub struct Battle {
     programs: Arc<BTreeMap<PieceType, Program>>,
     initial_double_step: Arc<Program>,
     moved_ids: HashSet<PieceId>,
+    used_abilities: BTreeSet<(PieceId, AbilityId)>,
     mechanics: mechanics::Mechanics,
     sandbox: bool,
 }
@@ -263,6 +272,7 @@ impl Battle {
             "limited_cards_played_this_turn": self.limited_cards_played_this_turn,
             "ppongtta_piece": self.ppongtta_piece,
             "battle_events": self.events,
+            "used_abilities": self.used_abilities.iter().map(|(piece, ability)| (*piece, ability.0)).collect::<Vec<_>>(),
             "mechanics": self.mechanics.debug_state(),
         })
     }
@@ -334,6 +344,7 @@ impl Battle {
             kinds.sort();
             kinds.hash(&mut h);
         }
+        self.used_abilities.hash(&mut h);
         self.mechanics.search_hash(&mut h);
         h.finish()
     }
@@ -535,6 +546,7 @@ impl Battle {
             programs: Arc::new(programs),
             initial_double_step: Arc::new(initial_double_step),
             moved_ids,
+            used_abilities: BTreeSet::new(),
             mechanics: mechanics::Mechanics::new(rng.clone()),
             sandbox,
         };
@@ -631,6 +643,7 @@ impl Battle {
         self.wards.remove(&piece.id);
         self.limiter.remove(&piece.id);
         self.gambler_dice.remove(&piece.id);
+        self.used_abilities.retain(|(id, _)| *id != piece.id);
         Ok(())
     }
     pub fn sandbox_change_kind(&mut self, at: Position, kind: PieceType) -> Result<(), Error> {
@@ -721,10 +734,22 @@ impl Battle {
                 status.agility = status.agility.saturating_add(bonus);
             }
         }
-        self.actions_left = self.side_actions(self.turn);
-        if self.turn == ENEMY && self.boss.is_some() {
+        self.refresh_remaining_turn_budget();
+    }
+    /// Recount currently spendable actions without starting a turn or paying pending bonuses.
+    fn refresh_remaining_turn_budget(&mut self) {
+        let used = if self.card_movement && self.turn == PLAYER {
+            // In card movement mode this counter limits stationary actions only.
+            0
+        } else {
+            self.normal_actions_used
+        };
+        self.actions_left = self.side_actions(self.turn).saturating_sub(used);
+        if let Some(boss) = self.boss.as_ref().filter(|_| self.turn == ENEMY) {
             // The dictator has exactly one movement and one stationary ability;
             // agility and limiter budgets cannot grant a third boss action.
+            let slots = u8::from(!boss.movement_used) + u8::from(!boss.special_used);
+            self.actions_left = self.actions_left.min(slots);
             self.limiter_turn = false;
             return;
         }
@@ -785,6 +810,7 @@ impl Battle {
         self.kind_passives.clear();
         self.gambler_dice.clear();
         self.temporary_upgrades.clear();
+        self.used_abilities.clear();
         self.limiter.clear();
         self.forced_turn_end = false;
         self.self_defense_target = None;
@@ -1035,41 +1061,12 @@ impl Battle {
                 self.mechanics.turn_moved.insert(swapped.id);
                 self.check_king_goal(swapped, action.first.take);
             }
-            if matches!(
-                piece.kind,
-                pieces::PROCESSION_FOLLOWER
-                    | pieces::HUNGRY_FOLLOWER
-                    | pieces::GLUTTON_FOLLOWER
-                    | pieces::INVITING_FOLLOWER
-            ) && self
-                .piece_position(piece.id)
-                .is_some_and(|(at, _)| at.rank == if piece.owner == PLAYER { 0 } else { 7 })
-            {
-                let targets: Vec<_> = self
-                    .board
-                    .cells()
-                    .iter()
-                    .flatten()
-                    .filter(|p| {
-                        p.owner < 2
-                            && p.owner != piece.owner
-                            && p.kind != pieces::CORPSE
-                            && !self.is_royal_piece(p.id)
-                    })
-                    .map(|p| p.id)
-                    .collect();
-                if piece.owner == PLAYER {
-                    self.enqueue(
-                        "행렬의 신도: 제거할 적 비로얄 기물 선택",
-                        targets,
-                        mechanics::ChoiceEffect::Remove,
-                        false,
-                    );
-                } else if let Some(id) = targets.first() {
-                    if let Some((at, _)) = self.piece_position(*id) {
-                        self.kill_at(at, false)?;
-                    }
-                }
+            if let Some((at, _)) = self.piece_position(piece.id) {
+                self.resolve_abilities(BattleEvent::PieceActionResolved {
+                    actor: piece,
+                    from: action.first.from,
+                    at,
+                })?;
             }
         }
         if piece.owner == ENEMY {

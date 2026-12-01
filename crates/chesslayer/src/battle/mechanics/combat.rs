@@ -106,7 +106,13 @@ impl Battle {
                             .map(|(_, q)| q.id)
                             .collect();
                         for id in ids {
-                            let _ = self.grant_move_rights(id, 1);
+                            self.execute_effect(
+                                EffectSource::Piece(actor.id),
+                                EffectCommand::GrantMoveRights {
+                                    target: id,
+                                    count: 1,
+                                },
+                            )?;
                         }
                         self.events
                             .push("고기다!: 주변 황충의 축복 아군에 행마권 1.".into());

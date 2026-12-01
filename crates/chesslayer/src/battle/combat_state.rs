@@ -228,12 +228,7 @@ impl Battle {
         let mut count = 0;
         for &id in ids {
             if let Some((at, piece)) = self.piece_position(id) {
-                self.board.set_piece(at, None)?;
-                self.boss_on_death(piece, at);
-                if id == self.boss_id {
-                    self.boss = None;
-                }
-                self.wards.remove(&id);
+                self.remove_board_piece(at, piece)?;
                 count += 1;
             }
         }
