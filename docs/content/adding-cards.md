@@ -2,6 +2,10 @@
 
 카드 정의 위치는 `crates/chesslayer/src/content/cards/`다. 전투 더미 구현인 `crates/chesslayer/src/cards.rs`는 일반적인 카드 추가 시 수정하지 않는다.
 
+카드 효과는 기본적으로 사용한 전투가 끝나면 해제된다. 기물 강화는 전투 보드에만 적용한다. 원정 부대나 자원을 바꾸거나 다음 전투로 상태를 이월하는 카드는 어떤 변화가 얼마나 지속되는지 카드 설명에 명시한다.
+
+현재 복수귀의 카드 정의·보상 후보는 `content/cards/avenger.rs`, 시작 덱은 `content/characters/avenger.rs`의 `SQUAD.starting_deck`에서 관리한다. 아래 가호·청바지 등의 코드와 빈 시작 덱 설명은 프로토타입의 구현 예시다. 현행 검증은 마지막 절을 따른다.
+
 ## 복수 선택과 동적 비용
 
 기존 단일 대상 카드의 `effect: fn(&mut Battle, Option<PieceId>)`와 `.with_targets()`는 그대로 사용한다. 복수 선택 카드는 `.with_selection(SelectionMode::Multiple, targets, effect)`를 쓰며, 효과의 두 번째 인자는 `&CardSelection`이다. `selection.targets`에는 선택된 ID가 들어온다. 최소 선택 수, 중복 ID, 현재 보드의 소속과 이동 가능 여부를 효과와 Battle 메서드에서 다시 검증해야 한다. `폰 스톰`은 대상 수에 관계없이 비용 1이다.
@@ -154,22 +158,8 @@ fn effect(battle: &mut Battle, target: Option<PieceId>) -> Result<Option<usize>,
 
 새 카드의 제목·설명·비용·키워드는 화면에 자동 반영된다. 장식 기호는 `web/src/main.tsx::CardFace`에서 청바지/총 이외에는 `◇`를 사용한다. 고유 그림이 필요할 때만 해당 UI를 수정한다.
 
-## 신규 카드 확인 시나리오
-
-`cargo test -p chesslayer --test new_cards`는 폰 스톰 복수 이동과 실패 시 무차감, 양측 마이너 계열 제거, 비숍 희생과 가호, 일시 강화 분기·동적 비용·영구 로스터 보존·전투 종료 후 원위치 복귀, 리미터의 아군·적 AI 3회 행동과 로얄 사망을 검증한다. `cargo test --workspace`는 기존 카드와 시드 원정의 회귀를 확인한다. `npm run test:e2e --prefix web`은 실제 WASM 손패에서 일시 강화 경로 선택, 취소 무소모, 확정 적용까지 검사한다. 화면에서는 두 폰을 고른 뒤 취소하여 손패·마나·보드가 그대로인지 보고, 다시 선택해 확인한다. 리미터 사용 직후 남은 횟수 3과 이동 후 2→1을 확인하고, 세 번째 이동 직후 대상이 사망하며 턴이 넘어가는지 확인한다. 새 보상 풀은 시드 추첨을 바꾸므로 저장 기록 버전을 7로 올렸다.
-
 ## 7. 확인하기
 
-저장소 루트에서:
+등록과 도감 연결은 `cargo test -p chesslayer --test content`로 확인한다. 행마권·자원 소모·실패 복구 등 효과를 수정했다면 `cargo test -p chesslayer --test avenger`에서 관련 사례를 선택한다. 공통 처리 경로를 사용하는 카드마다 같은 테스트를 복제할 필요는 없다.
 
-```sh
-cargo fmt --all --check
-cargo test -p chesslayer --test content
-cargo test -p chesslayer --test prototype
-cargo clippy --workspace --all-targets -- -D warnings
-npm run wasm --prefix web
-npm run build --prefix web
-npm run dev --prefix web
-```
-
-보상으로 획득한 뒤 이름·비용·대상 표시를 확인한다. 유효한 대상 사용 후 마나 1 감소, 가호 표시, 이동 행동 수 유지, 미사용 시 보존을 확인한다. 대상 제한을 추가했다면 적 대상 거부 시 손패·마나·보드가 바뀌지 않는지도 확인한다. 기존 카드 동작을 보존할 때는 `cargo test --workspace`와 [브라우저 E2E](../TESTING.md)도 실행한다. 새 카드의 새 규칙은 기존 테스트만으로 검증되지 않으므로 실제 행동으로 확인한다.
+입력 방식이 바뀌면 전투 시뮬레이터의 덱에 카드를 넣고 대상 선택·취소·사용 결과를 확인한다. 드래그 연결은 `npm run test:e2e --prefix web -- tests/drag-drop.spec.ts`로 검사할 수 있다. 카드 ID나 명령 재생에 영향을 주면 저장 호환성도 확인한다. [작업별 검증과 WASM 준비](../TESTING.md)

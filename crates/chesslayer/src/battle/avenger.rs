@@ -1,9 +1,63 @@
 use super::*;
-use crate::content::cards::CardKind;
 use crate::{ActionStep, Effect};
 
 impl Battle {
-    pub(crate) fn avenger_board_requirement(&self, kind: CardKind) -> Result<(), &'static str> {
+    pub(crate) fn finish_legacy_divinity_replay(&mut self, at_rest: bool) -> Result<(), Error> {
+        let Some(originals) = self
+            .legacy_divinity
+            .take()
+            .filter(|originals| !originals.is_empty())
+        else {
+            return Ok(());
+        };
+        for player in &mut self.players {
+            if let Some(&(kind, path_len)) = originals.get(&player.id) {
+                player.kind = kind;
+                player.upgrades.truncate(path_len);
+                if !at_rest {
+                    self.temporary_upgrades.insert(player.id, kind);
+                }
+            }
+        }
+        if at_rest {
+            self.replace_roster_at_rest(self.outcome())?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn apply_divinity_upgrades(
+        &mut self,
+        choices: &[(PieceId, PieceType)],
+    ) -> Result<(), Error> {
+        if choices.is_empty() {
+            return Ok(());
+        }
+        self.temporary_upgrades(choices)?;
+        let Some(mut originals) = self.legacy_divinity.take() else {
+            return Ok(());
+        };
+        for &(id, target) in choices {
+            if let Some(player) = self.players.iter().find(|p| p.id == id) {
+                originals
+                    .entry(id)
+                    .or_insert((player.kind, player.upgrades.len()));
+                let mut path = player.upgrades.clone();
+                if let Some(edge) = pieces::definition(player.kind)
+                    .and_then(|d| d.upgrades.iter().find(|u| u.target == target))
+                {
+                    path.push(edge.key.into());
+                }
+                self.set_permanent_upgrade(id, target, path, true)?;
+            }
+        }
+        self.legacy_divinity = Some(originals);
+        Ok(())
+    }
+
+    pub(crate) fn avenger_card_requirement(&self, kind: CardKind) -> Result<(), &'static str> {
+        if !self.legacy_card_balance && self.limited_cards_played_this_turn.contains(&kind) {
+            return Err("이번 턴에 이미 발동한 카드입니다.");
+        }
         let (class, reason) = match kind {
             CardKind::Anarchist => (PieceClass::Pawn, "보드에 아군 폰이 없어야 합니다."),
             CardKind::Elitist => (
@@ -30,7 +84,7 @@ impl Battle {
 
     pub fn avenger_targets(&self, kind: CardKind) -> Vec<PieceId> {
         use CardKind::*;
-        if self.avenger_board_requirement(kind).is_err() {
+        if self.avenger_card_requirement(kind).is_err() {
             return vec![];
         }
         if matches!(kind, MakeBaby | BabyRank) {
@@ -69,7 +123,11 @@ impl Battle {
                             || self.matches_kind(p, PAWN))
                 }
                 MinorOrder => p.owner == PLAYER && self.piece_class(p.id) == PieceClass::Minor,
-                MajorOrder => p.owner == PLAYER && self.piece_class(p.id) == PieceClass::Major,
+                MajorOrder => {
+                    p.owner == PLAYER
+                        && (self.piece_class(p.id) == PieceClass::Major
+                            || (!self.legacy_card_balance && self.matches_kind(p, KING)))
+                }
                 MindControl => p.owner == ENEMY,
                 Interference => p.owner == ENEMY && !self.is_enemy_royal(p.id),
                 RoyalRevolution => p.owner == PLAYER && !self.is_royal_piece(p.id),
@@ -215,7 +273,7 @@ impl Battle {
         name: Option<&str>,
     ) -> Result<(), Error> {
         use CardKind::*;
-        self.avenger_board_requirement(kind)
+        self.avenger_card_requirement(kind)
             .map_err(|_| Error::IllegalAction)?;
         let id = target.unwrap_or(0);
         if kind.definition().targeted && !self.avenger_targets(kind).contains(&id) {
@@ -263,6 +321,7 @@ impl Battle {
                     .cells()
                     .iter()
                     .flatten()
+                    .filter(|p| self.legacy_card_balance || !self.is_royal_piece(p.id))
                     .filter(|p| {
                         if kind == Exile {
                             matches!(self.piece_class(p.id), PieceClass::Pawn | PieceClass::Minor)
@@ -455,9 +514,12 @@ impl Battle {
                 self.sync_players();
                 self.update_result(ResultReason::RoyalCaptured);
             }
-            // Resource effects and permanent upgrades are resolved in Game.
+            // Game resolves resource effects and rolls Divinity's paths with the run RNG.
             BadHand | PotOfGreed | Optimize | ClaudeOptimize | BloodOffering | WealthOffering
             | Bounty | Divinity | SupplySupport | Elitist => {}
+        }
+        if matches!(kind, Anarchist | Elitist) {
+            self.limited_cards_played_this_turn.insert(kind);
         }
         Ok(())
     }

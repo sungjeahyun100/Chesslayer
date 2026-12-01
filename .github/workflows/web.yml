@@ -1,0 +1,45 @@
+name: Web checks
+
+on:
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'crates/*/Cargo.toml'
+      - 'crates/*/build.rs'
+      - 'crates/*/src/**'
+      - '!crates/*/src/**/*_tests.rs'
+      - '.github/actions/prepare-web/**'
+      - 'web/**'
+      - '.github/workflows/web.yml'
+      - '!**/*.md'
+  workflow_call:
+    inputs:
+      full_suite:
+        description: Run all Playwright tests
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare-web
+      - name: Build production frontend
+        run: npm run build --prefix web
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Web smoke
+        env:
+          CHESSLAYER_PREVIEW: '1'
+        run: npm run test:smoke --prefix web
+      - name: Remaining web tests
+        if: inputs.full_suite
+        run: npm run test:e2e --prefix web -- --grep-invert @smoke

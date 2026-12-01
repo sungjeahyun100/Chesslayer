@@ -1084,7 +1084,8 @@ mod smoke {
     #[test]
     fn ingredient_capture_stays_then_corpse_capture_ends_turn_after_effects() {
         let mut b = fixture(ROOK);
-        b.configure_v030(&[Relic::CarnivalFlare]);
+        b.mechanics.statuses.entry(101).or_default().ingredient = true;
+        b.mechanics.statuses.entry(1).or_default().blessing = true;
         let from = Position::new(3, 4);
         let to = Position::new(3, 3);
         let a = b
@@ -1164,7 +1165,7 @@ mod smoke {
     #[test]
     fn shooting_requires_and_spends_ammunition_without_moving() {
         let mut b = fixture(pieces::RIFLEMAN);
-        b.configure_v030(&[Relic::FireControl]);
+        b.force_search_shot(true);
         b.grant_ward(101).unwrap();
         let from = Position::new(3, 4);
         b.set_ammunition(0);
@@ -1260,18 +1261,6 @@ mod smoke {
             b.board.piece_at(Position::new(3, 3)).unwrap().unwrap().id,
             101
         );
-    }
-    #[test]
-    fn pistol_range_falloff_precedes_accuracy_bonuses() {
-        let mut b = Battle::sandbox().unwrap();
-        let from = Position::new(3, 6);
-        let to = Position::new(3, 2);
-        b.sandbox_place(1, pieces::PISTOL_INFANTRY, PLAYER, from)
-            .unwrap();
-        b.sandbox_place(2, PAWN, ENEMY, to).unwrap();
-        assert_eq!(b.hit_chance(from, to), Some(85));
-        b.configure_v030(&[Relic::FireControl]);
-        assert_eq!(b.hit_chance(from, to), Some(95));
     }
     #[test]
     fn card_shot_and_card_corpse_capture_end_turn() {

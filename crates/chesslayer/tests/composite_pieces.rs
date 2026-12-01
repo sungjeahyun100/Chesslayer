@@ -295,40 +295,6 @@ fn tempest_ray_reflects_once_then_ends_at_the_next_wall() {
 }
 
 #[test]
-fn complete_upgrade_graph_has_no_cycle() {
-    let mut indegree = std::collections::HashMap::new();
-    for definition in pieces::ALL {
-        indegree.entry(definition.kind).or_insert(0usize);
-        for upgrade in definition.upgrades {
-            // Warehouse reinforcement changes ammunition, not the piece's kind.
-            if definition.kind == pieces::WAREHOUSE && upgrade.target == pieces::WAREHOUSE {
-                continue;
-            }
-            *indegree.entry(upgrade.target).or_insert(0) += 1;
-        }
-    }
-    let mut queue: Vec<_> = indegree
-        .iter()
-        .filter_map(|(&kind, &count)| (count == 0).then_some(kind))
-        .collect();
-    let mut i = 0;
-    while i < queue.len() {
-        for upgrade in pieces::definition(queue[i]).unwrap().upgrades {
-            if queue[i] == pieces::WAREHOUSE && upgrade.target == pieces::WAREHOUSE {
-                continue;
-            }
-            let count = indegree.get_mut(&upgrade.target).unwrap();
-            *count -= 1;
-            if *count == 0 {
-                queue.push(upgrade.target);
-            }
-        }
-        i += 1;
-    }
-    assert_eq!(queue.len(), pieces::ALL.len());
-}
-
-#[test]
 fn temporary_card_upgrade_counts_permanent_kinds_but_not_untracked_board_pieces() {
     let build = |has_donor: bool| {
         let mut players = Battle::standard_roster();

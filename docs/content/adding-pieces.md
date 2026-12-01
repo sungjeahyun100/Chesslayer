@@ -4,6 +4,8 @@
 
 ## 1. 완전한 정의 파일 만들기
 
+아래 무희의 ID·편성 예시는 초기 버전의 값이다. 새 기물의 ID는 현재 등록부에서 확인한다.
+
 아래는 대각선 두 칸을 뛰는 **새 기물 예시**다. 중간 칸은 검사하지 않고 도착 칸의 아군/적 여부를 공통 계산기가 판정한다. 아직 등록된 콘텐츠가 아니므로 2단계 등록을 함께 적용한다.
 
 `crates/chesslayer/src/content/pieces/dancer.rs` 전체:
@@ -48,7 +50,7 @@ fn movement() -> String {
 | `promotions: &'static [PieceType]` | `&[]` | 최종 랭크 승격 대상. 휴식 강화와 독립적인 목록 |
 | `initial_double_step: bool` | `false` | 기존 폰 첫 두 칸 규칙 재사용. 일반 행마는 별도로 정의 |
 
-이미지는 `web/src/assets/pieces/<key>-white.svg`, `<key>-black.svg` 두 파일로 등록한다. `PieceImage.tsx`가 Rust의 key·진영으로 조회하므로 화면마다 매핑하지 않는다. 누락 파일은 오류 표식으로 표시하고 콘텐츠 등록 테스트도 실패한다. `provenance.json`에 원본 경로·변경 내용·라이선스 확인 상태를 기록한다. [에셋 안내](../ASSETS.md)를 참고한다.
+이미지는 `web/src/assets/pieces/<key>-white.svg`, `<key>-black.svg` 두 파일로 등록한다. `PieceImage.tsx`가 Rust의 key·진영으로 조회하므로 화면마다 매핑하지 않는다. 누락 파일은 오류 표식으로 표시하고 웹 자산 등록 테스트도 실패한다. `provenance.json`에 원본 경로·변경 내용·라이선스 확인 상태를 기록한다. [에셋 안내](../ASSETS.md)를 참고한다.
 
 ## 2. 등록하기 — 필수
 
@@ -137,17 +139,6 @@ if index == 0 {
 
 ## 6. 확인하기
 
-```sh
-cargo fmt --all --check
-cargo test -p chesslayer --test content
-cargo test -p chesslayer --test battle
-cargo test -p chessembly
-cargo clippy --workspace --all-targets -- -D warnings
-npm run wasm --prefix web
-npm run build --prefix web
-npm run dev --prefix web
-```
+등록된 기물 ID·키, DSL 파싱, 도감·강화 그래프 연결은 `cargo test -p chesslayer --test content`로 확인한다. 행마를 변경했다면 `new_movements`, `variants`, `composite_pieces` 중 해당 통합 테스트를 실행한다. Chesssembly 문법이나 계산기를 변경한 경우 `cargo test -p chessembly`도 실행한다.
 
-등록 테스트는 모든 기물의 ID/key 중복과 보드 카탈로그 연결, 추기경 외 기물의 DSL 파싱·후보 실행, 추기경 전용 계산기의 후보 실행을 확인한다. DSL 정의에 문법 오류가 있으면 그 종류가 아직 보드에 없어도 전투 초기화가 실패한다.
-
-예시 무희를 실제 편성/초기 진형에 놓고 이미지·이름과 대각선 두 칸 후보를 확인한다. 양측 방향, 보드 경계, 도착 칸의 아군 차단/적 포획, 중간 기물 점프를 확인한다. 첫 두 칸을 켰다면 시작 랭크·이동 이력·중간 점유도 확인한다. 이동/포획은 `Battle::legal_actions()`에서 받은 후보로 수행하고 다음 전투의 위치·종류 계승도 확인한다. 기존 회귀 검증 전체 명령은 [TESTING.md](../TESTING.md)에 있다.
+새 행마는 시뮬레이터 또는 기물 테스트장에서 양쪽 진영의 경계·차단·포획을 확인한다. 이미지 변경은 해당 화면에서 확인하고, 자산 등록 방식을 수정했으면 `npm run test:e2e --prefix web -- tests/content-art.spec.ts`로 양측 키의 실제 자산 연결을 검사한다. [작업별 검증과 WASM 준비](../TESTING.md)

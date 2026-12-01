@@ -19,30 +19,34 @@ test("sandbox keeps all pieces and their upgrade paths available", async ({ page
   await expect(board.locator("img")).toHaveCount(0);
 });
 
-test("sandbox relic controls remain available for the Avenger", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "기물 테스트장" }).click();
-  const relic = page.locator(".sandbox-v2-cards label").filter({ hasText: "호신용품" });
-  await expect(relic).toBeVisible();
-  await relic.locator("input").check();
-  await expect(relic.locator("input")).toBeChecked();
-});
-
-test("sandbox rifle fire spends shells without spending mana", async ({ page }) => {
+test("승격 선택을 취소한 뒤 원하는 기물로 확정할 수 있다", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "기물 테스트장" }).click();
   const board = page.locator(".sandbox-v2-board");
-  const pieces = page.locator(".sandbox-v2-starters button");
-  await expect(page.locator(".sandbox-resources")).toContainText("포탄량 10 / 10");
-  await pieces.filter({ hasText: /^소총수$/ }).click();
-  await board.locator('[data-square="d4"]').click();
-  await page.getByRole("button", { name: "흑 배치" }).click();
-  await pieces.filter({ hasText: /^폰$/ }).click();
-  await board.locator('[data-square="d6"]').click();
-  await board.locator('[data-square="d4"]').click();
-  const mana = await page.locator(".sandbox-resources").textContent();
-  await page.getByRole("button", { name: /특수 능력 · 사격/ }).click();
-  await board.locator('[data-square="d6"]').click();
-  await expect(page.locator(".sandbox-resources")).toContainText("포탄량 9 / 10");
-  expect(await page.locator(".sandbox-resources").textContent()).toContain(mana!.split(" · ")[0]);
+  await page.locator(".sandbox-v2-starters button").filter({ hasText: /^폰$/ }).click();
+  const from = board.locator('[data-square="a7"]');
+  const to = board.locator('[data-square="a8"]');
+  await from.click();
+  await to.click();
+  const dialog = page.getByRole("dialog", { name: "승격 선택" });
+  await dialog.getByRole("button", { name: /취소/ }).click();
+  await expect(from.locator("img")).toHaveAttribute("data-piece-key", "pawn");
+  await to.click();
+  await dialog.getByRole("button", { name: "퀸으로 승격" }).click();
+  await expect(to.locator("img")).toHaveAttribute("data-piece-key", "queen");
+});
+
+test("드론의 자폭 범위는 확정 전에 표시되고 확정 후 낙진으로 바뀐다", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "기물 테스트장" }).click();
+  await page.locator(".sandbox-v2-starters button").filter({ hasText: "수류탄 드론" }).click();
+  const center = page.locator('.sandbox-v2-board [data-square="d4"]');
+  await center.click();
+  await page.locator(".sandbox-v2-tree").getByRole("button", { name: /전술핵 드론/ }).click();
+  await page.getByRole("button", { name: /자폭 · 범위 보기/ }).click();
+  await expect(center).toHaveClass(/blast-preview/);
+  await expect(center.locator("img")).toBeVisible();
+  await center.click();
+  await expect(center.locator("img")).toHaveCount(0);
+  await expect(center.locator(".fallout-badge")).toBeVisible();
 });

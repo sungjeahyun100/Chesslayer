@@ -1,7 +1,7 @@
 use chesslayer::{
     cards::{Card, CardCombat, CardTurnRule},
     content::{self, cards::CardKind, relics::Relic},
-    game::{Command, Game, RunPhase},
+    game::{Command, Game, RunPhase, SimulatorConfig},
     *,
 };
 
@@ -148,6 +148,81 @@ fn rights_stack_repeat_moves_and_expire_only_at_manual_end() {
     assert_eq!(b.stats(1).move_rights, 0);
     assert_eq!(b.turn, ENEMY);
 }
+
+#[test]
+fn anarchist_and_elitist_each_allow_one_play_across_copies_and_redraws() {
+    use CardKind::*;
+    let mut g = Game::new_simulator(&SimulatorConfig {
+        squad: "avenger".into(),
+        encounter: 0,
+        seed: 8,
+        deck: vec![Exile, Anarchist, Elitist, Anarchist, Elitist],
+        relics: vec![],
+        upgrades: vec![],
+    })
+    .unwrap();
+    let king = Some(g.battle.king_id);
+    let play = |g: &mut Game, id, target| g.dispatch(Command::PlayCard { id, target });
+    play(&mut g, 1, None).unwrap();
+    play(&mut g, 2, king).unwrap();
+    play(&mut g, 3, None).unwrap(); // Redraws Exile and the Anarchist just played.
+
+    let hand = g.cards.hand.clone();
+    let snapshot = g.snapshot();
+    for (id, target) in [(2, king), (4, king), (5, None)] {
+        let card = snapshot.hand.iter().find(|card| card.id == id).unwrap();
+        assert_eq!(
+            card.disabled_reason,
+            Some("이번 턴에 이미 발동한 카드입니다.")
+        );
+        assert!(card.targets.is_empty());
+        assert_eq!(
+            play(&mut g, id, target).unwrap_err(),
+            card.disabled_reason.unwrap()
+        );
+    }
+    assert_eq!(g.cards.hand, hand);
+    assert_eq!(g.cards.mana, 6);
+    assert_eq!(g.battle.stats(g.battle.king_id).move_rights, 1);
+
+    g.dispatch(Command::EndTurn).unwrap();
+    g.dispatch(Command::EnemyStep).unwrap();
+    play(&mut g, 4, king).unwrap();
+    play(&mut g, 5, None).unwrap();
+    assert_eq!(g.cards.mana, 6);
+    assert_eq!(g.battle.stats(g.battle.king_id).move_rights, 1);
+}
+
+#[test]
+fn major_order_grants_a_move_to_the_allied_king_and_its_upgrades() {
+    let mut g = game();
+    hand(&mut g, &[CardKind::MajorOrder, CardKind::MajorOrder]);
+    let mut targets = g.snapshot().hand[0].targets.clone();
+    targets.sort_unstable();
+    assert_eq!(targets, [1, 5]); // Allied rook and king.
+    g.dispatch(Command::PlayCard {
+        id: 1,
+        target: Some(5),
+    })
+    .unwrap();
+    assert_eq!(g.battle.stats(5).move_rights, 1);
+    move_to(&mut g.battle, Position::new(4, 7), Position::new(4, 6));
+    assert_eq!(g.battle.stats(5).move_rights, 0);
+
+    g.dispatch(Command::DeveloperSetUpgrade {
+        id: 5,
+        target: content::pieces::RACING_KING,
+    })
+    .unwrap();
+    g.dispatch(Command::PlayCard {
+        id: 2,
+        target: Some(5),
+    })
+    .unwrap();
+    assert_eq!(g.battle.stats(5).move_rights, 1);
+    g.battle.change_player_royal(9).unwrap();
+    assert!(!g.battle.avenger_targets(CardKind::MajorOrder).contains(&9));
+}
 #[test]
 fn nonlethal_attack_stays_and_retaliation_waits_for_direct_death() {
     let mut b = fixture();
@@ -203,6 +278,49 @@ fn royal_replacement_is_atomic_and_survives_the_next_battle() {
     .unwrap();
     assert_eq!(rebuilt.king_id, 1);
     assert_eq!(rebuilt.phase, Phase::Active);
+}
+
+#[test]
+fn exile_and_revolution_spare_designated_royals_on_both_sides() {
+    let mut battle = Battle::new(BattleStart {
+        players: Battle::standard_roster(),
+        encounter: Encounter {
+            enemies: [KNIGHT, ROOK, BISHOP, QUEEN, PAWN]
+                .into_iter()
+                .enumerate()
+                .map(|(i, kind)| EnemyPiece {
+                    id: 100 + i as u32,
+                    kind,
+                    position: Position::new(i as i32, 0),
+                })
+                .collect(),
+            royal_id: 100,
+            additional_royal_ids: vec![101],
+        },
+    })
+    .unwrap();
+    battle.change_player_royal(9).unwrap(); // Allied pawn.
+    battle.set_health(102, 8, 8);
+    battle.avenger_effect(CardKind::Exile, None, None).unwrap();
+    for id in [9, 100, 101, 103] {
+        assert!(battle.piece_position(id).is_some());
+    }
+    for id in [2, 10, 102, 104] {
+        assert!(battle.piece_position(id).is_none());
+    }
+
+    battle.change_player_royal(1).unwrap(); // Allied rook.
+    battle.set_health(103, 8, 8);
+    battle
+        .avenger_effect(CardKind::Revolution, None, None)
+        .unwrap();
+    for id in [1, 100, 101] {
+        assert!(battle.piece_position(id).is_some());
+    }
+    for id in [4, 103] {
+        assert!(battle.piece_position(id).is_none());
+    }
+    assert_eq!(battle.result, GameResult::Ongoing);
 }
 #[test]
 fn presets_use_exact_sixteen_positions_and_live_patterns() {
@@ -662,16 +780,28 @@ fn omnipotence_uses_enemy_royal_arrival_even_after_our_royal_is_gone() {
 
 #[test]
 fn divinity_upgrades_each_eligible_ally_once_with_reproducible_paths() {
-    let mut g = game();
-    let summoned = g.battle.spawn_pawn(Position::new(2, 5)).unwrap();
+    let mut g = Game::new("avenger", 41).unwrap();
+    g.dispatch(Command::SelectNode {
+        id: g.available_nodes()[0],
+    })
+    .unwrap();
+    for (id, target) in [
+        (1, content::pieces::TYPHOON_ROOK),
+        (4, content::pieces::SPECIAL_COMMANDER),
+        (9, content::pieces::TEMPEST_PAWN),
+    ] {
+        g.dispatch(Command::DeveloperSetUpgrade { id, target })
+            .unwrap();
+    }
+    g.battle.spawn_pawn(Position::new(2, 5)).unwrap();
+    let roster = g.battle.outcome();
     let before: Vec<_> = g
         .battle
         .board
         .cells()
         .iter()
         .flatten()
-        .filter(|p| p.owner == PLAYER)
-        .map(|p| (p.id, g.battle.temporary_upgrade_options(p.id)))
+        .map(|p| (*p, g.battle.temporary_upgrade_options(p.id)))
         .collect();
     hand(&mut g, &[CardKind::Divinity]);
     let mut same = g.clone();
@@ -685,25 +815,93 @@ fn divinity_upgrades_each_eligible_ally_once_with_reproducible_paths() {
         target: None,
     })
     .unwrap();
-    for (id, options) in before {
-        if options.is_empty() {
-            continue;
-        }
+    for (piece, options) in before {
+        let id = piece.id;
         let actual = g.battle.piece_position(id).unwrap().1.kind;
-        assert!(options.contains(&actual));
-        assert_eq!(same.battle.piece_position(id).unwrap().1.kind, actual);
-        if id != summoned {
-            assert_eq!(
-                g.battle.outcome().iter().find(|p| p.id == id).unwrap().kind,
-                actual
-            );
+        if options.is_empty() {
+            assert_eq!(actual, piece.kind);
             assert!(!g.battle.has_temporary_upgrade(id));
+        } else {
+            assert!(options.contains(&actual));
+            assert!(g.battle.has_temporary_upgrade(id));
         }
+        assert_eq!(same.battle.piece_position(id).unwrap().1.kind, actual);
     }
+    assert_eq!(g.battle.outcome(), roster);
+    assert_eq!(
+        g.battle.piece_position(4).unwrap().1.kind,
+        content::pieces::SHADOW_COMMANDER
+    );
+    assert!(g.battle.has_ward(4));
+    assert_eq!(g.battle.status(4).agility, 1);
     assert_eq!(g.battle.turn, PLAYER);
     assert_eq!(g.cards.mana, 18);
     assert!(content::cards::reward_pool("avenger").contains(&CardKind::Divinity));
     assert!(content::relics::reward_pool("avenger").contains(&Relic::Omnipotence));
+
+    g.dispatch(Command::EndTurn).unwrap();
+    assert_eq!(
+        g.battle.piece_position(9).unwrap().1.kind,
+        content::pieces::TYPHOON_PAWN
+    );
+    g.debug_finish_battle(PLAYER).unwrap();
+    assert_eq!(g.phase, RunPhase::Reward);
+    g.dispatch(Command::ContinueReward).unwrap();
+    g.debug_enter_node(chesslayer::map::NodeKind::Combat, Some(0))
+        .unwrap();
+    for piece in roster {
+        let restored = g
+            .battle
+            .player_pieces()
+            .iter()
+            .find(|p| p.id == piece.id)
+            .unwrap();
+        assert_eq!(restored.upgrades, piece.upgrades);
+        assert_eq!(
+            g.battle.piece_position(piece.id).unwrap().1.kind,
+            piece.kind
+        );
+        assert!(!g.battle.has_temporary_upgrade(piece.id));
+    }
+}
+
+#[test]
+fn a_reserve_pawn_made_royal_keeps_its_identity_and_only_its_original_kind() {
+    let mut g = game();
+    g.battle.configure_v030(&[Relic::RecruitmentOffice]);
+    let reserve = g
+        .battle
+        .board
+        .cells()
+        .iter()
+        .flatten()
+        .find(|p| p.owner == PLAYER && !g.battle.player_pieces().iter().any(|ally| ally.id == p.id))
+        .unwrap()
+        .id;
+    hand(
+        &mut g,
+        &[
+            CardKind::Divinity,
+            CardKind::Divinity,
+            CardKind::RoyalRevolution,
+        ],
+    );
+    for id in [1, 2] {
+        let options = g.battle.temporary_upgrade_options(reserve);
+        g.dispatch(Command::PlayCard { id, target: None }).unwrap();
+        assert!(options.contains(&g.battle.piece_position(reserve).unwrap().1.kind));
+    }
+    g.dispatch(Command::PlayCard {
+        id: 3,
+        target: Some(reserve),
+    })
+    .unwrap();
+    assert_eq!(g.battle.king_id, reserve);
+    assert!(g.battle.has_temporary_upgrade(reserve));
+    assert_ne!(g.battle.piece_position(reserve).unwrap().1.kind, PAWN);
+    g.debug_finish_battle(PLAYER).unwrap();
+    assert_eq!(g.battle.piece_position(reserve).unwrap().1.kind, PAWN);
+    assert_eq!(g.battle.king_id, reserve);
 }
 
 #[test]

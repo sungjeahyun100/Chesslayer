@@ -262,3 +262,81 @@ fn typhoon_shuffles_only_selected_enemies_and_changes_formation() {
     sorted.sort_unstable();
     assert_eq!(sorted, vec![100, 101, 102]);
 }
+
+#[test]
+fn commanders_are_nonroyal_and_eternal_guest_blesses_its_own_side() {
+    use pieces::*;
+    assert!(!is_royal(SPECIAL_COMMANDER));
+    assert!(!is_royal(SHADOW_COMMANDER));
+    assert!(is_royal(ETERNAL_GUEST));
+    let mut game = chesslayer::game::Game::new("avenger", 9).unwrap();
+    let queen = game
+        .battle
+        .outcome()
+        .into_iter()
+        .find(|p| p.kind == QUEEN)
+        .unwrap()
+        .id;
+    game.dispatch(chesslayer::game::Command::DeveloperSetUpgrade {
+        id: queen,
+        target: SHADOW_COMMANDER,
+    })
+    .unwrap();
+    assert!(!game.battle.is_royal_piece(queen));
+    game.battle.force_remove(&[queen]).unwrap();
+    assert!(!matches!(
+        game.battle.result,
+        GameResult::Win { winner: ENEMY, .. }
+    ));
+
+    for (player_royal, enemy_royal) in [
+        (ETERNAL_GUEST, KING),
+        (KING, ETERNAL_GUEST),
+        (ETERNAL_GUEST, ETERNAL_GUEST),
+    ] {
+        let mut players = Battle::standard_roster();
+        let king = players.iter_mut().find(|piece| piece.kind == KING).unwrap();
+        let king_id = king.id;
+        king.kind = player_royal;
+        let pawn_id = players.iter().find(|piece| piece.kind == PAWN).unwrap().id;
+        players.retain(|piece| piece.id == king_id || piece.id == pawn_id);
+        let mut battle = Battle::new(BattleStart {
+            players,
+            encounter: Encounter {
+                enemies: vec![
+                    EnemyPiece {
+                        id: 100,
+                        kind: enemy_royal,
+                        position: p(4, 0),
+                    },
+                    EnemyPiece {
+                        id: 101,
+                        kind: PAWN,
+                        position: p(2, 1),
+                    },
+                ],
+                royal_id: 100,
+                additional_royal_ids: vec![],
+            },
+        })
+        .unwrap();
+        battle.configure_v030(&[]);
+        for (id, kind) in [(king_id, player_royal), (100, enemy_royal)] {
+            assert!(battle.is_royal_piece(id));
+            assert!(battle.status(id).ingredient);
+            assert_eq!(battle.status(id).blessing, kind == ETERNAL_GUEST);
+        }
+        for _ in 0..3 {
+            battle.end_turn().unwrap();
+            battle.end_turn().unwrap();
+        }
+        assert_eq!(
+            battle.status(pawn_id).hunger,
+            u8::from(enemy_royal == ETERNAL_GUEST)
+        );
+        assert_eq!(
+            battle.status(101).hunger,
+            u8::from(player_royal == ETERNAL_GUEST)
+        );
+    }
+}

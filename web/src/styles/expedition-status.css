@@ -17,7 +17,6 @@ body:has(.expedition-toolbar) .top-right { padding-right: 185px; }
 .status-deck-list { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); padding: 2px 5px 5px 2px; }
 .status-deck-list .status-deck-card { width: 100%; min-width: 0; box-sizing: border-box; }
 .status-deck-list .status-deck-card:hover { transform: none; border-color: #d3d9c9; box-shadow: 0 2px 4px #34462b06; }
-.status-deck-list .status-deck-card .card-symbol { height: 96px; }
 .status-deck-empty { color: #687967; font-size: 12px; }
 .status-relic:hover, .status-instance-list button:hover { background: #edf2e7; }
 .status-relic.is-selected, .status-instance-list button.is-selected { border-color: #ae8746; background: #f1eedc; }

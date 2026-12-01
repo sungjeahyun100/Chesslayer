@@ -4,7 +4,7 @@ use crate::{
     PieceId, PieceType, PlayerId, Position, ResultReason,
 };
 use chessembly::{Error as DslError, Program};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 mod avenger;
@@ -25,7 +25,7 @@ pub use crate::content::pieces::{
     KING, KNIGHT, PAWN, QUEEN, ROOK, TEMPEST_BISHOP, TEMPEST_KNIGHT, TEMPEST_PAWN, TEMPEST_QUEEN,
     TEMPEST_ROOK,
 };
-use crate::content::{pieces, Rng, INITIATIVE_TURNS};
+use crate::content::{cards::CardKind, pieces, Rng, INITIATIVE_TURNS};
 
 #[derive(Debug, Clone, Copy)]
 pub struct BattleOptions {
@@ -177,6 +177,9 @@ pub struct Battle {
     combat_stats: BTreeMap<PieceId, CombatStats>,
     card_movement: bool,
     movement_god_this_turn: bool,
+    limited_cards_played_this_turn: BTreeSet<CardKind>,
+    /// Enabled only while replaying card plays recorded before save version 26.
+    pub legacy_card_balance: bool,
     ppongtta_piece: Option<PieceId>,
     en_passant: Option<(PieceId, Position)>,
     pub enemy_racing_goal: Option<i32>,
@@ -196,7 +199,10 @@ pub struct Battle {
     wards: HashSet<PieceId>,
     kind_passives: HashMap<PieceId, KindPassive>,
     gambler_dice: HashMap<PieceId, u8>,
-    temporary_upgrades: HashSet<PieceId>,
+    /// First board kind before a battle-only upgrade, including for allies without a roster slot.
+    temporary_upgrades: BTreeMap<PieceId, PieceType>,
+    /// Undo only Divinity's roster writes after replaying pre-v27 commands.
+    pub(crate) legacy_divinity: Option<BTreeMap<PieceId, (PieceType, usize)>>,
     limiter: HashMap<PieceId, LimiterState>,
     self_defense_target: Option<PieceId>,
     initiative_turns_left: u8,
@@ -243,7 +249,7 @@ impl Battle {
             "initiative_turns_left": self.initiative_turns_left,
             "enemy_initiative_turns_left": self.enemy_initiative_turns_left,
             "self_defense_target": self.self_defense_target,
-            "temporary_upgrades": sorted(&self.temporary_upgrades),
+            "temporary_upgrades": self.temporary_upgrades.keys().collect::<Vec<_>>(),
             "wards": sorted(&self.wards), "gambler_dice": self.gambler_dice,
             "limiter": self.limiter.iter().map(|(id, state)| (*id,
                 serde_json::json!({"owner": state.owner, "moves_left": state.moves_left})))
@@ -254,6 +260,7 @@ impl Battle {
             "absorbed": absorbed, "moved_ids": sorted(&self.moved_ids),
             "combat_stats": self.combat_stats,
             "movement_god_this_turn": self.movement_god_this_turn,
+            "limited_cards_played_this_turn": self.limited_cards_played_this_turn,
             "ppongtta_piece": self.ppongtta_piece,
             "battle_events": self.events,
             "mechanics": self.mechanics.debug_state(),
@@ -303,7 +310,8 @@ impl Battle {
             boss.movement_used.hash(&mut h);
             boss.special_used.hash(&mut h);
         }
-        for set in [&self.wards, &self.temporary_upgrades, &self.moved_ids] {
+        self.temporary_upgrades.hash(&mut h);
+        for set in [&self.wards, &self.moved_ids] {
             let mut ids: Vec<_> = set.iter().collect();
             ids.sort();
             ids.hash(&mut h);
@@ -472,6 +480,8 @@ impl Battle {
             combat_stats: BTreeMap::new(),
             card_movement: false,
             movement_god_this_turn: false,
+            limited_cards_played_this_turn: BTreeSet::new(),
+            legacy_card_balance: false,
             ppongtta_piece: None,
             en_passant: None,
             enemy_racing_goal: options.enemy_racing_goal,
@@ -480,7 +490,8 @@ impl Battle {
             wards: HashSet::new(),
             kind_passives: HashMap::new(),
             gambler_dice: HashMap::new(),
-            temporary_upgrades: HashSet::new(),
+            temporary_upgrades: BTreeMap::new(),
+            legacy_divinity: None,
             limiter: HashMap::new(),
             self_defense_target: None,
             initiative_turns_left: if options.initiative && !options.enemy_initiative {
@@ -800,24 +811,36 @@ impl Battle {
             .iter()
             .find(|p| p.id == id)
             .ok_or(Error::IllegalAction)?;
-        let position = player.position;
-        if let Some(at) = position {
+        let board_piece = if let Some(at) = player.position {
             let piece = self.board.piece_at(at)?.ok_or(Error::IllegalAction)?;
             if piece.owner != PLAYER || piece.id != id {
                 return Err(Error::IllegalAction);
             }
-            self.board.set_piece(at, Some(Piece { kind, ..piece }))?;
-        }
+            let upgraded = Piece { kind, ..piece };
+            self.board.set_piece(at, Some(upgraded))?;
+            Some(upgraded)
+        } else {
+            None
+        };
         let player = self.players.iter_mut().find(|p| p.id == id).unwrap();
         player.kind = kind;
         player.upgrades = upgrades;
         self.temporary_upgrades.remove(&id);
-        if position.is_some() && in_combat {
-            self.roll_gambler_die(Piece {
-                id,
-                kind,
-                owner: PLAYER,
-            });
+        if let Some(originals) = &mut self.legacy_divinity {
+            originals.remove(&id);
+        }
+        self.refresh_upgrade_effects(id, board_piece, in_combat);
+        Ok(())
+    }
+    fn refresh_upgrade_effects(
+        &mut self,
+        id: PieceId,
+        board_piece: Option<Piece>,
+        in_combat: bool,
+    ) {
+        let combat_piece = board_piece.filter(|_| in_combat);
+        if let Some(piece) = combat_piece {
+            self.roll_gambler_die(piece);
         } else {
             self.gambler_dice.remove(&id);
         }
@@ -828,25 +851,20 @@ impl Battle {
             if let Some(status) = self.mechanics.statuses.get_mut(&id) {
                 let removed = status.agility.min(passive.agility);
                 status.agility -= removed;
-                if position.is_some() && self.phase == Phase::Active && self.turn == PLAYER {
+                if board_piece.is_some() && self.phase == Phase::Active && self.turn == PLAYER {
                     self.actions_left = self.actions_left.saturating_sub(removed);
                 }
             }
         }
-        if position.is_some() && in_combat && self.phase == Phase::Active {
-            self.apply_kind_passive(Piece {
-                id,
-                kind,
-                owner: PLAYER,
-            });
+        if let Some(piece) = combat_piece.filter(|_| self.phase == Phase::Active) {
+            self.apply_kind_passive(piece);
         }
-        Ok(())
     }
     pub fn player_pieces(&self) -> &[PlayerPiece] {
         &self.players
     }
     pub fn has_temporary_upgrade(&self, id: PieceId) -> bool {
-        self.temporary_upgrades.contains(&id)
+        self.temporary_upgrades.contains_key(&id)
     }
     pub fn absorbed_kinds(&self, id: PieceId) -> Vec<PieceType> {
         let mut kinds: Vec<_> = self

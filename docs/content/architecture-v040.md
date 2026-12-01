@@ -14,7 +14,7 @@
 
 해당 층에 `encounter_XX.rs`를 만들고 `EncounterDefinition`을 채웁니다. `placements` 배열은 적 기물 ID 100부터 순서대로 할당되므로 기존 항목은 재정렬하지 않습니다. 고정 로얄은 `royal_id`와 `additional_royal_ids`에, 추첨은 `RoyalSelection::UniformDeployed`에 지정합니다. 시작 규칙은 `start_rules`에 표시하고 기존에 없는 규칙이라면 전투 진입 코드에 구현을 연결합니다. 층 `mod.rs`에 모듈을 선언하고 상위 `ENCOUNTERS`의 **끝**에 추가한 뒤 해당 층 후보 배열에 인덱스를 넣습니다. 지도 선택 RNG와 기존 인덱스는 그대로 둡니다.
 
-`tests/fixtures/encounters_v033.txt`와 `all_legacy_rosters_and_royals_are_unchanged` 테스트는 기존 37개 정의의 기물 ID·종류·좌표·로얄을 고정합니다. 기존 콘텐츠를 바꿀 때 이 기준 파일을 자동 갱신하지 마세요.
+`cargo test -p chesslayer --test encounters`는 등록된 편성에서 기물 ID와 좌표의 중복, 기물 종류와 로얄 참조의 유효성, 시드별 로얄 선택을 확인합니다. 지원하는 저장의 재생이 달라질 수 있는 변경은 `cargo test -p chesslayer-web --lib save_tests`로도 확인합니다.
 
 ## 호환성 경계
 

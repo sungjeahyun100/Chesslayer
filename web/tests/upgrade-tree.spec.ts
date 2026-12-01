@@ -8,26 +8,18 @@ function paths(pairs: [number, number][]): UpgradePath[] {
     to_key: `piece-${to}`, to_name: `기물 ${to}`, effect: "효과", requirement: "선행 기물", required_pieces: [], unlocked: true, key: `${from}-${to}` }));
 }
 
-test("하위 트리 영역과 계열 구역은 겹치지 않고 깊이는 왼쪽에서 오른쪽으로 진행한다", () => {
+test("강화 경로의 순서가 달라져도 계열 구역과 단계 순서가 보존된다", () => {
   const input = paths([[1, 2], [1, 3], [1, 4], [2, 5], [2, 6], [5, 7], [3, 8], [8, 9]]);
   const tree = buildUpgradeTree(input, piece);
   expect(tree.diagnostics).toEqual({ multipleParents: [], cyclic: false });
-  expect(tree.lanes).toHaveLength(3);
   const byKind = new Map(tree.nodes.map((node) => [node.kind, node]));
   for (const edge of tree.edges) {
     expect(byKind.get(edge.from)!.x).toBeLessThan(byKind.get(edge.to)!.x);
-    expect(edge.d).toMatch(/^M /);
-    expect(edge.d).not.toContain(" C ");
   }
-  for (const node of tree.nodes) {
-    expect(node.x).toBeGreaterThanOrEqual(95);
-    expect(node.x + 95).toBeLessThan(tree.width);
-    expect(node.y).toBeGreaterThan(37);
-    expect(node.y + 100).toBeLessThan(tree.height);
-    for (const other of tree.nodes.filter((candidate) => candidate.depth === node.depth && candidate.kind !== node.kind))
-      expect(Math.abs(node.y - other.y)).toBeGreaterThanOrEqual(144);
+  for (let i = 1; i < tree.lanes.length; i++) {
+    const previous = tree.lanes[i - 1];
+    expect(tree.lanes[i].y).toBeGreaterThanOrEqual(previous.y + previous.height);
   }
-  for (let i = 1; i < tree.lanes.length; i++) expect(tree.lanes[i].y).toBeGreaterThanOrEqual(tree.lanes[i - 1].y + tree.lanes[i - 1].height);
   expect(tree.lanes.map((lane) => lane.id)).toEqual([2, 3, 4]);
   expect(buildUpgradeTree([...input].reverse(), piece)).toEqual(tree);
 });

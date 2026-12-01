@@ -5,6 +5,21 @@ on:
     branches:
       - 'version/v*'
       - 'hotfix/**'
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'crates/*/Cargo.toml'
+      - 'crates/*/build.rs'
+      - 'crates/*/src/**'
+      - '!crates/*/src/**/*_tests.rs'
+      - '.github/actions/prepare-web/**'
+      - 'web/**'
+      - '!web/tests/**'
+      - '!web/playwright.config.*'
+      - '.github/workflows/experimental.yml'
+      - '!**/*.md'
   workflow_dispatch:
 
 permissions:
@@ -22,28 +37,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/prepare-web
 
-      - name: Install wasm-pack
-        run: cargo install wasm-pack --version 0.14.0 --locked
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci --prefix web
-
-      - name: Build Rust WASM
-        run: npm run wasm --prefix web
-
-      - name: Build both game entry points
+      - name: Build frontend
         run: npm run build --prefix web
         env:
           VITE_BUILD_BRANCH: ${{ github.ref_name }}

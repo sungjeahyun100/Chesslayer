@@ -19,8 +19,6 @@ mod snapshot;
 pub use snapshot::*;
 #[cfg(test)]
 mod expansion_tests;
-#[cfg(test)]
-mod v1_integration_tests;
 pub use debugger::ExpeditionDebugConfig;
 pub use events::{EventKind, EventView};
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -1019,22 +1017,38 @@ impl Game {
     }
 }
 #[cfg(test)]
-mod v1_content_tests {
+mod save_tests {
     use super::*;
 
     #[test]
-    fn generated_shop_and_rewards_use_only_avenger_cards() {
-        let mut game = Game::new("avenger", 19).unwrap();
-        let allowed = content::cards::avenger::ALL;
-        for _ in 0..32 {
-            game.generate_shop_offers();
-            assert!(game.shop_offers.iter().all(|card| allowed.contains(card)));
-            game.generate_rewards();
-            assert!(game
-                .rewards
-                .iter()
-                .all(|reward| matches!(reward, Reward::Card(card) if allowed.contains(card))));
+    fn retired_cards_leave_legacy_deck_combat_piles_and_shop() {
+        let mut game = Game::new("avenger", 7).unwrap();
+        let retired = [CardKind::Rename, CardKind::EnPassant];
+        for (index, kind) in retired.into_iter().enumerate() {
+            let card = Card {
+                id: 900 + index as u32,
+                kind,
+            };
+            game.deck.push(card.clone());
+            game.cards.hand.push(card.clone());
+            game.cards.draw.push(card.clone());
+            game.cards.discard.push(card.clone());
+            game.cards.exhausted.push(card.clone());
+            game.cards.cost_overrides.insert(card.id, 0);
+            game.shop_offers.push(kind);
         }
+        game.remove_retired_cards();
+        assert!(game.deck.iter().all(|card| !retired.contains(&card.kind)));
+        assert!(game
+            .cards
+            .hand
+            .iter()
+            .chain(&game.cards.draw)
+            .chain(&game.cards.discard)
+            .chain(&game.cards.exhausted)
+            .all(|card| !retired.contains(&card.kind)));
+        assert!(game.cards.cost_overrides.is_empty());
+        assert!(game.shop_offers.iter().all(|kind| !retired.contains(kind)));
     }
 }
 #[cfg(test)]

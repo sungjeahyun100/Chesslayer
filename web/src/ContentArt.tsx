@@ -1,8 +1,8 @@
 import type { RelicId } from "./types";
 
-const cards = import.meta.glob<string>("./assets/cards/*.svg", {
+const cards = import.meta.glob<string>("./assets/cards/*.{svg,webp}", {
   eager: true,
-  query: "?url",
+  query: "?url&no-inline",
   import: "default",
 });
 const relics = import.meta.glob<string>("./assets/relics/*.svg", {
@@ -12,8 +12,9 @@ const relics = import.meta.glob<string>("./assets/relics/*.svg", {
 });
 
 export function CardArt({ kind, name }: { kind: string; name: string }) {
-  const src = cards[`./assets/cards/${kind}.svg`];
-  return src ? <img className="card-art" src={src} alt={`${name} 일러스트`} draggable={false} /> : <TacticalIcon id={kind} name={name} className="card-art" />;
+  const src = cards[`./assets/cards/${kind}.svg`] ?? cards[`./assets/cards/${kind}.webp`];
+  if (!src) return <TacticalIcon id={kind} name={name} className="card-art" />;
+  return <img className="card-art" src={src} alt={`${name} 일러스트`} draggable={false} loading="lazy" />;
 }
 
 export function RelicIcon({ id, name, className = "" }: { id: RelicId; name: string; className?: string }) {
@@ -40,7 +41,8 @@ const glyphs: Record<string, string> = {
 
 function TacticalIcon({ id, name, className }: { id: string; name: string; className: string }) {
   const path = glyphs[id] ?? glyphs.card;
-  return <svg className={className} viewBox="0 0 80 80" role="img" aria-label={`${name} 아이콘`}>
+  return <svg className={className} data-art-placeholder={path === glyphs.card || undefined}
+    viewBox="0 0 80 80" role="img" aria-label={`${name} 아이콘`}>
     <circle cx="40" cy="40" r="37" fill="#e9e9d9" />
     <path d={path} fill="none" stroke="#486244" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>;

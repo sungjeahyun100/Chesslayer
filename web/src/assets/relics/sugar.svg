@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <rect x="4" y="4" width="88" height="88" rx="20" fill="#e9eddf" stroke="#9aaa8d" stroke-width="2"/>
+  <circle cx="48" cy="45" r="34" fill="#fbf8e9" stroke="#b89552" stroke-width="2"/>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M18 61c4 10 15 13 27 9 7-2 9-6 14-10l19-14q4-4 1-7-2-2-6 1L54 55c-10-1-26 0-36 6Z" fill="#a8bdb1" stroke="#466556" stroke-width="2.5"/>
+    <path d="m39 31 15-8 16 8-15 9Z" fill="#fff8dc" stroke="#8b825f" stroke-width="2.5"/>
+    <path d="m39 31 16 9v17l-16-8Z" fill="#e7dbb4" stroke="#8b825f" stroke-width="2.5"/>
+    <path d="m55 40 15-9v17l-15 9Z" fill="#c8d0b6" stroke="#8b825f" stroke-width="2.5"/>
+    <path d="m21 46 16-8 16 8-16 9Z" fill="#fffae3" stroke="#817e5f" stroke-width="2.5"/>
+    <path d="m21 46 16 9v14l-16-8Z" fill="#e8dcb5" stroke="#817e5f" stroke-width="2.5"/>
+    <path d="m37 55 16-9v15l-16 8Z" fill="#ccd4ba" stroke="#817e5f" stroke-width="2.5"/>
+    <path d="m27 54 2 1m0 5 2 1m29-15 3-2" stroke="#acb095" stroke-width="2"/>
+    <path d="m30 22 1.7 4.5L36 28l-4.3 1.5L30 34l-1.5-4.5L24 28l4.5-1.5Z" fill="#c39b53"/>
+  </g>
+</svg>

@@ -4,7 +4,9 @@
 
 기존 몬스터는 원래 편성을 유지한다. 마하라자·구행·제왕은 단독 로얄이고, 템페스트 건어물은 16기 전체 진형, 몽골군은 켄타우로스와 나이트 15기다. 3·4층 엘리트와 보스도 처음 정의된 병종과 기물 수를 사용한다. 쌍둥이 신과 두 창고를 목표로 하는 전투의 복수 로얄은 원래 규칙대로 유지한다. 이후 추가할 몬스터의 설계 기준은 기존 편성에 소급 적용하지 않는다. 실제 전투 편성의 기준은 `crates/chesslayer/src/content/encounters/mod.rs`다.
 
-## 2층 편성 (2026-10-25)
+현재 편성의 등록과 로얄 참조는 `cargo test -p chesslayer --test encounters`로 확인한다. [검증 정책](../TESTING.md)
+
+## 2층 편성 구현 당시 기록 (2026-10-25)
 
 1층 보스 보상을 선택하면 같은 로스터·덱·유물을 가지고 2층 지도로 이동한다. 기존 지도 형태의 일반·엘리트·보스 노드를 사용하며, 2층 보스 보상 뒤 원정 승리로 끝난다. 미정인 `2F-E04`, `2F-E05`, `2F-B03`은 등장 목록에 없다.
 
@@ -40,11 +42,11 @@
 
 브라우저 저장은 상태 스냅샷이 아닌 명령 재생이므로 같은 시드라도 이전 엘리트/보스에서의 명령은 다른 결과를 만들 수 있다. 저장 payload 버전을 2에서 3으로 올렸고 기존 localStorage 키 `chesslayer.run.v1`은 유지한다. 버전 1·2는 명령 역직렬화와 재생 전에 새 원정 필요 안내를 표시한다. 이어하기 실패만으로 원본 저장을 덮어쓰지 않으며, 사용자가 새 원정을 시작할 때 교체한다. 기존 기록의 자동 이관은 지원하지 않는다. 새 버전 저장/복원은 정상 명령 재생으로 검증한다.
 
-검증 명령과 예상 결과는 [TESTING.md의 1층 편성 절](../TESTING.md#1층-엘리트-4종과-구행-보스--2026-10-23)에 있다.
+1층 편성 구현 당시의 실행 결과와 기보는 [프로토타입 검증 기록](../PROTOTYPE_TEST_HISTORY.md)에 있다.
 
-## 변경 파일 목록
+## 당시 변경 파일 목록
 
-- **엔진 연결 및 콘텐츠 소스 (7개)**: [crates/chesslayer-web/src/lib.rs](../../crates/chesslayer-web/src/lib.rs), [crates/chesslayer/src/content/mod.rs](../../crates/chesslayer/src/content/mod.rs), [crates/chesslayer/src/content/pieces/mod.rs](../../crates/chesslayer/src/content/pieces/mod.rs), [crates/chesslayer/src/game.rs](../../crates/chesslayer/src/game.rs), [crates/chesslayer/src/map.rs](../../crates/chesslayer/src/map.rs), [crates/chesslayer/src/content/encounters.rs](../../crates/chesslayer/src/content/encounters.rs), [crates/chesslayer/src/content/pieces/hook.rs](../../crates/chesslayer/src/content/pieces/hook.rs).
+- **엔진 연결 및 콘텐츠 소스 (7개)**: [crates/chesslayer-web/src/lib.rs](../../crates/chesslayer-web/src/lib.rs), [crates/chesslayer/src/content/mod.rs](../../crates/chesslayer/src/content/mod.rs), [crates/chesslayer/src/content/pieces/mod.rs](../../crates/chesslayer/src/content/pieces/mod.rs), [crates/chesslayer/src/game.rs](../../crates/chesslayer/src/game.rs), [crates/chesslayer/src/map.rs](../../crates/chesslayer/src/map.rs), `crates/chesslayer/src/content/encounters.rs`, [crates/chesslayer/src/content/pieces/hook.rs](../../crates/chesslayer/src/content/pieces/hook.rs).
 - **React 및 이미지 (5개)**: [web/src/ActMap.tsx](../../web/src/ActMap.tsx), [web/src/assets/pieces/provenance.json](../../web/src/assets/pieces/provenance.json), [web/src/main.tsx](../../web/src/main.tsx), [web/src/assets/pieces/hook-black.svg](../../web/src/assets/pieces/hook-black.svg), [web/src/assets/pieces/hook-white.svg](../../web/src/assets/pieces/hook-white.svg).
-- **테스트 및 기보 (10개)**: [crates/chesslayer/tests/act_map.rs](../../crates/chesslayer/tests/act_map.rs), [crates/chesslayer/tests/fixtures/bouncing-promotion.json](../../crates/chesslayer/tests/fixtures/bouncing-promotion.json), [crates/chesslayer/tests/fixtures/tempest-promotion.json](../../crates/chesslayer/tests/fixtures/tempest-promotion.json), [crates/chesslayer/tests/fixtures/winning-run.json](../../crates/chesslayer/tests/fixtures/winning-run.json), [crates/chesslayer/tests/prototype.rs](../../crates/chesslayer/tests/prototype.rs), [crates/chesslayer/tests/variants.rs](../../crates/chesslayer/tests/variants.rs), [web/tests/game.spec.ts](../../web/tests/game.spec.ts), [web/tests/rest.spec.ts](../../web/tests/rest.spec.ts), [web/tests/variants.spec.ts](../../web/tests/variants.spec.ts), [crates/chesslayer/tests/encounters.rs](../../crates/chesslayer/tests/encounters.rs).
+- **테스트 및 기보 (10개)**: [crates/chesslayer/tests/act_map.rs](../../crates/chesslayer/tests/act_map.rs), `crates/chesslayer/tests/fixtures/bouncing-promotion.json`, `crates/chesslayer/tests/fixtures/tempest-promotion.json`, `crates/chesslayer/tests/fixtures/winning-run.json`, `crates/chesslayer/tests/prototype.rs`, [crates/chesslayer/tests/variants.rs](../../crates/chesslayer/tests/variants.rs), [web/tests/game.spec.ts](../../web/tests/game.spec.ts), [web/tests/rest.spec.ts](../../web/tests/rest.spec.ts), `web/tests/variants.spec.ts`, [crates/chesslayer/tests/encounters.rs](../../crates/chesslayer/tests/encounters.rs).
 - **문서 (10개)**: [README.md](../../README.md), [docs/ACT_MAP.md](../ACT_MAP.md), [docs/ASSETS.md](../ASSETS.md), [docs/POLISHING.md](../POLISHING.md), [docs/PROTOTYPE.md](../PROTOTYPE.md), [docs/TESTING.md](../TESTING.md), [docs/VARIANTS.md](../VARIANTS.md), [docs/content/README.md](README.md), [docs/content/adding-pieces.md](adding-pieces.md), [docs/content/encounters.md](encounters.md).

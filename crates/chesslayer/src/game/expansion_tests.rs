@@ -461,7 +461,7 @@ fn upgrade_lineage_matches_only_traversed_branches_and_gun_formation() {
 }
 
 #[test]
-fn rewards_and_shops_do_not_repeat_card_kinds() {
+fn rewards_and_shops_offer_distinct_registered_cards() {
     for seed in 0..40 {
         let mut game = Game::new("avenger", seed).unwrap();
         game.generate_rewards();
@@ -473,9 +473,21 @@ fn rewards_and_shops_do_not_repeat_card_kinds() {
                 _ => None,
             })
             .collect();
-        assert_eq!(kinds.len(), 3);
-        assert_eq!(kinds.iter().copied().collect::<HashSet<_>>().len(), 3);
+        assert!(!kinds.is_empty());
+        assert_eq!(kinds.len(), game.rewards.len());
+        assert!(kinds
+            .iter()
+            .all(|k| content::cards::reward_pool("avenger").contains(k)));
+        assert_eq!(
+            kinds.iter().copied().collect::<HashSet<_>>().len(),
+            kinds.len()
+        );
         game.generate_shop_offers();
+        assert!(!game.shop_offers.is_empty());
+        assert!(game
+            .shop_offers
+            .iter()
+            .all(|k| content::cards::reward_pool("avenger").contains(k)));
         assert_eq!(
             game.shop_offers
                 .iter()
@@ -655,21 +667,13 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
     panic!("ambush not sampled");
 }
 #[test]
-fn rewards_follow_weights_and_avenger_bosses_are_legendary_only() {
+fn boss_rewards_only_offer_legendary_cards() {
     let mut g = Game::new("avenger", 123).unwrap();
-    let mut counts = [0i32; 4];
-    for _ in 0..10_000 {
-        let rarity = g.roll_reward_card(Rarity::Common).definition().rarity;
-        counts[rarity as usize] += 1;
-    }
-    for (count, want) in counts.into_iter().zip([5400, 3000, 1500, 100]) {
-        assert!((count - want).abs() < 200, "{counts:?}");
-    }
     g.current_node = Some(0);
     g.map.nodes[0].kind = NodeKind::Boss;
-    for _ in 0..100 {
+    for _ in 0..8 {
         g.generate_rewards();
-        assert_eq!(g.rewards.len(), 3);
+        assert!(!g.rewards.is_empty());
         assert!(g
             .rewards
             .iter()

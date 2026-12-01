@@ -1,12 +1,12 @@
 # Chesslayer 실험 배포
 
-`version/v1.0.0`의 전체 게임과 전투 시뮬레이터를 `chesslayer-test` Cloudflare Pages 프로젝트에 배포한다. `develop`의 GitHub Pages 워크플로는 별도로 유지된다. 게임 규칙과 콘텐츠에는 배포용 변경이 없다.
+`version/v*`와 `hotfix/**`의 게임·전투 시뮬레이터·원정 진행 디버거를 `chesslayer-test` Cloudflare Pages 프로젝트에 배포한다. `develop`은 공개 GitHub Pages에 배포한다.
 
 ## 구조와 주소
 
-- `.github/workflows/experimental.yml`은 `version/v*`, `hotfix/**` 브랜치 Push와 수동 실행에서 기존 Rust/WASM, Vite 빌드를 수행하고 `web/dist`를 Pages에 Direct Upload한다.
-- 워크플로는 `version/v1.0.0` 배포 전에 Pages의 production branch를 Cloudflare API로 설정한다. 성공한 배포 후 전체 게임은 `https://chesslayer-test.pages.dev/`, 전투 시뮬레이터는 `https://chesslayer-test.pages.dev/battle-simulator.html`에서 실행된다. 프로젝트 이름이 이미 사용 중이면 Cloudflare가 실제로 발급한 `pages.dev` 호스트명을 사용한다.
-- 다른 `version/v*` 또는 `hotfix/**` 브랜치의 Push는 같은 프로젝트의 preview 배포를 만든다. 실제 preview URL은 Pages의 Deployments 화면에서 확인한다.
+- `.github/workflows/experimental.yml`은 `version/v*`, `hotfix/**` 브랜치에서 배포 입력이 바뀐 Push 또는 수동 실행으로 동작한다. 소스·의존성·도구 체인이 일치하는 WASM을 재사용하고, 없으면 빌드한다. Vite로 게임·전투 시뮬레이터·원정 진행 디버거를 묶은 뒤 `web/dist`를 Pages에 Direct Upload한다.
+- 지정된 production branch(기본값 `version/v1.0.0`)의 배포 전에 Cloudflare API로 프로젝트에 해당 브랜치를 설정한다. 배포된 사이트에서 `/`는 게임, `/battle-simulator.html`은 시뮬레이터, `/expedition-debugger.html`은 원정 디버거를 연다. 기본 호스트명은 `chesslayer-test.pages.dev`다.
+- 다른 `version/v*` 또는 `hotfix/**` 브랜치에서 배포를 실행하면 같은 프로젝트에 preview가 생긴다. 실제 preview URL은 Pages의 Deployments 화면에서 확인한다.
 - 두 화면의 빌드 정보는 GitHub Actions가 설정하는 `VITE_BUILD_BRANCH`, `VITE_BUILD_SHA`와 `web/package.json`의 버전으로 표시된다. 실험 사이트의 브라우저 저장소는 기존 GitHub Pages 사이트와 출처가 달라 서로 분리된다.
 
 ## 최초 설정 순서
@@ -22,7 +22,7 @@ Cloudflare의 Direct Upload, Access 설정 절차는 [Pages CI 안내](https://d
 
 ## 다음 버전 또는 hotfix로 전환
 
-새 브랜치를 Push하면 먼저 Access로 보호되는 preview URL에서 검증할 수 있다. 이 preview를 기본 `chesslayer-test.pages.dev` 주소로 올릴 때는 GitHub 저장소의 **Settings > Secrets and variables > Actions > Variables**에 `CHESSLAYER_TEST_PRODUCTION_BRANCH`를 새 브랜치 이름(`version/vX.X.X` 또는 `hotfix/이름`)으로 설정한 후 해당 브랜치에 Push하거나 워크플로를 수동 실행한다. 워크플로가 [Update Project API](https://developers.cloudflare.com/pages/configuration/branch-build-controls/#production-branch-control)로 production branch를 바꾼 후 배포한다. 변수를 등록하지 않으면 `version/v1.0.0`이 기본값이다. 이전 브랜치의 preview는 Cloudflare의 배포 보존 기간 내에 별도 URL에서 확인할 수 있다. 테스트 센터의 기본 실행 링크는 도메인이 같으므로 유지된다.
+새 브랜치에서 배포를 실행하면 먼저 Access로 보호되는 preview URL에서 검증할 수 있다. 이 preview를 기본 `chesslayer-test.pages.dev` 주소로 올릴 때는 GitHub 저장소의 **Settings > Secrets and variables > Actions > Variables**에 `CHESSLAYER_TEST_PRODUCTION_BRANCH`를 새 브랜치 이름(`version/vX.X.X` 또는 `hotfix/이름`)으로 설정한 후 해당 브랜치에 빌드 입력 변경을 Push하거나 워크플로를 수동 실행한다. 워크플로가 [Update Project API](https://developers.cloudflare.com/pages/configuration/branch-build-controls/#production-branch-control)로 production branch를 바꾼 후 배포한다. 변수를 등록하지 않으면 `version/v1.0.0`이 기본값이다. 이전 브랜치의 preview는 Cloudflare의 배포 보존 기간 내에 별도 URL에서 확인할 수 있다. 테스트 센터의 기본 실행 링크는 도메인이 같으므로 유지된다.
 
 ## Sites 및 Space 검토
 

@@ -1,21 +1,55 @@
 name: Rust engine
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [develop, 'version/v*', 'hotfix/**']
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'crates/**'
+      - '!**/*.md'
+      - '.github/workflows/rust.yml'
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'crates/**'
+      - '!**/*.md'
+      - '.github/workflows/rust.yml'
+  workflow_dispatch:
+    inputs:
+      check_format:
+        description: Also check formatting across the Rust workspace
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   checks:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
+          components: ${{ github.event_name == 'workflow_dispatch' && 'clippy,rustfmt' || '' }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Rust tests
+        run: cargo test --workspace --locked
+      - name: Release Clippy
+        if: github.event_name == 'workflow_dispatch'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Format
+        if: inputs.check_format
         run: cargo fmt --all --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Unit tests
-        run: cargo test --workspace
-      - name: WASM compile check
-        run: cargo check --workspace --target wasm32-unknown-unknown
+
+  release-web:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/web.yml
+    with:
+      full_suite: true

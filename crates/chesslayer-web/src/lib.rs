@@ -26,6 +26,12 @@ struct SavedRun {
     /// Prefix of commands or debugger operations recorded before the ice cream expansion.
     #[serde(default)]
     legacy_expansion_steps: usize,
+    /// Prefix played before the per-turn card limits and royal protection.
+    #[serde(default)]
+    legacy_card_balance_steps: usize,
+    /// Prefix recorded while Divinity granted permanent roster upgrades.
+    #[serde(default)]
+    legacy_divinity_steps: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     simulator: Option<SimulatorConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,7 +62,7 @@ impl DebugOp {
     }
 }
 
-const SAVE_VERSION: u32 = 25;
+const SAVE_VERSION: u32 = 27;
 
 /// The only browser state owner. JavaScript sends intentions and renders snapshots.
 #[wasm_bindgen]
@@ -114,6 +120,8 @@ impl WebGame {
                 legacy_boss_commands: 0,
                 legacy_content_commands: 0,
                 legacy_expansion_steps: 0,
+                legacy_card_balance_steps: 0,
+                legacy_divinity_steps: 0,
                 simulator: None,
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -139,6 +147,8 @@ impl WebGame {
                 legacy_boss_commands: 0,
                 legacy_content_commands: 0,
                 legacy_expansion_steps: 0,
+                legacy_card_balance_steps: 0,
+                legacy_divinity_steps: 0,
                 simulator: Some(config),
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -164,6 +174,8 @@ impl WebGame {
                 legacy_boss_commands: 0,
                 legacy_content_commands: 0,
                 legacy_expansion_steps: 0,
+                legacy_card_balance_steps: 0,
+                legacy_divinity_steps: 0,
                 simulator: None,
                 expedition_debugger: Some(config),
                 debug_ops: vec![],
@@ -296,7 +308,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     let header: serde_json::Value =
         serde_json::from_str(saved).map_err(|_| "저장된 원정을 읽을 수 없습니다.")?;
     let version = header.get("version").and_then(|v| v.as_u64());
-    if !matches!(version, Some(23..=25)) {
+    if !matches!(version, Some(23..=27)) {
         return Err("이전 게임 규칙으로 저장된 원정입니다. 이어갈 수 없어 새 원정을 시작해야 합니다. 기존 기록은 새 원정을 시작하기 전까지 보존됩니다.".into());
     }
     let mut save: SavedRun =
@@ -315,9 +327,17 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     if matches!(version, Some(23 | 24)) {
         save.legacy_expansion_steps = steps;
     }
+    if save.version < 26 {
+        save.legacy_card_balance_steps = steps;
+    }
+    if save.version < 27 {
+        save.legacy_divinity_steps = steps;
+    }
     if save.legacy_boss_commands > save.commands.len()
         || save.legacy_content_commands > save.commands.len()
         || save.legacy_expansion_steps > steps
+        || save.legacy_card_balance_steps > steps
+        || save.legacy_divinity_steps > steps
     {
         return Err("저장된 원정의 진행 기록이 올바르지 않습니다.".into());
     }
@@ -344,6 +364,8 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         }
         for (index, op) in save.debug_ops.iter().cloned().enumerate() {
             game.legacy_expansion_content = index < save.legacy_expansion_steps;
+            game.battle.legacy_card_balance = index < save.legacy_card_balance_steps;
+            game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
             op.apply(&mut game)
                 .map_err(|_| "디버거 기록이 올바르지 않습니다.")?;
         }
@@ -354,6 +376,8 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         }
         game.legacy_content = index < save.legacy_content_commands;
         game.legacy_expansion_content = index < save.legacy_expansion_steps;
+        game.battle.legacy_card_balance = index < save.legacy_card_balance_steps;
+        game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
         let result = if index < save.legacy_boss_commands {
             game.replay_legacy_command(command.clone())
         } else {
@@ -369,6 +393,8 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     }
     game.legacy_content = false;
     game.legacy_expansion_content = false;
+    game.battle.legacy_card_balance = false;
+    game.set_legacy_divinity_replay(false)?;
     Ok((game, save))
 }
 #[wasm_bindgen]
@@ -599,6 +625,8 @@ mod save_tests {
             legacy_boss_commands: 0,
             legacy_content_commands: 0,
             legacy_expansion_steps: 0,
+            legacy_card_balance_steps: 0,
+            legacy_divinity_steps: 0,
             simulator: None,
             expedition_debugger: None,
             debug_ops: vec![],
@@ -611,6 +639,97 @@ mod save_tests {
             .err()
             .unwrap()
             .contains("플레이할 수 없습니다"));
+    }
+
+    #[test]
+    fn migrated_turn_preserves_repeated_card_plays_and_applies_limits_on_resume() {
+        let history = serde_json::json!({
+            "version": 25, "character": "avenger", "seed": 8, "floor": 1,
+            "progress": Progress::default(),
+            "simulator": {
+                "squad": "avenger", "seed": 8, "encounter": 0, "relics": [], "upgrades": [],
+                "deck": ["exile", "anarchist", "elitist", "major_order", "anarchist"]
+            },
+            "commands": [
+                {"type": "play_card", "id": 1, "target": null},
+                {"type": "play_card", "id": 2, "target": 5},
+                {"type": "play_card", "id": 3, "target": null},
+                {"type": "play_card", "id": 2, "target": 5}
+            ]
+        });
+        let (mut game, mut save) = restore_saved_run(&history.to_string()).unwrap();
+        assert_eq!(game.battle.stats(5).move_rights, 2);
+        assert!(game.dispatch(Command::PlayCard { id: 5, target: Some(5) }).is_err());
+
+        let order = Command::PlayCard { id: 4, target: Some(5) };
+        game.dispatch(order.clone()).unwrap();
+        save.commands.push(order);
+        let (restored, _) = restore_saved_run(&serde_json::to_string(&save).unwrap()).unwrap();
+        assert_eq!(restored.battle.stats(5).move_rights, 3);
+        assert_eq!(restored.cards.mana, game.cards.mana);
+    }
+
+    #[test]
+    fn migrated_divinity_expires_and_preserves_an_upgrade_earned_after_the_old_battle() {
+        use chesslayer::content::pieces::{AXE_INFANTRY, SPEAR_INFANTRY, SWORD_INFANTRY};
+        let mut history = serde_json::json!({
+            "version": 26, "character": "avenger", "seed": 8, "floor": 1,
+            "progress": Progress::default(), "commands": [],
+            "expedition_debugger": {
+                "squad": "avenger", "seed": 8, "floor": 1, "gold": 0,
+                "deck": ["divinity"], "relics": [],
+                "upgrades": [{"id": 9, "target": AXE_INFANTRY}, {"id": 10, "target": AXE_INFANTRY}]
+            },
+            "debug_ops": [
+                {"type": "enter_node", "kind": "combat", "encounter": 0},
+                {"type": "command", "command": {"type": "play_card", "id": 1, "target": null}}
+            ]
+        });
+        let (game, mut migrated) = restore_saved_run(&history.to_string()).unwrap();
+        assert_eq!(game.battle.piece_position(9).unwrap().1.kind, SPEAR_INFANTRY);
+        assert!(game.battle.has_temporary_upgrade(9));
+        let pawn = game.battle.player_pieces().iter().find(|p| p.id == 9).unwrap();
+        assert_eq!(pawn.kind, AXE_INFANTRY);
+        assert_eq!(pawn.upgrades, ["axe_infantry"]);
+
+        migrated.debug_ops.push(DebugOp::FinishBattle { winner: 0 });
+        let (resumed, _) = restore_saved_run(&serde_json::to_string(&migrated).unwrap()).unwrap();
+        assert_eq!(resumed.battle.piece_position(9).unwrap().1.kind, AXE_INFANTRY);
+        assert!(!resumed.battle.has_temporary_upgrade(9));
+
+        // This rest upgrade was legal only with the old permanent Divinity result.
+        history["debug_ops"].as_array_mut().unwrap().extend([
+            serde_json::json!({"type": "finish_battle", "winner": 0}),
+            serde_json::json!({"type": "command", "command": {"type": "continue_reward"}}),
+            serde_json::json!({"type": "enter_node", "kind": "rest"}),
+            serde_json::json!({"type": "command", "command": {"type": "rest_upgrade", "id": 10, "target": SWORD_INFANTRY}}),
+            serde_json::json!({"type": "enter_node", "kind": "combat", "encounter": 0}),
+            serde_json::json!({"type": "finish_battle", "winner": 0}),
+        ]);
+        let (after, _) = restore_saved_run(&history.to_string()).unwrap();
+        assert_eq!(after.battle.piece_position(9).unwrap().1.kind, AXE_INFANTRY);
+        assert_eq!(after.battle.piece_position(10).unwrap().1.kind, SWORD_INFANTRY);
+    }
+
+    #[test]
+    fn debugger_replays_royal_removal_only_for_pre_patch_history() {
+        let mut history = serde_json::json!({
+            "version": 25, "character": "avenger", "seed": 8, "floor": 1,
+            "progress": Progress::default(), "commands": [],
+            "expedition_debugger": {
+                "squad": "avenger", "seed": 8, "floor": 1, "gold": 0,
+                "deck": ["exile"], "relics": [], "upgrades": []
+            },
+            "debug_ops": [
+                {"type": "enter_node", "kind": "combat", "encounter": 1},
+                {"type": "command", "command": {"type": "play_card", "id": 1, "target": null}}
+            ]
+        });
+        let (old, _) = restore_saved_run(&history.to_string()).unwrap();
+        assert!(old.battle.piece_position(old.battle.royal_id).is_none());
+        history["version"] = SAVE_VERSION.into();
+        let (current, _) = restore_saved_run(&history.to_string()).unwrap();
+        assert!(current.battle.piece_position(current.battle.royal_id).is_some());
     }
 
     #[test]

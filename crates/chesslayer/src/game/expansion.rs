@@ -1,6 +1,21 @@
 use super::*;
 
 impl Game {
+    /// Replay moves and rewards against their historical roster. At the boundary,
+    /// restore permanent kinds while leaving any battle already in progress playable.
+    pub fn set_legacy_divinity_replay(&mut self, enabled: bool) -> Result<(), String> {
+        if enabled {
+            self.battle
+                .legacy_divinity
+                .get_or_insert_with(Default::default);
+            Ok(())
+        } else {
+            self.battle
+                .finish_legacy_divinity_replay(self.phase != RunPhase::Combat && !self.simulator)
+                .map_err(engine_error)
+        }
+    }
+
     fn effective_avenger_definition(&self, card: &crate::cards::Card) -> CardDefinition {
         let mut definition = self.cards.effective_definition(card);
         if self.legacy_content
@@ -171,7 +186,7 @@ impl Game {
         match kind {
             CardKind::Bounty if self.gold < 50 => Err("50골드 이상이 필요합니다."),
             CardKind::SupplySupport if self.ammo.is_none() => Err("포탄 자원이 없습니다."),
-            _ => self.battle.avenger_board_requirement(kind),
+            _ => self.battle.avenger_card_requirement(kind),
         }
     }
     pub(super) fn play_avenger_card(
@@ -230,24 +245,9 @@ impl Game {
                             .then(|| (p.id, options[next.rng.index(options.len())]))
                     })
                     .collect();
-                if !choices.is_empty() {
-                    next.battle
-                        .temporary_upgrades(&choices)
-                        .map_err(engine_error)?;
-                    for (id, target) in choices {
-                        if let Some(p) = next.battle.player_pieces().iter().find(|p| p.id == id) {
-                            let mut upgrades = p.upgrades.clone();
-                            if let Some(path) = content::pieces::definition(p.kind)
-                                .and_then(|d| d.upgrades.iter().find(|u| u.target == target))
-                            {
-                                upgrades.push(path.key.into());
-                            }
-                            next.battle
-                                .set_permanent_upgrade(id, target, upgrades, true)
-                                .map_err(engine_error)?;
-                        }
-                    }
-                }
+                next.battle
+                    .apply_divinity_upgrades(&choices)
+                    .map_err(engine_error)?;
             }
             BadHand | PotOfGreed => {
                 next.cards.draw_cards(2, &mut next.rng);

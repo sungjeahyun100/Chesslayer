@@ -34,7 +34,4 @@
 
 ## 검증
 
-- `cargo test -p chesslayer --test composite_pieces`: 양측 진영의 행마 합집합, 템페스트 경유·포획, 실제 경로 반사와 두 번째 벽 종료, 잠금·사망 보유·일시 승격 제외, 트리 순환을 검사한다.
-- `cargo test --workspace --no-fail-fast`: 기존 보스 구행, 원래 기물, 전투·쉼터 동작을 함께 회귀 검사한다.
-- `cd web && npm run wasm && npm run build`: 웹용 Rust 빌드와 TypeScript·자산 번들을 확인한다.
-- `cd web && npx playwright test tests/rest.spec.ts`: 트리 노드, 잠금 조건, SVG 미리보기, 기존 확정·저장 흐름을 확인한다.
+`cargo test -p chesslayer --test composite_pieces`는 양측의 행마 합집합, 템페스트 경유·포획, 반사 종료와 해금 조건을 확인한다. 강화 그래프의 순환과 도달 가능성은 `cargo test -p chesslayer --test content`에서 확인한다. [검증 정책](TESTING.md)

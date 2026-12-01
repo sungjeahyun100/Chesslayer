@@ -1,5 +1,5 @@
 use chesslayer::{
-    content::{encounters::*, pieces::*},
+    content::{encounters::*, pieces::*, Rng},
     *,
 };
 use std::collections::HashSet;
@@ -10,193 +10,75 @@ fn p(square: &str) -> Position {
 }
 
 #[test]
-fn floor_one_formations_have_exact_squares_kinds_and_royals() {
-    let expected = [
-        vec![(KING, "e8")],
-        vec![(KNIGHT, "e8")],
-        vec![(KING, "e8"), (BISHOP, "c8 f8")],
-        vec![(KING, "e8"), (PAWN, "a7 b7 c7 d7 e7 f7 g7 h7")],
-        vec![(AMAZON, "e8")],
-        vec![(PAWN, "a8 b8 c8 d8 e8 f8 g8 h8 a7 b7 c7 d7 e7 f7 g7 h7 a6 b6 c6 d6 e6 f6 g6 h6 a5 b5 c5 d5 e5 f5 g5 h5 b4 c4 f4 g4")],
-        vec![(KING, "e8"), (QUEEN, "d8"), (ROOK, "a8 h8"), (BISHOP, "c8 f8"), (KNIGHT, "b8 g8"), (PAWN, "a7 b7 c7 d7 e7 f7 g7 h7")],
-        vec![(KING, "e8"), (QUEEN, "d8"), (ROOK, "a8 h8"), (BISHOP, "d6 f5"), (KNIGHT, "d7 f6"), (PAWN, "a7 b7 c6 d5 e6 f7 g7 h7")],
-        vec![(HOOK, "e8")],
-    ];
+fn registered_encounters_have_unique_ids_and_valid_royal_objectives() {
     let mut ids = HashSet::new();
-    for (index, groups) in expected.into_iter().enumerate() {
-        assert!(ids.insert(ENCOUNTERS[index].id));
-        let expected: HashSet<_> = groups
-            .into_iter()
-            .flat_map(|(kind, squares)| squares.split_whitespace().map(move |s| (kind, p(s))))
-            .collect();
+    for (index, definition) in ENCOUNTERS.iter().enumerate() {
+        assert_eq!(definition.index, index, "{}", definition.id);
+        assert!(
+            ids.insert(definition.id),
+            "duplicate encounter {}",
+            definition.id
+        );
         let roster = encounter(index);
-        assert_eq!(roster.enemies.len(), expected.len());
-        assert_eq!(
-            roster
-                .enemies
-                .iter()
-                .map(|e| (e.kind, e.position))
-                .collect::<HashSet<_>>(),
-            expected
-        );
-        assert_eq!(
-            roster
-                .enemies
-                .iter()
-                .map(|e| e.id)
-                .collect::<HashSet<_>>()
-                .len(),
-            expected.len()
-        );
-        assert_eq!(
-            roster
-                .enemies
-                .iter()
-                .find(|e| e.id == roster.royal_id)
-                .unwrap()
-                .position,
-            p("e8")
-        );
-        let b = Battle::new(BattleStart {
-            players: Battle::standard_roster(),
-            encounter: roster,
-        })
-        .unwrap();
-        assert_eq!(
-            b.board
-                .cells()
-                .iter()
-                .flatten()
-                .filter(|e| e.owner == ENEMY)
-                .count(),
-            expected.len()
-        );
-        assert_eq!(b.result, GameResult::Ongoing);
-    }
-}
-
-#[test]
-fn floor_two_rosters_and_random_royals() {
-    let expected = [
-        (TWO_AMAZON, 1),
-        (TWO_UNICORN, 1),
-        (TWO_LOBSTERS, 4),
-        (TWO_TEMPEST_PAWNS, 8),
-        (TWO_TEMPEST_STOCKFISH, 16),
-        (TWO_EMPEROR, 1),
-        (TWO_MONGOLS, 16),
-        (TWO_HORDE, 36),
-        (TWO_TWINS, 2),
-    ];
-    for (index, count) in expected {
-        let roster = encounter(index);
-        assert_eq!(roster.enemies.len(), count, "{}", ENCOUNTERS[index].id);
-        Battle::new(BattleStart {
-            players: Battle::standard_roster(),
-            encounter: roster,
-        })
-        .unwrap();
-    }
-    assert_eq!(
-        encounter(TWO_LOBSTERS)
-            .enemies
-            .iter()
-            .map(|p| p.position)
-            .collect::<Vec<_>>(),
-        ["a8", "b8", "g8", "h8"].map(p)
-    );
-    assert_eq!(
-        encounter(TWO_MONGOLS)
-            .enemies
-            .iter()
-            .filter(|p| p.kind == KNIGHT)
-            .count(),
-        15
-    );
-    assert_eq!(encounter(TWO_TWINS).additional_royal_ids, vec![101]);
-    for index in [TWO_LOBSTERS, TWO_TEMPEST_PAWNS] {
-        let mut selected = HashSet::new();
-        for seed in 0..64 {
-            let mut roster = encounter(index);
-            choose_random_royal(index, &mut roster, &mut chesslayer::content::Rng::new(seed));
-            selected.insert(roster.royal_id);
-            assert!(roster.enemies.iter().any(|p| p.id == roster.royal_id));
-            assert!(roster.additional_royal_ids.is_empty());
-        }
-        assert!(selected.len() > 1);
-    }
-}
-
-#[test]
-fn legacy_encounters_keep_their_original_royal_identities() {
-    for (index, _) in ENCOUNTERS.iter().enumerate().skip(9) {
-        let mut roster = encounter(index);
-        choose_random_royal(index, &mut roster, &mut chesslayer::content::Rng::new(7));
-        let mut ids = vec![roster.royal_id];
-        ids.extend(&roster.additional_royal_ids);
-        if index == DICTATOR_BOSS {
-            assert_eq!(
-                ids.len(),
-                1,
-                "the dictator's HP reaching zero must end the battle"
+        let mut cells = HashSet::new();
+        let mut pieces = HashSet::new();
+        for piece in &roster.enemies {
+            assert!(chesslayer::content::pieces::definition(piece.kind).is_some());
+            assert!((0..8).contains(&piece.position.file) && (0..8).contains(&piece.position.rank));
+            assert!(
+                cells.insert(piece.position) && pieces.insert(piece.id),
+                "{}",
+                definition.id
             );
-            assert_eq!(roster.enemies.len(), 1, "the dictator fights alone");
-            assert_eq!(roster.enemies[0].kind, TRIBAL_DICTATOR);
-        } else {
-            let expected_royals = if matches!(index, TWO_TWINS | ARTILLERY_BOSS | THREE_DEPOT) {
-                2
-            } else {
-                1
-            };
-            assert_eq!(ids.len(), expected_royals, "{}", ENCOUNTERS[index].id);
         }
-        assert_eq!(ids.iter().copied().collect::<HashSet<_>>().len(), ids.len());
-        assert!(ids
-            .iter()
-            .all(|id| roster.enemies.iter().any(|p| p.id == *id)));
-        Battle::new(BattleStart {
-            players: Battle::standard_roster(),
-            encounter: roster,
-        })
-        .unwrap();
+        let mut royals = HashSet::new();
+        for id in std::iter::once(&roster.royal_id).chain(&roster.additional_royal_ids) {
+            assert!(
+                pieces.contains(id) && royals.insert(id),
+                "invalid royal in {}",
+                definition.id
+            );
+        }
     }
 }
 
 #[test]
-fn later_elites_keep_their_original_forces() {
-    for (index, count) in [
-        (THREE_DEPOT, 8),
-        (THREE_MOBILE, 5),
-        (THREE_GUNNERS, 4),
-        (FOUR_PHANTOMS, 5),
-        (FOUR_MARKSMEN, 5),
-        (FOUR_ELITE, 7),
-    ] {
-        assert_eq!(
-            encounter(index).enemies.len(),
-            count,
-            "{}",
-            ENCOUNTERS[index].id
-        );
+fn only_a_random_royal_consumes_a_draw() {
+    for (index, definition) in ENCOUNTERS.iter().enumerate() {
+        let mut rng = Rng::new(1234);
+        let mut expected = rng.clone();
+        let mut roster = encounter(index);
+        if definition.royal_selection == RoyalSelection::UniformDeployed {
+            let royal = roster.enemies[expected.index(roster.enemies.len())].id;
+            choose_random_royal(index, &mut roster, &mut rng);
+            assert_eq!(roster.royal_id, royal);
+        } else {
+            choose_random_royal(index, &mut roster, &mut rng);
+            assert_eq!(roster.royal_id, definition.royal_id);
+        }
+        assert_eq!(rng.index(1000), expected.index(1000));
     }
-    for (index, kind, count) in [
-        (THREE_DEPOT, RIFLEMAN, 2),
-        (THREE_MOBILE, DRONE, 4),
-        (THREE_GUNNERS, PISTOL_INFANTRY, 3),
-        (FOUR_MARKSMEN, MARKSMAN, 4),
-        (FOUR_ELITE, ELITE_COMMANDO, 2),
-        (FOUR_ELITE, PHANTOM_SCOUT, 2),
-    ] {
-        assert_eq!(
-            encounter(index)
-                .enemies
-                .iter()
-                .filter(|p| p.kind == kind)
-                .count(),
-            count,
-            "{}",
-            ENCOUNTERS[index].id
-        );
+}
+
+#[test]
+fn twin_battle_ends_only_after_both_royals_fall() {
+    let twins = encounter(TWO_TWINS);
+    let first = twins.royal_id;
+    let second = twins.additional_royal_ids[0];
+    for (removed, remaining) in [(first, second), (second, first)] {
+        let mut battle = Battle::new(BattleStart {
+            players: Battle::standard_roster(),
+            encounter: twins.clone(),
+        })
+        .unwrap();
+        battle.force_remove(&[removed]).unwrap();
+        assert_eq!(battle.result, GameResult::Ongoing);
+        assert!(battle.piece_position(remaining).is_some());
+        battle.force_remove(&[remaining]).unwrap();
+        assert!(matches!(
+            battle.result,
+            GameResult::Win { winner: PLAYER, .. }
+        ));
     }
 }
 

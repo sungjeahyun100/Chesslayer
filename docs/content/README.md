@@ -1,4 +1,4 @@
-> v0.4.0 현재 구조와 추가 절차는 [아키텍처](architecture-v040.md), [부대 추가](adding-characters.md)를 먼저 참고하세요. 아래 내용은 이전 버전의 설계 기록입니다.
+> 구조와 추가 절차는 [아키텍처](architecture-v040.md)와 [부대 추가](adding-characters.md), 작업별 검증 명령은 [테스트 정책](../TESTING.md)을 참고하세요. 아래 내용은 이전 버전의 설계 기록입니다.
 
 # 콘텐츠 정의와 확장 안내
 

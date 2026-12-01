@@ -76,9 +76,11 @@ impl Game {
             enemy_initiative: ENCOUNTERS[index]
                 .has_start_rule(content::encounters::StartRule::EnemyInitiative),
         };
-        self.battle =
+        let mut battle =
             Battle::with_options(BattleStart { players, encounter }, options, &mut self.rng)
                 .map_err(engine_error)?;
+        battle.legacy_divinity = self.battle.legacy_divinity.take();
+        self.battle = battle;
         if options.initiative && options.enemy_initiative {
             self.log("선공권: 양측 효과가 서로 상쇄되었습니다.");
         }

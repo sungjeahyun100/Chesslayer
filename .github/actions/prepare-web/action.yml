@@ -1,0 +1,38 @@
+name: Prepare Chesslayer web
+description: Install web dependencies and restore or build the matching WASM package
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Identify compiler and WASM build command
+      id: recipe
+      shell: bash
+      run: |
+        recipe=$( { rustc -Vv; node -p 'require("./web/package.json").scripts.wasm'; } | sha256sum )
+        echo "hash=${recipe%% *}" >> "$GITHUB_OUTPUT"
+    - name: Restore generated WASM package
+      id: wasm
+      uses: actions/cache@v4
+      with:
+        path: web/src/wasm
+        key: wasm-${{ runner.os }}-${{ runner.arch }}-${{ steps.recipe.outputs.hash }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', '.cargo/**', 'rust-toolchain*', 'crates/*/Cargo.toml', 'crates/*/build.rs', 'crates/*/src/**', '!crates/*/src/**/*_tests.rs', '.github/actions/prepare-web/action.yml') }}
+    - uses: Swatinem/rust-cache@v2
+      if: steps.wasm.outputs.cache-hit != 'true'
+      with:
+        shared-key: wasm
+        cache-directories: ~/.cache/.wasm-pack
+    - name: Build missing WASM package
+      if: steps.wasm.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        rustup target add wasm32-unknown-unknown
+        cargo install wasm-pack --version 0.14.0 --locked
+        npm run wasm --prefix web
+    - name: Install web dependencies
+      shell: bash
+      run: npm ci --prefix web

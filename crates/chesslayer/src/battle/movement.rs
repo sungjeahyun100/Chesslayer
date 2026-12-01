@@ -600,6 +600,7 @@ impl Battle {
             }
             changes.push((
                 Position::new(i as i32 % 8, i as i32 / 8),
+                piece.kind,
                 Piece {
                     kind: target,
                     ..piece
@@ -607,15 +608,19 @@ impl Battle {
             ));
         }
         let mut next = self.board.clone();
-        for (at, piece) in changes {
+        for &(at, _, piece) in &changes {
             next.set_piece(at, Some(piece))?;
         }
         self.board = next;
-        self.temporary_upgrades
-            .extend(choices.iter().map(|(id, _)| *id));
-        for &(id, _) in choices {
-            if let Some((_, piece)) = self.piece_position(id) {
+        for (_, previous_kind, piece) in changes {
+            self.temporary_upgrades
+                .entry(piece.id)
+                .or_insert(previous_kind);
+            if self.legacy_divinity.is_some() {
+                // The old card rolled once here, then applied roster passives and rolled again.
                 self.roll_gambler_die(piece);
+            } else {
+                self.refresh_upgrade_effects(piece.id, Some(piece), true);
             }
         }
         Ok(())
@@ -656,7 +661,7 @@ impl Battle {
                     || self.board.cells().iter().flatten().any(|donor| {
                         donor.owner == PLAYER
                             && donor.kind == kind
-                            && self.temporary_upgrades.contains(&donor.id)
+                            && self.has_temporary_upgrade(donor.id)
                     })
             })
     }

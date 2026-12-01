@@ -257,9 +257,18 @@ impl Battle {
                 .find(|p| p.id == old)
                 .ok_or(Error::IllegalAction)?
                 .origin;
+            let base_kind = self.temporary_upgrades.get(&id).copied().unwrap_or(p.kind);
+            let kind = if let Some(originals) = &mut self.legacy_divinity {
+                if base_kind != p.kind {
+                    originals.insert(id, (base_kind, 0));
+                }
+                p.kind
+            } else {
+                base_kind
+            };
             self.players.push(PlayerPiece {
                 id,
-                kind: p.kind,
+                kind,
                 origin,
                 position: self.piece_position(id).map(|(at, _)| at),
                 moved: true,
@@ -273,6 +282,10 @@ impl Battle {
         }
         self.force_remove(&[old])?;
         self.players.retain(|p| p.id != old);
+        self.temporary_upgrades.remove(&old);
+        if let Some(originals) = &mut self.legacy_divinity {
+            originals.remove(&old);
+        }
         Ok(())
     }
     pub fn change_enemy_royal(&mut self, id: PieceId) -> Result<(), Error> {
@@ -338,6 +351,7 @@ impl Battle {
         }
         if self.turn == PLAYER {
             self.movement_god_this_turn = false;
+            self.limited_cards_played_this_turn.clear();
         }
         self.force_remove(&dead)?;
         Ok(())

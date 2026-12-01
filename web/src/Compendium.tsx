@@ -114,6 +114,7 @@ export function Compendium({ choices, entries, encounters, onBack }: {
       {category === "monsters" && <><h2>몬스터</h2><p>전투가 등록된 층을 기준으로 표시합니다. 무한 모드에서는 층과 관계없이 등장할 수 있습니다.</p></>}
       {category === "statuses" && <><p className="eyebrow">전투 효과</p><h2>상태이상</h2><p>기물에 적용되는 효과와 해제 시점을 확인할 수 있습니다.</p></>}
       {(category === "cards" || category === "relics") && <><p className="eyebrow">{character?.title}</p><h2>{character?.name}</h2><p>{character?.description}</p></>}
+      {category === "cards" && <p>카드 효과는 기본적으로 사용한 전투에서만 유효합니다. 다음 전투로 이어지는 효과는 해당 카드나 유물의 설명에 표시됩니다.</p>}
     </section>
     <nav className="compendium-categories" aria-label="도감 종류">
       {(Object.keys(categoryNames) as Category[]).map((key) => <button key={key} type="button" className={category === key ? "selected" : ""}

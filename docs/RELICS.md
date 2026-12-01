@@ -1,5 +1,7 @@
 # 작업 2/6 — 신규 유물
 
+> 아래 명령·기보·결과는 구현 당시의 기록이다. 현재 작업에 사용할 검증은 [테스트 정책](TESTING.md)에서 선택한다.
+
 기준은 원격 `develop`의 `fd1ee22`와 작업 1/6의 빈 덱·혼합 보상 변경이다. 유물 정의는 `crates/chesslayer/src/content/relics.rs`, 원정 획득·배치·스냅샷은 `game.rs`, 합법 수·포획·전투 종료는 `battle.rs`가 담당한다. React는 Rust가 반환한 `RelicView.id/name/description/status`, `mana_rule`, 코스트와 합법 수만 표시한다.
 
 ## 정의와 획득

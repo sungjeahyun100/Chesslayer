@@ -77,6 +77,9 @@ impl Game {
         self.battle
             .replace_roster_at_rest(roster)
             .map_err(engine_error)?;
+        if let Some(originals) = &mut self.battle.legacy_divinity {
+            originals.remove(&id);
+        }
         self.log(format!(
             "{source}: {} → {} 강화",
             piece_name(previous_kind),
@@ -356,5 +359,50 @@ impl Game {
         }
         self.rng.shuffle(&mut rewards);
         self.rewards = rewards;
+    }
+}
+
+#[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+    use content::pieces::*;
+
+    #[test]
+    fn normal_and_developer_upgrades_record_the_new_parent_and_reject_monsters() {
+        let mut game = Game::new("avenger", 7).unwrap();
+        game.battle.phase = Phase::Finished;
+        let bishop = game
+            .battle
+            .outcome()
+            .into_iter()
+            .find(|p| p.kind == BISHOP)
+            .unwrap()
+            .id;
+        game.upgrade_piece(bishop, RIFLEMAN, "테스트").unwrap();
+        game.upgrade_piece(bishop, SNIPER, "테스트").unwrap();
+        let owned = game
+            .battle
+            .outcome()
+            .into_iter()
+            .find(|p| p.id == bishop)
+            .unwrap();
+        assert_eq!(
+            upgrade_lineage(owned.kind, &owned.upgrades),
+            vec![SNIPER, RIFLEMAN, BISHOP]
+        );
+        game.developer_set_upgrade(bishop, BISHOP).unwrap();
+        game.developer_set_upgrade(bishop, MARKSMAN).unwrap();
+        let owned = game
+            .battle
+            .outcome()
+            .into_iter()
+            .find(|p| p.id == bishop)
+            .unwrap();
+        assert_eq!(
+            upgrade_lineage(owned.kind, &owned.upgrades),
+            vec![MARKSMAN, SNIPER, RIFLEMAN, BISHOP]
+        );
+        assert!(game.developer_set_upgrade(bishop, SCOUT).is_err());
+        assert!(game.upgrade_piece(bishop, WAREHOUSE, "테스트").is_err());
     }
 }

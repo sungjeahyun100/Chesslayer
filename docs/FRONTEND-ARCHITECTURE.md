@@ -69,7 +69,9 @@ web/src/
 
 구형 테스트장의 `sandbox-layout`, `sandbox-catalog`, `sandbox-board` 등 14개 클래스는 TypeScript/TSX에서 사용하지 않는 것을 확인한 뒤 관련 규칙만 제거했다. 현재 `sandbox-v2`, 공통 제목, 행동 선택 모달과 반응형 규칙은 유지한다.
 
-## 검증
+## UI 구조 개편 당시의 검증 기록
+
+당시의 테스트 파일명과 통과 수를 보존한다. 현재 UI 테스트의 범위와 실행 방법은 [테스트 정책](TESTING.md)을 따른다.
 
 - `npm run build`: TypeScript 검사와 Vite 프로덕션 빌드 통과. Vite의 500 kB 청크 크기 경고는 남아 있다.
 - `npm run test:e2e -- input-state.spec.ts ui-architecture.spec.ts`: 입력 전환 5개와 실제 WASM 저장·복원 기반 UI 회귀 6개, **11개 모두 통과**.

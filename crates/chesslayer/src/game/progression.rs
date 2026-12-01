@@ -241,3 +241,94 @@ impl Game {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use content::pieces::RIFLEMAN;
+
+    #[test]
+    fn ammunition_persists_through_combat_and_refills_on_floor_transition() {
+        let mut game = Game::new("avenger", 13).unwrap();
+        assert_eq!(
+            (game.snapshot().ammo, game.snapshot().ammo_capacity),
+            (Some(10), Some(10))
+        );
+        let mut players = Battle::standard_roster();
+        for p in &mut players {
+            if p.kind != KING && p.kind != BISHOP {
+                p.position = None;
+            }
+        }
+        let rifle = players.iter_mut().find(|p| p.kind == BISHOP).unwrap();
+        rifle.kind = RIFLEMAN;
+        rifle.position = Some(Position::new(4, 6));
+        rifle.upgrades = vec!["rifleman".into()];
+        let mut battle = Battle::new(BattleStart {
+            players,
+            encounter: Encounter {
+                enemies: vec![
+                    EnemyPiece {
+                        id: 100,
+                        kind: KING,
+                        position: Position::new(7, 0),
+                    },
+                    EnemyPiece {
+                        id: 101,
+                        kind: PAWN,
+                        position: Position::new(4, 4),
+                    },
+                ],
+                royal_id: 100,
+                additional_royal_ids: vec![],
+            },
+        })
+        .unwrap();
+        battle.set_ammunition(10);
+        game.battle = battle;
+        game.cards.mana = 3;
+        let from = Position::new(4, 6);
+        let shot = game
+            .battle
+            .special_actions(from)
+            .into_iter()
+            .find(|a| a.first.take == Position::new(4, 4))
+            .unwrap();
+        game.battle.apply_piece_action(&shot).unwrap();
+        game.resource_effects();
+        assert_eq!(game.ammo, Some(9));
+        assert_eq!(game.cards.mana, 3);
+        game.ammo = Some(0);
+        game.battle.set_ammunition(0);
+        assert!(game.battle.special_actions(from).is_empty());
+        game.current_node = game
+            .map
+            .nodes
+            .iter()
+            .position(|node| node.encounter.is_some());
+        game.start_battle().unwrap();
+        assert_eq!(
+            game.snapshot().ammo,
+            Some(0),
+            "shells persist between battles"
+        );
+        game.battle.phase = Phase::Finished;
+        game.phase = RunPhase::Rest;
+        game.current_node = Some(0);
+        game.dispatch(Command::RestSupply { id: 0 }).unwrap();
+        assert_eq!(game.ammo, Some(1));
+        game.debug_enter_node(NodeKind::Boss, Some(content::encounters::VANGUARD_BOSS))
+            .unwrap();
+        game.debug_finish_battle(PLAYER).unwrap();
+        assert_eq!(game.phase, RunPhase::Reward);
+        let deck = game.deck.clone();
+        let gold = game.gold;
+        game.dispatch(Command::ContinueReward).unwrap();
+        assert_eq!((game.phase, game.floor), (RunPhase::Map, 2));
+        assert!(game.current_node.is_none());
+        assert!(!game.available_nodes().is_empty());
+        assert_eq!(game.ammo, game.ammo_capacity());
+        assert_eq!(game.deck, deck);
+        assert_eq!(game.gold, gold);
+    }
+}

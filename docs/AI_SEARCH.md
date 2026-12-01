@@ -45,6 +45,4 @@
 
 ## 검증
 
-- `cargo test --workspace`: 기존 몬스터 편성과 로얄 ID, 복수 로얄 생존·종료, 페어리 기물 합법 수, 사격 선택과 명중률을 확인한다.
-- `npm run build`: TypeScript와 Worker 포함 프로덕션 빌드를 확인한다.
-- `npm run test:e2e -- enemy-worker.spec.ts`: 브라우저 Worker의 선택, 메인 스레드 진행, 저장 재생을 확인한다. Playwright 실행에는 로컬 Vite 서버를 열 수 있어야 한다.
+`cargo test -p chesslayer --lib ai::`로 탐색과 수 선택을, `cargo test -p chesslayer --test encounters`로 적 로얄 선정과 전투 결과를 확인한다. 웹 Worker의 턴 인계는 `npm run test:e2e --prefix web -- tests/enemy-worker.spec.ts`로 확인한다. 탐색 비용을 바꾸는 경우에만 해당 예산의 성능을 비교한다. [검증 정책](TESTING.md)
