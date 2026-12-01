@@ -198,6 +198,8 @@ pub struct Battle {
     limited_cards_played_this_turn: BTreeSet<CardKind>,
     /// Enabled only while replaying card plays recorded before save version 26.
     pub legacy_card_balance: bool,
+    /// Enabled only while replaying actions recorded before save version 28.
+    pub legacy_cell_effects: bool,
     ppongtta_piece: Option<PieceId>,
     en_passant: Option<(PieceId, Position)>,
     pub enemy_racing_goal: Option<i32>,
@@ -233,6 +235,7 @@ pub struct Battle {
     initial_double_step: Arc<Program>,
     moved_ids: HashSet<PieceId>,
     used_abilities: BTreeSet<(PieceId, AbilityId)>,
+    used_active_abilities_this_turn: BTreeSet<(PieceId, ActiveAbilityId)>,
     mechanics: mechanics::Mechanics,
     sandbox: bool,
 }
@@ -287,6 +290,7 @@ impl Battle {
             "ppongtta_piece": self.ppongtta_piece,
             "battle_events": self.events,
             "used_abilities": self.used_abilities.iter().map(|(piece, ability)| (*piece, ability.0)).collect::<Vec<_>>(),
+            "used_active_abilities_this_turn": self.used_active_abilities_this_turn,
             "mechanics": self.mechanics.debug_state(),
         })
     }
@@ -310,6 +314,7 @@ impl Battle {
         self.board.cells().hash(&mut h);
         self.combat_stats.hash(&mut h);
         self.card_movement.hash(&mut h);
+        self.legacy_cell_effects.hash(&mut h);
         self.movement_god_this_turn.hash(&mut h);
         self.ppongtta_piece.hash(&mut h);
         self.en_passant.hash(&mut h);
@@ -359,6 +364,7 @@ impl Battle {
             kinds.hash(&mut h);
         }
         self.used_abilities.hash(&mut h);
+        self.used_active_abilities_this_turn.hash(&mut h);
         self.mechanics.search_hash(&mut h);
         h.finish()
     }
@@ -507,6 +513,7 @@ impl Battle {
             movement_god_this_turn: false,
             limited_cards_played_this_turn: BTreeSet::new(),
             legacy_card_balance: false,
+            legacy_cell_effects: false,
             ppongtta_piece: None,
             en_passant: None,
             enemy_racing_goal: options.enemy_racing_goal,
@@ -561,6 +568,7 @@ impl Battle {
             initial_double_step: Arc::new(initial_double_step),
             moved_ids,
             used_abilities: BTreeSet::new(),
+            used_active_abilities_this_turn: BTreeSet::new(),
             mechanics: mechanics::Mechanics::new(rng.clone()),
             sandbox,
         };
@@ -658,6 +666,8 @@ impl Battle {
         self.limiter.remove(&piece.id);
         self.gambler_dice.remove(&piece.id);
         self.used_abilities.retain(|(id, _)| *id != piece.id);
+        self.used_active_abilities_this_turn
+            .retain(|(id, _)| *id != piece.id);
         Ok(())
     }
     pub fn sandbox_change_kind(&mut self, at: Position, kind: PieceType) -> Result<(), Error> {
@@ -871,6 +881,7 @@ impl Battle {
         self.gambler_dice.clear();
         self.temporary_upgrades.clear();
         self.used_abilities.clear();
+        self.used_active_abilities_this_turn.clear();
         self.limiter.clear();
         self.forced_turn_end = false;
         self.self_defense_target = None;
@@ -1133,22 +1144,12 @@ impl Battle {
             None
         };
         if !self.consume_capture_ward(action.first.take, victim) {
-            let cell_transitions = self.cell_transition_probes()?;
-            self.apply_effect(action, ActionSource::PieceMove)?;
-            self.resolve_cell_transitions(cell_transitions)?;
-            self.check_king_goal(piece, action.first.from);
-            if let Some(swapped) = swapped_piece {
-                self.moved_ids.insert(swapped.id);
-                self.mechanics.turn_moved.insert(swapped.id);
-                self.check_king_goal(swapped, action.first.take);
-            }
-            if let Some((at, _)) = self.piece_position(piece.id) {
-                self.resolve_battle_event(BattleEvent::PieceActionResolved {
-                    actor: piece,
-                    from: action.first.from,
-                    at,
-                })?;
-            }
+            self.apply_movement_with_cell_effects(action)?;
+            self.resolve_piece_action(
+                piece,
+                action.first.from,
+                swapped_piece.map(|swapped| (swapped, action.first.take)),
+            )?;
         }
         if piece.owner == ENEMY {
             self.en_passant = if action.first.effect != crate::Effect::Shift
@@ -1171,6 +1172,40 @@ impl Battle {
         }
         self.complete_action(piece, true, !action.free_move)
     }
+
+    fn apply_movement_with_cell_effects(&mut self, action: &DefaultAction) -> Result<(), Error> {
+        self.resolve_action_cell_effects(|battle| {
+            battle.apply_effect(action, ActionSource::PieceMove)
+        })
+    }
+
+    fn resolve_action_cell_effects(
+        &mut self,
+        apply: impl FnOnce(&mut Self) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let probes = self.cell_transition_probes()?;
+        apply(self)?;
+        self.resolve_cell_transitions(probes)
+    }
+
+    fn resolve_piece_action(
+        &mut self,
+        actor: Piece,
+        from: Position,
+        swapped: Option<(Piece, Position)>,
+    ) -> Result<(), Error> {
+        self.check_king_goal(actor, from);
+        if let Some((swapped, before)) = swapped {
+            self.moved_ids.insert(swapped.id);
+            self.mechanics.turn_moved.insert(swapped.id);
+            self.check_king_goal(swapped, before);
+        }
+        if let Some((at, _)) = self.piece_position(actor.id) {
+            self.resolve_battle_event(BattleEvent::PieceActionResolved { actor, from, at })?;
+        }
+        Ok(())
+    }
+
     fn consume_capture_ward(&mut self, at: Position, victim: Option<Piece>) -> bool {
         let Some(victim) = victim.filter(|victim| self.wards.remove(&victim.id)) else {
             return false;
@@ -1185,9 +1220,6 @@ impl Battle {
             piece_name(victim.kind)
         ));
         true
-    }
-    fn complete_nonmovement_action(&mut self, piece: Piece) -> Result<(), Error> {
-        self.complete_action(piece, false, false)
     }
     fn complete_action(
         &mut self,

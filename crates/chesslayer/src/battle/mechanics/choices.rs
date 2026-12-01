@@ -88,19 +88,13 @@ impl Battle {
                         .map_err(|e| format!("{e:?}"))?;
                 }
                 ChoiceEffect::Relocate(id) => {
-                    let (from, p) = self.piece_position(id).ok_or("기물이 없습니다.")?;
+                    let (from, _) = self.piece_position(id).ok_or("기물이 없습니다.")?;
                     let cell = target.checked_sub(10000).ok_or("빈 칸을 선택하세요.")?;
                     let to = Position::new((cell % 8) as i32, (cell / 8) as i32);
                     if self.board.piece_at(to).ok().flatten().is_some() {
                         return Err("빈 칸을 선택하세요.".into());
                     }
-                    self.board
-                        .set_piece(from, None)
-                        .map_err(|e| format!("{e:?}"))?;
-                    self.board
-                        .set_piece(to, Some(p))
-                        .map_err(|e| format!("{e:?}"))?;
-                    self.emit_cell_movement(p, from, to)
+                    self.relocate_pieces_with_cell_effects(&[(from, to)])
                         .map_err(|e| format!("{e:?}"))?;
                     if matches!(choice.effect, ChoiceEffect::Relocate(_)) {
                         self.queue_formation();

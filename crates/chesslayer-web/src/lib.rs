@@ -32,6 +32,9 @@ struct SavedRun {
     /// Prefix recorded while Divinity granted permanent roster upgrades.
     #[serde(default)]
     legacy_divinity_steps: usize,
+    /// Prefix recorded before relocations shared the corrected cell-effect rules.
+    #[serde(default)]
+    legacy_cell_effect_steps: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     simulator: Option<SimulatorConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,7 +65,7 @@ impl DebugOp {
     }
 }
 
-const SAVE_VERSION: u32 = 27;
+const SAVE_VERSION: u32 = 28;
 
 /// The only browser state owner. JavaScript sends intentions and renders snapshots.
 #[wasm_bindgen]
@@ -122,6 +125,7 @@ impl WebGame {
                 legacy_expansion_steps: 0,
                 legacy_card_balance_steps: 0,
                 legacy_divinity_steps: 0,
+                legacy_cell_effect_steps: 0,
                 simulator: None,
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -149,6 +153,7 @@ impl WebGame {
                 legacy_expansion_steps: 0,
                 legacy_card_balance_steps: 0,
                 legacy_divinity_steps: 0,
+                legacy_cell_effect_steps: 0,
                 simulator: Some(config),
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -176,6 +181,7 @@ impl WebGame {
                 legacy_expansion_steps: 0,
                 legacy_card_balance_steps: 0,
                 legacy_divinity_steps: 0,
+                legacy_cell_effect_steps: 0,
                 simulator: None,
                 expedition_debugger: Some(config),
                 debug_ops: vec![],
@@ -348,7 +354,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     let header: serde_json::Value =
         serde_json::from_str(saved).map_err(|_| "저장된 원정을 읽을 수 없습니다.")?;
     let version = header.get("version").and_then(|v| v.as_u64());
-    if !matches!(version, Some(23..=27)) {
+    if !matches!(version, Some(23..=28)) {
         return Err("이전 게임 규칙으로 저장된 원정입니다. 이어갈 수 없어 새 원정을 시작해야 합니다. 기존 기록은 새 원정을 시작하기 전까지 보존됩니다.".into());
     }
     let mut save: SavedRun =
@@ -373,11 +379,15 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     if save.version < 27 {
         save.legacy_divinity_steps = steps;
     }
+    if save.version < 28 {
+        save.legacy_cell_effect_steps = steps;
+    }
     if save.legacy_boss_commands > save.commands.len()
         || save.legacy_content_commands > save.commands.len()
         || save.legacy_expansion_steps > steps
         || save.legacy_card_balance_steps > steps
         || save.legacy_divinity_steps > steps
+        || save.legacy_cell_effect_steps > steps
     {
         return Err("저장된 원정의 진행 기록이 올바르지 않습니다.".into());
     }
@@ -405,6 +415,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         for (index, op) in save.debug_ops.iter().cloned().enumerate() {
             game.legacy_expansion_content = index < save.legacy_expansion_steps;
             game.battle.legacy_card_balance = index < save.legacy_card_balance_steps;
+            game.battle.legacy_cell_effects = index < save.legacy_cell_effect_steps;
             game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
             let result = match op {
                 DebugOp::Command { command: Command::EnemyStep } => {
@@ -422,6 +433,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         game.legacy_content = index < save.legacy_content_commands;
         game.legacy_expansion_content = index < save.legacy_expansion_steps;
         game.battle.legacy_card_balance = index < save.legacy_card_balance_steps;
+        game.battle.legacy_cell_effects = index < save.legacy_cell_effect_steps;
         game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
         let result = if index < save.legacy_boss_commands {
             game.replay_legacy_command(command.clone())
@@ -439,6 +451,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     game.legacy_content = false;
     game.legacy_expansion_content = false;
     game.battle.legacy_card_balance = false;
+    game.battle.legacy_cell_effects = false;
     game.set_legacy_divinity_replay(false)?;
     Ok((game, save))
 }
@@ -684,6 +697,7 @@ mod save_tests {
             legacy_expansion_steps: 0,
             legacy_card_balance_steps: 0,
             legacy_divinity_steps: 0,
+            legacy_cell_effect_steps: 0,
             simulator: None,
             expedition_debugger: None,
             debug_ops: vec![],
@@ -724,6 +738,89 @@ mod save_tests {
         let snapshot = |game: &Game| serde_json::to_value(game.snapshot()).unwrap();
         assert_eq!(snapshot(&legacy), snapshot(&typed));
         assert_eq!(snapshot(&typed), snapshot(&typed_restored));
+    }
+
+    #[test]
+    fn replaying_an_indexed_enemy_ability_matches_its_typed_command() {
+        let mut history = serde_json::json!({
+            "version": 27, "character": "avenger", "seed": 19, "floor": 0,
+            "progress": Progress::default(),
+            "commands": [
+                {"type": "select_node", "id": 0},
+                {"type": "end_turn"},
+                {"type": "enemy_step_selected", "from": 4, "index": 7}
+            ]
+        });
+        let (indexed, saved_indexed) = restore_saved_run(&history.to_string()).unwrap();
+        assert_eq!(indexed.battle.boss().unwrap().ammo, 1);
+
+        // The historical index selects the dictator's shot from e8 toward e7.
+        history["commands"][2] = serde_json::json!({
+            "type": "enemy_ability_selected", "from": 4, "ability": "boss_shot", "targets": [12]
+        });
+        let (typed, saved_typed) = restore_saved_run(&history.to_string()).unwrap();
+        let snapshot = |game: &Game| serde_json::to_value(game.snapshot()).unwrap();
+        let expected = snapshot(&typed);
+        assert_eq!(snapshot(&indexed), expected);
+
+        for save in [saved_indexed, saved_typed] {
+            let (restored, _) = restore_saved_run(&serde_json::to_string(&save).unwrap()).unwrap();
+            assert_eq!(snapshot(&restored), expected);
+        }
+    }
+
+    #[test]
+    fn migrated_reposition_preserves_recorded_plague_and_applies_entry_on_resume() {
+        use chesslayer::content::pieces::{MASKED_LADY, SLAUGHTER_CART};
+        let mut history = serde_json::json!({
+            "version": 27, "character": "avenger", "seed": 8, "floor": 1,
+            "progress": Progress::default(),
+            "simulator": {
+                "squad": "avenger", "seed": 8, "encounter": 13, "relics": [],
+                "upgrades": [{"id": 1, "target": SLAUGHTER_CART}, {"id": 4, "target": MASKED_LADY}],
+                "deck": ["all_charge"]
+            },
+            "commands": [
+                {"type": "play_card", "id": 1, "target": null},
+                {"type": "move", "from": 49, "to": 33},
+                {"type": "move", "from": 50, "to": 34},
+                {"type": "move", "from": 59, "to": 41},
+                {"type": "use_ability", "from": 41, "ability": "sacrifice", "targets": [48]},
+                {"type": "move", "from": 56, "to": 48},
+                {"type": "end_turn"},
+                {"type": "enemy_step_selected", "from": 8, "index": 0},
+                {"type": "use_ability", "from": 48, "ability": "corpse_throw", "targets": [51]},
+                {"type": "end_turn"},
+                {"type": "enemy_ability_selected", "from": 4, "ability": "king_reposition", "targets": [51, 34]}
+            ]
+        });
+        let (mut legacy, mut migrated) = restore_saved_run(&history.to_string()).unwrap();
+        let recorded_steps = migrated.commands.len();
+        assert_eq!(migrated.version, SAVE_VERSION);
+        assert_eq!(migrated.legacy_cell_effect_steps, recorded_steps);
+        assert_eq!(legacy.battle.piece_position(11).unwrap().0, Position::new(3, 6));
+        assert_eq!(legacy.battle.status(11).pest, 0);
+
+        history["version"] = SAVE_VERSION.into();
+        let (modern, _) = restore_saved_run(&history.to_string()).unwrap();
+        assert_eq!(modern.battle.status(11).pest, 2);
+
+        // The plague is still active during the next enemy turn. A new swap
+        // on the migrated run infects the pawn returning to d2.
+        let reposition = migrated.commands.last().unwrap().clone();
+        for command in [Command::EndTurn, reposition] {
+            legacy.dispatch(command.clone()).unwrap();
+            migrated.commands.push(command);
+        }
+        assert_eq!(legacy.battle.status(12).pest, 2);
+        let (restored, resaved) = restore_saved_run(&serde_json::to_string(&migrated).unwrap()).unwrap();
+        assert_eq!(resaved.legacy_cell_effect_steps, recorded_steps);
+        assert_eq!(restored.battle.status(11).pest, 0);
+        assert_eq!(restored.battle.status(12).pest, 2);
+        assert_eq!(
+            serde_json::to_value(restored.snapshot()).unwrap(),
+            serde_json::to_value(legacy.snapshot()).unwrap()
+        );
     }
 
     #[test]
@@ -771,6 +868,7 @@ mod save_tests {
             ]
         });
         let (game, mut migrated) = restore_saved_run(&history.to_string()).unwrap();
+        assert_eq!(migrated.legacy_cell_effect_steps, migrated.debug_ops.len());
         assert_eq!(game.battle.piece_position(9).unwrap().1.kind, SPEAR_INFANTRY);
         assert!(game.battle.has_temporary_upgrade(9));
         let pawn = game.battle.player_pieces().iter().find(|p| p.id == 9).unwrap();

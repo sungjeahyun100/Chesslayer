@@ -79,6 +79,10 @@ pub fn apply_default_action(board: &mut Board, action: &DefaultAction) -> Result
     let mut undo = Vec::<(usize, Option<Piece>)>::new();
     for step in action.steps() {
         if let Err(error) = apply_step(board, step, &mut undo) {
+            // A displaced piece may now occupy another square in the undo set.
+            for &(index, _) in &undo {
+                board.cells_mut()[index] = None;
+            }
             for (index, previous) in undo.into_iter().rev() {
                 board.cells_mut()[index] = previous;
             }
@@ -139,7 +143,7 @@ fn apply_step(
 
     match step.effect {
         Effect::Shift => {
-            board.cells_mut()[from] = destination;
+            board.cells_mut().swap(from, to);
             board.cells_mut()[to] = Some(mover);
         }
         Effect::Catch => {

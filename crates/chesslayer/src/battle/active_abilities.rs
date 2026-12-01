@@ -17,7 +17,9 @@ pub struct AbilityAction {
     pub copied_kind: Option<PieceType>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ActiveAbilityId {
     Shoot,
@@ -394,9 +396,8 @@ impl Battle {
         let condition = match definition.condition {
             Condition::Available => true,
             Condition::OncePerTurn => !self
-                .mechanics
-                .turn_used
-                .contains(&format!("lady:{}", actor.id)),
+                .used_active_abilities_this_turn
+                .contains(&(actor.id, definition.id)),
             Condition::BossActor => self.is_boss_actor(actor),
             Condition::BossEmpty => {
                 self.is_boss_actor(actor) && self.boss.as_ref().is_some_and(|boss| boss.ammo == 0)
@@ -769,11 +770,6 @@ impl Battle {
         } else {
             None
         };
-        let probes = if matches!(definition.effect, ActiveAbilityEffect::Reposition { .. }) {
-            vec![] // Reposition resolves each entry as identities are exchanged.
-        } else {
-            self.cell_transition_probes()?
-        };
         let blocked = !matches!(
             definition.effect,
             ActiveAbilityEffect::Shoot(_) | ActiveAbilityEffect::BossShot(_)
@@ -783,22 +779,9 @@ impl Battle {
                 self.board.piece_at(at)?.filter(|p| p.owner != actor.owner),
             );
         if !blocked {
-            self.execute_active_effect(actor, action, definition)?;
-            self.resolve_cell_transitions(probes)?;
+            self.apply_active_ability_effect(actor, action, definition)?;
             if !matches!(definition.effect, ActiveAbilityEffect::Reposition { .. }) {
-                self.check_king_goal(actor, from);
-                if let Some(swapped) = swapped {
-                    self.moved_ids.insert(swapped.id);
-                    self.mechanics.turn_moved.insert(swapped.id);
-                    self.check_king_goal(swapped, at);
-                }
-                if let Some((at, _)) = self.piece_position(actor.id) {
-                    self.resolve_battle_event(BattleEvent::PieceActionResolved {
-                        actor,
-                        from,
-                        at,
-                    })?;
-                }
+                self.resolve_piece_action(actor, from, swapped.map(|piece| (piece, at)))?;
             }
         }
         if boss_actor {
@@ -812,13 +795,9 @@ impl Battle {
         self.forced_turn_end |= matches!(definition.turn_rule, TurnRule::EndAfterShot)
             && !boss_actor
             && !self.card_movement;
-        match definition.action_cost {
-            ActionCost::Nonmovement => self.complete_nonmovement_action(actor),
-            _ if self.card_movement && self.turn == PLAYER => {
-                self.complete_nonmovement_action(actor)
-            }
-            _ => self.complete_action(actor, true, true),
-        }
+        let spend_as_movement = matches!(definition.action_cost, ActionCost::Standard)
+            && !(self.card_movement && self.turn == PLAYER);
+        self.complete_action(actor, spend_as_movement, spend_as_movement)
     }
 
     pub(super) fn apply_battle_action_effect_only(
@@ -826,7 +805,10 @@ impl Battle {
         action: &BattleAction,
     ) -> Result<(), Error> {
         match action {
-            BattleAction::Move(action) => self.apply_effect(action, ActionSource::PieceMove),
+            BattleAction::Move(action) if self.legacy_cell_effects => {
+                self.apply_effect(action, ActionSource::PieceMove)
+            }
+            BattleAction::Move(action) => self.apply_movement_with_cell_effects(action),
             BattleAction::Ability(action) => {
                 let actor = self
                     .board
@@ -835,8 +817,28 @@ impl Battle {
                 let definition = self
                     .ability_definition(actor, action)
                     .ok_or(Error::IllegalAction)?;
-                self.execute_active_effect(actor, action, definition)
+                if self.legacy_cell_effects {
+                    self.execute_active_effect(actor, action, definition)
+                } else {
+                    self.apply_active_ability_effect(actor, action, definition)
+                }
             }
+        }
+    }
+
+    fn apply_active_ability_effect(
+        &mut self,
+        actor: Piece,
+        action: &AbilityAction,
+        definition: &ActiveAbilityDefinition,
+    ) -> Result<(), Error> {
+        if matches!(definition.effect, ActiveAbilityEffect::Reposition { .. }) {
+            // Reposition uses the target order for its own cell checkpoint.
+            self.execute_active_effect(actor, action, definition)
+        } else {
+            self.resolve_action_cell_effects(|battle| {
+                battle.execute_active_effect(actor, action, definition)
+            })
         }
     }
 
@@ -868,6 +870,10 @@ impl Battle {
             self.resolve_active_effect(actor, action, definition.effect)
         };
         result?;
+        if matches!(definition.condition, Condition::OncePerTurn) {
+            self.used_active_abilities_this_turn
+                .insert((actor.id, definition.id));
+        }
         if matches!(definition.cost, Cost::CorpseBag) {
             self.mechanics
                 .statuses
@@ -932,9 +938,6 @@ impl Battle {
             }
             ActiveAbilityEffect::Sacrifice { draw, hunger } => {
                 self.make_corpse(at)?;
-                self.mechanics
-                    .turn_used
-                    .insert(format!("lady:{}", actor.id));
                 if draw && actor.owner == PLAYER {
                     self.mechanics.pending_draw += 1;
                 }

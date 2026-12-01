@@ -169,14 +169,7 @@ impl Battle {
     pub(crate) fn castle(&mut self, major: PieceId) -> Result<(), Error> {
         let (royal, from, royal_to, major_to) =
             self.castle_positions(major).ok_or(Error::IllegalAction)?;
-        let royal_piece = self.board.piece_at(royal)?.ok_or(Error::IllegalAction)?;
-        let major_piece = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
-        self.board.set_piece(royal, None)?;
-        self.board.set_piece(from, None)?;
-        self.board.set_piece(royal_to, Some(royal_piece))?;
-        self.board.set_piece(major_to, Some(major_piece))?;
-        self.emit_cell_movement(royal_piece, royal, royal_to)?;
-        self.emit_cell_movement(major_piece, from, major_to)?;
+        self.relocate_pieces_with_cell_effects(&[(royal, royal_to), (from, major_to)])?;
         self.moved_ids.insert(major);
         self.moved_ids.insert(self.king_id);
         self.sync_players();
@@ -191,8 +184,10 @@ impl Battle {
                 target: victim.id,
                 change: StatusChange::ConsumeWard,
             })?;
-        } else {
+        } else if self.legacy_cell_effects {
             self.apply_effect(&action, ActionSource::PieceMove)?;
+        } else {
+            self.apply_movement_with_cell_effects(&action)?;
         }
         self.moved_ids.insert(pawn);
         self.en_passant = None;

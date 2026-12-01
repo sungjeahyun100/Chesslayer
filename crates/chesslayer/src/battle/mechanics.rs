@@ -807,6 +807,57 @@ mod smoke {
         assert_eq!(b.board.piece_at(to).unwrap().unwrap().kind, pieces::CORPSE);
     }
     #[test]
+    fn once_per_turn_ability_is_spent_only_by_the_actor_that_resolved_it() {
+        let mut battle = Battle::sandbox().unwrap();
+        let first = Position::new(3, 4);
+        let second = Position::new(5, 4);
+        let warded = Position::new(3, 3);
+        let shared = Position::new(4, 3);
+        battle
+            .sandbox_place(1, pieces::MASKED_LADY, PLAYER, first)
+            .unwrap();
+        battle
+            .sandbox_place(2, pieces::RED_LADY, PLAYER, second)
+            .unwrap();
+        battle.sandbox_place(3, PAWN, ENEMY, warded).unwrap();
+        battle.sandbox_place(4, PAWN, ENEMY, shared).unwrap();
+        battle.grant_ward(3).unwrap();
+
+        let sacrifice = |from, target| {
+            BattleAction::Ability(AbilityAction {
+                from,
+                id: ActiveAbilityId::Sacrifice,
+                targets: vec![target],
+                copied_kind: None,
+            })
+        };
+        let first_use = sacrifice(first, warded);
+        let repeated_use = sacrifice(first, shared);
+        let other_actor = sacrifice(second, shared);
+        battle.sandbox_apply_battle_action(&first_use).unwrap();
+        assert!(battle
+            .sandbox_battle_actions(first)
+            .unwrap()
+            .contains(&first_use));
+        battle.sandbox_apply_battle_action(&first_use).unwrap();
+
+        assert!(!battle
+            .sandbox_battle_actions(first)
+            .unwrap()
+            .contains(&repeated_use));
+        assert_eq!(
+            battle.sandbox_apply_battle_action(&repeated_use),
+            Err(Error::IllegalAction)
+        );
+        assert!(battle
+            .sandbox_battle_actions(second)
+            .unwrap()
+            .contains(&other_actor));
+
+        battle.sandbox_progress_effects().unwrap();
+        battle.sandbox_apply_battle_action(&repeated_use).unwrap();
+    }
+    #[test]
     fn spirit_bomb_carries_move_rights_across_turns() {
         use crate::{
             cards::{resolve_selection, Card, CardCombat, CardResources},

@@ -394,6 +394,7 @@ impl Battle {
             self.mechanics.last_stand = false;
             self.mechanics.killed_this_turn = false;
         }
+        self.used_active_abilities_this_turn.clear();
         self.mechanics.turn_used.clear();
         self.mechanics.shot_hits_this_turn = 0;
         self.mechanics.turn_moved.clear();

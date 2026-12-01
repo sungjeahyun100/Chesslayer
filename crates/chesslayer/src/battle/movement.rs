@@ -65,17 +65,54 @@ impl Battle {
         Ok(())
     }
 
-    pub(super) fn emit_cell_movement(
+    pub(super) fn relocate_pieces_atomically(
         &mut self,
-        piece: Piece,
-        from: Position,
-        to: Position,
+        moves: &[(Position, Position)],
     ) -> Result<(), Error> {
-        self.resolve_battle_event(BattleEvent::CellExited { piece, at: from })?;
-        if let Some(piece) = self.board.piece_at(to)?.filter(|p| p.id == piece.id) {
-            self.resolve_battle_event(BattleEvent::CellEntered { piece, at: to })?;
+        let mut origins = HashSet::new();
+        let mut destinations = HashSet::new();
+        if moves
+            .iter()
+            .any(|&(from, to)| !origins.insert(from) || !destinations.insert(to))
+        {
+            return Err(Error::IllegalAction);
         }
+        let mut arrivals = Vec::with_capacity(moves.len());
+        for &(from, to) in moves {
+            let piece = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
+            if self.board.piece_at(to)?.is_some() && !origins.contains(&to) {
+                return Err(Error::IllegalAction);
+            }
+            arrivals.push((to, piece));
+        }
+        // Vacate every origin before placing any arrival, including permutations.
+        let mut next = self.board.clone();
+        for &(from, _) in moves {
+            next.set_piece(from, None)?;
+        }
+        for (to, piece) in arrivals {
+            next.set_piece(to, Some(piece))?;
+        }
+        self.board = next;
         Ok(())
+    }
+
+    pub(super) fn relocate_pieces_with_cell_effects(
+        &mut self,
+        moves: &[(Position, Position)],
+    ) -> Result<(), Error> {
+        let mut probes = self.cell_transition_probes()?;
+        // Keep the caller's entry order, with all exits resolved before the entries.
+        probes.sort_by_key(|probe| {
+            let entering = probe.trigger == CellEffectTrigger::Enter;
+            let order = moves.iter().position(|&(from, to)| {
+                let at = if entering { to } else { from };
+                at == probe.at
+            });
+            (entering, order.unwrap_or(moves.len()))
+        });
+        self.relocate_pieces_atomically(moves)?;
+        self.resolve_cell_transitions(probes)
     }
 
     /// Empty-square movement from a rule effect, independent of a piece's legal actions.
@@ -84,13 +121,11 @@ impl Battle {
         target: PieceId,
         to: Position,
     ) -> Result<(), Error> {
-        let (from, piece) = self.piece_position(target).ok_or(Error::IllegalAction)?;
+        let (from, _) = self.piece_position(target).ok_or(Error::IllegalAction)?;
         if self.board.piece_at(to)?.is_some() {
             return Err(Error::IllegalAction);
         }
-        self.board.set_piece(to, Some(piece))?;
-        self.board.set_piece(from, None)?;
-        self.emit_cell_movement(piece, from, to)?;
+        self.relocate_pieces_with_cell_effects(&[(from, to)])?;
         self.sync_players();
         self.update_result(ResultReason::RoyalCaptured);
         Ok(())
@@ -126,34 +161,35 @@ impl Battle {
         targets: &[Position],
         shuffle: bool,
     ) -> Result<(), Error> {
-        let pieces: Vec<_> = targets
-            .iter()
-            .map(|&p| {
-                self.board
-                    .piece_at(p)
-                    .map(|piece| piece.expect("validated target"))
-            })
-            .collect::<Result<_, _>>()?;
-        let mut shuffled = pieces.clone();
+        let mut sources = targets.to_vec();
         if !shuffle {
-            shuffled.swap(0, 1);
+            sources.swap(0, 1);
         } else {
-            self.mechanics.rng.shuffle(&mut shuffled);
-            if shuffled == pieces {
-                shuffled.rotate_left(1);
+            self.mechanics.rng.shuffle(&mut sources);
+            if sources == targets {
+                sources.rotate_left(1);
             }
         }
-        for ((&position, before), piece) in targets.iter().zip(pieces).zip(shuffled) {
-            self.board.set_piece(position, Some(piece))?;
-            if before.id != piece.id {
-                self.resolve_battle_event(BattleEvent::CellExited {
-                    piece: before,
-                    at: position,
-                })?;
+        let moves: Vec<_> = sources.into_iter().zip(targets.iter().copied()).collect();
+        if self.legacy_cell_effects {
+            self.relocate_pieces_atomically(&moves)?;
+            for (index, &(from, to)) in moves.iter().enumerate() {
+                // Reproduce the first matching square in historical replay. The
+                // old write order left the original slot occupied until its turn.
+                let first = if self.board.index(from) < self.board.index(to)
+                    && moves[index + 1..]
+                        .iter()
+                        .any(|&(_, position)| position == from)
+                {
+                    from
+                } else {
+                    to
+                };
+                let piece = self.board.piece_at(to)?.ok_or(Error::IllegalAction)?;
+                self.resolve_legacy_cell_entry(piece, first)?;
             }
-            // Each replacement resolves its entry against the current board.
-            // During the permutation the piece's original slot may still exist.
-            self.emit_cell_entry(piece.id)?;
+        } else {
+            self.relocate_pieces_with_cell_effects(&moves)?;
         }
         self.events.push(format!(
             "{}: 적 기물 {}기의 위치를 바꾸었습니다.",
@@ -693,22 +729,14 @@ impl Battle {
                 let piece = p.as_ref()?;
                 ids.contains(&piece.id).then(|| {
                     let from = Position::new(i as i32 % 8, i as i32 / 8);
-                    (from, Position::new(from.file, from.rank - 1), *piece)
+                    (from, Position::new(from.file, from.rank - 1))
                 })
             })
             .collect();
-        let mut destinations = HashSet::new();
-        if moves.len() != ids.len() || moves.iter().any(|(_, to, _)| !destinations.insert(*to)) {
+        if moves.len() != ids.len() {
             return Err(Error::IllegalAction);
         }
-        let mut next = self.board.clone();
-        for (from, _, _) in &moves {
-            next.set_piece(*from, None)?;
-        }
-        for (_, to, piece) in &moves {
-            next.set_piece(*to, Some(*piece))?;
-        }
-        self.board = next;
+        self.relocate_pieces_atomically(&moves)?;
         self.sync_players();
         Ok(())
     }
@@ -805,6 +833,114 @@ impl Battle {
 mod tests {
     use super::*;
     use crate::{content::cell_effects::PLAGUE, ActionStep, Effect};
+
+    #[test]
+    fn reposition_resolves_plague_at_the_final_destination() {
+        let mut battle = Battle::sandbox().unwrap();
+        let king = Position::new(4, 7);
+        let plague = Position::new(2, 1);
+        let other = Position::new(5, 5);
+        battle
+            .sandbox_place(1, pieces::TEMPEST_KING, PLAYER, king)
+            .unwrap();
+        battle.sandbox_place(2, PAWN, ENEMY, plague).unwrap();
+        battle.sandbox_place(3, ROOK, ENEMY, other).unwrap();
+        battle.enable_card_movement();
+        battle
+            .execute_effect(EffectCommand::ApplyCellEffect {
+                at: plague,
+                id: PLAGUE,
+                source: battle.board.piece_at(king).unwrap().unwrap().into(),
+            })
+            .unwrap();
+
+        let mut historical = battle.clone();
+        historical.legacy_cell_effects = true;
+        historical
+            .reposition_enemies(king, &[other, plague])
+            .unwrap();
+        assert_eq!(historical.status(2).pest, 3);
+        assert_eq!(historical.status(3).pest, 3);
+
+        battle.reposition_enemies(king, &[other, plague]).unwrap();
+
+        assert_eq!(battle.piece_position(2).unwrap().0, other);
+        assert_eq!(battle.piece_position(3).unwrap().0, plague);
+        assert_eq!(battle.status(2).pest, 0);
+        assert_eq!(battle.status(3).pest, 3);
+        assert!(battle.status(3).ingredient);
+    }
+
+    #[test]
+    fn en_passant_card_triggers_entry_only_when_the_pawn_lands() {
+        let mut battle = Battle::sandbox().unwrap();
+        let from = Position::new(3, 3);
+        let victim = Position::new(4, 3);
+        let to = Position::new(4, 2);
+        battle.sandbox_place(1, PAWN, PLAYER, from).unwrap();
+        battle.sandbox_place(2, PAWN, ENEMY, victim).unwrap();
+        battle.en_passant = Some((2, to));
+        battle
+            .execute_effect(EffectCommand::ApplyCellEffect {
+                at: to,
+                id: PLAGUE,
+                source: battle.board.piece_at(victim).unwrap().unwrap().into(),
+            })
+            .unwrap();
+
+        let mut warded = battle.clone();
+        warded.grant_ward(2).unwrap();
+        warded.en_passant(1).unwrap();
+        assert_eq!(warded.piece_position(1).unwrap().0, from);
+        assert_eq!(warded.status(1).pest, 0);
+        assert!(!warded.has_ward(2));
+
+        let mut historical = battle.clone();
+        historical.legacy_cell_effects = true;
+        historical.en_passant(1).unwrap();
+        assert_eq!(historical.piece_position(1).unwrap().0, to);
+        assert_eq!(historical.status(1).pest, 0);
+
+        battle.en_passant(1).unwrap();
+        assert_eq!(battle.piece_position(1).unwrap().0, to);
+        assert_eq!(battle.status(1).pest, 3);
+        assert!(battle.piece_position(2).is_none());
+    }
+
+    #[test]
+    fn extra_movement_checks_the_landing_cell_without_charging_an_action() {
+        let mut battle = Battle::sandbox().unwrap();
+        let from = Position::new(2, 4);
+        let to = Position::new(3, 4);
+        battle.sandbox_place(1, ROOK, PLAYER, from).unwrap();
+        battle
+            .execute_effect(EffectCommand::ApplyCellEffect {
+                at: to,
+                id: PLAGUE,
+                source: battle.board.piece_at(from).unwrap().unwrap().into(),
+            })
+            .unwrap();
+        let actions_left = battle.actions_left;
+        let target = 10000 + battle.board.index(to).unwrap() as u32;
+        battle.enqueue(
+            "추가 이동",
+            vec![target],
+            super::mechanics::ChoiceEffect::ExtraMoveDestination(1),
+            false,
+        );
+        let mut historical = battle.clone();
+        historical.legacy_cell_effects = true;
+        historical.resolve_choice(target).unwrap();
+        assert_eq!(historical.piece_position(1).unwrap().0, to);
+        assert_eq!(historical.status(1).pest, 0);
+        assert_eq!(historical.actions_left, actions_left);
+
+        battle.resolve_choice(target).unwrap();
+
+        assert_eq!(battle.piece_position(1).unwrap().0, to);
+        assert_eq!(battle.status(1).pest, 3);
+        assert_eq!(battle.actions_left, actions_left);
+    }
 
     #[test]
     fn compound_action_ignores_transient_cell_entries() {

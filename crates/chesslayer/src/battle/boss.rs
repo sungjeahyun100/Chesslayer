@@ -392,8 +392,12 @@ impl Battle {
             )
         });
         if let Some(to) = empty.first().copied() {
-            self.board.set_piece(target_at, None)?;
-            self.board.set_piece(to, Some(target))?;
+            let moves = &[(target_at, to)];
+            if self.legacy_cell_effects {
+                self.relocate_pieces_atomically(moves)?;
+            } else {
+                self.relocate_pieces_with_cell_effects(moves)?;
+            }
             self.sync_players();
             self.combat_events.push(CombatEvent::ChainPull {
                 boss_id: self.boss_id,
@@ -863,10 +867,27 @@ mod tests {
     #[test]
     fn attacker_is_hooked_and_pulled_before_boss_action() {
         let mut battle = battle(vec![player(2, pieces::ROOK, p(4, 6))], vec![]);
+        let destination = p(3, 5);
+        let boss = battle.board.piece_at(p(4, 4)).unwrap().unwrap();
+        battle
+            .execute_effect(EffectCommand::ApplyCellEffect {
+                at: destination,
+                id: crate::content::cell_effects::PLAGUE,
+                source: boss.into(),
+            })
+            .unwrap();
         assert!(!battle.kill_at_by(p(4, 4), false, Some(2)).unwrap());
         assert_eq!(battle.boss().unwrap().hook, Some(2));
+        let mut historical = battle.clone();
+        historical.legacy_cell_effects = true;
+        historical.end_turn().unwrap();
+        assert_eq!(historical.piece_position(2).unwrap().0, destination);
+        assert_eq!(historical.status(2).pest, 0);
+
         battle.end_turn().unwrap();
         let (at, _) = battle.piece_position(2).unwrap();
+        assert_eq!(at, destination);
+        assert_eq!(battle.status(2).pest, 3);
         assert_eq!(
             (at.file - p(4, 4).file)
                 .abs()
