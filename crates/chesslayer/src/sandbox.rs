@@ -1,11 +1,13 @@
 //! An unsaved battle board for trying the real piece rules without an expedition.
 use crate::{
-    cards::{self, Card, CardCombat},
+    cards::{self, Card, CardCombat, CardResourceView, CardResources},
     content::{
         cards::{CardDefinition, CardKind, CardSelection},
         pieces, Rng, HAND_LIMIT,
     },
-    Battle, Effect, PieceId, PieceType, PlayerId, Position,
+    game::{AbilityView, CardUpgradeChoice, CellEffectView},
+    AbilityAction, ActiveAbilityId, Battle, BattleAction, CombatStats, Effect, PieceId, PieceType,
+    PlayerId, Position, ENEMY, PLAYER,
 };
 use serde::Serialize;
 
@@ -36,6 +38,7 @@ pub struct SandboxPiece {
     pub description: &'static str,
     pub owner: PlayerId,
     pub cell: usize,
+    pub stats: CombatStats,
     pub statuses: Vec<String>,
     pub dice_roll: Option<u8>,
     pub ward: bool,
@@ -47,6 +50,8 @@ pub struct SandboxAction {
     pub destination: usize,
     pub capture: bool,
     pub special: bool,
+    pub ability_id: Option<ActiveAbilityId>,
+    pub ability_name: Option<&'static str>,
     pub promotion: Option<PieceType>,
     pub route: Option<Vec<usize>>,
     pub chance: Option<u8>,
@@ -68,7 +73,9 @@ pub struct SandboxChoice {
 pub struct SandboxSnapshot {
     pub pieces: Vec<SandboxPiece>,
     pub actions: Vec<SandboxAction>,
+    pub abilities: Vec<AbilityView>,
     pub self_destruct: Option<SandboxSelfDestruct>,
+    pub cell_effects: Vec<CellEffectView>,
     pub fallout: Vec<SandboxFallout>,
     pub turn: PlayerId,
     pub actions_left: u8,
@@ -104,9 +111,11 @@ pub struct SandboxHandCard {
     pub id: u32,
     pub definition: CardDefinition,
     pub targets: Vec<u32>,
+    pub upgrade_options: Vec<CardUpgradeChoice>,
     pub disabled_reason: Option<&'static str>,
 }
 
+#[derive(Clone)]
 pub struct Sandbox {
     battle: Battle,
     next_id: u32,
@@ -159,28 +168,51 @@ impl Sandbox {
             .map_err(battle_error)
     }
     pub fn resolve_choice(&mut self, target: u32) -> Result<(), String> {
-        self.battle.resolve_choice(target)?;
-        self.resource_effects();
+        let mut next = self.clone();
+        let turn = next.battle.turn;
+        next.battle.resolve_choice(target)?;
+        if turn == PLAYER && next.battle.turn == ENEMY {
+            next.cards.end_turn();
+        }
+        next.finish_card_step(turn)?;
+        *self = next;
         Ok(())
     }
     pub fn act(&mut self, from: usize, index: usize) -> Result<(), String> {
         let actions = self
             .battle
-            .sandbox_actions(position(from)?)
+            .sandbox_battle_actions(position(from)?)
             .map_err(battle_error)?;
         let action = actions.get(index).ok_or("이동할 수 없는 칸입니다.")?;
         self.battle
-            .sandbox_apply_action(action)
+            .sandbox_apply_battle_action(action)
+            .map_err(battle_error)?;
+        self.resource_effects();
+        Ok(())
+    }
+    pub fn use_ability(
+        &mut self,
+        from: usize,
+        id: ActiveAbilityId,
+        targets: Vec<usize>,
+    ) -> Result<(), String> {
+        let action = BattleAction::Ability(AbilityAction {
+            from: position(from)?,
+            id,
+            targets: targets
+                .into_iter()
+                .map(position)
+                .collect::<Result<_, _>>()?,
+            copied_kind: None,
+        });
+        self.battle
+            .sandbox_apply_battle_action(&action)
             .map_err(battle_error)?;
         self.resource_effects();
         Ok(())
     }
     pub fn detonate(&mut self, from: usize) -> Result<(), String> {
-        self.battle
-            .sandbox_drone_ability(position(from)?)
-            .map_err(battle_error)?;
-        self.resource_effects();
-        Ok(())
+        self.use_ability(from, ActiveAbilityId::SelfDestruct, vec![from])
     }
     pub fn progress_effects(&mut self) -> Result<(), String> {
         self.battle
@@ -263,29 +295,42 @@ impl Sandbox {
         if self.battle.pending_choice().is_some() {
             return Err("먼저 발동한 효과의 대상을 선택하세요.".into());
         }
-        let index = self
-            .cards
-            .hand
-            .iter()
-            .position(|card| card.id == id)
-            .ok_or("손패에 없는 카드입니다.")?;
-        let definition = self.cards.hand[index].kind.definition();
-        let (cost, removed) = cards::resolve_selection(
-            &mut self.battle,
-            &mut self.cards,
-            index,
+        if self.battle.turn != PLAYER {
+            return Err("플레이어의 전투 턴에만 사용할 수 있습니다.".into());
+        }
+        let mut next = self.clone();
+        let result = cards::resolve_selection(
+            &mut next.battle,
+            &mut next.cards,
+            &mut CardResources {
+                rng: &mut next.rng,
+                gold: None,
+                ammo: Some(&mut next.ammo),
+                legacy_content: false,
+                legacy_expansion_content: false,
+            },
+            id,
             &selection,
-            definition.clone(),
         )?;
-        self.battle.events.push(format!(
-            "{} 사용 · 마나 −{}{}",
-            definition.name,
-            cost,
-            removed
-                .map(|n| format!(" · {n}기 처리"))
-                .unwrap_or_default()
-        ));
+        let log = format!("{} 사용 · 마나 −{}", result.name, result.cost);
+        result.finish_turn(&mut next.battle, &mut next.cards)?;
+        next.battle.events.push(log);
+        next.finish_card_step(PLAYER)?;
+        *self = next;
+        Ok(())
+    }
+    fn finish_card_step(&mut self, previous_turn: PlayerId) -> Result<(), String> {
         self.resource_effects();
+        // The editor has no enemy AI. A forced turn still advances both sides' effects.
+        let mut begin_player_turn = previous_turn == ENEMY && self.battle.turn == PLAYER;
+        if self.battle.turn == ENEMY && self.battle.pending_choice().is_none() {
+            self.battle.end_turn().map_err(battle_error)?;
+            begin_player_turn = self.battle.turn == PLAYER;
+        }
+        if begin_player_turn {
+            self.cards.begin_turn(&mut self.rng, false);
+            self.resource_effects();
+        }
         Ok(())
     }
     pub fn snapshot(&self, selected: Option<usize>) -> SandboxSnapshot {
@@ -306,102 +351,106 @@ impl Sandbox {
                     description: definition.description,
                     owner: piece.owner,
                     cell: at,
+                    stats: self.battle.stats(piece.id),
                     statuses: self.battle.status_labels(piece.id),
                     dice_roll: self.battle.gambler_die(piece.id),
                     ward: self.battle.has_ward(piece.id),
                 })
             })
             .collect();
-        let self_destruct = selected.and_then(|at| position(at).ok()).and_then(|pos| {
-            let piece = self.battle.board.piece_at(pos).ok().flatten()?;
-            let name = match piece.kind {
-                pieces::DRONE | pieces::MACHINE_GUN_DRONE | pieces::GRENADE_LAUNCHER_DRONE => {
-                    "십자포화 자폭"
-                }
-                pieces::C4_DRONE => "광역 자폭",
-                pieces::TACTICAL_NUKE_DRONE => "전술핵 자폭",
-                _ => return None,
-            };
-            Some(SandboxSelfDestruct {
-                name,
-                blast: self
-                    .battle
-                    .blast_preview(piece.kind, pos)
-                    .into_iter()
-                    .map(cell)
-                    .collect(),
+        let selected = selected.and_then(|at| position(at).ok()).and_then(|from| {
+            let piece = self.battle.board.piece_at(from).ok().flatten()?;
+            Some((from, piece.id))
+        });
+        let candidates = selected
+            .and_then(|(from, _)| self.battle.sandbox_ability_candidates(from).ok())
+            .unwrap_or_default();
+        let abilities = selected.map_or_else(Vec::new, |(_, id)| {
+            AbilityView::for_piece(&self.battle, id, &candidates)
+        });
+        let self_destruct = abilities.iter().find_map(|ability| {
+            let target = ability.targets.first()?;
+            (ability.id == ActiveAbilityId::SelfDestruct).then(|| SandboxSelfDestruct {
+                name: ability.name,
+                blast: target.blast.clone(),
             })
         });
         let actions = selected
-            .and_then(|at| position(at).ok())
-            .and_then(|pos| self.battle.sandbox_actions(pos).ok())
+            .and_then(|(from, _)| self.battle.sandbox_battle_actions(from).ok())
             .unwrap_or_default()
             .into_iter()
             .enumerate()
-            .filter(|(_, action)| {
-                !(action.first.effect == Effect::Catch && action.first.take == action.first.from)
-            })
-            .map(|(index, action)| {
-                let kind = self
-                    .battle
-                    .board
-                    .piece_at(action.first.from)
-                    .ok()
-                    .flatten()
-                    .map(|p| p.kind)
-                    .unwrap_or(0);
-                let last = action.steps().last().expect("actions have a step");
-                let special = action.first.effect == Effect::Shift
-                    || (last.move_to == action.first.from
-                        && action.first.take != action.first.from);
-                let target = if special {
-                    action.first.take
-                } else {
-                    last.move_to
-                };
-                let capture = action.steps().any(|step| {
-                    !matches!(step.effect, Effect::Move | Effect::Shift)
-                        && self
-                            .battle
-                            .board
-                            .piece_at(step.take)
-                            .ok()
-                            .flatten()
-                            .is_some()
-                });
-                let (blast, paths) = if special {
-                    self.battle
-                        .shot_effect_preview(kind, action.first.from, action.first.take)
-                } else {
-                    (vec![], vec![])
-                };
-                let promotion = last.transition.as_deref().and_then(|key| {
-                    pieces::ALL
-                        .iter()
-                        .find(|definition| definition.key == key)
-                        .map(|definition| definition.kind)
-                });
-                SandboxAction {
+            .filter_map(|(index, action)| {
+                let occupied = |at| self.battle.board.piece_at(at).ok().flatten().is_some();
+                let from = action.from();
+                let destination = action.destination();
+                let mut view = SandboxAction {
                     index,
-                    target: cell(target),
-                    destination: cell(last.move_to),
-                    capture,
-                    special,
-                    promotion,
-                    route: action
-                        .route
-                        .map(|route| route.into_iter().map(cell).collect()),
-                    chance: if special {
-                        self.battle.hit_chance(action.first.from, action.first.take)
-                    } else {
-                        None
-                    },
-                    blast: blast.into_iter().map(cell).collect(),
-                    paths: paths
-                        .into_iter()
-                        .map(|path| path.into_iter().map(cell).collect())
-                        .collect(),
+                    target: cell(destination),
+                    destination: cell(destination),
+                    capture: false,
+                    special: false,
+                    ability_id: None,
+                    ability_name: None,
+                    promotion: None,
+                    route: None,
+                    chance: None,
+                    blast: vec![],
+                    paths: vec![],
+                };
+                match action {
+                    BattleAction::Move(movement) => {
+                        let last = movement.steps().last().expect("actions have a step");
+                        view.capture = movement.steps().any(|step| {
+                            !matches!(step.effect, Effect::Move | Effect::Shift)
+                                && occupied(step.take)
+                        });
+                        if destination == from && movement.first.take != from {
+                            view.target = cell(movement.first.take);
+                        }
+                        view.promotion = last.transition.as_deref().and_then(|key| {
+                            pieces::ALL
+                                .iter()
+                                .find(|definition| definition.key == key)
+                                .map(|definition| definition.kind)
+                        });
+                        view.route = movement
+                            .route
+                            .map(|route| route.into_iter().map(cell).collect());
+                    }
+                    BattleAction::Ability(ability) => {
+                        if matches!(
+                            ability.id,
+                            ActiveAbilityId::SelfDestruct
+                                | ActiveAbilityId::Feast
+                                | ActiveAbilityId::BossReload
+                                | ActiveAbilityId::KingReposition
+                        ) {
+                            return None;
+                        }
+                        let target = ability.targets[0];
+                        let (chance, blast, paths) = self.battle.ability_preview(&ability);
+                        view.target = cell(target);
+                        view.capture =
+                            ability.id != ActiveAbilityId::TyphoonShift && occupied(target);
+                        view.special = true;
+                        view.ability_id = Some(ability.id);
+                        view.ability_name = candidates
+                            .iter()
+                            .find(|candidate| {
+                                candidate.id == ability.id
+                                    && candidate.copied_kind == ability.copied_kind
+                            })
+                            .map(|candidate| candidate.name());
+                        view.chance = chance;
+                        view.blast = blast.into_iter().map(cell).collect();
+                        view.paths = paths
+                            .into_iter()
+                            .map(|path| path.into_iter().map(cell).collect())
+                            .collect();
+                    }
                 }
+                Some(view)
             })
             .collect();
         let choice = self.battle.pending_choice().map(|view| SandboxChoice {
@@ -422,31 +471,42 @@ impl Sandbox {
             .hand
             .iter()
             .map(|card| {
-                let definition = card.kind.definition();
-                let targets = if definition.targeted {
-                    (definition.target_candidates)(&self.battle)
+                let definition = self.cards.effective_definition(card, false);
+                let (targets, disabled_reason) = if self.battle.pending_choice().is_some() {
+                    (vec![], Some("발동 효과의 대상을 먼저 선택하세요."))
+                } else if self.battle.turn != PLAYER {
+                    (vec![], Some("내 턴을 기다리세요."))
                 } else {
-                    vec![]
+                    cards::card_preview(
+                        &self.battle,
+                        &self.cards,
+                        CardResourceView {
+                            ammo: Some(self.ammo),
+                            ..CardResourceView::default()
+                        },
+                        &definition,
+                    )
                 };
-                let disabled_reason = if self.battle.pending_choice().is_some() {
-                    Some("발동 효과의 대상을 먼저 선택하세요.")
-                } else if self.cards.mana
-                    < if definition.cost_per_target {
-                        1
+                let upgrade_options =
+                    if definition.selection_mode == crate::content::cards::SelectionMode::Upgrade {
+                        targets
+                            .iter()
+                            .copied()
+                            .flat_map(|id| {
+                                self.battle
+                                    .temporary_upgrade_options(id)
+                                    .into_iter()
+                                    .map(move |target| CardUpgradeChoice { id, target })
+                            })
+                            .collect()
                     } else {
-                        definition.cost
-                    }
-                {
-                    Some("마나가 부족합니다.")
-                } else if definition.targeted && targets.is_empty() {
-                    Some("선택 가능한 대상이 없습니다.")
-                } else {
-                    None
-                };
+                        vec![]
+                    };
                 SandboxHandCard {
                     id: card.id,
                     definition,
                     targets,
+                    upgrade_options,
                     disabled_reason,
                 }
             })
@@ -454,7 +514,9 @@ impl Sandbox {
         SandboxSnapshot {
             pieces,
             actions,
+            abilities,
             self_destruct,
+            cell_effects: CellEffectView::for_battle(&self.battle),
             fallout: self
                 .battle
                 .fallout_cells()
@@ -495,6 +557,95 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fallout_snapshot_shares_the_overlay_cells_and_tracks_the_creator() {
+        let mut sandbox = Sandbox::new().unwrap();
+        let center = 27;
+        sandbox
+            .place(pieces::TACTICAL_NUKE_DRONE, PLAYER, center)
+            .unwrap();
+        sandbox.detonate(center).unwrap();
+
+        let snapshot = sandbox.snapshot(None);
+        let effects: Vec<_> = snapshot
+            .cell_effects
+            .iter()
+            .map(|effect| (effect.cell, effect.remaining))
+            .collect();
+        let overlay: Vec<_> = snapshot
+            .fallout
+            .iter()
+            .map(|effect| (effect.cell, effect.remaining))
+            .collect();
+        assert_eq!(effects, overlay);
+        let effect = snapshot
+            .cell_effects
+            .iter()
+            .find(|effect| effect.cell == center)
+            .unwrap();
+        let view = serde_json::to_value(effect).unwrap();
+        assert_eq!(view["id"], "fallout");
+        assert_eq!(
+            view["source"],
+            serde_json::json!({"owner": PLAYER, "piece_id": 1})
+        );
+
+        sandbox.progress_effects().unwrap();
+        let next = sandbox.snapshot(None);
+        let next_effect = next
+            .cell_effects
+            .iter()
+            .find(|effect| effect.cell == center)
+            .unwrap();
+        assert_eq!(next_effect.expires_at_round, effect.expires_at_round);
+        assert_eq!(next_effect.remaining, effect.remaining - 1);
+    }
+
+    #[test]
+    fn sandbox_uses_the_advertised_group_targets_for_repositioning() {
+        let mut sandbox = Sandbox::new().unwrap();
+        let from = 60;
+        let first = 8;
+        let second = 15;
+        sandbox.place(pieces::TEMPEST_KING, PLAYER, from).unwrap();
+        sandbox.place(pieces::PAWN, ENEMY, first).unwrap();
+        sandbox.place(pieces::ROOK, ENEMY, second).unwrap();
+
+        let snapshot = sandbox.snapshot(Some(from));
+        let ability = snapshot
+            .abilities
+            .iter()
+            .find(|ability| ability.id == ActiveAbilityId::KingReposition)
+            .unwrap();
+        assert_eq!((ability.min_targets, ability.max_targets), (2, 2));
+        assert_eq!(
+            ability
+                .targets
+                .iter()
+                .map(|target| target.cell)
+                .collect::<Vec<_>>(),
+            vec![first, second]
+        );
+        assert!(sandbox
+            .use_ability(from, ability.id, vec![first, first])
+            .is_err());
+        assert_eq!(
+            sandbox.battle.piece_position(2).unwrap().0,
+            position(first).unwrap()
+        );
+        sandbox
+            .use_ability(from, ability.id, vec![first, second])
+            .unwrap();
+        assert_eq!(
+            sandbox.battle.piece_position(2).unwrap().0,
+            position(second).unwrap()
+        );
+        assert_eq!(
+            sandbox.battle.piece_position(3).unwrap().0,
+            position(first).unwrap()
+        );
+    }
+
+    #[test]
     fn captures_and_royal_removal_do_not_end_the_sandbox() {
         let mut sandbox = Sandbox::new().unwrap();
         sandbox.place(pieces::KNIGHT, 0, 35).unwrap(); // d4
@@ -510,5 +661,83 @@ mod tests {
         assert!(!sandbox.snapshot(Some(20)).actions.is_empty());
         sandbox.place(pieces::ROOK, 1, 56).unwrap();
         assert!(!sandbox.snapshot(Some(56)).actions.is_empty());
+    }
+
+    #[test]
+    fn pawn_order_allows_en_passant_and_spends_the_move_right() {
+        let mut sandbox = Sandbox::new().unwrap();
+        sandbox.place(pieces::PAWN, PLAYER, 27).unwrap(); // d5
+        sandbox.place(pieces::PAWN, ENEMY, 12).unwrap(); // e7
+        let advance = sandbox
+            .snapshot(Some(12))
+            .actions
+            .into_iter()
+            .find(|action| action.target == 28)
+            .unwrap();
+        sandbox.act(12, advance.index).unwrap(); // e5
+        assert!(!sandbox
+            .snapshot(Some(27))
+            .actions
+            .iter()
+            .any(|a| a.target == 20));
+
+        sandbox.add_to_hand(CardKind::PawnOrder);
+        sandbox
+            .play_card(1, CardSelection::single(Some(1)))
+            .unwrap();
+        assert_eq!(sandbox.battle.stats(1).move_rights, 1);
+        let capture = sandbox
+            .snapshot(Some(27))
+            .actions
+            .into_iter()
+            .find(|action| action.target == 20)
+            .unwrap();
+        sandbox.act(27, capture.index).unwrap(); // e6
+        assert_eq!(sandbox.battle.stats(1).move_rights, 0);
+        let snapshot = sandbox.snapshot(None);
+        assert_eq!(snapshot.pieces.len(), 1);
+        assert_eq!(snapshot.pieces[0].cell, 20);
+        assert_eq!(snapshot.pieces[0].id, 1);
+    }
+
+    #[test]
+    fn sandbox_card_resources_and_expedition_restrictions_use_the_shared_rules() {
+        let mut sandbox = Sandbox::new().unwrap();
+        sandbox.place(pieces::PAWN, PLAYER, 48).unwrap();
+        sandbox.add_card(CardKind::PawnOrder);
+        sandbox.add_to_hand(CardKind::Bounty);
+        sandbox.add_to_hand(CardKind::PotOfGreed);
+
+        let before = sandbox.snapshot(None);
+        let reason = CardKind::Bounty.definition().expedition_only.unwrap();
+        assert_eq!(before.hand[0].disabled_reason, Some(reason));
+        assert_eq!(
+            sandbox.play_card(2, CardSelection::single(Some(1))),
+            Err(reason.into())
+        );
+        assert_eq!(
+            serde_json::to_value(sandbox.snapshot(None)).unwrap(),
+            serde_json::to_value(before).unwrap()
+        );
+
+        sandbox.play_card(3, CardSelection::default()).unwrap();
+        let after = sandbox.snapshot(None);
+        assert!(after.hand.iter().any(|card| card.id == 1));
+        assert_eq!(after.draw_count, 0);
+        assert_eq!(after.discard_count, 1);
+        assert_eq!(after.mana, crate::content::BASE_MANA);
+
+        sandbox.ammo = 7;
+        sandbox.battle.set_ammunition(sandbox.ammo);
+        sandbox.add_to_hand(CardKind::SupplySupport);
+        assert!(sandbox
+            .snapshot(None)
+            .hand
+            .last()
+            .unwrap()
+            .disabled_reason
+            .is_none());
+        sandbox.play_card(4, CardSelection::default()).unwrap();
+        assert_eq!(sandbox.snapshot(None).ammo, 9);
     }
 }

@@ -1,9 +1,10 @@
 use super::PieceDefinition;
-use crate::PieceType;
+use crate::{ActiveAbilityDefinition, PieceType};
 
 pub const MASKED_LADY: PieceType = 47;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[ActiveAbilityDefinition::sacrifice(true, false, false)],
     value: 90,
     description:
         "퀸 행마. 턴당 1회 약자 살해로 주변 8칸의 양측 폰 하나를 제자리에서 시체로 만듭니다.",

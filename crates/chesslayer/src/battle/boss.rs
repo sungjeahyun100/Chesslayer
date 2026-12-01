@@ -1,5 +1,4 @@
 use super::*;
-use crate::{ActionStep, Effect};
 
 #[derive(Clone, Debug)]
 pub struct BossState {
@@ -98,16 +97,28 @@ impl Battle {
         self.boss.as_ref()
     }
 
-    pub fn boss_action_candidates(&self) -> Vec<DefaultAction> {
+    pub fn boss_battle_action_candidates(&self) -> Vec<BattleAction> {
         self.piece_position(self.boss_id)
             .filter(|(_, p)| p.kind == pieces::TRIBAL_DICTATOR)
-            .and_then(|(at, _)| self.actions_from(at, false).ok())
+            .and_then(|(at, _)| self.battle_actions_from(at, false).ok())
             .unwrap_or_default()
     }
 
-    /// Moving captures and learned movement share one slot; stationary shotgun,
-    /// reload, and learned abilities share the other. Classify the intended move,
-    /// so a ward or failed attack still consumes the correct slot.
+    pub fn boss_action_candidates(&self) -> Vec<DefaultAction> {
+        self.boss_battle_action_candidates()
+            .into_iter()
+            .filter_map(|action| action.legacy_action())
+            .collect()
+    }
+
+    /// Classify the intended move, so a ward or failed attack still consumes that slot.
+    pub(crate) fn boss_battle_action_is_movement(action: &BattleAction) -> bool {
+        match action {
+            BattleAction::Move(action) => Self::boss_action_is_movement(action),
+            BattleAction::Ability(action) => action.moves_on_board(),
+        }
+    }
+
     pub(crate) fn boss_action_is_movement(action: &DefaultAction) -> bool {
         action.steps().any(|step| step.move_to != step.from)
     }
@@ -119,9 +130,9 @@ impl Battle {
             && piece.kind == pieces::TRIBAL_DICTATOR
     }
 
-    pub(super) fn boss_action_available(&self, action: &DefaultAction) -> bool {
+    pub(super) fn boss_slot_available(&self, movement: bool) -> bool {
         self.boss.as_ref().is_some_and(|boss| {
-            if Self::boss_action_is_movement(action) {
+            if movement {
                 !boss.movement_used
             } else {
                 !boss.special_used
@@ -129,9 +140,9 @@ impl Battle {
         })
     }
 
-    pub(super) fn spend_boss_action(&mut self, action: &DefaultAction) {
+    pub(super) fn spend_boss_slot(&mut self, movement: bool) {
         if let Some(boss) = self.boss.as_mut() {
-            if Self::boss_action_is_movement(action) {
+            if movement {
                 boss.movement_used = true;
             } else {
                 boss.special_used = true;
@@ -146,17 +157,23 @@ impl Battle {
     }
 
     pub fn forfeit_boss_action(&mut self, action: &DefaultAction) -> Result<(), Error> {
+        self.forfeit_boss_slot(Self::boss_action_is_movement(action))
+    }
+
+    pub fn forfeit_boss_battle_action(&mut self, action: &BattleAction) -> Result<(), Error> {
+        self.forfeit_boss_slot(Self::boss_battle_action_is_movement(action))
+    }
+
+    fn forfeit_boss_slot(&mut self, movement: bool) -> Result<(), Error> {
         if self.boss.is_none()
             || self.turn != ENEMY
             || self.phase != Phase::Active
             || self.pending_choice().is_some()
+            || !self.boss_slot_available(movement)
         {
             return Err(Error::IllegalAction);
         }
-        if !self.boss_action_available(action) {
-            return Err(Error::IllegalAction);
-        }
-        self.spend_boss_action(action);
+        self.spend_boss_slot(movement);
         self.normal_actions_used = self.normal_actions_used.saturating_add(1);
         self.actions_left = self.actions_left.saturating_sub(1);
         if self.actions_left == 0 || self.boss_actions_spent() {
@@ -194,11 +211,7 @@ impl Battle {
         proxy.piece_actions(kind, from)
     }
 
-    fn boss_shot_directions(action: &DefaultAction) -> Option<[(i32, i32); 3]> {
-        if action.first.transition.as_deref() != Some("boss_shot") {
-            return None;
-        }
-        let at = action.first.from;
+    fn boss_shot_directions(at: Position, toward: Position) -> Option<[(i32, i32); 3]> {
         let directions = [
             (0, -1),
             (1, -1),
@@ -209,10 +222,7 @@ impl Battle {
             (-1, 0),
             (-1, -1),
         ];
-        let direction = (
-            action.first.take.file - at.file,
-            action.first.take.rank - at.rank,
-        );
+        let direction = (toward.file - at.file, toward.rank - at.rank);
         let center = directions.iter().position(|&v| v == direction)?;
         Some(
             [-1isize, 0, 1]
@@ -220,9 +230,9 @@ impl Battle {
         )
     }
 
-    fn boss_shot_ray(&self, from: Position, direction: (i32, i32)) -> ShotgunRay {
+    fn boss_shot_ray(&self, from: Position, direction: (i32, i32), range: i32) -> ShotgunRay {
         let mut cells = vec![];
-        for distance in 1..=3 {
+        for distance in 1..=range {
             let at = Position::new(
                 from.file + direction.0 * distance,
                 from.rank + direction.1 * distance,
@@ -239,13 +249,34 @@ impl Battle {
     }
 
     pub fn boss_shot_area(&self, action: &DefaultAction) -> (Vec<Position>, Vec<Position>) {
-        let Some(directions) = Self::boss_shot_directions(action) else {
+        if action.first.transition.as_deref() != Some("boss_shot") {
+            return (vec![], vec![]);
+        }
+        self.boss_shot_area_toward(action.first.from, action.first.take)
+    }
+
+    pub fn boss_battle_shot_area(&self, action: &BattleAction) -> (Vec<Position>, Vec<Position>) {
+        if !matches!(action, BattleAction::Ability(action) if action.id == ActiveAbilityId::BossShot)
+        {
+            return (vec![], vec![]);
+        }
+        self.boss_shot_area_toward(action.from(), action.target())
+    }
+
+    fn boss_shot_area_toward(
+        &self,
+        from: Position,
+        toward: Position,
+    ) -> (Vec<Position>, Vec<Position>) {
+        let Some((directions, profile)) = Self::boss_shot_directions(from, toward)
+            .zip(pieces::shot_profile(pieces::TRIBAL_DICTATOR))
+        else {
             return (vec![], vec![]);
         };
         let mut area = vec![];
         let mut targets = vec![];
         for direction in directions {
-            let ray = self.boss_shot_ray(action.first.from, direction);
+            let ray = self.boss_shot_ray(from, direction, profile.max_range);
             if let Some(&at) = ray.cells.last() {
                 if self.board.piece_at(at).ok().flatten().is_some() {
                     targets.push(at);
@@ -281,70 +312,6 @@ impl Battle {
             victim,
             at,
         );
-    }
-
-    pub(super) fn boss_special_actions(&self, from: Position) -> Vec<DefaultAction> {
-        let Some(boss) = &self.boss else {
-            return vec![];
-        };
-        let Some(piece) = self.board.piece_at(from).ok().flatten() else {
-            return vec![];
-        };
-        if piece.id != self.boss_id {
-            return vec![];
-        }
-        if boss.ammo == 0 {
-            let mut step = ActionStep::new(from, from, from, Effect::Catch);
-            step.transition = Some("boss_reload".into());
-            return vec![DefaultAction::one(step)];
-        }
-        let mut actions = vec![];
-        for (dx, dy) in [
-            (0, -1),
-            (1, -1),
-            (1, 0),
-            (1, 1),
-            (0, 1),
-            (-1, 1),
-            (-1, 0),
-            (-1, -1),
-        ] {
-            let to = Position::new(from.file + dx, from.rank + dy);
-            if self.board.contains(to) {
-                let mut step = ActionStep::new(from, to, from, Effect::Catch);
-                step.transition = Some("boss_shot".into());
-                actions.push(DefaultAction::one(step));
-            }
-        }
-        actions
-    }
-
-    pub(super) fn boss_copied_special_actions(&self, from: Position) -> Vec<DefaultAction> {
-        let Some(kinds) = self.absorbed.get(&self.boss_id) else {
-            return vec![];
-        };
-        let mut kinds: Vec<_> = kinds.iter().copied().collect();
-        kinds.sort_unstable();
-        let mut result = vec![];
-        for kind in kinds {
-            let mut proxy = self.clone();
-            let Some(piece) = proxy.board.piece_at(from).ok().flatten() else {
-                continue;
-            };
-            if proxy
-                .board
-                .set_piece(from, Some(Piece { kind, ..piece }))
-                .is_err()
-            {
-                continue;
-            }
-            for mut action in proxy.special_actions(from) {
-                let original = action.first.transition.take().unwrap_or_default();
-                action.first.transition = Some(format!("boss_copy:{kind}:{original}"));
-                result.push(action);
-            }
-        }
-        result
     }
 
     pub(super) fn boss_copied_action(&mut self, action: &DefaultAction) -> Result<bool, Error> {
@@ -448,36 +415,24 @@ impl Battle {
         Ok(())
     }
 
-    pub(super) fn boss_action(&mut self, action: &DefaultAction) -> Result<bool, Error> {
-        let Some(tag) = action.first.transition.as_deref() else {
-            return Ok(false);
-        };
-        let Some((at, actor)) = self.piece_position(self.boss_id) else {
-            return Ok(false);
-        };
-        if actor.kind != pieces::TRIBAL_DICTATOR || action.first.from != at {
-            return Ok(false);
-        }
-        if tag == "boss_reload" {
-            if let Some(boss) = self.boss.as_mut() {
-                boss.ammo = 2;
-            }
-            self.events.push("부족의 독재자: 샷건 재장전 · 2/2.".into());
-            return Ok(true);
-        }
-        if tag != "boss_shot" {
-            return Ok(false);
-        }
-        let Some(boss) = self.boss.as_mut() else {
-            return Ok(false);
-        };
-        if boss.ammo == 0 {
-            return Err(Error::IllegalAction);
-        }
-        boss.ammo -= 1;
-        let Some(directions) = Self::boss_shot_directions(action) else {
-            return Err(Error::IllegalAction);
-        };
+    pub(super) fn reload_boss(&mut self) -> Result<(), Error> {
+        let boss = self.boss.as_mut().ok_or(Error::IllegalAction)?;
+        boss.ammo = 2;
+        self.events.push("부족의 독재자: 샷건 재장전 · 2/2.".into());
+        Ok(())
+    }
+
+    pub(super) fn fire_boss_shot(
+        &mut self,
+        actor: Piece,
+        at: Position,
+        toward: Position,
+        profile: ShotProfile,
+    ) -> Result<(), Error> {
+        let directions = Self::boss_shot_directions(at, toward).ok_or(Error::IllegalAction)?;
+        let boss = self.boss.as_mut().ok_or(Error::IllegalAction)?;
+        let cost = u8::try_from(profile.ammo_cost).map_err(|_| Error::IllegalAction)?;
+        boss.ammo = boss.ammo.checked_sub(cost).ok_or(Error::IllegalAction)?;
         self.events.push(format!(
             "부족의 독재자: 3갈래 샷건 발사 · 탄약 {}/2.",
             boss.ammo
@@ -488,10 +443,10 @@ impl Battle {
         for direction in directions {
             // Resolve against the board at this ray's firing time. Earlier rays
             // can trigger explosions which remove a later ray's first blocker.
-            let ray = self.boss_shot_ray(at, direction);
+            let ray = self.boss_shot_ray(at, direction, profile.max_range);
             if let Some(&target) = ray.cells.last() {
                 if let Some(victim) = self.board.piece_at(target)? {
-                    let chance = self.hit_chance(at, target).unwrap_or(0);
+                    let chance = self.shot_hit_chance(at, target, profile).unwrap_or(0);
                     let hit = self.mechanics.boss_shot_hit(chance);
                     self.events.push(format!(
                         "샷건 {} · {}% · {}.",
@@ -541,7 +496,7 @@ impl Battle {
         self.combat_events.push(CombatEvent::Shotgun {
             actor_id: actor.id,
             from: at,
-            toward: action.first.take,
+            toward,
             rays,
             hits,
         });
@@ -554,7 +509,7 @@ impl Battle {
         }
         self.sync_players();
         self.update_result(ResultReason::RoyalCaptured);
-        Ok(true)
+        Ok(())
     }
 }
 
@@ -685,10 +640,7 @@ mod tests {
         let shot = shotgun(&battle, p(4, 4), p(4, 3));
         battle.apply_piece_action(&shot).unwrap();
         battle
-            .execute_effect(
-                EffectSource::BattleRule,
-                EffectCommand::ClearStatuses { target: 100 },
-            )
+            .execute_effect(EffectCommand::ClearStatuses { target: 100 })
             .unwrap();
         assert_eq!(battle.actions_left, 1);
         assert_eq!(battle.turn, ENEMY);
@@ -874,25 +826,17 @@ mod tests {
     }
 
     #[test]
-    fn area_removal_uses_its_source_and_finishes_on_the_lethal_hit() {
+    fn area_removal_damages_the_boss_without_a_hook_and_settles_the_lethal_hit() {
         let mut battle = battle(vec![], vec![]);
-        assert_eq!(battle.remove_nonroyals(&[100]).unwrap(), 0);
-        assert_eq!(battle.boss().unwrap().hp, 4);
-        assert_eq!(battle.boss().unwrap().hook, None);
-        assert!(battle.piece_position(100).is_some());
-        assert_eq!(battle.result, GameResult::Ongoing);
-
         battle.set_attack(1, 2);
-        let hit = |battle: &mut Battle| {
-            battle.execute_effect(
-                EffectSource::Piece(1),
-                EffectCommand::RemoveNonroyals { targets: &[100] },
-            )
-        };
-        assert_eq!(hit(&mut battle), Ok(EffectOutcome::Removed(0)));
-        assert_eq!(battle.boss().unwrap().hp, 2);
-        assert_eq!(battle.boss().unwrap().hook, Some(1));
-        assert_eq!(hit(&mut battle), Ok(EffectOutcome::Removed(1)));
+        for hp in (1..=4).rev() {
+            assert_eq!(battle.remove_nonroyals(&[100, 100]).unwrap(), 0);
+            assert_eq!(battle.boss().unwrap().hp, hp);
+            assert_eq!(battle.boss().unwrap().hook, None);
+            assert!(battle.piece_position(100).is_some());
+            assert_eq!(battle.result, GameResult::Ongoing);
+        }
+        assert_eq!(battle.remove_nonroyals(&[100]).unwrap(), 1);
         assert!(battle.boss().is_none());
         assert!(matches!(
             battle.result,

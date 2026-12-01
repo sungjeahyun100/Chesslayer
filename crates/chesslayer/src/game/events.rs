@@ -83,7 +83,7 @@ impl Game {
                     .upgrades
                     .iter()
                     .filter(|u| {
-                        Self::expansion_upgrade_allowed(u.target, self.legacy_expansion_content)
+                        content::pieces::expansion_upgrade_allowed(u.target, self.legacy_expansion_content)
                             && content::pieces::required_owned(u.target).iter().all(|k| {
                                 roster
                                     .iter()

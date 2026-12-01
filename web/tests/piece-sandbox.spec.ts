@@ -50,3 +50,52 @@ test("드론의 자폭 범위는 확정 전에 표시되고 확정 후 낙진으
   await expect(center.locator("img")).toHaveCount(0);
   await expect(center.locator(".fallout-badge")).toBeVisible();
 });
+
+test("기관총 드론의 행마, 사격과 자폭은 각자의 대상을 표시한다", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "기물 테스트장" }).click();
+  const board = page.locator(".sandbox-v2-board");
+  const drone = board.locator('[data-square="d4"]');
+  const target = board.locator('[data-square="d6"]');
+  await page.locator(".sandbox-v2-starters button").filter({ hasText: "수류탄 드론" }).click();
+  await drone.click();
+  await page.locator(".sandbox-v2-tree").getByRole("button", { name: /기관총 드론/ }).click();
+  await page.getByRole("button", { name: "흑 배치" }).click();
+  await page.locator(".sandbox-v2-starters button").filter({ hasText: /^폰$/ }).click();
+  await target.click();
+  await drone.click();
+  await expect(board.locator('[data-square="d5"]')).toHaveAttribute("data-legal", "true");
+  await expect(target).not.toHaveClass(/targetable/);
+
+  await page.getByRole("button", { name: /자폭 · 범위 보기/ }).click();
+  await expect(drone).toHaveClass(/blast-preview/);
+  await expect(target).not.toHaveClass(/targetable/);
+
+  await page.getByRole("button", { name: /기관총 사격/ }).click();
+  await expect(target.locator(".aim-target")).toHaveText(/\d+%/);
+  await expect(drone).not.toHaveClass(/blast-preview/);
+  await target.click();
+  await expect(page.locator(".sandbox-resources")).toContainText("포탄량 9 / 10");
+  await expect(drone.locator("img")).toHaveAttribute("data-piece-key", "machine_gun_drone");
+});
+
+test("카드 대상으로 표시된 칸에 실제 전투 효과를 적용하고 원정 전용 카드를 표시한다", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "기물 테스트장" }).click();
+  const square = page.locator('.sandbox-v2-board [data-square="d4"]');
+  const query = page.getByRole("searchbox", { name: "카드 검색" });
+  await page.locator(".sandbox-v2-starters button").filter({ hasText: /^폰$/ }).click();
+  await square.click();
+  await query.fill("유산소 운동");
+  await page.getByRole("button", { name: "유산소 운동 손패 추가" }).click();
+  await page.getByRole("button", { name: "유산소 운동 사용" }).click();
+  await expect(square).toHaveClass(/targetable/);
+  await square.click();
+  await expect(page.getByRole("region", { name: "손패" })).toContainText("묘지 1");
+  await square.click();
+  await expect(page.getByText(/체력 2\/2/)).toBeVisible();
+
+  await query.fill("포상금");
+  await expect(page.getByRole("button", { name: "포상금 손패 추가" })).toBeDisabled();
+  await expect(page.locator(".sandbox-v2-unavailable")).toContainText("원정");
+});

@@ -83,8 +83,8 @@ impl Battle {
                     self.resolve_conscience(target)
                         .map_err(|e| format!("{e:?}"))?;
                 }
-                ChoiceEffect::Ability { source, effect } => {
-                    self.execute_effect(source, EffectCommand::ApplyPieceEffect { target, effect })
+                ChoiceEffect::Ability { actor, ability } => {
+                    self.resolve_ability_target(actor, ability, target)
                         .map_err(|e| format!("{e:?}"))?;
                 }
                 ChoiceEffect::Relocate(id) => {
@@ -100,7 +100,8 @@ impl Battle {
                     self.board
                         .set_piece(to, Some(p))
                         .map_err(|e| format!("{e:?}"))?;
-                    self.apply_plague_on_entry(p.id);
+                    self.emit_cell_movement(p, from, to)
+                        .map_err(|e| format!("{e:?}"))?;
                     if matches!(choice.effect, ChoiceEffect::Relocate(_)) {
                         self.queue_formation();
                     }
@@ -124,15 +125,12 @@ impl Battle {
                 ChoiceEffect::ReservePawn => {
                     let cell = target.checked_sub(10000).ok_or("빈 칸을 선택하세요.")?;
                     let at = Position::new((cell % 8) as i32, (cell / 8) as i32);
-                    self.execute_effect(
-                        EffectSource::BattleRule,
-                        EffectCommand::SummonReservePawn { at },
-                    )
-                    .map_err(|e| match e {
-                        Error::IllegalAction => "아군 진영의 빈칸을 선택하세요.".into(),
-                        Error::Board(e) => format!("{e:?}"),
-                        e => format!("{e:?}"),
-                    })?;
+                    self.execute_effect(EffectCommand::SummonReservePawn { at })
+                        .map_err(|e| match e {
+                            Error::IllegalAction => "아군 진영의 빈칸을 선택하세요.".into(),
+                            Error::Board(e) => format!("{e:?}"),
+                            e => format!("{e:?}"),
+                        })?;
                 }
                 ChoiceEffect::Revenge(enemy_id) => {
                     self.free_counterattack(target, enemy_id, false)?;
@@ -143,14 +141,13 @@ impl Battle {
                 ChoiceEffect::ExtraMove => {
                     let (from, _) = self.piece_position(target).ok_or("기물이 없습니다.")?;
                     let destinations: Vec<_> = self
-                        .actions_from(from, false)
+                        .battle_actions_from(from, false)
                         .map_err(|e| format!("{e:?}"))?
                         .into_iter()
-                        .filter(|a| a.first.move_to != from)
-                        .filter_map(|a| {
-                            a.steps()
-                                .last()
-                                .and_then(|s| self.board.index(s.move_to))
+                        .filter(BattleAction::starts_with_movement)
+                        .filter_map(|action| {
+                            self.board
+                                .index(action.destination())
                                 .map(|i| 10000 + i as u32)
                         })
                         .collect();
@@ -166,17 +163,13 @@ impl Battle {
                     let cell = target.checked_sub(10000).ok_or("이동할 칸을 선택하세요.")?;
                     let at = Position::new((cell % 8) as i32, (cell / 8) as i32);
                     let action = self
-                        .actions_from(from, false)
+                        .battle_actions_from(from, false)
                         .map_err(|e| format!("{e:?}"))?
                         .into_iter()
-                        .find(|a| {
-                            a.steps()
-                                .last()
-                                .is_some_and(|s| s.move_to == at && s.move_to != from)
-                        })
+                        .find(|action| at != from && action.destination() == at)
                         .ok_or("합법적인 이동을 선택하세요.")?;
                     self.mechanics.wave_movers.insert(id);
-                    self.apply_effect(&action, ActionSource::PieceMove)
+                    self.apply_battle_action_effect_only(&action)
                         .map_err(|e| format!("{e:?}"))?;
                     self.moved_ids.insert(id);
                 }

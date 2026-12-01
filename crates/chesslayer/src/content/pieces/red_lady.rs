@@ -1,9 +1,10 @@
 use super::PieceDefinition;
-use crate::PieceType;
+use crate::{ActiveAbilityDefinition, PieceType};
 
 pub const RED_LADY: PieceType = 48;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[ActiveAbilityDefinition::sacrifice(false, false, false)],
     value: 100,
     description:
         "퀸 행마. 턴당 1회 묻지마 살해로 주변 8칸의 양측 비로얄 하나를 제자리에서 시체로 만듭니다.",

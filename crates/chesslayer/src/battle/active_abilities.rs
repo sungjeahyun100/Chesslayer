@@ -1,0 +1,967 @@
+//! Piece-defined actions resolved by the Chesslayer battle rules.
+use super::*;
+use crate::content::cell_effects::{FALLOUT, PLAGUE};
+use crate::{ActionStep, Effect};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BattleAction {
+    Move(DefaultAction),
+    Ability(AbilityAction),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbilityAction {
+    pub from: Position,
+    pub id: ActiveAbilityId,
+    pub targets: Vec<Position>,
+    pub copied_kind: Option<PieceType>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActiveAbilityId {
+    Shoot,
+    SelfDestruct,
+    CorpseThrow,
+    Feast,
+    Sacrifice,
+    TyphoonShift,
+    KingReposition,
+    BossShot,
+    BossReload,
+}
+
+impl BattleAction {
+    pub fn from(&self) -> Position {
+        match self {
+            Self::Move(action) => action.first.from,
+            Self::Ability(action) => action.from,
+        }
+    }
+
+    pub fn destination(&self) -> Position {
+        match self {
+            Self::Move(action) => action.steps().last().unwrap().move_to,
+            Self::Ability(action) if action.moves_on_board() => self.target(),
+            Self::Ability(action) => action.from,
+        }
+    }
+
+    pub fn target(&self) -> Position {
+        match self {
+            Self::Move(action) => action.first.take,
+            Self::Ability(action) => action.targets.first().copied().unwrap_or(action.from),
+        }
+    }
+
+    /// Maps the old snapshots, commands and positional selections to the new actions.
+    pub fn legacy_action(&self) -> Option<DefaultAction> {
+        match self {
+            Self::Move(action) => Some(action.clone()),
+            Self::Ability(action) => {
+                let effect = match action.id {
+                    ActiveAbilityId::KingReposition => return None,
+                    ActiveAbilityId::TyphoonShift => Effect::Shift,
+                    _ => Effect::Catch,
+                };
+                let mut step =
+                    ActionStep::new(action.from, self.target(), self.destination(), effect);
+                let tag = match action.id {
+                    ActiveAbilityId::BossShot => Some("boss_shot"),
+                    ActiveAbilityId::BossReload => Some("boss_reload"),
+                    _ => None,
+                };
+                step.transition = match action.copied_kind {
+                    Some(kind) => Some(format!("boss_copy:{kind}:{}", tag.unwrap_or_default())),
+                    None => tag.map(str::to_owned),
+                };
+                Some(DefaultAction::one(step))
+            }
+        }
+    }
+}
+
+impl AbilityAction {
+    pub(super) fn moves_on_board(&self) -> bool {
+        self.id == ActiveAbilityId::TyphoonShift
+    }
+
+    /// The old initiative, disarm and hunger checks inspect the chosen square
+    /// even for board effects whose actual impact extends beyond that square.
+    pub(super) fn affected_square(&self) -> Option<Position> {
+        (!matches!(
+            self.id,
+            ActiveAbilityId::TyphoonShift | ActiveAbilityId::KingReposition
+        ))
+        .then(|| self.targets.first().copied())
+        .flatten()
+    }
+}
+
+pub struct AbilityCandidate {
+    pub from: Position,
+    pub id: ActiveAbilityId,
+    pub copied_kind: Option<PieceType>,
+    pub targets: Vec<Position>,
+    pub min_targets: usize,
+    pub max_targets: usize,
+    definition: &'static ActiveAbilityDefinition,
+}
+
+impl AbilityCandidate {
+    pub fn name(&self) -> &'static str {
+        self.definition.name
+    }
+
+    pub fn description(&self) -> &'static str {
+        self.definition.description
+    }
+
+    pub fn action(&self, targets: Vec<Position>) -> AbilityAction {
+        AbilityAction {
+            from: self.from,
+            id: self.id,
+            copied_kind: self.copied_kind,
+            targets,
+        }
+    }
+
+    pub(super) fn accepts(&self, action: &AbilityAction) -> bool {
+        self.id == action.id
+            && self.copied_kind == action.copied_kind
+            && (self.min_targets..=self.max_targets).contains(&action.targets.len())
+            && action
+                .targets
+                .iter()
+                .enumerate()
+                .all(|(i, at)| self.targets.contains(at) && !action.targets[..i].contains(at))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Condition {
+    Available,
+    OncePerTurn,
+    BossActor,
+    BossEmpty,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Targeting {
+    Origin,
+    Shot,
+    OrthogonalThroughCorpses,
+    AdjacentNonRoyal { pawn_only: bool },
+    NamedTyphoon,
+    AdjacentDirection,
+    Enemies { min: usize, max: usize },
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Cost {
+    None,
+    Ammunition,
+    CorpseBag,
+    BossShell,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ActiveAbilityEffect {
+    Shoot(ShotProfile),
+    SelfDestruct { shape: BlastShape, fallout: bool },
+    CorpseThrow,
+    Feast,
+    Sacrifice { draw: bool, hunger: bool },
+    Shift,
+    Reposition { shuffle: bool },
+    BossShot(ShotProfile),
+    BossReload,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ActionCost {
+    Standard,
+    Nonmovement,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum TurnRule {
+    ActionBudget,
+    EndAfterShot,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ActiveAbilityDefinition {
+    id: ActiveAbilityId,
+    name: &'static str,
+    description: &'static str,
+    condition: Condition,
+    targeting: Targeting,
+    cost: Cost,
+    pub(super) effect: ActiveAbilityEffect,
+    action_cost: ActionCost,
+    turn_rule: TurnRule,
+}
+
+impl ActiveAbilityDefinition {
+    pub(crate) const fn shot(profile: ShotProfile) -> Self {
+        Self::named_shot(
+            profile,
+            "사격",
+            "대상을 제자리에서 사격합니다. 기물 행동 1회를 소모합니다.",
+        )
+    }
+
+    pub(crate) const fn named_shot(
+        profile: ShotProfile,
+        name: &'static str,
+        description: &'static str,
+    ) -> Self {
+        Self {
+            id: ActiveAbilityId::Shoot,
+            name,
+            description,
+            condition: Condition::Available,
+            targeting: Targeting::Shot,
+            cost: Cost::Ammunition,
+            effect: ActiveAbilityEffect::Shoot(profile),
+            action_cost: ActionCost::Standard,
+            turn_rule: TurnRule::EndAfterShot,
+        }
+    }
+
+    pub(crate) const fn self_destruct(
+        shape: BlastShape,
+        fallout: bool,
+        name: &'static str,
+    ) -> Self {
+        Self {
+            id: ActiveAbilityId::SelfDestruct,
+            name,
+            description:
+                "자신을 포함한 폭발 범위의 모든 기물을 확정 제거합니다. 아군도 피해를 받습니다.",
+            condition: Condition::Available,
+            targeting: Targeting::Origin,
+            cost: Cost::None,
+            effect: ActiveAbilityEffect::SelfDestruct { shape, fallout },
+            action_cost: ActionCost::Standard,
+            turn_rule: TurnRule::ActionBudget,
+        }
+    }
+
+    pub(crate) const CORPSE_THROW: Self = Self {
+        id: ActiveAbilityId::CorpseThrow,
+        name: "시체 투척",
+        description: "시체자루 1을 소모해 직선 경로의 한 칸에 2라운드 역병을 생성합니다.",
+        condition: Condition::Available,
+        targeting: Targeting::OrthogonalThroughCorpses,
+        cost: Cost::CorpseBag,
+        effect: ActiveAbilityEffect::CorpseThrow,
+        action_cost: ActionCost::Standard,
+        turn_rule: TurnRule::ActionBudget,
+    };
+
+    pub(crate) const FEAST: Self = Self {
+        id: ActiveAbilityId::Feast,
+        name: "고기다!",
+        description:
+            "시체자루 1을 소모해 주변 8칸의 황충의 축복 아군 모두에 행마권 1을 부여합니다.",
+        condition: Condition::Available,
+        targeting: Targeting::Origin,
+        cost: Cost::CorpseBag,
+        effect: ActiveAbilityEffect::Feast,
+        action_cost: ActionCost::Standard,
+        turn_rule: TurnRule::ActionBudget,
+    };
+
+    pub(crate) const fn sacrifice(pawn_only: bool, draw: bool, hunger: bool) -> Self {
+        Self {
+            id: ActiveAbilityId::Sacrifice,
+            name: if pawn_only {
+                "약자 살해"
+            } else {
+                "묻지마 살해"
+            },
+            description: if pawn_only {
+                "턴당 1회 주변 8칸의 양측 폰 하나를 시체로 만듭니다."
+            } else {
+                "턴당 1회 주변 8칸의 양측 비로얄 하나를 시체로 만듭니다."
+            },
+            condition: Condition::OncePerTurn,
+            targeting: Targeting::AdjacentNonRoyal { pawn_only },
+            cost: Cost::None,
+            effect: ActiveAbilityEffect::Sacrifice { draw, hunger },
+            action_cost: ActionCost::Standard,
+            turn_rule: TurnRule::ActionBudget,
+        }
+    }
+
+    pub(crate) const TYPHOON_SHIFT: Self = Self {
+        id: ActiveAbilityId::TyphoonShift,
+        name: "태풍 조정",
+        description: "템페스트나 태풍 이름이 붙은 기물과 위치를 교환합니다. 행동 1회를 소모합니다.",
+        condition: Condition::Available,
+        targeting: Targeting::NamedTyphoon,
+        cost: Cost::None,
+        effect: ActiveAbilityEffect::Shift,
+        action_cost: ActionCost::Standard,
+        turn_rule: TurnRule::ActionBudget,
+    };
+
+    pub(crate) const fn reposition(shuffle: bool) -> Self {
+        Self {
+            id: ActiveAbilityId::KingReposition,
+            name: if shuffle {
+                "위치 뒤섞기"
+            } else {
+                "위치 교환"
+            },
+            description: if shuffle {
+                "적 기물 2~6기의 위치를 뒤섞습니다. 행동 1회를 소모합니다."
+            } else {
+                "적 기물 2기의 위치를 교환합니다. 행동 1회를 소모합니다."
+            },
+            condition: Condition::Available,
+            targeting: Targeting::Enemies {
+                min: 2,
+                max: if shuffle { 6 } else { 2 },
+            },
+            cost: Cost::None,
+            effect: ActiveAbilityEffect::Reposition { shuffle },
+            action_cost: ActionCost::Nonmovement,
+            turn_rule: TurnRule::ActionBudget,
+        }
+    }
+
+    pub(crate) const fn boss_shot(profile: ShotProfile) -> Self {
+        Self {
+            id: ActiveAbilityId::BossShot,
+            name: "샷건 발사",
+            description: "선택한 방향으로 3갈래 샷건을 발사합니다.",
+            condition: Condition::BossActor,
+            targeting: Targeting::AdjacentDirection,
+            cost: Cost::BossShell,
+            effect: ActiveAbilityEffect::BossShot(profile),
+            action_cost: ActionCost::Standard,
+            turn_rule: TurnRule::ActionBudget,
+        }
+    }
+
+    pub(crate) const BOSS_RELOAD: Self = Self {
+        id: ActiveAbilityId::BossReload,
+        name: "샷건 재장전",
+        description: "샷건에 2발을 장전합니다.",
+        condition: Condition::BossEmpty,
+        targeting: Targeting::Origin,
+        cost: Cost::None,
+        effect: ActiveAbilityEffect::BossReload,
+        action_cost: ActionCost::Standard,
+        turn_rule: TurnRule::ActionBudget,
+    };
+
+    pub(crate) const fn shot_profile(&self) -> Option<ShotProfile> {
+        match self.effect {
+            ActiveAbilityEffect::Shoot(profile) | ActiveAbilityEffect::BossShot(profile) => {
+                Some(profile)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Battle {
+    fn ability_definition(
+        &self,
+        actor: Piece,
+        action: &AbilityAction,
+    ) -> Option<&'static ActiveAbilityDefinition> {
+        let kind = match action.copied_kind {
+            None => actor.kind,
+            Some(kind) => {
+                if !self.is_boss_actor(actor) || !self.absorbed.get(&actor.id)?.contains(&kind) {
+                    return None;
+                }
+                kind
+            }
+        };
+        pieces::definition(kind)?
+            .active_abilities
+            .iter()
+            .find(|def| def.id == action.id)
+    }
+
+    fn ability_enabled(&self, actor: Piece, definition: &ActiveAbilityDefinition) -> bool {
+        let condition = match definition.condition {
+            Condition::Available => true,
+            Condition::OncePerTurn => !self
+                .mechanics
+                .turn_used
+                .contains(&format!("lady:{}", actor.id)),
+            Condition::BossActor => self.is_boss_actor(actor),
+            Condition::BossEmpty => {
+                self.is_boss_actor(actor) && self.boss.as_ref().is_some_and(|boss| boss.ammo == 0)
+            }
+        };
+        condition
+            && match definition.cost {
+                Cost::None => true,
+                Cost::BossShell => self.boss.as_ref().is_some_and(|boss| {
+                    u32::from(boss.ammo) >= definition.shot_profile().unwrap().ammo_cost
+                }),
+                Cost::Ammunition => {
+                    actor.owner != PLAYER
+                        || self.mechanics.ammo >= definition.shot_profile().unwrap().ammo_cost
+                }
+                Cost::CorpseBag => self.status(actor.id).corpse_bags > 0,
+            }
+    }
+
+    fn available_ability_targets(
+        &self,
+        actor: Piece,
+        from: Position,
+        definition: &ActiveAbilityDefinition,
+    ) -> Vec<Position> {
+        const CLOCKWISE: [(i32, i32); 8] = [
+            (0, -1),
+            (1, -1),
+            (1, 0),
+            (1, 1),
+            (0, 1),
+            (-1, 1),
+            (-1, 0),
+            (-1, -1),
+        ];
+        let offset = |dx, dy| Position::new(from.file + dx, from.rank + dy);
+        match definition.targeting {
+            Targeting::Origin => vec![from],
+            Targeting::AdjacentDirection => CLOCKWISE
+                .into_iter()
+                .map(|(dx, dy)| offset(dx, dy))
+                .filter(|&at| self.board.contains(at))
+                .collect(),
+            Targeting::OrthogonalThroughCorpses => {
+                let mut targets = vec![];
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    for n in 1.. {
+                        let at = offset(dx * n, dy * n);
+                        let Ok(occupant) = self.board.piece_at(at) else {
+                            break;
+                        };
+                        targets.push(at);
+                        if occupant.is_some_and(|q| q.kind != pieces::CORPSE) {
+                            break;
+                        }
+                    }
+                }
+                targets
+            }
+            targeting => self
+                .board
+                .cells()
+                .iter()
+                .enumerate()
+                .filter_map(|(index, piece)| {
+                    let piece = (*piece)?;
+                    let width = self.board.width();
+                    let at = Position::new((index % width) as i32, (index / width) as i32);
+                    let adjacent =
+                        (at.file - from.file).abs().max((at.rank - from.rank).abs()) == 1;
+                    let valid = match targeting {
+                        Targeting::Shot => {
+                            piece.kind != pieces::CORPSE
+                                && piece.owner < 2
+                                && piece.owner != actor.owner
+                                && self
+                                    .shot_hit_chance(from, at, definition.shot_profile().unwrap())
+                                    .is_some()
+                        }
+                        Targeting::AdjacentNonRoyal { pawn_only } => {
+                            adjacent
+                                && piece.owner < 2
+                                && piece.kind != pieces::CORPSE
+                                && !self.is_royal_piece(piece.id)
+                                && (!pawn_only || pieces::is_pawn(piece.kind))
+                        }
+                        Targeting::NamedTyphoon => {
+                            piece.kind != pieces::TYPHOON_PAWN && {
+                                // The displayed name is explicitly part of this ability's rules.
+                                let name = self
+                                    .combat_stats
+                                    .get(&piece.id)
+                                    .and_then(|stats| stats.name.as_deref())
+                                    .unwrap_or_else(|| piece_name(piece.kind));
+                                name.contains("템페스트") || name.contains("태풍")
+                            }
+                        }
+                        Targeting::Enemies { .. } => piece.owner != actor.owner && piece.owner != 2,
+                        _ => unreachable!(),
+                    };
+                    valid.then_some(at)
+                })
+                .collect(),
+        }
+    }
+
+    fn raw_ability_candidates(
+        &self,
+        actor: Piece,
+        from: Position,
+        copied_kind: Option<PieceType>,
+    ) -> Vec<AbilityCandidate> {
+        let kind = copied_kind.unwrap_or(actor.kind);
+        let Some(piece) = pieces::definition(kind) else {
+            return vec![];
+        };
+        if !self.can_act(Piece { kind, ..actor }) {
+            return vec![];
+        }
+        piece
+            .active_abilities
+            .iter()
+            .filter(|definition| self.ability_enabled(actor, definition))
+            .filter_map(|definition| {
+                if matches!(definition.targeting, Targeting::Enemies { .. }) {
+                    return None; // Multi-target reposition has a separate selection pool.
+                }
+                let targets = self.available_ability_targets(actor, from, definition);
+                (!targets.is_empty()).then_some(AbilityCandidate {
+                    from,
+                    id: definition.id,
+                    copied_kind,
+                    targets,
+                    min_targets: 1,
+                    max_targets: 1,
+                    definition,
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn raw_battle_abilities(
+        &self,
+        actor: Piece,
+        from: Position,
+    ) -> impl Iterator<Item = AbilityAction> {
+        self.raw_special_actions(actor, from)
+            .into_iter()
+            .filter_map(|action| match action {
+                BattleAction::Ability(action) => Some(action),
+                BattleAction::Move(_) => None,
+            })
+    }
+
+    pub(super) fn raw_special_actions(&self, actor: Piece, from: Position) -> Vec<BattleAction> {
+        let mut result = self.ordered_special_actions(actor, from, None);
+        if self.is_boss_actor(actor) {
+            for kind in self.absorbed_kinds(actor.id) {
+                result.extend(self.ordered_special_actions(actor, from, Some(kind)));
+            }
+        }
+        result
+    }
+
+    fn ordered_special_actions(
+        &self,
+        actor: Piece,
+        from: Position,
+        copied_kind: Option<PieceType>,
+    ) -> Vec<BattleAction> {
+        let mut actions: Vec<_> = self
+            .raw_ability_candidates(actor, from, copied_kind)
+            .into_iter()
+            .flat_map(|candidate| {
+                candidate
+                    .targets
+                    .iter()
+                    .map(|&at| BattleAction::Ability(candidate.action(vec![at])))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        // Dining grants an ordinary capture. It can still spend a move right or promote.
+        let kind = copied_kind.unwrap_or(actor.kind);
+        if kind != pieces::TRIBAL_DICTATOR
+            && self.can_act(Piece { kind, ..actor })
+            && self.status(actor.id).dining
+        {
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    let at = Position::new(from.file + dx, from.rank + dy);
+                    if self
+                        .board
+                        .piece_at(at)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|piece| piece.kind == pieces::CORPSE)
+                    {
+                        let mut step = ActionStep::new(from, at, at, Effect::Take);
+                        step.transition = copied_kind.map(|kind| format!("boss_copy:{kind}:"));
+                        actions.push(BattleAction::Move(DefaultAction::one(step)));
+                    }
+                }
+            }
+        }
+        // Historical enemy commands identify actions by index in this order.
+        actions.sort_by_key(|action| {
+            let at = action.target();
+            match action {
+                BattleAction::Ability(action) => match action.id {
+                    ActiveAbilityId::CorpseThrow
+                    | ActiveAbilityId::Feast
+                    | ActiveAbilityId::SelfDestruct
+                    | ActiveAbilityId::BossShot
+                    | ActiveAbilityId::BossReload => (0, 0, 0, 0),
+                    ActiveAbilityId::TyphoonShift => (1, at.rank, at.file, 0),
+                    _ => (1, at.rank, at.file, 2),
+                },
+                BattleAction::Move(_) => (1, at.rank, at.file, 1),
+            }
+        });
+        actions
+    }
+
+    pub(super) fn group_ability_candidates(
+        &self,
+        actor: Piece,
+        from: Position,
+        enforce_turn: bool,
+    ) -> Vec<AbilityCandidate> {
+        if (enforce_turn && (actor.owner != self.turn || self.pending_choice().is_some()))
+            || (self.normal_actions_used >= self.side_actions(actor.owner)
+                && self.agility(actor.id) == 0
+                && !self.limiter.contains_key(&actor.id))
+            || self
+                .limiter
+                .get(&actor.id)
+                .is_some_and(|s| s.moves_left == 0)
+            || (self.limiter_turn
+                && !self.limiter.contains_key(&actor.id)
+                && self.agility(actor.id) == 0
+                && self.normal_actions_used >= self.actions_per_turn)
+        {
+            return vec![];
+        }
+        let Some(definition) = pieces::definition(actor.kind).and_then(|piece| {
+            piece
+                .active_abilities
+                .iter()
+                .find(|def| matches!(def.targeting, Targeting::Enemies { .. }))
+        }) else {
+            return vec![];
+        };
+        if !self.can_act(actor) || !self.ability_enabled(actor, definition) {
+            return vec![];
+        }
+        let Targeting::Enemies { min, max } = definition.targeting else {
+            unreachable!()
+        };
+        let targets = self.available_ability_targets(actor, from, definition);
+        if targets.len() < min {
+            return vec![];
+        }
+        vec![AbilityCandidate {
+            from,
+            id: definition.id,
+            copied_kind: None,
+            targets,
+            min_targets: min,
+            max_targets: max,
+            definition,
+        }]
+    }
+
+    pub(super) fn ability_candidates_from(
+        &self,
+        from: Position,
+        actions: Vec<BattleAction>,
+        groups: Vec<AbilityCandidate>,
+    ) -> Result<Vec<AbilityCandidate>, Error> {
+        let actor = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
+        let mut candidates = Vec::<AbilityCandidate>::new();
+        for action in actions {
+            let BattleAction::Ability(action) = action else {
+                continue;
+            };
+            if let Some(candidate) = candidates.iter_mut().find(|candidate| {
+                candidate.id == action.id && candidate.copied_kind == action.copied_kind
+            }) {
+                candidate.targets.extend(action.targets);
+            } else {
+                let definition = self
+                    .ability_definition(actor, &action)
+                    .ok_or(Error::IllegalAction)?;
+                candidates.push(AbilityCandidate {
+                    from,
+                    id: action.id,
+                    copied_kind: action.copied_kind,
+                    targets: action.targets,
+                    min_targets: 1,
+                    max_targets: 1,
+                    definition,
+                });
+            }
+        }
+        candidates.extend(groups);
+        Ok(candidates)
+    }
+
+    pub fn ability_candidates(&self, from: Position) -> Result<Vec<AbilityCandidate>, Error> {
+        let (actions, groups) = self.battle_candidates(from, true)?;
+        self.ability_candidates_from(from, actions, groups)
+    }
+
+    pub fn battle_action_hit_chance(&self, action: &BattleAction) -> Option<u8> {
+        let BattleAction::Ability(action) = action else {
+            return None;
+        };
+        let actor = self.board.piece_at(action.from).ok().flatten()?;
+        let profile = self.ability_definition(actor, action)?.shot_profile()?;
+        self.shot_hit_chance(action.from, *action.targets.first()?, profile)
+    }
+
+    pub fn ability_preview(
+        &self,
+        action: &AbilityAction,
+    ) -> (Option<u8>, Vec<Position>, Vec<Vec<Position>>) {
+        let Some((definition, &at)) = self
+            .board
+            .piece_at(action.from)
+            .ok()
+            .flatten()
+            .and_then(|actor| self.ability_definition(actor, action))
+            .zip(action.targets.first())
+        else {
+            return (None, vec![], vec![]);
+        };
+        match definition.effect {
+            ActiveAbilityEffect::SelfDestruct { shape, .. } => {
+                (None, self.blast_cells(at, shape), vec![])
+            }
+            ActiveAbilityEffect::Shoot(profile) => {
+                let (blast, paths) = self.shot_profile_effect_preview(profile, action.from, at);
+                (self.shot_hit_chance(action.from, at, profile), blast, paths)
+            }
+            _ => (None, vec![], vec![]),
+        }
+    }
+
+    pub(super) fn validate_ability_action(&self, action: &AbilityAction) -> Result<(), Error> {
+        self.ability_candidates(action.from)?
+            .into_iter()
+            .any(|candidate| candidate.accepts(action))
+            .then_some(())
+            .ok_or(Error::IllegalAction)
+    }
+
+    pub(super) fn apply_active_ability(
+        &mut self,
+        actor: Piece,
+        action: &AbilityAction,
+    ) -> Result<(), Error> {
+        let definition = self
+            .ability_definition(actor, action)
+            .ok_or(Error::IllegalAction)?;
+        let from = action.from;
+        let at = action.targets[0];
+        let boss_actor = self.is_boss_actor(actor);
+        let swapped = if action.id == ActiveAbilityId::TyphoonShift {
+            self.board.piece_at(at)?
+        } else {
+            None
+        };
+        let probes = if matches!(definition.effect, ActiveAbilityEffect::Reposition { .. }) {
+            vec![] // Reposition resolves each entry as identities are exchanged.
+        } else {
+            self.cell_transition_probes()?
+        };
+        let blocked = !matches!(
+            definition.effect,
+            ActiveAbilityEffect::Shoot(_) | ActiveAbilityEffect::BossShot(_)
+        ) && action.affected_square().is_some()
+            && self.consume_capture_ward(
+                at,
+                self.board.piece_at(at)?.filter(|p| p.owner != actor.owner),
+            );
+        if !blocked {
+            self.execute_active_effect(actor, action, definition)?;
+            self.resolve_cell_transitions(probes)?;
+            if !matches!(definition.effect, ActiveAbilityEffect::Reposition { .. }) {
+                self.check_king_goal(actor, from);
+                if let Some(swapped) = swapped {
+                    self.moved_ids.insert(swapped.id);
+                    self.mechanics.turn_moved.insert(swapped.id);
+                    self.check_king_goal(swapped, at);
+                }
+                if let Some((at, _)) = self.piece_position(actor.id) {
+                    self.resolve_battle_event(BattleEvent::PieceActionResolved {
+                        actor,
+                        from,
+                        at,
+                    })?;
+                }
+            }
+        }
+        if boss_actor {
+            self.spend_boss_slot(action.moves_on_board());
+        }
+        if actor.owner == ENEMY
+            && !matches!(definition.effect, ActiveAbilityEffect::Reposition { .. })
+        {
+            self.en_passant = None;
+        }
+        self.forced_turn_end |= matches!(definition.turn_rule, TurnRule::EndAfterShot)
+            && !boss_actor
+            && !self.card_movement;
+        match definition.action_cost {
+            ActionCost::Nonmovement => self.complete_nonmovement_action(actor),
+            _ if self.card_movement && self.turn == PLAYER => {
+                self.complete_nonmovement_action(actor)
+            }
+            _ => self.complete_action(actor, true, true),
+        }
+    }
+
+    pub(super) fn apply_battle_action_effect_only(
+        &mut self,
+        action: &BattleAction,
+    ) -> Result<(), Error> {
+        match action {
+            BattleAction::Move(action) => self.apply_effect(action, ActionSource::PieceMove),
+            BattleAction::Ability(action) => {
+                let actor = self
+                    .board
+                    .piece_at(action.from)?
+                    .ok_or(Error::IllegalAction)?;
+                let definition = self
+                    .ability_definition(actor, action)
+                    .ok_or(Error::IllegalAction)?;
+                self.execute_active_effect(actor, action, definition)
+            }
+        }
+    }
+
+    fn execute_active_effect(
+        &mut self,
+        actor: Piece,
+        action: &AbilityAction,
+        definition: &ActiveAbilityDefinition,
+    ) -> Result<(), Error> {
+        let copied = action.copied_kind;
+        let effective_actor = Piece {
+            kind: copied.unwrap_or(actor.kind),
+            ..actor
+        };
+        let result = if copied.is_some() {
+            self.board.set_piece(action.from, Some(effective_actor))?;
+            let result = self.resolve_active_effect(effective_actor, action, definition.effect);
+            if let Some((at, current)) = self.piece_position(actor.id) {
+                self.board.set_piece(
+                    at,
+                    Some(Piece {
+                        kind: actor.kind,
+                        ..current
+                    }),
+                )?;
+            }
+            result
+        } else {
+            self.resolve_active_effect(actor, action, definition.effect)
+        };
+        result?;
+        if matches!(definition.cost, Cost::CorpseBag) {
+            self.mechanics
+                .statuses
+                .entry(actor.id)
+                .or_default()
+                .corpse_bags -= 1;
+        }
+        Ok(())
+    }
+
+    fn resolve_active_effect(
+        &mut self,
+        actor: Piece,
+        action: &AbilityAction,
+        effect: ActiveAbilityEffect,
+    ) -> Result<(), Error> {
+        let from = action.from;
+        let at = action.targets[0];
+        match effect {
+            ActiveAbilityEffect::Shoot(profile) => self.execute_shot(actor, from, at, profile)?,
+            ActiveAbilityEffect::SelfDestruct { shape, fallout } => {
+                self.explode(
+                    from,
+                    shape,
+                    actor,
+                    fallout.then_some((FALLOUT, " · 방사성 낙진 2라운드")),
+                )?;
+                self.sync_players();
+                self.update_result(ResultReason::RoyalCaptured);
+            }
+            ActiveAbilityEffect::CorpseThrow => {
+                self.execute_effect(EffectCommand::ApplyCellEffect {
+                    at,
+                    id: PLAGUE,
+                    source: actor.into(),
+                })?;
+                self.events
+                    .push(format!("시체 투척: {}에 역병 생성.", square(at)));
+            }
+            ActiveAbilityEffect::Feast => {
+                let ids: Vec<_> = self
+                    .living(actor.owner)
+                    .into_iter()
+                    .filter(|(pos, q)| {
+                        q.id != actor.id
+                            && (pos.file - from.file)
+                                .abs()
+                                .max((pos.rank - from.rank).abs())
+                                == 1
+                            && self.status(q.id).blessing
+                    })
+                    .map(|(_, q)| q.id)
+                    .collect();
+                for id in ids {
+                    self.execute_effect(EffectCommand::GrantMoveRights {
+                        target: id,
+                        count: 1,
+                    })?;
+                }
+                self.events
+                    .push("고기다!: 주변 황충의 축복 아군에 행마권 1.".into());
+            }
+            ActiveAbilityEffect::Sacrifice { draw, hunger } => {
+                self.make_corpse(at)?;
+                self.mechanics
+                    .turn_used
+                    .insert(format!("lady:{}", actor.id));
+                if draw && actor.owner == PLAYER {
+                    self.mechanics.pending_draw += 1;
+                }
+                if hunger {
+                    self.hunger_near(from, actor.owner, 8);
+                }
+                self.events.push(format!(
+                    "{}: 아군을 제물로 삼아 시체를 남겼습니다.",
+                    piece_name(actor.kind)
+                ));
+                self.sync_players();
+                self.update_result(ResultReason::RoyalCaptured);
+            }
+            ActiveAbilityEffect::Shift => {
+                self.apply_effect(
+                    &DefaultAction::one(ActionStep::new(from, at, at, Effect::Shift)),
+                    ActionSource::PieceMove,
+                )?;
+            }
+            ActiveAbilityEffect::Reposition { shuffle } => {
+                self.execute_reposition(actor, &action.targets, shuffle)?
+            }
+            ActiveAbilityEffect::BossShot(profile) => {
+                self.fire_boss_shot(actor, from, at, profile)?
+            }
+            ActiveAbilityEffect::BossReload => self.reload_boss()?,
+        }
+        Ok(())
+    }
+}

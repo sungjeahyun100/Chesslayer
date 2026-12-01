@@ -13,6 +13,7 @@ export function lifetimeFor(path: string): string {
     || path === "battle.actions_left" || path === "battle.normal_actions_used"
     || path.startsWith("battle.mechanics.turn_used")) return "턴";
   if (path.startsWith("cards.") || path.startsWith("battle.mechanics.used")
+    || path.startsWith("battle.mechanics.cell_effects")
     || path.startsWith("battle.temporary_upgrades") || path.startsWith("battle.combat_stats")
     || path === "round") return "전투";
   if (["reward_choice", "upgrade_claimed", "shop_offers", "shop_bought", "current_node"].some((key) => path === key || path.startsWith(`${key}[`))) return "노드";

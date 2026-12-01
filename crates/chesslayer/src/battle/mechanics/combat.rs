@@ -12,24 +12,28 @@ impl Battle {
         };
         self.living(PLAYER)
             .into_iter()
-            .filter(|(from, p)| {
-                self.can_act(*p)
+            .filter(|(from, actor)| {
+                self.can_act(*actor)
                     && if shooting {
-                        self.special_actions(*from).iter().any(|a| {
-                            a.first.take == enemy_at
-                                && a.first.move_to == *from
-                                && self.hit_chance(*from, enemy_at).is_some()
+                        self.raw_battle_abilities(*actor, *from).any(|action| {
+                            action.id == ActiveAbilityId::Shoot && action.targets == [enemy_at]
                         })
                     } else {
-                        self.actions_from(*from, false).ok().is_some_and(|actions| {
-                            actions.iter().any(|a| {
-                                a.steps().any(|s| {
-                                    s.take == enemy_at
-                                        && s.move_to != *from
-                                        && !matches!(s.effect, Effect::Move | Effect::Shift)
+                        self.battle_actions_from(*from, false)
+                            .ok()
+                            .is_some_and(|actions| {
+                                actions.iter().any(|action| match action {
+                                    BattleAction::Move(action) => action.steps().any(|step| {
+                                        step.take == enemy_at
+                                            && step.move_to != *from
+                                            && !matches!(step.effect, Effect::Move | Effect::Shift)
+                                    }),
+                                    BattleAction::Ability(ability) => {
+                                        ability.moves_on_board()
+                                            && ability.affected_square() == Some(enemy_at)
+                                    }
                                 })
                             })
-                        })
                     }
             })
             .map(|(_, p)| p.id)
@@ -48,19 +52,21 @@ impl Battle {
             .piece_position(enemy_id)
             .ok_or("포획한 적이 없습니다.")?;
         let actions = if shooting {
-            self.special_actions(from)
+            self.raw_battle_abilities(p, from)
+                .map(BattleAction::Ability)
+                .collect()
         } else {
-            self.actions_from(from, false)
+            self.battle_actions_from(from, false)
                 .map_err(|e| format!("{e:?}"))?
         };
         let action = actions
             .into_iter()
-            .find(|a| {
-                a.steps()
-                    .any(|s| s.take == at && !matches!(s.effect, Effect::Move | Effect::Shift))
+            .find(|action| {
+                self.action_capture_squares(action)
+                    .any(|target| target == at)
             })
             .ok_or("반격 가능한 행마가 없습니다.")?;
-        self.apply_effect(&action, ActionSource::PieceMove)
+        self.apply_battle_action_effect_only(&action)
             .map_err(|e| format!("{e:?}"))?;
         self.forced_turn_end |= shooting;
         self.events.push(format!("{} 반격.", piece_name(p.kind)));
@@ -73,60 +79,12 @@ impl Battle {
         if self.boss_copied_action(action)? {
             return Ok(true);
         }
-        if self.boss_action(action)? {
-            return Ok(true);
-        }
-        let first = &action.first;
-        if first.effect == Effect::Catch && first.move_to == first.from {
-            if let Some(actor) = self.board.piece_at(first.from)? {
-                let k = key(actor.kind);
-                if matches!(k, "slaughter_cart" | "feast_cart")
-                    && self.status(actor.id).corpse_bags > 0
-                {
-                    self.mechanics
-                        .statuses
-                        .entry(actor.id)
-                        .or_default()
-                        .corpse_bags -= 1;
-                    if k == "slaughter_cart" {
-                        let i = self.board.index(first.take).ok_or(Error::IllegalAction)?;
-                        self.mechanics.plague[i] =
-                            self.mechanics.rounds + 2 + u32::from(self.turn == ENEMY);
-                        self.events
-                            .push(format!("시체 투척: {}에 역병 생성.", square(first.take)));
-                    } else {
-                        let ids: Vec<_> = self
-                            .living(actor.owner)
-                            .into_iter()
-                            .filter(|(pos, q)| {
-                                q.id != actor.id
-                                    && distance(*pos, first.from) == 1
-                                    && self.status(q.id).blessing
-                            })
-                            .map(|(_, q)| q.id)
-                            .collect();
-                        for id in ids {
-                            self.execute_effect(
-                                EffectSource::Piece(actor.id),
-                                EffectCommand::GrantMoveRights {
-                                    target: id,
-                                    count: 1,
-                                },
-                            )?;
-                        }
-                        self.events
-                            .push("고기다!: 주변 황충의 축복 아군에 행마권 1.".into());
-                    }
-                    return Ok(true);
-                }
-            }
-        }
         let special = action.steps().any(|s| {
             let q = self.board.piece_at(s.take).ok().flatten();
             s.effect == Effect::Catch
                 || q.is_some_and(|p| {
                     p.kind == pieces::CORPSE
-                        || key(p.kind) == "warehouse"
+                        || p.kind == pieces::WAREHOUSE
                         || self.status(p.id).ingredient
                 })
         });
@@ -137,148 +95,10 @@ impl Battle {
             let Some(captor) = self.board.piece_at(step.from)? else {
                 break;
             };
-            if step.effect == Effect::Catch
-                && step.take == step.from
-                && matches!(
-                    captor.kind,
-                    pieces::DRONE
-                        | pieces::C4_DRONE
-                        | pieces::MACHINE_GUN_DRONE
-                        | pieces::TACTICAL_NUKE_DRONE
-                        | pieces::GRENADE_LAUNCHER_DRONE
-                )
-            {
-                let shape = match captor.kind {
-                    pieces::C4_DRONE => BlastShape::King,
-                    pieces::TACTICAL_NUKE_DRONE => BlastShape::Nuclear,
-                    _ => BlastShape::Cross,
-                };
-                self.explode(
-                    step.from,
-                    shape,
-                    captor.kind == pieces::TACTICAL_NUKE_DRONE,
-                    Some(captor.id),
-                )?;
-                break;
-            }
             let victim = self.board.piece_at(step.take)?;
             let capture = !matches!(step.effect, Effect::Move | Effect::Shift) && victim.is_some();
             if capture {
                 let victim = victim.unwrap();
-                let mut penetration_bonus = 0;
-                if step.effect == Effect::Catch && victim.owner < 2 && is_lady(key(captor.kind)) {
-                    self.make_corpse(step.take)?;
-                    self.mechanics
-                        .turn_used
-                        .insert(format!("lady:{}", captor.id));
-                    if key(captor.kind) == "banquet_lady" && captor.owner == PLAYER {
-                        self.mechanics.pending_draw += 1;
-                    }
-                    if key(captor.kind) == "inviting_lady" {
-                        self.hunger_near(step.from, captor.owner, 8);
-                    }
-                    self.events.push(format!(
-                        "{}: 아군을 제물로 삼아 시체를 남겼습니다.",
-                        piece_name(captor.kind)
-                    ));
-                    break;
-                }
-                if step.effect == Effect::Catch && shot_profile(key(captor.kind)).is_some() {
-                    let chance = self.hit_chance(step.from, step.take).unwrap_or(0);
-                    if captor.owner == PLAYER {
-                        *self.mechanics.shot_counts.entry(captor.id).or_default() += 1;
-                        self.mechanics.aimed.remove(&captor.id);
-                        penetration_bonus =
-                            self.mechanics.propellant.remove(&captor.id).unwrap_or(0);
-                        if self.mechanics.fire_data_sharing
-                            && self.mechanics.shared_target == Some(victim.id)
-                        {
-                            self.mechanics.shared_target = None;
-                        }
-                    }
-                    if captor.owner == PLAYER
-                        && matches!(
-                            key(captor.kind),
-                            "rifleman"
-                                | "mortar"
-                                | "machine_gun_drone"
-                                | "grenade_launcher_drone"
-                                | "tank"
-                                | "he_tank"
-                                | "ap_tank"
-                                | "fragment_tank"
-                                | "double_barrel"
-                        )
-                    {
-                        let cost = if matches!(
-                            key(captor.kind),
-                            "mortar"
-                                | "tank"
-                                | "he_tank"
-                                | "ap_tank"
-                                | "fragment_tank"
-                                | "double_barrel"
-                        ) {
-                            2
-                        } else {
-                            1
-                        };
-                        if self.mechanics.ammo < cost {
-                            return Err(Error::IllegalAction);
-                        }
-                        self.mechanics.ammo -= cost;
-                        self.mechanics.pending_ammo -= cost as i32;
-                    }
-                    let hit = self.roll_shot(chance);
-                    if !hit {
-                        self.events.push(format!(
-                            "{} 사격 빗나감 (명중률 {}%).",
-                            piece_name(captor.kind),
-                            chance
-                        ));
-                        break;
-                    }
-                    self.events.push(format!(
-                        "{} 사격 명중 ({}%).",
-                        piece_name(captor.kind),
-                        chance
-                    ));
-                    if captor.owner == PLAYER {
-                        if self.mechanics.fire_data_sharing {
-                            self.mechanics.shared_target = Some(victim.id);
-                        }
-                        self.mechanics.shot_hits_this_turn =
-                            self.mechanics.shot_hits_this_turn.saturating_add(1);
-                        if self.mechanics.relics.contains(&Relic::AmmunitionLine)
-                            && self.mechanics.shot_hits_this_turn >= 2
-                            && self.mechanics.turn_used.insert("ammunition_line".into())
-                        {
-                            if self.mechanics.player_artillery {
-                                self.mechanics.pending_ammo += 1;
-                            } else {
-                                self.mechanics.pending_mana += 1;
-                            }
-                        }
-                    }
-                    if self.wards.remove(&victim.id) {
-                        self.combat_events.push(CombatEvent::StatusTriggered {
-                            piece_id: victim.id,
-                            at: step.take,
-                            status: "ward",
-                        });
-                        self.events.push(format!(
-                            "가호: {}에게 명중한 사격을 한 번 막았습니다.",
-                            piece_name(victim.kind)
-                        ));
-                        break;
-                    }
-                    if captor.owner == PLAYER
-                        && self.mechanics.relics.contains(&Relic::Silencer)
-                        && self.mechanics.used.insert("silencer".into())
-                    {
-                        self.grant_agility(captor.id, 1);
-                    }
-                }
                 if victim.kind == pieces::CORPSE {
                     apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
                     self.boss_on_death(victim, step.take);
@@ -292,18 +112,7 @@ impl Battle {
                 } || !self.boss_hit(victim, Some(captor.id))
                 {
                     break;
-                } else if self.status(victim.id).ingredient
-                    && !self.is_royal_piece(victim.id)
-                    && !(step.effect == Effect::Catch
-                        && matches!(
-                            captor.kind,
-                            pieces::HE_TANK
-                                | pieces::DOUBLE_BARREL
-                                | pieces::GRENADE_LAUNCHER_DRONE
-                                | pieces::AP_TANK
-                                | pieces::FRAGMENT_TANK
-                        ))
-                {
+                } else if self.status(victim.id).ingredient && !self.is_royal_piece(victim.id) {
                     self.make_corpse(step.take)?;
                     self.record_kill(captor, victim);
                     // A live ingredient capture ends here. The new corpse needs its own action.
@@ -315,46 +124,7 @@ impl Battle {
                     apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
                     self.boss_on_death(victim, step.take);
                     self.record_kill(captor, victim);
-                    if step.effect == Effect::Catch {
-                        match captor.kind {
-                            pieces::HE_TANK
-                            | pieces::DOUBLE_BARREL
-                            | pieces::GRENADE_LAUNCHER_DRONE => {
-                                self.explode(step.take, BlastShape::Cross, false, Some(captor.id))?;
-                            }
-                            pieces::AP_TANK | pieces::FRAGMENT_TANK => {
-                                let direction = (
-                                    (step.take.file - step.from.file).signum(),
-                                    (step.take.rank - step.from.rank).signum(),
-                                );
-                                let paths = if captor.kind == pieces::FRAGMENT_TANK {
-                                    vec![direction, rotate45(direction, -1), rotate45(direction, 1)]
-                                } else {
-                                    vec![direction]
-                                };
-                                self.penetrate_paths(
-                                    step.take,
-                                    &paths,
-                                    (if captor.kind == pieces::FRAGMENT_TANK {
-                                        75u8
-                                    } else {
-                                        80u8
-                                    })
-                                    .saturating_add(penetration_bonus)
-                                    .min(100),
-                                    if captor.kind == pieces::FRAGMENT_TANK {
-                                        25
-                                    } else {
-                                        20
-                                    },
-                                    None,
-                                    captor,
-                                )?;
-                            }
-                            _ => {}
-                        }
-                    }
-                    if key(victim.kind) == "warehouse" {
+                    if victim.kind == pieces::WAREHOUSE {
                         self.warehouse_explosion(step.take, victim.owner)?;
                     }
                     if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
@@ -429,18 +199,21 @@ impl Battle {
         }
         if captor.owner == PLAYER && victim.owner == ENEMY && self.mechanics.human_wave_left > 0 {
             self.mechanics.human_wave_left -= 1;
-            let targets =
-                self.living(PLAYER)
-                    .into_iter()
-                    .filter(|(from, p)| {
-                        p.id != captor.id
-                            && !self.mechanics.wave_movers.contains(&p.id)
-                            && self.actions_from(*from, false).ok().is_some_and(|actions| {
-                                actions.iter().any(|a| a.first.move_to != *from)
+            let targets = self
+                .living(PLAYER)
+                .into_iter()
+                .filter(|(from, p)| {
+                    p.id != captor.id
+                        && !self.mechanics.wave_movers.contains(&p.id)
+                        && self
+                            .battle_actions_from(*from, false)
+                            .ok()
+                            .is_some_and(|actions| {
+                                actions.iter().any(BattleAction::starts_with_movement)
                             })
-                    })
-                    .map(|(_, p)| p.id)
-                    .collect();
+                })
+                .map(|(_, p)| p.id)
+                .collect();
             self.enqueue(
                 "인해전술: 추가 이동할 아군 선택",
                 targets,
@@ -489,7 +262,7 @@ impl Battle {
         }
         self.wards.remove(&p.id);
         self.limiter.remove(&p.id);
-        if key(p.kind) == "warehouse" {
+        if p.kind == pieces::WAREHOUSE {
             self.warehouse_explosion(at, p.owner)?;
         }
         Ok(true)
@@ -513,5 +286,14 @@ impl Battle {
             }
         }
         Ok(())
+    }
+}
+
+impl BattleAction {
+    pub(super) fn starts_with_movement(&self) -> bool {
+        match self {
+            Self::Move(action) => action.first.move_to != action.first.from,
+            Self::Ability(action) => action.moves_on_board(),
+        }
     }
 }

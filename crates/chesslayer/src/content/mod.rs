@@ -1,5 +1,6 @@
 //! Replaceable prototype content and provisional rules, not final game design.
 pub mod cards;
+pub(crate) mod cell_effects;
 pub mod characters;
 pub mod compendium;
 pub mod encounters;

@@ -190,13 +190,6 @@ impl Game {
         }
         content::relics::reward_pool(&self.squad_id)
     }
-    pub(super) fn expansion_upgrade_allowed(target: PieceType, legacy_expansion: bool) -> bool {
-        !legacy_expansion
-            || !matches!(
-                target,
-                content::pieces::TYPHOON_PAWN | content::pieces::ELASTIC_BODY
-            )
-    }
     pub(super) fn ppongtta_choice_pending(&self) -> bool {
         self.ppongtta_piece.is_none()
             && self.relics.contains(&Relic::PpongttaIceCream)

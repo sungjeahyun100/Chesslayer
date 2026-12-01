@@ -51,6 +51,9 @@ test("the presentation plan follows the engine result for a guarded capture and 
   const shot = combatPlan(state([shooter, target]), state([shooter, target], ["사격 빗나감"]),
     { type: "special_action", from: 52, to: 36 });
   expect(shot).toMatchObject({ kind: "tracer", result: "miss" });
+  const newShooter = { ...shooter, key: "new_variant" };
+  expect(combatPlan(state([newShooter, target]), state([newShooter, target], ["사격 빗나감"]),
+    { type: "enemy_ability_selected", from: 52, ability: "shoot", targets: [36] })).toMatchObject({ kind: "tracer", result: "miss" });
   const fullLog = Array.from({ length: 60 }, (_, index) => `이전 기록 ${index}`);
   const capped = combatPlan(state([shooter, target], fullLog),
     state([shooter, target], [...fullLog.slice(1), "사격 빗나감"]),
@@ -125,4 +128,19 @@ test("행마 애니메이션 중에는 입력이 잠기고 끝나면 확정된 �
   await expect(page.locator(".combat-moving-piece")).toHaveCount(0);
   await expect(destination).toHaveAccessibleName(/백 폰/);
   await expect(destination).toBeEnabled();
+});
+
+test("실전 전투에서 능력 대상으로 표시된 칸을 선택해 자폭한다", async ({ page }) => {
+  await startSimulator(page, { deck: ["major_order"], relics: [], upgrades: { 2: 72 } });
+  const from = page.locator('.board [data-square="b1"]');
+  await expect(from).toHaveAccessibleName(/수류탄 드론/);
+  await page.locator(".hand [data-card-id]").click();
+  await from.click();
+  await from.click();
+
+  await page.getByRole("button", { name: /십자포화 자폭/ }).click();
+  await expect(from).toHaveClass(/blast-preview/);
+  await expect(from).not.toHaveAttribute("data-legal", "true");
+  await from.click();
+  await expect(from).toHaveAccessibleName(/빈 칸/);
 });

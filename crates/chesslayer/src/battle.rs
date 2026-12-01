@@ -12,19 +12,29 @@ pub use abilities::{
     AbilityCondition, AbilityDefinition, AbilityEffect, AbilityId, AbilityLimit, AbilityTargeting,
     AbilityTrigger, AutomaticTargetOrder, BattleEvent,
 };
+mod active_abilities;
+pub use active_abilities::{
+    AbilityAction, AbilityCandidate, ActiveAbilityDefinition, ActiveAbilityId, BattleAction,
+};
 mod avenger;
 mod boss;
+mod cell_effects;
 mod combat_state;
 mod effect_command;
+pub(crate) use cell_effects::{
+    CellEffectDefinition, CellEffectDuration, CellEffectStacking, CellEffectTrigger,
+};
+pub use cell_effects::{CellEffectId, CellEffectInstance, CellEffectSource};
 pub use combat_state::{classification, CombatStats, PieceClass};
-pub(crate) use effect_command::{EffectCommand, EffectOutcome, EffectSource};
+pub(crate) use effect_command::{EffectCommand, EffectOutcome};
 mod effects;
 mod mechanics;
 mod movement;
 pub use boss::BossState;
-pub(crate) use mechanics::shot_preview;
+pub(crate) mod shooting_profile;
 pub(crate) use mechanics::StatusChange;
 pub use mechanics::{EffectChoice, PieceStatus};
+pub use shooting_profile::{BlastShape, ShotImpact, ShotObstacles, ShotPath, ShotProfile};
 pub const PLAYER: PlayerId = 0;
 pub const ENEMY: PlayerId = 1;
 // Keep the existing crate-root API through battle's re-exports.
@@ -144,12 +154,12 @@ pub enum ShotgunResult {
     Corpse,
 }
 /// Can only be obtained from this battle while it is immutably borrowed.
-pub(crate) struct GeneratedAction<'a> {
+pub(crate) struct GeneratedBattleAction<'a> {
     battle: &'a Battle,
-    action: DefaultAction,
+    action: BattleAction,
 }
-impl GeneratedAction<'_> {
-    pub(crate) fn action(&self) -> &DefaultAction {
+impl GeneratedBattleAction<'_> {
+    pub(crate) fn action(&self) -> &BattleAction {
         &self.action
     }
 }
@@ -244,11 +254,15 @@ impl Battle {
             values.sort_unstable();
             values
         };
-        let absorbed: BTreeMap<_, _> = self.absorbed.iter().map(|(id, kinds)| {
-            let mut kinds: Vec<_> = kinds.iter().copied().collect();
-            kinds.sort_unstable();
-            (*id, kinds)
-        }).collect();
+        let absorbed: BTreeMap<_, _> = self
+            .absorbed
+            .iter()
+            .map(|(id, kinds)| {
+                let mut kinds: Vec<_> = kinds.iter().copied().collect();
+                kinds.sort_unstable();
+                (*id, kinds)
+            })
+            .collect();
         serde_json::json!({
             "turn": self.turn, "phase": format!("{:?}", self.phase),
             "result": format!("{:?}", self.result), "actions_left": self.actions_left,
@@ -664,27 +678,80 @@ impl Battle {
         Ok(())
     }
     pub fn sandbox_actions(&self, from: Position) -> Result<Vec<DefaultAction>, Error> {
+        Ok(self
+            .sandbox_battle_actions(from)?
+            .into_iter()
+            .filter_map(|action| action.legacy_action())
+            .collect())
+    }
+    pub fn sandbox_battle_actions(&self, from: Position) -> Result<Vec<BattleAction>, Error> {
+        let (actions, groups) = self.sandbox_candidates(from)?;
+        Ok(Self::actions_for_search(actions, groups))
+    }
+    pub fn sandbox_ability_candidates(
+        &self,
+        from: Position,
+    ) -> Result<Vec<AbilityCandidate>, Error> {
+        let (actions, groups) = self.sandbox_candidates(from)?;
+        self.ability_candidates_from(from, actions, groups)
+    }
+    fn sandbox_candidates(
+        &self,
+        from: Position,
+    ) -> Result<(Vec<BattleAction>, Vec<AbilityCandidate>), Error> {
         if !self.sandbox {
             return Err(Error::IllegalAction);
         }
-        self.actions_from(from, false)
+        let actor = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
+        if self.sandbox_uses_move_right(actor) {
+            let mut next = self.clone();
+            next.enable_card_movement();
+            return next.battle_candidates(from, true);
+        }
+        self.battle_candidates(from, false)
+    }
+    fn sandbox_uses_move_right(&self, piece: Piece) -> bool {
+        self.turn == PLAYER && self.stats(piece.id).move_rights > 0
     }
     pub fn sandbox_apply_action(&mut self, action: &DefaultAction) -> Result<(), Error> {
+        let action = self
+            .sandbox_battle_actions(action.first.from)?
+            .into_iter()
+            .find(|candidate| candidate.legacy_action().as_ref() == Some(action))
+            .ok_or(Error::IllegalAction)?;
+        self.sandbox_apply_battle_action(&action)
+    }
+    pub fn sandbox_apply_battle_action(&mut self, action: &BattleAction) -> Result<(), Error> {
         if !self.sandbox || self.pending_choice().is_some() {
             return Err(Error::IllegalAction);
         }
         let piece = self
             .board
-            .piece_at(action.first.from)?
+            .piece_at(action.from())?
             .ok_or(Error::IllegalAction)?;
-        if !self.sandbox_actions(action.first.from)?.contains(action) {
-            return Err(Error::IllegalAction);
-        }
+        let action = match action {
+            BattleAction::Ability(action) => self
+                .sandbox_ability_candidates(action.from)?
+                .into_iter()
+                .any(|candidate| candidate.accepts(action))
+                .then(|| BattleAction::Ability(action.clone()))
+                .ok_or(Error::IllegalAction)?,
+            _ => self
+                .sandbox_battle_actions(action.from())?
+                .into_iter()
+                .find(|candidate| candidate == action)
+                .ok_or(Error::IllegalAction)?,
+        };
         let mut next = self.clone();
-        next.turn = piece.owner;
+        if self.sandbox_uses_move_right(piece) {
+            next.enable_card_movement();
+        } else {
+            next.turn = piece.owner;
+        }
         next.normal_actions_used = 0;
         next.actions_left = u8::MAX;
-        next.apply_piece_action_unchecked(action)?;
+        next.apply_battle_action_unchecked(&action)?;
+        next.card_movement = self.card_movement;
         next.turn = PLAYER;
         next.reset_turn_budget();
         *self = next;
@@ -700,19 +767,12 @@ impl Battle {
         Ok(())
     }
     pub fn sandbox_drone_ability(&mut self, from: Position) -> Result<(), Error> {
-        if !self.sandbox || self.pending_choice().is_some() {
-            return Err(Error::IllegalAction);
-        }
-        let piece = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
-        let mut next = self.clone();
-        next.turn = piece.owner;
-        next.normal_actions_used = 0;
-        next.actions_left = u8::MAX;
-        next.use_drone_ability(from)?;
-        next.turn = PLAYER;
-        next.reset_turn_budget();
-        *self = next;
-        Ok(())
+        self.sandbox_apply_battle_action(&BattleAction::Ability(AbilityAction {
+            from,
+            id: ActiveAbilityId::SelfDestruct,
+            targets: vec![from],
+            copied_kind: None,
+        }))
     }
     fn reset_turn_budget(&mut self) {
         self.normal_actions_used = 0;
@@ -820,7 +880,7 @@ impl Battle {
         self.moved_ids = roster.iter().filter(|p| p.moved).map(|p| p.id).collect();
         self.board = next;
         self.players = roster;
-        self.clear_fallout();
+        self.clear_cell_effects();
         self.initialize_statuses();
         Ok(())
     }
@@ -906,8 +966,54 @@ impl Battle {
     pub fn outcome(&self) -> Vec<PlayerPiece> {
         self.persistent_outcome()
     }
+    /// Compatibility projection for callers using the original movement protocol.
     pub fn legal_actions(&self, from: Position) -> Result<Vec<DefaultAction>, Error> {
         self.actions_from(from, true)
+    }
+
+    pub fn battle_actions(&self, from: Position) -> Result<Vec<BattleAction>, Error> {
+        let (actions, groups) = self.battle_candidates(from, true)?;
+        Ok(Self::actions_for_search(actions, groups))
+    }
+
+    /// Shared candidate generation for executable actions and interactive target selection.
+    fn battle_candidates(
+        &self,
+        from: Position,
+        enforce_turn: bool,
+    ) -> Result<(Vec<BattleAction>, Vec<AbilityCandidate>), Error> {
+        let actions = self.battle_actions_from(from, enforce_turn)?;
+        let actor = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
+        Ok((
+            actions,
+            self.group_ability_candidates(actor, from, enforce_turn),
+        ))
+    }
+
+    // Search uses one deterministic selection per group; interactive callers
+    // can choose any legal selection from the same target pool.
+    fn actions_for_search(
+        mut actions: Vec<BattleAction>,
+        groups: Vec<AbilityCandidate>,
+    ) -> Vec<BattleAction> {
+        for candidate in groups {
+            let targets = candidate
+                .targets
+                .iter()
+                .copied()
+                .take(candidate.min_targets)
+                .collect();
+            actions.push(BattleAction::Ability(candidate.action(targets)));
+        }
+        actions
+    }
+
+    pub fn legacy_battle_action(
+        &self,
+        from: Position,
+        index: usize,
+    ) -> Result<Option<BattleAction>, Error> {
+        Ok(self.battle_actions_from(from, true)?.into_iter().nth(index))
     }
     pub fn gambler_die(&self, id: PieceId) -> Option<u8> {
         self.piece_position(id)
@@ -959,37 +1065,50 @@ impl Battle {
             }
         }
     }
-    // Inspect each step on its actual intermediate board, including remote/jump captures.
     pub fn apply_piece_action(&mut self, action: &DefaultAction) -> Result<(), Error> {
-        if self.phase != Phase::Active {
-            return Err(Error::Finished);
-        }
-        let piece = self
-            .board
-            .piece_at(action.first.from)?
-            .ok_or(Error::IllegalAction)?;
-        if piece.owner != self.turn
-            && !(self.card_movement && self.turn == PLAYER && self.player_controls(piece))
-        {
-            return Err(Error::WrongTurn);
-        }
-        let legal = self
-            .legal_actions(action.first.from)?
+        let action = self
+            .battle_actions_from(action.first.from, true)?
             .into_iter()
-            .find(|candidate| candidate == action)
+            .find(|candidate| candidate.legacy_action().as_ref() == Some(action))
             .ok_or(Error::IllegalAction)?;
-        self.apply_piece_action_unchecked(&legal)
+        self.apply_battle_action_unchecked(&action)
     }
-    pub(crate) fn apply_piece_action_unchecked(
+
+    pub fn apply_battle_action(&mut self, action: &BattleAction) -> Result<(), Error> {
+        match action {
+            BattleAction::Ability(ability) => {
+                self.validate_ability_action(ability)?;
+                self.apply_battle_action_unchecked(action)
+            }
+            BattleAction::Move(action) => {
+                let legal = self.battle_actions_from(action.first.from, true)?.into_iter()
+                    .find(|candidate| matches!(candidate, BattleAction::Move(known) if known == action))
+                    .ok_or(Error::IllegalAction)?;
+                self.apply_battle_action_unchecked(&legal)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn apply_piece_action_unchecked(&mut self, action: &DefaultAction) -> Result<(), Error> {
+        let action = self
+            .battle_actions_from(action.first.from, false)?
+            .into_iter()
+            .find(|candidate| candidate.legacy_action().as_ref() == Some(action))
+            .unwrap_or_else(|| BattleAction::Move(action.clone()));
+        self.apply_battle_action_unchecked(&action)
+    }
+
+    pub(crate) fn apply_battle_action_unchecked(
         &mut self,
-        action: &DefaultAction,
+        action: &BattleAction,
     ) -> Result<(), Error> {
         if self.phase != Phase::Active {
             return Err(Error::Finished);
         }
         let piece = self
             .board
-            .piece_at(action.first.from)?
+            .piece_at(action.from())?
             .ok_or(Error::IllegalAction)?;
         if piece.owner != self.turn
             && !(self.card_movement && self.turn == PLAYER && self.player_controls(piece))
@@ -997,64 +1116,26 @@ impl Battle {
             return Err(Error::WrongTurn);
         }
         let boss_actor = self.is_boss_actor(piece);
-        let plague_occupants: Vec<_> = self
-            .plague_cells()
-            .into_iter()
-            .map(|(at, _)| (at, self.board.piece_at(at).ok().flatten().map(|p| p.id)))
-            .collect();
-        if boss_actor && !self.boss_action_available(action) {
+        let boss_movement = Self::boss_battle_action_is_movement(action);
+        if boss_actor && !self.boss_slot_available(boss_movement) {
             return Err(Error::IllegalAction);
         }
-        // A ward cancels the whole capture action; the attack still spends one action.
-        // Shooting spends ammunition and rolls accuracy before a ward can absorb a hit.
-        let shooting = action.continuation.is_empty()
-            && action.first.effect == crate::Effect::Catch
-            && action.first.move_to == action.first.from
-            && (action.first.transition.as_deref() == Some("boss_shot")
-                || self
-                    .hit_chance(action.first.from, action.first.take)
-                    .is_some()
-                || action
-                    .first
-                    .transition
-                    .as_deref()
-                    .and_then(|tag| tag.strip_prefix("boss_copy:"))
-                    .and_then(|tag| tag.split_once(':'))
-                    .and_then(|(kind, _)| kind.parse::<PieceType>().ok())
-                    .and_then(|kind| {
-                        self.boss_copied_hit_chance(kind, action.first.from, action.first.take)
-                    })
-                    .is_some());
-        let victim = if shooting {
-            None
-        } else {
-            self.warded_victim(action, piece.owner)?
+        if let BattleAction::Ability(ability) = action {
+            return self.apply_active_ability(piece, ability);
+        }
+        let BattleAction::Move(action) = action else {
+            unreachable!()
         };
+        let victim = self.warded_victim(action, piece.owner)?;
         let swapped_piece = if action.first.effect == crate::Effect::Shift {
             self.board.piece_at(action.first.take)?
         } else {
             None
         };
-        if let Some(victim) = victim {
-            self.wards.remove(&victim.id);
-            self.combat_events.push(CombatEvent::StatusTriggered {
-                piece_id: victim.id,
-                at: action.first.take,
-                status: "ward",
-            });
-            self.events.push(format!(
-                "가호: {}의 포획을 한 번 막았습니다.",
-                piece_name(victim.kind)
-            ));
-        } else {
+        if !self.consume_capture_ward(action.first.take, victim) {
+            let cell_transitions = self.cell_transition_probes()?;
             self.apply_effect(action, ActionSource::PieceMove)?;
-            for (at, before) in plague_occupants {
-                if let Some(arrived) = self.board.piece_at(at)? {
-                    if arrived.kind != pieces::CORPSE && Some(arrived.id) != before {
-                        self.apply_plague_on_entry(arrived.id);
-                    }
-                }
-            }
+            self.resolve_cell_transitions(cell_transitions)?;
             self.check_king_goal(piece, action.first.from);
             if let Some(swapped) = swapped_piece {
                 self.moved_ids.insert(swapped.id);
@@ -1062,7 +1143,7 @@ impl Battle {
                 self.check_king_goal(swapped, action.first.take);
             }
             if let Some((at, _)) = self.piece_position(piece.id) {
-                self.resolve_abilities(BattleEvent::PieceActionResolved {
+                self.resolve_battle_event(BattleEvent::PieceActionResolved {
                     actor: piece,
                     from: action.first.from,
                     at,
@@ -1086,20 +1167,24 @@ impl Battle {
             };
         }
         if boss_actor {
-            self.spend_boss_action(action);
+            self.spend_boss_slot(boss_movement);
         }
-        self.forced_turn_end |= shooting && !boss_actor && !self.card_movement;
-        if self.card_movement
-            && self.turn == PLAYER
-            && matches!(
-                action.first.effect,
-                crate::Effect::Catch | crate::Effect::Shift
-            )
-        {
-            self.complete_nonmovement_action(piece)
-        } else {
-            self.complete_action(piece, true, !action.free_move)
-        }
+        self.complete_action(piece, true, !action.free_move)
+    }
+    fn consume_capture_ward(&mut self, at: Position, victim: Option<Piece>) -> bool {
+        let Some(victim) = victim.filter(|victim| self.wards.remove(&victim.id)) else {
+            return false;
+        };
+        self.combat_events.push(CombatEvent::StatusTriggered {
+            piece_id: victim.id,
+            at,
+            status: "ward",
+        });
+        self.events.push(format!(
+            "가호: {}의 포획을 한 번 막았습니다.",
+            piece_name(victim.kind)
+        ));
+        true
     }
     fn complete_nonmovement_action(&mut self, piece: Piece) -> Result<(), Error> {
         self.complete_action(piece, false, false)

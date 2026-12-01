@@ -1,3 +1,6 @@
+#[path = "fixtures/card_play.rs"]
+mod card_play;
+
 use chesslayer::{content::pieces, *};
 use std::collections::HashSet;
 
@@ -193,9 +196,12 @@ fn stand_in_heaven_replaces_movement_for_one_turn_without_changing_kinds() {
     let royal_moves = moves(&battle, king);
     let god_moves = moves(&scene(pieces::MOVEMENT_GOD, PLAYER), from);
     assert_ne!(before, god_moves);
-    battle
-        .avenger_effect(chesslayer::cards::CardKind::StandInHeaven, None, None)
-        .unwrap();
+    card_play::play_on_board(
+        &mut battle,
+        chesslayer::cards::CardKind::StandInHeaven,
+        None,
+    )
+    .unwrap();
     assert_eq!(moves(&battle, from), god_moves);
     assert_eq!(moves(&battle, king), royal_moves);
     assert_eq!(battle.board.piece_at(from).unwrap().unwrap().kind, KNIGHT);

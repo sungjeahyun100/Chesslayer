@@ -7,7 +7,7 @@ import { emptyEndlessRecord } from "../endless";
 import { encounterTierNames, type EncounterFormation, type EncounterSummary, type FormationPiece } from "../encounters";
 import { useEnemyTurn } from "../game/useEnemyTurn";
 import { useGamePresentation } from "../game/useGamePresentation";
-import { selfDestructKeys } from "../game/combatPlan";
+import { combatContext } from "../game/combatPlan";
 import type { CompendiumSquad } from "../Compendium";
 import type { Character, Command, EnemyInspection, RestOption, Snapshot, UpgradePath } from "../types";
 import { restoreSettings, saveSettings } from "./settings";
@@ -127,15 +127,7 @@ export function SimulatorApp() {
     if (!engine.current) return false;
     try {
       const before: Snapshot = JSON.parse(engine.current.snapshot());
-      const context: { enemyTarget?: number; blast?: number[]; directDrag?: boolean } = { directDrag };
-      if (command.type === "enemy_step_selected" && command.from !== null && command.index !== null) {
-        context.enemyTarget = before.boss ? before.boss.plan?.targets[0]?.cell ?? before.boss.plan?.to
-          : engine.current.enemy_action_target(command.from, command.index);
-        if (context.enemyTarget === command.from && before.pieces.some((piece) => piece.cell === command.from && selfDestructKeys.has(piece.key)))
-          context.blast = JSON.parse(engine.current.blast_cells(command.from));
-      }
-      if (command.type === "special_action" && command.from === command.to && before.pieces.some((piece) => piece.cell === command.from && selfDestructKeys.has(piece.key)))
-        context.blast = JSON.parse(engine.current.blast_cells(command.from));
+      const context = combatContext(engine.current, before, command, directDrag);
       const next: Snapshot = JSON.parse(engine.current.dispatch(JSON.stringify(command)));
       setSnapshot(next); setCardMovement({ sequence: ++sequence.current, before, next });
       present(next, before, command, context);

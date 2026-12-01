@@ -1,4 +1,5 @@
 import type { CombatEvent, Command, Piece, Snapshot } from "../types";
+import type { WebGame } from "../wasm/chesslayer_web";
 
 export const combatTiming = {
   move: 110,
@@ -39,10 +40,9 @@ export type CombatPlan = {
 };
 
 export type CombatPresentationStep = { plan: CombatPlan; before: Snapshot; after: Snapshot };
-type CombatContext = { enemyTarget?: number; blast?: number[] };
+export type CombatContext = { enemyTarget?: number; blast?: number[]; directDrag?: boolean };
 
-// These keys mirror shot_profile in the Rust engine. The count is visual only:
-// dispatch still performs precisely one engine action.
+// Older move and special-action commands do not identify their own animation.
 const shooters = new Set([
   "pistol_infantry", "rifleman", "mortar", "machine_gun_drone",
   "grenade_launcher_drone", "tank", "he_tank", "ap_tank",
@@ -50,9 +50,32 @@ const shooters = new Set([
   "commando", "elite_commando", "special_commander",
   "shadow_commander", "tribal_dictator",
 ]);
-export const selfDestructKeys = new Set([
+const selfDestructKeys = new Set([
   "drone", "c4_drone", "machine_gun_drone", "tactical_nuke_drone", "grenade_launcher_drone",
 ]);
+
+export function combatContext(engine: Pick<WebGame, "enemy_action_target" | "blast_cells" | "ability_blast_cells">,
+  before: Snapshot, command: Command, directDrag = false): CombatContext {
+  const context: CombatContext = { directDrag };
+  if (command.type === "use_ability" && command.ability === "self_destruct") {
+    const actor = before.pieces.find((piece) => piece.cell === command.from);
+    context.blast = before.abilities.find((ability) => ability.piece_id === actor?.id && ability.id === command.ability)
+      ?.targets.find((target) => target.cell === command.targets[0])?.blast;
+  } else if (command.type === "enemy_ability_selected" && command.ability === "self_destruct" && command.targets.length) {
+    context.blast = JSON.parse(engine.ability_blast_cells(command.from, command.ability, command.targets[0], command.copied_kind ?? undefined));
+  } else if (command.type === "enemy_step_selected" && command.from !== null && command.index !== null) {
+    context.enemyTarget = before.boss
+      ? before.boss.plan?.targets[0]?.cell ?? before.boss.plan?.to
+      : engine.enemy_action_target(command.from, command.index);
+    if (context.enemyTarget === command.from && before.pieces.some((piece) => piece.cell === command.from && selfDestructKeys.has(piece.key))) {
+      context.blast = JSON.parse(engine.blast_cells(command.from));
+    }
+  } else if (command.type === "special_action" && command.from === command.to &&
+      before.pieces.some((piece) => piece.cell === command.from && selfDestructKeys.has(piece.key))) {
+    context.blast = JSON.parse(engine.blast_cells(command.from));
+  }
+  return context;
+}
 
 function appendedLog(before: string[], next: string[]) {
   for (let overlap = Math.min(before.length, next.length); overlap > 0; overlap--) {
@@ -82,7 +105,9 @@ export function combatPlan(before: Snapshot, next: Snapshot, command: Command,
       impact, duration: impact + combatTiming.impactFlash, impactDone: false };
   }
   const from = "from" in command ? command.from : undefined;
-  const target = "to" in command ? command.to : context.enemyTarget;
+  const active = command.type === "use_ability" || command.type === "enemy_ability_selected" ? command : null;
+  const target = active ? (active.targets.length === 1 ? active.targets[0] : undefined)
+    : "to" in command ? command.to : context.enemyTarget;
   if (typeof from !== "number" || typeof target !== "number" || target < 0 || target >= 64) return null;
   const actor = before.pieces.find((piece) => piece.cell === from);
   if (!actor) return null;
@@ -96,8 +121,9 @@ export function combatPlan(before: Snapshot, next: Snapshot, command: Command,
   const miss = /사격 빗나감/.test(newLog);
   const result = ward ? "ward" : corpse ? "corpse" : miss ? "miss" : beforeTarget ? "hit" : "none";
 
-  if (from === target && (command.type === "special_action" || command.type === "enemy_step_selected") &&
-      selfDestructKeys.has(actor.key)) {
+  const selfDestruct = active ? active.ability === "self_destruct"
+    : (command.type === "special_action" || command.type === "enemy_step_selected") && selfDestructKeys.has(actor.key);
+  if (from === target && selfDestruct) {
     const nuke = actor.key === "tactical_nuke_drone";
     return { kind: nuke ? "nuke" : "blast", actor, origin: from, target, result: "hit",
       blast: context.blast ?? [], count: 0, interval: 0, impact: 0,
@@ -106,9 +132,10 @@ export function combatPlan(before: Snapshot, next: Snapshot, command: Command,
   // A copied single-target firearm still uses the ordinary tracer. The boss's
   // native shotgun is identified exclusively by the engine event above.
   const bossShot = actor.key === "tribal_dictator" && /사격 (명중|빗나감)/.test(newLog);
-  if (from !== target && shooters.has(actor.key) && (actor.key !== "tribal_dictator" || bossShot) &&
-      (command.type === "special_action" || command.type === "enemy_step_selected" || command.type === "move") &&
-      (afterActor?.cell === from || !afterActor) && beforeTarget) {
+  const singleTargetShot = active ? active.ability === "shoot"
+    : shooters.has(actor.key) && (actor.key !== "tribal_dictator" || bossShot) &&
+      (command.type === "special_action" || command.type === "enemy_step_selected" || command.type === "move");
+  if (from !== target && singleTargetShot && (afterActor?.cell === from || !afterActor) && beforeTarget) {
     const kind = actor.key === "mortar" ? "mortar" : "tracer";
     const count = actor.key === "machine_gun_drone" ? 10 : ["pistol_infantry", "tribal_dictator"].includes(actor.key) ? 1 : 3;
     const interval = actor.key === "machine_gun_drone" ? combatTiming.machineGun : combatTiming.burst;

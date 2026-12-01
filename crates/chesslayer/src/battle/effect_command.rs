@@ -1,25 +1,5 @@
 //! Resolved battle effects. The caller chooses targets, amounts and order.
 use super::*;
-use crate::content::Relic;
-
-/// Identifies the instigator independently of the target. A reacting piece may
-/// already have left the board (for example during an explosion).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EffectSource {
-    Piece(PieceId),
-    Card(CardKind),
-    Relic(Relic),
-    BattleRule,
-}
-
-impl EffectSource {
-    fn piece_id(self) -> Option<PieceId> {
-        match self {
-            Self::Piece(id) => Some(id),
-            _ => None,
-        }
-    }
-}
 
 /// Engine-internal protocol. Movement programs and ordinary captures resolve
 /// through DefaultAction. Batch operations retain their native resolution order.
@@ -37,6 +17,25 @@ pub(crate) enum EffectCommand<'a> {
     /// Honors royal protection and the boss's hit reaction.
     RemoveNonroyals {
         targets: &'a [PieceId],
+    },
+    /// Uses normal defeat reactions without applying capture damage or consuming a ward.
+    /// The enclosing action or choice settles the result.
+    RemoveWithReactions {
+        target: PieceId,
+    },
+    /// Resolve removal against the current occupant at a previously selected square.
+    RemoveOccupantWithReactions {
+        at: Position,
+    },
+    ApplyCellEffect {
+        at: Position,
+        id: CellEffectId,
+        source: CellEffectSource,
+    },
+    #[allow(dead_code, reason = "available to battle effects that explicitly clear a cell")]
+    RemoveCellEffect {
+        at: Position,
+        id: CellEffectId,
     },
     /// Creates the permanent allied pawn used by the family formation cards.
     SummonPawn {
@@ -59,15 +58,6 @@ pub(crate) enum EffectCommand<'a> {
         target: PieceId,
         count: u32,
     },
-    ChoosePiece {
-        prompt: &'static str,
-        targets: Vec<PieceId>,
-        effect: AbilityEffect,
-    },
-    ApplyPieceEffect {
-        target: PieceId,
-        effect: AbilityEffect,
-    },
     ChangeStatus {
         target: PieceId,
         change: StatusChange,
@@ -89,26 +79,22 @@ pub(crate) enum EffectOutcome {
 }
 
 impl Battle {
-    /// Each handler owns its specific follow-up rules. For example, relocating a
-    /// piece resolves square entry, while changing its attack can grant move rights.
     pub(crate) fn execute_effect(
         &mut self,
-        source: EffectSource,
         command: EffectCommand<'_>,
     ) -> Result<EffectOutcome, Error> {
-        // Reactions from an action already in progress can finish after it settles victory.
-        if self.phase != Phase::Active
-            && !matches!(
-                command,
-                EffectCommand::ChoosePiece { .. }
-                    | EffectCommand::ApplyPieceEffect {
-                        effect: AbilityEffect::RemovePiece | AbilityEffect::WorsenHunger,
-                        ..
-                    }
-            )
-        {
+        if self.phase != Phase::Active {
             return Err(Error::Finished);
         }
+        self.execute_effect_follow_up(command)
+    }
+
+    /// An already-triggered reaction can finish after the enclosing action settles victory.
+    /// Individual handlers still enforce their own prerequisites.
+    pub(crate) fn execute_effect_follow_up(
+        &mut self,
+        command: EffectCommand<'_>,
+    ) -> Result<EffectOutcome, Error> {
         match command {
             EffectCommand::Relocate { target, to } => self.relocate_for_effect(target, to)?,
             EffectCommand::ForceRemove { targets } => {
@@ -116,8 +102,19 @@ impl Battle {
             }
             EffectCommand::RemoveNonroyals { targets } => {
                 return self
-                    .remove_pieces(targets, false, source.piece_id())
+                    .remove_pieces(targets, false)
                     .map(EffectOutcome::Removed);
+            }
+            EffectCommand::RemoveWithReactions { target } => {
+                let (at, _) = self.piece_position(target).ok_or(Error::IllegalAction)?;
+                self.kill_at(at, false)?;
+            }
+            EffectCommand::RemoveOccupantWithReactions { at } => self.kill_at(at, false)?,
+            EffectCommand::ApplyCellEffect { at, id, source } => {
+                self.apply_cell_effect(at, id, source)?;
+            }
+            EffectCommand::RemoveCellEffect { at, id } => {
+                return self.remove_cell_effect(at, id).map(EffectOutcome::Removed);
             }
             EffectCommand::SummonPawn { at } => {
                 return self.spawn_pawn(at).map(EffectOutcome::Summoned)
@@ -137,33 +134,9 @@ impl Battle {
                 self.require_effect_target(target)?;
                 self.set_attack(target, attack);
             }
-            EffectCommand::GrantMoveRights { target, count }
-            | EffectCommand::ApplyPieceEffect {
-                target,
-                effect: AbilityEffect::GrantMoveRights(count),
-            } => self.grant_move_rights(target, count)?,
-            EffectCommand::ChoosePiece {
-                prompt,
-                targets,
-                effect,
-            } => self.enqueue(
-                prompt,
-                targets,
-                mechanics::ChoiceEffect::Ability { source, effect },
-                false,
-            ),
-            EffectCommand::ApplyPieceEffect {
-                target,
-                effect: AbilityEffect::RemovePiece,
-            } => {
-                if let Some((at, _)) = self.piece_position(target) {
-                    self.kill_at(at, false)?;
-                }
+            EffectCommand::GrantMoveRights { target, count } => {
+                self.grant_move_rights(target, count)?;
             }
-            EffectCommand::ApplyPieceEffect {
-                target,
-                effect: AbilityEffect::WorsenHunger,
-            } => self.apply_status_change(target, StatusChange::WorsenHunger),
             EffectCommand::ChangeStatus { target, change } => {
                 self.require_effect_target(target)?;
                 self.apply_status_change(target, change);
@@ -203,9 +176,9 @@ mod tests {
             },
         })
         .unwrap();
-        let source = EffectSource::BattleRule;
         let before = battle.clone();
         for command in [
+            EffectCommand::RemoveWithReactions { target: 999 },
             EffectCommand::SetHealth {
                 target: 999,
                 health: 3,
@@ -227,7 +200,7 @@ mod tests {
                 choices: &[(1, TEMPEST_ROOK), (999, TEMPEST_PAWN)],
             },
         ] {
-            assert!(battle.execute_effect(source, command).is_err());
+            assert!(battle.execute_effect(command).is_err());
             assert_eq!(battle.board.cells(), before.board.cells());
             assert_eq!(battle.player_pieces(), before.player_pieces());
             assert_eq!(battle.debug_state(), before.debug_state());
@@ -236,7 +209,7 @@ mod tests {
         let to = Position::new(2, 3);
         let from = battle.piece_position(1).unwrap().0;
         battle
-            .execute_effect(source, EffectCommand::Relocate { target: 1, to })
+            .execute_effect(EffectCommand::Relocate { target: 1, to })
             .unwrap();
         assert!(battle.board.piece_at(from).unwrap().is_none());
         assert_eq!(battle.piece_position(1).unwrap().0, to);
@@ -247,19 +220,23 @@ mod tests {
         assert_eq!(battle.actions_left, before.actions_left);
 
         battle
-            .execute_effect(source, EffectCommand::ForceRemove { targets: &[100] })
+            .execute_effect(EffectCommand::ForceRemove { targets: &[100] })
             .unwrap();
         assert_eq!(battle.phase, Phase::Finished);
-        assert_eq!(
-            battle.execute_effect(
-                source,
-                EffectCommand::Relocate {
-                    target: 1,
-                    to: from
-                }
-            ),
-            Err(Error::Finished)
-        );
+        for command in [
+            EffectCommand::Relocate {
+                target: 1,
+                to: from,
+            },
+            EffectCommand::ChangeStatus {
+                target: 1,
+                change: StatusChange::WorsenHunger,
+            },
+            EffectCommand::RemoveWithReactions { target: 1 },
+        ] {
+            assert_eq!(battle.execute_effect(command), Err(Error::Finished));
+        }
+        assert_eq!(battle.status(1).hunger, 0);
         assert_eq!(battle.piece_position(1).unwrap().0, to);
     }
 }

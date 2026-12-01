@@ -68,8 +68,8 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
     if (card.definition.selection_mode === "upgrade") {
       if (!piece) return false;
       dispatch({ type: "select-card-target", card, id: piece.id, focus: true });
-    } else if (card.definition.selection_mode === "multiple" ||
-      ["limiter_release", "sacred_domain", "rename"].includes(card.definition.kind)) {
+    } else if (card.definition.selection_mode === "multiple" || card.definition.requires_name ||
+      ["limiter_release", "sacred_domain"].includes(card.definition.kind)) {
       dispatch({ type: "select-card-target", card, id: targetId, focus: false });
     } else return execute({ type: "play_card", id: card.id, target: targetId });
     return true;
@@ -87,7 +87,9 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
     if (!policy.act || !ability.targets.length) return;
     const actor = state.pieces.find((piece) => piece.id === ability.piece_id);
     if (!actor) return;
-    dispatch(activeAbility === ability ? { type: "cancel-ability" } : { type: "select-ability", cell: actor.cell, ability });
+    dispatch(activeAbility?.id === ability.id && activeAbility.piece_id === ability.piece_id
+      ? { type: "cancel-ability" }
+      : { type: "select-ability", cell: actor.cell, ability });
   }
   function clickSquare(cell: number) {
     if (!policy.board) return;
@@ -123,7 +125,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
         dispatch({ type: "focus-upgrade", id: piece.id });
       } else if (targetCard.definition.selection_mode === "multiple") {
         dispatch({ type: "toggle-card-target", id: targetId });
-      } else if (["limiter_release", "sacred_domain", "rename"].includes(targetCard.definition.kind)) {
+      } else if (targetCard.definition.requires_name || ["limiter_release", "sacred_domain"].includes(targetCard.definition.kind)) {
         dispatch({ type: "single-card-target", id: targetId });
       } else execute({ type: "play_card", id: targetCard.id, target: targetId });
       return;
@@ -132,9 +134,9 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
       if (!policy.act) return;
       const actor = state.pieces.find((candidate) => candidate.id === activeAbility.piece_id);
       if (actor && activeAbility.targets.some((target) => target.cell === cell)) {
-        if (activeAbility.kind === "king_reposition") {
-          dispatch({ type: "toggle-ability-target", cell, limit: actor.key === "tempest_king" ? 2 : 6 });
-        } else execute({ type: "special_action", from: actor.cell, to: cell });
+        if (activeAbility.max_targets > 1) {
+          dispatch({ type: "toggle-ability-target", cell, limit: activeAbility.max_targets });
+        } else execute({ type: "use_ability", from: actor.cell, ability: activeAbility.id, targets: [cell] });
         return;
       }
       dispatch({ type: "cancel-ability" });
@@ -157,7 +159,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
   }
   function confirmCard() {
     if (!policy.act || !targetCard || stagedCount < 1 || stagedCost > state.mana) return;
-    if (targetCard.definition.kind === "rename") {
+    if (targetCard.definition.requires_name) {
       execute({ type: "play_named_card", id: targetCard.id, target: cardTargets[0], name: renameName });
     } else if (["multiple", "upgrade"].includes(targetCard.definition.selection_mode)) {
       execute({ type: "play_card_selection", id: targetCard.id,
@@ -166,9 +168,10 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
     } else execute({ type: "play_card", id: targetCard.id, target: cardTargets[0] });
   }
   function confirmAbility() {
-    if (!policy.act || !activeAbility || abilityTargets.length < 2) return;
+    if (!policy.act || !activeAbility || abilityTargets.length < activeAbility.min_targets
+        || abilityTargets.length > activeAbility.max_targets) return;
     const actor = state.pieces.find((piece) => piece.id === activeAbility.piece_id);
-    if (actor) execute({ type: "king_reposition", from: actor.cell, targets: abilityTargets });
+    if (actor) execute({ type: "use_ability", from: actor.cell, ability: activeAbility.id, targets: abilityTargets });
   }
   function confirmPromotion(kind: number) {
     if (policy.blocked || input.mode !== "promotion") return;

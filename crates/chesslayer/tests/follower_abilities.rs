@@ -164,6 +164,52 @@ fn enemy_invitation_prefers_distance_then_piece_id() {
 }
 
 #[test]
+fn invitation_consumes_a_removed_target_without_changing_hunger() {
+    let mut battle = battle(
+        &[(1, KING, at(7, 7)), (2, INVITING_FOLLOWER, at(3, 2))],
+        &[
+            (100, KING, at(7, 0)),
+            (101, PAWN, at(4, 1)),
+            (102, CORPSE, at(3, 1)),
+        ],
+    );
+
+    move_piece(&mut battle, at(3, 2), at(3, 1));
+    assert!(battle.resolve_choice(100).is_err());
+    assert_eq!(battle.pending_choice().unwrap().targets, [101]);
+    assert_eq!(battle.force_remove(&[101]).unwrap(), 1);
+
+    battle.resolve_choice(101).unwrap();
+    assert_eq!(battle.status(101).hunger, 0);
+    assert!(battle.pending_choice().is_none());
+    assert_eq!(battle.turn, ENEMY);
+}
+
+#[test]
+fn enemy_last_rank_removal_uses_board_order_and_bypasses_ward_and_health() {
+    let mut battle = battle(
+        &[
+            (1, KING, at(7, 7)),
+            (2, PAWN, at(0, 4)),
+            (9, PAWN, at(0, 3)),
+        ],
+        &[(100, KING, at(7, 0)), (101, PROCESSION_FOLLOWER, at(3, 6))],
+    );
+    battle.set_health(9, 3, 3);
+    battle.grant_ward(9).unwrap();
+
+    battle.end_turn().unwrap();
+    let actions_left = battle.actions_left;
+    move_piece(&mut battle, at(3, 6), at(3, 7));
+    assert!(battle.piece_position(9).is_none());
+    assert!(!battle.has_ward(9));
+    assert!(battle.piece_position(2).is_some());
+    assert!(battle.pending_choice().is_none());
+    assert_eq!(battle.actions_left, actions_left - 1);
+    assert_eq!(battle.turn, ENEMY);
+}
+
+#[test]
 fn last_rank_choice_can_resolve_after_royal_capture() {
     let mut battle = battle(
         &[(1, KING, at(7, 7)), (2, PROCESSION_FOLLOWER, at(3, 1))],

@@ -6,7 +6,9 @@ mod shooting;
 mod statuses;
 use super::*;
 use crate::content::Relic;
-use crate::{ActionStep, Effect};
+#[cfg(test)]
+use crate::ActionStep;
+use crate::Effect;
 use serde::Serialize;
 use std::collections::VecDeque;
 
@@ -24,8 +26,8 @@ pub(in crate::battle) enum ChoiceEffect {
     RelieveHunger,
     Madness(u8),
     Ability {
-        source: EffectSource,
-        effect: AbilityEffect,
+        actor: Piece,
+        ability: &'static AbilityDefinition,
     },
     Formation,
     Relocate(PieceId),
@@ -52,6 +54,7 @@ pub(crate) enum StatusChange {
     GrantSpiritBomb,
     WorsenHunger,
     RelieveHunger,
+    MarkIngredient,
     ApplyPest,
 }
 
@@ -81,23 +84,23 @@ pub(super) struct Mechanics {
     pub(super) rng: Rng,
     relics: Vec<Relic>,
     used: HashSet<String>,
-    turn_used: HashSet<String>,
+    pub(super) turn_used: HashSet<String>,
     corpse_eaten: [u32; 2],
-    pending_draw: u32,
+    pub(super) pending_draw: u32,
     pending_mana: i32,
     pending_ammo: i32,
     pub player_artillery: bool,
     pub(super) enemy_actions: u8,
-    rounds: u32,
-    fallout: [u32; 64],
-    plague: [u32; 64],
+    pub(super) rounds: u32,
+    pub(super) cell_effects: BTreeMap<usize, Vec<CellEffectInstance>>,
+    pub(super) next_cell_effect_sequence: u64,
     bell_targets: [Option<PieceId>; 2],
     finished: bool,
     initial_allies: usize,
     last_stand: bool,
     pub(super) killed_this_turn: bool,
     endless: bool,
-    ammo: u32,
+    pub(super) ammo: u32,
     choices: VecDeque<PendingChoice>,
     pub(super) search_shot_outcome: Option<bool>,
     search_boss_shots: Option<VecDeque<bool>>,
@@ -137,14 +140,18 @@ impl Mechanics {
             result.sort();
             result
         };
-        let statuses: BTreeMap<_, _> = self.statuses.iter().map(|(id, status)| (*id, status)).collect();
+        let statuses: BTreeMap<_, _> = self
+            .statuses
+            .iter()
+            .map(|(id, status)| (*id, status))
+            .collect();
         serde_json::json!({
             "statuses": statuses, "used": strings(&self.used), "turn_used": strings(&self.turn_used),
             "corpse_eaten": self.corpse_eaten,
             "pending_draw": self.pending_draw, "pending_mana": self.pending_mana,
             "pending_ammo": self.pending_ammo, "pending_agility": self.pending_agility,
             "player_artillery": self.player_artillery, "enemy_actions": self.enemy_actions,
-            "rounds": self.rounds, "fallout": self.fallout.as_slice(), "plague": self.plague.as_slice(),
+            "rounds": self.rounds, "cell_effects": self.cell_effects,
             "bell_targets": self.bell_targets, "finished": self.finished,
             "initial_allies": self.initial_allies, "last_stand": self.last_stand,
             "killed_this_turn": self.killed_this_turn, "endless": self.endless,
@@ -167,8 +174,7 @@ impl Mechanics {
         self.ammo.hash(h);
         self.enemy_actions.hash(h);
         self.rounds.hash(h);
-        self.fallout.hash(h);
-        self.plague.hash(h);
+        self.cell_effects.hash(h);
         self.bell_targets.hash(h);
         self.player_artillery.hash(h);
         self.corpse_eaten.hash(h);
@@ -273,8 +279,8 @@ impl Mechanics {
             player_artillery: false,
             enemy_actions: 1,
             rounds: 0,
-            fallout: [0; 64],
-            plague: [0; 64],
+            cell_effects: BTreeMap::new(),
+            next_cell_effect_sequence: 0,
             bell_targets: [None; 2],
             finished: false,
             initial_allies: 0,
@@ -317,13 +323,6 @@ fn key(kind: PieceType) -> &'static str {
 pub(super) fn distance(a: Position, b: Position) -> i32 {
     (a.file - b.file).abs().max((a.rank - b.rank).abs())
 }
-#[derive(Clone, Copy)]
-pub(in crate::battle) enum BlastShape {
-    Cross,
-    King,
-    Nuclear,
-}
-const FALLOUT_ROUNDS: u32 = 2;
 fn rotate45(direction: (i32, i32), steps: i32) -> (i32, i32) {
     const DIRECTIONS: [(i32, i32); 8] = [
         (0, -1),
@@ -348,41 +347,31 @@ fn penetration_chance(initial: u8, decay: u8, successful_hits: u8) -> u8 {
 #[test]
 fn pistol_and_rifle_accuracy_keep_existing_ranges() {
     let from = Position::new(4, 0);
-    assert_eq!(
-        shot_preview(pieces::PISTOL_INFANTRY, ENEMY, from, Position::new(4, 1)),
-        Some(100)
-    );
-    assert_eq!(
-        shot_preview(pieces::PISTOL_INFANTRY, ENEMY, from, Position::new(4, 2)),
-        Some(95)
-    );
-    assert_eq!(
-        shot_preview(pieces::PISTOL_INFANTRY, ENEMY, from, Position::new(4, 7)),
-        Some(70)
-    );
-    for kind in [pieces::MACHINE_GUN_DRONE, pieces::GRENADE_LAUNCHER_DRONE] {
-        assert_eq!(
-            shot_preview(kind, ENEMY, from, Position::new(4, 1)),
-            Some(90)
-        );
-        assert_eq!(
-            shot_preview(kind, ENEMY, from, Position::new(4, 4)),
-            Some(75)
-        );
-        assert_eq!(shot_preview(kind, ENEMY, from, Position::new(4, 5)), None);
+    let mut battle = Battle::sandbox().unwrap();
+    battle
+        .sandbox_place(1, pieces::PISTOL_INFANTRY, ENEMY, from)
+        .unwrap();
+    let scenarios = [
+        (
+            pieces::PISTOL_INFANTRY,
+            [(1, Some(100)), (2, Some(95)), (7, Some(70))],
+        ),
+        (
+            pieces::MACHINE_GUN_DRONE,
+            [(1, Some(90)), (4, Some(75)), (5, None)],
+        ),
+        (
+            pieces::GRENADE_LAUNCHER_DRONE,
+            [(1, Some(90)), (4, Some(75)), (5, None)],
+        ),
+        (pieces::RIFLEMAN, [(1, Some(95)), (6, Some(70)), (7, None)]),
+    ];
+    for (kind, shots) in scenarios {
+        battle.sandbox_change_kind(from, kind).unwrap();
+        for (rank, chance) in shots {
+            assert_eq!(battle.hit_chance(from, Position::new(4, rank)), chance);
+        }
     }
-    assert_eq!(
-        shot_preview(pieces::RIFLEMAN, ENEMY, from, Position::new(4, 1)),
-        Some(95)
-    );
-    assert_eq!(
-        shot_preview(pieces::RIFLEMAN, ENEMY, from, Position::new(4, 6)),
-        Some(70)
-    );
-    assert_eq!(
-        shot_preview(pieces::RIFLEMAN, ENEMY, from, Position::new(4, 7)),
-        None
-    );
 }
 fn is_cart(k: &str) -> bool {
     matches!(
@@ -396,78 +385,9 @@ fn is_priest(k: &str) -> bool {
         "intoxicated_priest" | "feast_priest" | "locust_high_priest" | "hunger_priest"
     )
 }
-fn is_lady(k: &str) -> bool {
-    matches!(
-        k,
-        "masked_lady" | "red_lady" | "banquet_lady" | "inviting_lady"
-    )
-}
-fn shot_profile(k: &str) -> Option<(u8, u8, i32)> {
-    match k {
-        "pistol_infantry" => Some((100, 5, 7)),
-        "rifleman" => Some((100, 5, 6)),
-        "mortar" => Some((80, 0, 5)),
-        "machine_gun_drone" | "grenade_launcher_drone" => Some((90, 5, 4)),
-        "tank" | "he_tank" | "ap_tank" | "fragment_tank" | "double_barrel" => Some((90, 0, 7)),
-        "sniper" => Some((95, 3, 7)),
-        "marksman" => Some((100, 2, 7)),
-        "commando" => Some((90, 5, 4)),
-        "elite_commando" => Some((100, 5, 4)),
-        "special_commander" | "shadow_commander" => Some((95, 4, 5)),
-        "tribal_dictator" => Some((100, 25, 3)),
-        _ => None,
-    }
-}
-/// Geometry and base accuracy for a shot on an otherwise empty board.
-pub(crate) fn shot_preview(
-    kind: PieceType,
-    owner: PlayerId,
-    from: Position,
-    to: Position,
-) -> Option<u8> {
-    let k = key(kind);
-    let (base, falloff, range) = shot_profile(k)?;
-    let dx = to.file - from.file;
-    let dy = to.rank - from.rank;
-    let d = distance(from, to);
-    if d == 0 || d > range {
-        return None;
-    }
-    let forward = if owner == PLAYER { -1 } else { 1 };
-    let aligned = if k == "mortar" {
-        d >= 2
-    } else if matches!(
-        k,
-        "machine_gun_drone"
-            | "grenade_launcher_drone"
-            | "tank"
-            | "he_tank"
-            | "ap_tank"
-            | "fragment_tank"
-    ) {
-        dx == 0 || dy == 0
-    } else if k == "double_barrel" {
-        return None;
-    } else if matches!(
-        k,
-        "pistol_infantry" | "rifleman" | "commando" | "elite_commando"
-    ) {
-        dy.signum() == forward && (dx == 0 || dx.abs() == dy.abs())
-    } else {
-        dx == 0 || dy == 0 || dx.abs() == dy.abs()
-    };
-    // Rifle's listed base is the zero-distance value; other weapon profiles
-    // retain their existing adjacent-square baseline.
-    let falloff_steps = if k == "rifleman" { d } else { d - 1 };
-    aligned.then(|| (i32::from(base) - i32::from(falloff) * falloff_steps).clamp(0, 100) as u8)
-}
 impl Battle {
     pub(super) fn sandbox_ally_added(&mut self) {
         self.mechanics.initial_allies = self.mechanics.initial_allies.saturating_add(1);
-    }
-    pub(super) fn clear_fallout(&mut self) {
-        self.mechanics.fallout = [0; 64];
-        self.mechanics.plague = [0; 64];
     }
     pub(super) fn apply_kind_passive(&mut self, piece: Piece) {
         let mut passive = KindPassive::default();
@@ -555,6 +475,7 @@ impl Battle {
             .ok_or(Error::InvalidSetup)?;
         self.place_summoned_pawn(id, at)?;
         self.mechanics.temporary_pieces.insert(id);
+        self.emit_cell_entry(id)?;
         self.events.push(format!("예비 폰 배치: {}.", square(at)));
         Ok(id)
     }
@@ -584,15 +505,6 @@ impl Battle {
                 owner: PLAYER,
             }),
         )?;
-        let ingredient = self.has_ingredient_lord();
-        self.mechanics.statuses.insert(
-            id,
-            PieceStatus {
-                ingredient,
-                ..PieceStatus::default()
-            },
-        );
-        self.apply_plague_on_entry(id);
         Ok(())
     }
     pub(super) fn side_actions(&self, owner: PlayerId) -> u8 {
@@ -611,142 +523,18 @@ impl Battle {
             && key(p.kind) != "warehouse"
             && self.status(p.id).incapacitated == 0
     }
-    /// Special captures share the legal action pipeline; shooting stays on the origin square.
+    /// Compatibility projection for callers using the original movement protocol.
     pub fn special_actions(&self, from: Position) -> Vec<DefaultAction> {
-        let Some(p) = self.board.piece_at(from).ok().flatten() else {
-            return vec![];
-        };
-        if !self.can_act(p) {
-            return vec![];
-        }
-        if p.kind == pieces::TRIBAL_DICTATOR {
-            let mut actions = self.boss_special_actions(from);
-            actions.extend(self.boss_copied_special_actions(from));
-            return actions;
-        }
-        let k = key(p.kind);
-        let s = self.status(p.id);
-        let mut out = vec![];
-        if s.corpse_bags > 0 && k == "slaughter_cart" {
-            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let mut to = Position::new(from.file + dx, from.rank + dy);
-                while self.board.contains(to) {
-                    let occupied = self.board.piece_at(to).ok().flatten();
-                    out.push(DefaultAction::one(ActionStep::new(
-                        from,
-                        to,
-                        from,
-                        Effect::Catch,
-                    )));
-                    if occupied.is_some_and(|q| q.kind != pieces::CORPSE) {
-                        break;
-                    }
-                    to = Position::new(to.file + dx, to.rank + dy);
-                }
-            }
-        }
-        if s.corpse_bags > 0 && k == "feast_cart" {
-            out.push(DefaultAction::one(ActionStep::new(
-                from,
-                from,
-                from,
-                Effect::Catch,
-            )));
-        }
-        if matches!(
-            p.kind,
-            pieces::DRONE
-                | pieces::C4_DRONE
-                | pieces::MACHINE_GUN_DRONE
-                | pieces::TACTICAL_NUKE_DRONE
-                | pieces::GRENADE_LAUNCHER_DRONE
-        ) {
-            out.push(DefaultAction::one(ActionStep::new(
-                from,
-                from,
-                from,
-                Effect::Catch,
-            )));
-        }
-        for (i, q) in self.board.cells().iter().enumerate() {
-            let Some(q) = q else {
-                continue;
-            };
-            let to = Position::new(i as i32 % 8, i as i32 / 8);
-            let d = distance(from, to);
-            if p.kind == pieces::TYPHOON_PAWN && q.kind != pieces::TYPHOON_PAWN {
-                let name = self
-                    .combat_stats
-                    .get(&q.id)
-                    .and_then(|stats| stats.name.as_deref())
-                    .unwrap_or_else(|| piece_name(q.kind));
-                if name.contains("템페스트") || name.contains("태풍") {
-                    out.push(DefaultAction::one(ActionStep::new(
-                        from,
-                        to,
-                        to,
-                        Effect::Shift,
-                    )));
-                }
-            }
-            if q.kind == pieces::CORPSE {
-                let adjacent = d == 1 && s.dining;
-                if adjacent {
-                    out.push(DefaultAction::one(ActionStep::new(
-                        from,
-                        to,
-                        to,
-                        Effect::Take,
-                    )));
-                }
-            } else {
-                let sacrifice = q.owner < 2
-                    && is_lady(k)
-                    && d == 1
-                    && !self.is_royal_piece(q.id)
-                    && (k != "masked_lady" || pieces::is_pawn(q.kind))
-                    && !self.mechanics.turn_used.contains(&format!("lady:{}", p.id));
-                let shooting = q.owner != p.owner
-                    && q.owner < 2
-                    && self.hit_chance(from, to).is_some()
-                    && (p.owner != PLAYER
-                        || !matches!(
-                            k,
-                            "rifleman"
-                                | "mortar"
-                                | "machine_gun_drone"
-                                | "grenade_launcher_drone"
-                                | "tank"
-                                | "he_tank"
-                                | "ap_tank"
-                                | "fragment_tank"
-                                | "double_barrel"
-                        )
-                        || self.mechanics.ammo
-                            >= if matches!(
-                                k,
-                                "mortar"
-                                    | "tank"
-                                    | "he_tank"
-                                    | "ap_tank"
-                                    | "fragment_tank"
-                                    | "double_barrel"
-                            ) {
-                                2
-                            } else {
-                                1
-                            });
-                if sacrifice || shooting {
-                    out.push(DefaultAction::one(ActionStep::new(
-                        from,
-                        to,
-                        from,
-                        Effect::Catch,
-                    )));
-                }
-            }
-        }
-        out
+        self.board
+            .piece_at(from)
+            .ok()
+            .flatten()
+            .map_or_else(Vec::new, |piece| {
+                self.raw_special_actions(piece, from)
+                    .into_iter()
+                    .filter_map(|action| action.legacy_action())
+                    .collect()
+            })
     }
 }
 
@@ -1020,14 +808,65 @@ mod smoke {
     }
     #[test]
     fn spirit_bomb_carries_move_rights_across_turns() {
+        use crate::{
+            cards::{resolve_selection, Card, CardCombat, CardResources},
+            content::cards::CardSelection,
+        };
+
         let mut b = fixture(pieces::ROOK);
         b.enable_card_movement();
         b.grant_move_rights(1, 2).unwrap();
-        b.avenger_effect(crate::content::cards::CardKind::SpiritBomb, None, None)
-            .unwrap();
+        let mut cards = CardCombat {
+            hand: vec![Card {
+                id: 1,
+                kind: CardKind::SpiritBomb,
+            }],
+            mana: CardKind::SpiritBomb.definition().cost,
+            ..CardCombat::default()
+        };
+        let mut resources = CardResources {
+            rng: &mut Rng::new(0),
+            gold: None,
+            ammo: None,
+            legacy_content: false,
+            legacy_expansion_content: false,
+        };
+        resolve_selection(
+            &mut b,
+            &mut cards,
+            &mut resources,
+            1,
+            &CardSelection::default(),
+        )
+        .unwrap()
+        .finish_turn(&mut b, &mut cards)
+        .unwrap();
         b.end_turn().unwrap();
         b.end_turn().unwrap();
         assert_eq!(b.stats(1).move_rights, 2);
+    }
+    #[test]
+    fn removals_preserve_the_current_action_budget_and_their_limiter_rules() {
+        let mut battle = fixture(ROOK);
+        battle.grant_agility(1, 2);
+        battle.grant_limiter(1).unwrap();
+        battle.grant_ward(1).unwrap();
+        battle.set_health(1, 5, 5);
+        let actions_left = battle.actions_left;
+
+        let mut area = battle.clone();
+        assert_eq!(area.remove_nonroyals(&[1]), Ok(1));
+        assert!(!area.limiter.contains_key(&1));
+        assert_eq!(area.actions_left, actions_left);
+
+        assert_eq!(
+            battle.execute_effect(EffectCommand::ForceRemove { targets: &[1] }),
+            Ok(EffectOutcome::Removed(1))
+        );
+        assert!(battle.piece_position(1).is_none());
+        assert!(!battle.has_ward(1));
+        assert_eq!(battle.limiter.get(&1).unwrap().moves_left, 3);
+        assert_eq!(battle.actions_left, actions_left);
     }
     #[test]
     fn cleansing_recounts_only_remaining_actions_of_the_active_side() {
@@ -1038,17 +877,19 @@ mod smoke {
         b.grant_agility(101, 3);
         b.grant_limiter(101).unwrap();
         let king_at = b.piece_position(5).unwrap().0;
-        let step = b.legal_actions(king_at).unwrap().into_iter().next().unwrap();
+        let step = b
+            .legal_actions(king_at)
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
         b.apply_piece_action(&step).unwrap();
         b.mechanics.pending_agility.insert(5, 4);
         assert_eq!(b.actions_left, 6);
 
         for (target, remaining, has_limiter) in [(101, 6, true), (1, 1, false), (5, 0, false)] {
-            b.execute_effect(
-                EffectSource::BattleRule,
-                EffectCommand::ClearStatuses { target },
-            )
-            .unwrap();
+            b.execute_effect(EffectCommand::ClearStatuses { target })
+                .unwrap();
             assert_eq!(b.actions_left, remaining);
             assert_eq!(b.limiter_turn, has_limiter);
             assert_eq!(b.normal_actions_used, 1);
@@ -1085,8 +926,13 @@ mod smoke {
     fn corpse_throw_creates_plague_and_entry_applies_both_statuses() {
         let mut b = fixture(pieces::SLAUGHTER_CART);
         b.mechanics.statuses.entry(1).or_default().corpse_bags = 1;
+        b.mechanics.enemy_actions = 2;
         let from = Position::new(3, 4);
         let to = Position::new(4, 4);
+        let enemy_from = Position::new(4, 3);
+        let enemy = b.board.piece_at(Position::new(3, 3)).unwrap().unwrap();
+        b.board.set_piece(Position::new(3, 3), None).unwrap();
+        b.board.set_piece(enemy_from, Some(enemy)).unwrap();
         let action = b
             .legal_actions(from)
             .unwrap()
@@ -1102,10 +948,13 @@ mod smoke {
                 .map(|(_, n)| *n),
             Some(2)
         );
-        let enemy = b.board.piece_at(Position::new(3, 3)).unwrap().unwrap();
-        b.board.set_piece(Position::new(3, 3), None).unwrap();
-        b.board.set_piece(to, Some(enemy)).unwrap();
-        b.apply_plague_on_entry(enemy.id);
+        let entry = b
+            .legal_actions(enemy_from)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.first.move_to == to)
+            .unwrap();
+        b.apply_piece_action(&entry).unwrap();
         assert!(b.status(enemy.id).ingredient);
         assert_eq!(b.status(enemy.id).pest, 3);
     }

@@ -1,9 +1,10 @@
 use super::{tempest_pawn, PieceDefinition};
-use crate::PieceType;
+use crate::{ActiveAbilityDefinition, PieceType};
 
 pub const TYPHOON_PAWN: PieceType = 99;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[ActiveAbilityDefinition::TYPHOON_SHIFT],
     value: 30,
     description: "템페스트 폰처럼 움직입니다. 태풍 조정으로 템페스트나 태풍 이름이 붙은 기물과 위치를 교환합니다. 태풍 폰끼리는 교환할 수 없습니다.",
     promotions: tempest_pawn::PROMOTIONS,

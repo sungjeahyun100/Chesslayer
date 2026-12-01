@@ -1,0 +1,89 @@
+//! Cell-effect rules supplied by Chesslayer content.
+use crate::battle::{
+    piece_name, Battle, CellEffectDefinition, CellEffectDuration, CellEffectId, CellEffectStacking,
+    CellEffectTrigger, EffectCommand, StatusChange,
+};
+use crate::Position;
+
+pub(crate) const FALLOUT: CellEffectId = FALLOUT_DEFINITION.id;
+pub(crate) const PLAGUE: CellEffectId = PLAGUE_DEFINITION.id;
+
+const FALLOUT_DEFINITION: CellEffectDefinition = CellEffectDefinition {
+    id: CellEffectId("fallout"),
+    trigger: CellEffectTrigger::OccupantTurnEnd,
+    duration: CellEffectDuration {
+        rounds: 2,
+        skip_creation_round_boundary: true,
+    },
+    stacking: CellEffectStacking::KeepLongest,
+    remove_on: None,
+    condition: |_, _, piece, _| piece.kind != super::pieces::CORPSE,
+    effect: |battle, _, piece, at| {
+        battle.execute_effect_follow_up(EffectCommand::RemoveOccupantWithReactions { at })?;
+        battle
+            .events
+            .push(format!("방사성 낙진: {} 제거.", piece_name(piece.kind)));
+        Ok(())
+    },
+};
+
+const PLAGUE_DEFINITION: CellEffectDefinition = CellEffectDefinition {
+    id: CellEffectId("plague"),
+    trigger: CellEffectTrigger::Enter,
+    duration: CellEffectDuration {
+        rounds: 2,
+        skip_creation_round_boundary: true,
+    },
+    stacking: CellEffectStacking::Replace,
+    remove_on: None,
+    condition: |_, _, piece, _| piece.kind != super::pieces::CORPSE,
+    effect: |battle, _, piece, _| {
+        for change in [StatusChange::MarkIngredient, StatusChange::ApplyPest] {
+            battle.execute_effect_follow_up(EffectCommand::ChangeStatus {
+                target: piece.id,
+                change,
+            })?;
+        }
+        battle.events.push(format!(
+            "역병: {}에 식재료와 페스트 3.",
+            piece_name(piece.kind)
+        ));
+        Ok(())
+    },
+};
+
+pub(crate) fn definition(id: CellEffectId) -> Option<&'static CellEffectDefinition> {
+    [&FALLOUT_DEFINITION, &PLAGUE_DEFINITION]
+        .into_iter()
+        .find(|def| def.id == id)
+}
+
+impl Battle {
+    /// Compatibility projection for the fallout board overlay.
+    pub fn fallout_cells(&self) -> Vec<(Position, u32)> {
+        self.legacy_cell_effects(FALLOUT).collect()
+    }
+
+    pub fn fallout_remaining(&self, at: Position) -> u32 {
+        self.cell_effects_at(at)
+            .find_map(|(effect, remaining)| (effect.id == FALLOUT).then_some(remaining))
+            .unwrap_or(0)
+    }
+
+    /// Compatibility projection for the plague board overlay.
+    pub fn plague_cells(&self) -> Vec<(Position, u32)> {
+        self.legacy_cell_effects(PLAGUE).collect()
+    }
+
+    fn legacy_cell_effects(&self, id: CellEffectId) -> impl Iterator<Item = (Position, u32)> + '_ {
+        let width = self.board.width();
+        self.cell_effects()
+            .filter(move |(_, effect, _)| effect.id == id)
+            .map(move |(index, _, remaining)| {
+                (
+                    Position::new((index % width) as i32, (index / width) as i32),
+                    remaining,
+                )
+            })
+    }
+}

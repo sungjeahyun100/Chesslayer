@@ -119,10 +119,13 @@ impl Game {
                 })
                 .flat_map(|p| {
                     self.battle
-                        .legal_actions(pos(p.cell).unwrap())
+                        .battle_actions(pos(p.cell).unwrap())
                         .unwrap_or_default()
                         .into_iter()
-                        .filter(|a| !matches!(a.first.effect, Effect::Catch | Effect::Shift))
+                        .filter_map(|action| match action {
+                            BattleAction::Move(action) => Some(action),
+                            BattleAction::Ability(_) => None,
+                        })
                         .map(move |a| MoveView {
                             from: p.cell,
                             to: cell(a.steps().last().unwrap().move_to),
@@ -149,29 +152,18 @@ impl Game {
             .hand
             .iter()
             .map(|c| {
-                let d = self.cards.effective_definition(c);
-                let targets = if d.targeted {
-                    (d.target_candidates)(&self.battle)
-                        .into_iter()
-                        .filter(|id| {
-                            (*id >= 10_000 && *id < 10_064) || pieces.iter().any(|p| p.id == *id)
-                        })
-                        .collect::<Vec<_>>()
-                } else {
-                    vec![]
-                };
+                let d = self.cards.effective_definition(c, self.legacy_content);
+                let (mut targets, card_problem) =
+                    card_preview(&self.battle, &self.cards, self.card_resource_view(), &d);
+                targets.retain(|id| {
+                    (*id >= 10_000 && *id < 10_064) || pieces.iter().any(|p| p.id == *id)
+                });
                 let disabled_reason = if self.battle.pending_choice().is_some() {
                     Some("발동 효과의 대상을 먼저 선택하세요.")
                 } else if self.phase != RunPhase::Combat || self.battle.turn != PLAYER {
                     Some("내 턴을 기다리세요.")
-                } else if let Err(reason) = self.avenger_card_requirement(c.kind) {
-                    Some(reason)
-                } else if self.cards.mana < if d.cost_per_target { 1 } else { d.cost } {
-                    Some("마나가 부족합니다.")
-                } else if d.targeted && targets.is_empty() {
-                    Some("선택 가능한 기물이 없습니다.")
                 } else {
-                    None
+                    card_problem
                 };
                 let upgrade_options = vec![];
                 CardView {
@@ -308,52 +300,15 @@ impl Game {
             vec![]
         };
         let abilities = if self.phase == RunPhase::Combat && self.battle.turn == PLAYER {
-            pieces.iter().filter(|p| p.owner == PLAYER).flat_map(|p| {
-                let from = pos(p.cell).unwrap();
-                if matches!(p.kind, content::pieces::TEMPEST_KING | content::pieces::TYPHOON_KING) {
-                    let targets: Vec<_> = self.battle.king_reposition_targets(from).unwrap_or_default().into_iter().map(|position| AbilityTarget { cell: cell(position), chance: None, blast: vec![], paths: vec![] }).collect();
-                    return if targets.len() >= 2 { vec![AbilityView {
-                        piece_id: p.id,
-                        kind: "king_reposition",
-                        name: if p.kind == content::pieces::TEMPEST_KING { "위치 교환" } else { "위치 뒤섞기" },
-                        description: if p.kind == content::pieces::TEMPEST_KING { "적 기물 2기의 위치를 교환합니다. 행동 1회를 소모합니다." } else { "적 기물 2~6기의 위치를 뒤섞습니다. 행동 1회를 소모합니다." },
-                        targets,
-                    }] } else { vec![] };
-                }
-                let actions = self.battle.legal_actions(from).unwrap_or_default();
-                if p.kind == content::pieces::TYPHOON_PAWN {
-                    let targets: Vec<_> = actions.iter()
-                        .filter(|action| action.first.effect == Effect::Shift)
-                        .map(|action| AbilityTarget {
-                            cell: cell(action.first.take),
-                            chance: None,
-                            blast: vec![],
-                            paths: vec![],
-                        })
-                        .collect();
-                    return if targets.is_empty() { vec![] } else { vec![AbilityView {
-                        piece_id: p.id,
-                        kind: "special",
-                        name: "태풍 조정",
-                        description: "템페스트나 태풍 이름이 붙은 기물과 위치를 교환합니다. 행동 1회를 소모합니다.",
-                        targets,
-                    }] };
-                }
-                let has_self_destruct = actions.iter().any(|a| a.first.effect == Effect::Catch && a.first.take == from);
-                let targets: Vec<_> = actions.into_iter().filter(|a| a.first.effect == Effect::Catch && a.first.take != from).map(|a| {
-                    let (blast, paths) = self.battle.shot_effect_preview(p.kind, from, a.first.take);
-                    AbilityTarget { cell: cell(a.first.take), chance: self.battle.hit_chance(from, a.first.take), blast: blast.into_iter().map(cell).collect(), paths: paths.into_iter().map(|path| path.into_iter().map(cell).collect()).collect() }
-                }).collect();
-                let mut views = vec![];
-                if !targets.is_empty() { views.push(AbilityView { piece_id: p.id, kind: "special", name: match p.kind { content::pieces::MACHINE_GUN_DRONE => "기관총 사격", content::pieces::GRENADE_LAUNCHER_DRONE => "유탄 발사", content::pieces::SLAUGHTER_CART => "시체 투척", content::pieces::MASKED_LADY => "약자 살해", content::pieces::RED_LADY | content::pieces::BANQUET_LADY | content::pieces::INVITING_LADY => "묻지마 살해", _ => "특수 능력" }, description: match p.kind { content::pieces::MACHINE_GUN_DRONE => "직교 4칸 이내 적 한 기물을 사격합니다. 탄약 1과 행동 1회를 소모합니다.", content::pieces::GRENADE_LAUNCHER_DRONE => "직교 4칸 이내 적을 사격합니다. 명중하면 탄착 칸과 직교 인접 칸을 폭발시킵니다. 탄약 1과 행동 1회를 소모합니다.", content::pieces::SLAUGHTER_CART => "시체자루 1을 소모해 직선 경로의 한 칸에 2라운드 역병을 생성합니다.", content::pieces::MASKED_LADY => "턴당 1회 주변 8칸의 양측 폰 하나를 시체로 만듭니다.", content::pieces::RED_LADY | content::pieces::BANQUET_LADY | content::pieces::INVITING_LADY => "턴당 1회 주변 8칸의 양측 비로얄 하나를 시체로 만듭니다.", _ => "대상을 선택해 사격 또는 제물 능력을 사용합니다. 기물 행동 1회를 소모합니다." }, targets }); }
-                if has_self_destruct && p.kind == content::pieces::FEAST_CART {
-                    views.push(AbilityView { piece_id: p.id, kind: "feast_cart", name: "고기다!", description: "시체자루 1을 소모해 주변 8칸의 황충의 축복 아군 모두에 행마권 1을 부여합니다.", targets: vec![AbilityTarget { cell: p.cell, chance: None, blast: vec![], paths: vec![] }] });
-                }
-                if has_self_destruct && matches!(p.kind, content::pieces::DRONE | content::pieces::C4_DRONE | content::pieces::MACHINE_GUN_DRONE | content::pieces::TACTICAL_NUKE_DRONE | content::pieces::GRENADE_LAUNCHER_DRONE) {
-                    views.push(AbilityView { piece_id: p.id, kind: "self_destruct", name: if p.kind == content::pieces::TACTICAL_NUKE_DRONE { "전술핵 자폭" } else if p.kind == content::pieces::C4_DRONE { "광역 자폭" } else { "십자포화 자폭" }, description: "자신을 포함한 폭발 범위의 모든 기물을 확정 제거합니다. 아군도 피해를 받습니다.", targets: vec![AbilityTarget { cell: p.cell, chance: None, blast: self.battle.blast_preview(p.kind, from).into_iter().map(cell).collect(), paths: vec![] }] });
-                }
-                views
-            }).collect()
+            pieces
+                .iter()
+                .filter(|p| p.owner == PLAYER)
+                .flat_map(|p| {
+                    let from = pos(p.cell).unwrap();
+                    let candidates = self.battle.ability_candidates(from).unwrap_or_default();
+                    AbilityView::for_piece(&self.battle, p.id, &candidates)
+                })
+                .collect()
         } else {
             vec![]
         };
@@ -424,6 +379,7 @@ impl Game {
             hunger_protection_options,
             ppongtta_options,
             abilities,
+            cell_effects: CellEffectView::for_battle(&self.battle),
             fallout: self
                 .battle
                 .fallout_cells()
@@ -671,10 +627,57 @@ impl Game {
 #[derive(Serialize)]
 pub struct AbilityView {
     pub piece_id: PieceId,
+    pub id: ActiveAbilityId,
     pub kind: &'static str,
+    pub min_targets: usize,
+    pub max_targets: usize,
+    pub copied_kind: Option<PieceType>,
     pub name: &'static str,
     pub description: &'static str,
     pub targets: Vec<AbilityTarget>,
+}
+impl AbilityView {
+    pub(crate) fn for_piece(
+        battle: &Battle,
+        piece_id: PieceId,
+        candidates: &[AbilityCandidate],
+    ) -> Vec<Self> {
+        candidates
+            .iter()
+            .map(|candidate| Self {
+                piece_id,
+                id: candidate.id,
+                kind: match candidate.id {
+                    ActiveAbilityId::SelfDestruct => "self_destruct",
+                    ActiveAbilityId::Feast => "feast_cart",
+                    ActiveAbilityId::KingReposition => "king_reposition",
+                    _ => "special",
+                },
+                min_targets: candidate.min_targets,
+                max_targets: candidate.max_targets,
+                copied_kind: candidate.copied_kind,
+                name: candidate.name(),
+                description: candidate.description(),
+                targets: candidate
+                    .targets
+                    .iter()
+                    .map(|&at| {
+                        let (chance, blast, paths) =
+                            battle.ability_preview(&candidate.action(vec![at]));
+                        AbilityTarget {
+                            cell: cell(at),
+                            chance,
+                            blast: blast.into_iter().map(cell).collect(),
+                            paths: paths
+                                .into_iter()
+                                .map(|path| path.into_iter().map(cell).collect())
+                                .collect(),
+                        }
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
 }
 #[derive(Serialize)]
 pub struct AbilityTarget {
@@ -682,6 +685,28 @@ pub struct AbilityTarget {
     pub chance: Option<u8>,
     pub blast: Vec<usize>,
     pub paths: Vec<Vec<usize>>,
+}
+#[derive(Serialize)]
+pub struct CellEffectView {
+    pub id: CellEffectId,
+    pub cell: usize,
+    pub source: CellEffectSource,
+    pub expires_at_round: u32,
+    pub remaining: u32,
+}
+impl CellEffectView {
+    pub(crate) fn for_battle(battle: &Battle) -> Vec<Self> {
+        battle
+            .cell_effects()
+            .map(|(cell, effect, remaining)| Self {
+                id: effect.id,
+                cell,
+                source: effect.source,
+                expires_at_round: effect.expires_at_round,
+                remaining,
+            })
+            .collect()
+    }
 }
 #[derive(Serialize)]
 pub struct FalloutView {
@@ -718,8 +743,8 @@ impl From<&BossPlan> for BossPlanView {
     fn from(plan: &BossPlan) -> Self {
         Self {
             name: plan.name.clone(),
-            from: cell(plan.action.first.from),
-            to: cell(plan.action.steps().last().unwrap().move_to),
+            from: cell(plan.action.from()),
+            to: cell(plan.action.destination()),
             area: plan.area.clone(),
             targets: plan.targets.clone(),
         }
@@ -857,6 +882,7 @@ pub struct Snapshot {
     pub hunger_protection_options: Vec<RestOption>,
     pub ppongtta_options: Vec<RestOption>,
     pub abilities: Vec<AbilityView>,
+    pub cell_effects: Vec<CellEffectView>,
     pub fallout: Vec<FalloutView>,
     pub plague: Vec<FalloutView>,
     pub phase: RunPhase,

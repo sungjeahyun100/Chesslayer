@@ -31,7 +31,7 @@ fn summoned_rank_stays_registered_through_cards_and_turns() {
     let before = game.snapshot();
     assert!(!before.pieces.iter().any(|p| p.id >= 1_000_000));
     assert_snapshot_board_sync(&game);
-    let target = game.battle.avenger_targets(CardKind::BabyRank)[0];
+    let target = (CardKind::BabyRank.definition().target_candidates)(&game.battle)[0];
     let card = game
         .cards
         .hand
@@ -101,7 +101,7 @@ fn summoned_rank_stays_registered_through_cards_and_turns() {
         .find(|c| c.kind == CardKind::BabyRank)
         .unwrap()
         .id;
-    let target = game.battle.avenger_targets(CardKind::BabyRank)[0];
+    let target = (CardKind::BabyRank.definition().target_candidates)(&game.battle)[0];
     game.dispatch(Command::PlayCard {
         id: second,
         target: Some(target),

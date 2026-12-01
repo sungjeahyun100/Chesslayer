@@ -1,6 +1,13 @@
 use super::*;
 use content::cards::avenger::Rarity;
 
+fn play_test_card(game: &mut Game, kind: CardKind, target: Option<PieceId>) {
+    let id = game.next_card_id;
+    game.next_card_id += 1;
+    game.cards.hand.push(Card { id, kind });
+    game.dispatch(Command::PlayCard { id, target }).unwrap();
+}
+
 fn expansion_battle() -> Game {
     let mut game = Game::new("avenger", 8).unwrap();
     game.dispatch(Command::SelectNode {
@@ -132,12 +139,11 @@ fn ice_cream_carries_the_selected_stat_across_battles_by_roster_id() {
     ] {
         let mut game = expansion_battle();
         game.relics.extend(relic);
+        game.cards.mana = 1;
         let (ally, enemy) = (9, game.battle.royal_id);
         game.battle.set_health(ally, 3, 5);
         game.battle.set_attack(ally, 6);
-        game.battle
-            .avenger_effect(CardKind::Steroids, Some(ally), None)
-            .unwrap();
+        play_test_card(&mut game, CardKind::Steroids, Some(ally));
         game.battle.set_health(enemy, 7, 7);
         game.battle.set_attack(enemy, 10);
         game.battle.force_remove(&[enemy]).unwrap();
@@ -225,11 +231,13 @@ fn summoned_rank_survives_normal_run_battle_boundary() {
         before.pieces.iter().filter(|p| p.id >= 1_000_000).count(),
         0
     );
-    let target = game.battle.avenger_targets(CardKind::BabyRank)[0];
+    let target = (CardKind::BabyRank.definition().target_candidates)(&game.battle)[0];
     let mut staged = game.clone();
     staged
-        .battle
-        .avenger_effect(CardKind::BabyRank, Some(target), None)
+        .dispatch(Command::PlayCard {
+            id: 999,
+            target: Some(target),
+        })
         .unwrap();
     assert_eq!(
         staged
@@ -275,6 +283,56 @@ fn summoned_rank_survives_normal_run_battle_boundary() {
     assert!(ids
         .iter()
         .all(|id| game.snapshot().pieces.iter().any(|p| p.id == *id)));
+}
+
+#[test]
+fn a_rank_summon_that_runs_out_of_homes_rolls_back_the_entire_card() {
+    let mut game = Game::new("avenger", 8).unwrap();
+    game.relics.push(Relic::PalaceFamily);
+    game.dispatch(Command::SelectNode {
+        id: game.available_nodes()[0],
+    })
+    .unwrap();
+
+    let mut roster = game.battle.outcome();
+    let occupied_homes: HashSet<_> = roster.iter().map(|piece| piece.origin).collect();
+    let vacancies = (0..64).map(|cell| Position::new(cell % 8, cell / 8));
+    roster.extend(
+        vacancies
+            .filter(|origin| !occupied_homes.contains(origin))
+            .take(63 - roster.len())
+            .enumerate()
+            .map(|(index, origin)| PlayerPiece {
+                id: 1_000 + index as u32,
+                kind: PAWN,
+                origin,
+                position: None,
+                moved: false,
+                upgrades: vec![],
+                persistent: BTreeMap::new(),
+            }),
+    );
+    game.battle = Battle::new(BattleStart {
+        players: roster,
+        encounter: encounter(0),
+    })
+    .unwrap();
+    game.cards.hand = vec![Card {
+        id: 999,
+        kind: CardKind::BabyRank,
+    }];
+    game.cards.mana = 3;
+    let target = game.snapshot().hand[0].targets[0];
+    let before = serde_json::to_value(game.snapshot()).unwrap();
+    assert!(game
+        .dispatch(Command::PlayCard {
+            id: 999,
+            target: Some(target),
+        })
+        .is_err());
+    assert_eq!(game.battle.player_pieces().len(), 63);
+    assert!(game.cards.discard.is_empty());
+    assert_eq!(serde_json::to_value(game.snapshot()).unwrap(), before);
 }
 fn event_game(seed: u32) -> Game {
     let mut g = Game::new("avenger", seed).unwrap();
@@ -344,7 +402,8 @@ fn new_orders_use_existing_move_rights_and_filter_targets() {
     assert_eq!(AuthoritarianOrder.definition().rarity, Rarity::Rare);
     assert!(content::cards::reward_pool("avenger").contains(&AbsoluteAuthority));
     assert!(content::cards::reward_pool("avenger").contains(&AuthoritarianOrder));
-    let mut game = Game::new("avenger", 8).unwrap();
+    let mut game = expansion_battle();
+    game.cards.mana = 4;
     let all: HashSet<_> = game
         .battle
         .board
@@ -354,13 +413,12 @@ fn new_orders_use_existing_move_rights_and_filter_targets() {
         .map(|p| p.id)
         .collect();
     assert_eq!(
-        game.battle
-            .avenger_targets(AbsoluteAuthority)
+        (AbsoluteAuthority.definition().target_candidates)(&game.battle)
             .into_iter()
             .collect::<HashSet<_>>(),
         all
     );
-    let restricted = game.battle.avenger_targets(AuthoritarianOrder);
+    let restricted = (AuthoritarianOrder.definition().target_candidates)(&game.battle);
     assert!(!restricted.is_empty());
     for id in &restricted {
         let (_, piece) = game.battle.piece_position(*id).unwrap();
@@ -369,31 +427,29 @@ fn new_orders_use_existing_move_rights_and_filter_targets() {
         assert!(!game.battle.is_royal_piece(*id));
     }
     let target = restricted[0];
-    game.battle
-        .avenger_effect(AuthoritarianOrder, Some(target), None)
-        .unwrap();
-    game.battle
-        .avenger_effect(AuthoritarianOrder, Some(target), None)
-        .unwrap();
+    play_test_card(&mut game, AuthoritarianOrder, Some(target));
+    play_test_card(&mut game, AuthoritarianOrder, Some(target));
     assert_eq!(game.battle.stats(target).move_rights, 2);
     let enemy = game.battle.royal_id;
-    game.battle
-        .avenger_effect(AbsoluteAuthority, Some(enemy), None)
-        .unwrap();
+    play_test_card(&mut game, AbsoluteAuthority, Some(enemy));
     assert_eq!(game.battle.stats(enemy).move_rights, 1);
 }
 
 #[test]
 fn blood_offering_plays_with_zero_mana() {
-    let mut game = Game::new("avenger", 19).unwrap();
-    let id = game.battle.avenger_targets(CardKind::BloodOffering)[0];
+    let mut game = expansion_battle();
+    let id = (CardKind::BloodOffering.definition().target_candidates)(&game.battle)[0];
     let score = game.battle.piece_score(id) as u32;
-    game.cards.hand.push(Card {
+    game.cards.hand = vec![Card {
         id: 999,
         kind: CardKind::BloodOffering,
-    });
+    }];
     game.cards.mana = 0;
-    game.play_avenger_card(0, Some(id), None).unwrap();
+    game.dispatch(Command::PlayCard {
+        id: 999,
+        target: Some(id),
+    })
+    .unwrap();
     assert_eq!(game.cards.mana, score);
     assert!(game.cards.hand.is_empty());
     assert!(game.cards.discard.iter().any(|card| card.id == 999));
@@ -401,7 +457,7 @@ fn blood_offering_plays_with_zero_mana() {
 
 #[test]
 fn legacy_blood_offering_cost_is_preserved_during_save_replay() {
-    let mut game = Game::new("avenger", 19).unwrap();
+    let mut game = expansion_battle();
     game.legacy_content = true;
     game.cards.hand = vec![
         Card {
@@ -414,11 +470,19 @@ fn legacy_blood_offering_cost_is_preserved_during_save_replay() {
         },
     ];
     game.cards.mana = 3;
-    game.play_avenger_card(0, None, None).unwrap();
+    game.dispatch(Command::PlayCard {
+        id: 998,
+        target: None,
+    })
+    .unwrap();
     assert_eq!(game.cards.cost_overrides.get(&999), Some(&1));
-    let target = game.battle.avenger_targets(CardKind::BloodOffering)[0];
+    let target = (CardKind::BloodOffering.definition().target_candidates)(&game.battle)[0];
     let score = game.battle.piece_score(target) as u32;
-    game.play_avenger_card(0, Some(target), None).unwrap();
+    game.dispatch(Command::PlayCard {
+        id: 999,
+        target: Some(target),
+    })
+    .unwrap();
     assert_eq!(game.cards.mana, 1 + score);
 }
 
@@ -455,9 +519,7 @@ fn upgrade_lineage_matches_only_traversed_branches_and_gun_formation() {
         .gun_formations(PLAYER)
         .iter()
         .any(|formation| formation[0] == front));
-    assert!(battle
-        .avenger_targets(CardKind::AlekhineGun)
-        .contains(&front));
+    assert!((CardKind::AlekhineGun.definition().target_candidates)(&battle).contains(&front));
 }
 
 #[test]

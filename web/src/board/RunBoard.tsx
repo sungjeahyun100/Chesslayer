@@ -172,7 +172,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
           <h3>행마법</h3><p>{movementInfo(detailPiece).movement}</p>
           <h3>특수능력</h3><p>{movementInfo(detailPiece).special || detailPiece.description || "없음"}</p>
           {detailPiece.description && <p>{detailPiece.description}</p>}
-          {state.abilities?.filter((ability) => ability.piece_id === detailPiece.id).map((ability) => <p key={ability.kind}><b>{ability.name}</b> · {ability.description}</p>)}
+          {state.abilities?.filter((ability) => ability.piece_id === detailPiece.id).map((ability) => <p key={ability.id}><b>{ability.name}</b> · {ability.description}</p>)}
           <h3>상태이상</h3><PieceStatuses statuses={detailPiece.statuses} details />
         </section>
       </div>}

@@ -1,61 +1,46 @@
-//! card play rules. The call sites retain their original ordering.
 use super::*;
+use content::cards::CardSelection;
 
 impl Game {
-    pub(super) fn play_card(
-        &mut self,
-        id: u32,
-        selection: content::cards::CardSelection,
-    ) -> Result<(), String> {
-        self.require_player()?;
-        let index = self
-            .cards
-            .hand
-            .iter()
-            .position(|c| c.id == id)
-            .ok_or("손패에 없는 카드입니다.")?;
-        if content::cards::avenger::is_avenger(self.cards.hand[index].kind) {
-            if !selection.targets.is_empty() || !selection.upgrades.is_empty() {
-                return Err("기물 하나를 선택하세요.".into());
-            }
-            return self.play_avenger_card(index, selection.target, None);
+    pub(super) fn card_resource_view(&self) -> CardResourceView {
+        CardResourceView {
+            expedition: true,
+            gold: Some(self.gold),
+            ammo: self.ammo,
         }
-        let d = self.cards.effective_definition(&self.cards.hand[index]);
-        self.resolve_selection(index, &selection, d)
     }
-    pub(super) fn resolve_selection(
-        &mut self,
-        index: usize,
-        selection: &content::cards::CardSelection,
-        d: CardDefinition,
-    ) -> Result<(), String> {
-        let side = self.battle.turn;
-        let (cost, removed) = crate::cards::resolve_selection(
-            &mut self.battle,
-            &mut self.cards,
-            index,
-            selection,
-            d.clone(),
+
+    pub(super) fn play_card(&mut self, id: u32, selection: CardSelection) -> Result<(), String> {
+        self.require_player()?;
+
+        // Battle aftermath can fail while rebuilding the expedition roster.
+        // Commit the card, its resources, and the aftermath together.
+        let mut next = self.clone();
+        next.battle.combat_events.clear();
+        let resolved = resolve_selection(
+            &mut next.battle,
+            &mut next.cards,
+            &mut CardResources {
+                rng: &mut next.rng,
+                gold: Some(&mut next.gold),
+                ammo: next.ammo.as_mut(),
+                legacy_content: next.legacy_content,
+                legacy_expansion_content: next.legacy_expansion_content,
+            },
+            id,
+            &selection,
         )?;
-        self.debug_event("card_resolved", Some(d.name.into()),
-            Some(format!("{:?}", selection)), "카드 효과 적용 완료");
-        self.log(format!(
-            "{} 사용 · 마나 −{}{}",
-            d.name,
-            cost,
-            removed
-                .map(|n| format!(" · {n}기 처리"))
-                .unwrap_or_default()
-        ));
-        self.events();
-        self.check_finish()?;
-        if self.phase == RunPhase::Combat && self.battle.turn != side {
-            if side == PLAYER {
-                self.cards.end_turn();
-            } else {
-                self.begin_player_turn();
-            }
-        }
+        next.debug_event(
+            "card_resolved",
+            Some(resolved.name.into()),
+            selection.target.map(|id| format!("기물 #{id}")),
+            "부대 카드 효과 적용 완료",
+        );
+        next.log(format!("{} 사용 · 마나 −{}", resolved.name, resolved.cost));
+        resolved.finish_turn(&mut next.battle, &mut next.cards)?;
+        next.events();
+        next.check_finish()?;
+        *self = next;
         Ok(())
     }
 }

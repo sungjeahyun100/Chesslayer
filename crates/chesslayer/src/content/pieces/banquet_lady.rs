@@ -1,9 +1,10 @@
 use super::PieceDefinition;
-use crate::PieceType;
+use crate::{ActiveAbilityDefinition, PieceType};
 
 pub const BANQUET_LADY: PieceType = 49;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[ActiveAbilityDefinition::sacrifice(false, true, false)],
     value: 110,
     description: "붉은 귀부인 능력 계승. 묻지마 살해 사용 시 카드 1장을 뽑습니다.",
     ..PieceDefinition::new(BANQUET_LADY, "banquet_lady", "만찬의 귀부인", movement)

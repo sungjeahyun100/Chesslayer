@@ -1,6 +1,6 @@
 use chesslayer::game::{Command, ExpeditionDebugConfig, Game, Progress, RunMode, SimulatorConfig};
 use chesslayer::map::NodeKind;
-use chesslayer::{Encounter, Position};
+use chesslayer::{AbilityAction, ActiveAbilityId, BattleAction, Encounter, Position};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -216,6 +216,13 @@ impl WebGame {
             .map_err(|e| JsValue::from_str(&e))?;
         Ok(serde_json::to_string(&choice).expect("recommendation is serializable"))
     }
+    pub fn recommend_enemy_battle(&self) -> Result<String, JsValue> {
+        let choice = self
+            .game
+            .enemy_battle_recommendation()
+            .map_err(|e| JsValue::from_str(&e))?;
+        Ok(serde_json::to_string(&choice).expect("recommendation is serializable"))
+    }
     /// Query only: no dispatch, turn advance, or saved command is written.
     pub fn inspect_enemy(&self, cell: usize) -> Result<String, JsValue> {
         let view = self
@@ -247,6 +254,30 @@ impl WebGame {
             .collect();
         Ok(serde_json::to_string(&cells).expect("blast cells are serializable"))
     }
+    pub fn ability_blast_cells(
+        &self,
+        from: usize,
+        id: &str,
+        target: usize,
+        copied_kind: Option<u16>,
+    ) -> Result<String, JsValue> {
+        if from >= 64 || target >= 64 {
+            return Err(JsValue::from_str("보드 밖의 칸입니다."));
+        }
+        let position = |cell: usize| Position::new((cell % 8) as i32, (cell / 8) as i32);
+        let ability = AbilityAction {
+            from: position(from),
+            id: parse_ability_id(id)?,
+            targets: vec![position(target)],
+            copied_kind,
+        };
+        let (_, blast, _) = self.game.battle.ability_preview(&ability);
+        let cells: Vec<_> = blast
+            .into_iter()
+            .map(|p| (p.rank * 8 + p.file) as usize)
+            .collect();
+        Ok(serde_json::to_string(&cells).expect("blast cells are serializable"))
+    }
     /// Target of the indexed legal enemy action used by EnemyStepSelected.
     pub fn enemy_action_target(&self, cell: usize, index: usize) -> Result<usize, JsValue> {
         if cell >= 64 {
@@ -256,16 +287,15 @@ impl WebGame {
         let action = self
             .game
             .battle
-            .legal_actions(from)
+            .legacy_battle_action(from, index)
             .map_err(|_| JsValue::from_str("적 행동을 조회할 수 없습니다."))?
-            .into_iter()
-            .nth(index)
             .ok_or_else(|| JsValue::from_str("해당 적 행동이 없습니다."))?;
-        let step = action.steps().last().expect("legal action has a step");
-        let target = if step.move_to == from {
-            step.take
-        } else {
-            step.move_to
+        let target = match action {
+            BattleAction::Move(action) => {
+                let last = action.steps().last().expect("legal action has a step");
+                if last.move_to == from { last.take } else { last.move_to }
+            }
+            BattleAction::Ability(_) => action.target(),
         };
         Ok((target.rank * 8 + target.file) as usize)
     }
@@ -277,6 +307,16 @@ impl WebGame {
                 "개발자 모드에서만 강화 상태를 바꿀 수 있습니다.",
             ));
         }
+        // Persist the exact recommendation. Unindexed actions in older saves
+        // still replay with their original search behavior.
+        let command = if matches!(&command, Command::EnemyStep) {
+            self.game
+                .enemy_battle_recommendation()
+                .map_err(|e| JsValue::from_str(&e))?
+                .unwrap_or(Command::EnemyStepSelected { from: None, index: None })
+        } else {
+            command
+        };
         self.game
             .dispatch(command.clone())
             .map_err(|e| JsValue::from_str(&e))?;
@@ -366,8 +406,13 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
             game.legacy_expansion_content = index < save.legacy_expansion_steps;
             game.battle.legacy_card_balance = index < save.legacy_card_balance_steps;
             game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
-            op.apply(&mut game)
-                .map_err(|_| "디버거 기록이 올바르지 않습니다.")?;
+            let result = match op {
+                DebugOp::Command { command: Command::EnemyStep } => {
+                    game.replay_command(Command::EnemyStep)
+                }
+                _ => op.apply(&mut game),
+            };
+            result.map_err(|_| "디버거 기록이 올바르지 않습니다.")?;
         }
     }
     for (index, command) in save.commands.iter().enumerate() {
@@ -544,6 +589,13 @@ impl WebSandbox {
             .act(from, index)
             .map_err(|e| JsValue::from_str(&e))
     }
+    pub fn use_ability(&mut self, from: usize, id: &str, targets: &str) -> Result<(), JsValue> {
+        let targets = serde_json::from_str(targets)
+            .map_err(|_| JsValue::from_str("능력 대상 선택이 올바르지 않습니다."))?;
+        self.sandbox
+            .use_ability(from, parse_ability_id(id)?, targets)
+            .map_err(|e| JsValue::from_str(&e))
+    }
     pub fn detonate(&mut self, from: usize) -> Result<(), JsValue> {
         self.sandbox
             .detonate(from)
@@ -606,6 +658,11 @@ fn parse_card_kind(kind: &str) -> Result<chesslayer::content::cards::CardKind, J
         .map_err(|_| JsValue::from_str("등록되지 않은 카드입니다."))
 }
 
+fn parse_ability_id(id: &str) -> Result<ActiveAbilityId, JsValue> {
+    serde_json::from_value(serde_json::Value::String(id.into()))
+        .map_err(|_| JsValue::from_str("등록되지 않은 능력입니다."))
+}
+
 #[cfg(test)]
 mod save_tests {
     use super::*;
@@ -639,6 +696,34 @@ mod save_tests {
             .err()
             .unwrap()
             .contains("플레이할 수 없습니다"));
+    }
+
+    #[test]
+    fn replaying_a_legacy_special_command_matches_its_typed_ability_command() {
+        use chesslayer::content::pieces::DRONE;
+        let mut history = serde_json::json!({
+            "version": 27, "character": "avenger", "seed": 8, "floor": 1,
+            "progress": Progress::default(),
+            "simulator": {
+                "squad": "avenger", "seed": 8, "encounter": 0, "relics": [],
+                "upgrades": [{"id": 2, "target": DRONE}], "deck": ["major_order"]
+            },
+            "commands": [
+                {"type": "play_card", "id": 1, "target": 2},
+                {"type": "special_action", "from": 57, "to": 57}
+            ]
+        });
+        let (legacy, _) = restore_saved_run(&history.to_string()).unwrap();
+        assert!(legacy.battle.piece_position(2).is_none());
+
+        history["commands"][1] = serde_json::json!({
+            "type": "use_ability", "from": 57, "ability": "self_destruct", "targets": [57]
+        });
+        let (typed, replay) = restore_saved_run(&history.to_string()).unwrap();
+        let (typed_restored, _) = restore_saved_run(&serde_json::to_string(&replay).unwrap()).unwrap();
+        let snapshot = |game: &Game| serde_json::to_value(game.snapshot()).unwrap();
+        assert_eq!(snapshot(&legacy), snapshot(&typed));
+        assert_eq!(snapshot(&typed), snapshot(&typed_restored));
     }
 
     #[test]

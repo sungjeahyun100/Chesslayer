@@ -14,6 +14,12 @@ pub enum BattleEvent {
     /// A piece captured a corpse. The captor and its square are recorded before
     /// the consequences of the meal, which may include switching sides.
     CorpseCaptured { captor: Piece, at: Position },
+    /// A piece arrived at a resolved cell-effect checkpoint.
+    CellEntered { piece: Piece, at: Position },
+    /// A piece left at a resolved cell-effect checkpoint.
+    CellExited { piece: Piece, at: Position },
+    /// An occupant was on the board at the start of its side's turn-end effects.
+    CellOccupantTurnEnded { piece: Piece, at: Position },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -72,13 +78,34 @@ pub struct AbilityDefinition {
 }
 
 impl Battle {
-    pub(super) fn resolve_abilities(&mut self, event: BattleEvent) -> Result<(), Error> {
+    pub(super) fn resolve_battle_event(&mut self, event: BattleEvent) -> Result<(), Error> {
+        self.dispatch_battle_event(event, None)
+    }
+
+    pub(super) fn resolve_cell_event_for(
+        &mut self,
+        event: BattleEvent,
+        ids: &[CellEffectId],
+    ) -> Result<(), Error> {
+        self.dispatch_battle_event(event, Some(ids))
+    }
+
+    fn dispatch_battle_event(
+        &mut self,
+        event: BattleEvent,
+        eligible_cell_effects: Option<&[CellEffectId]>,
+    ) -> Result<(), Error> {
         let (trigger, actor, at) = match event {
             BattleEvent::PieceActionResolved { actor, at, .. } => {
                 (AbilityTrigger::AfterPieceAction, actor, at)
             }
             BattleEvent::CorpseCaptured { captor, at } => {
                 (AbilityTrigger::AfterCorpseCapture, captor, at)
+            }
+            BattleEvent::CellEntered { .. }
+            | BattleEvent::CellExited { .. }
+            | BattleEvent::CellOccupantTurnEnded { .. } => {
+                return self.resolve_cell_event(event, eligible_cell_effects);
             }
         };
         let Some(definition) = pieces::definition(actor.kind) else {
@@ -98,9 +125,7 @@ impl Battle {
                 continue;
             }
 
-            if let Some(command) = self.ability_command(ability, actor, at) {
-                self.execute_effect(EffectSource::Piece(actor.id), command)?;
-            }
+            self.resolve_ability_targets(ability, actor, at)?;
             // The invitation spends its use on the capture, even with no eligible target.
             if limited {
                 self.used_abilities.insert(usage);
@@ -109,13 +134,12 @@ impl Battle {
         Ok(())
     }
 
-    fn ability_command(
-        &self,
-        ability: &AbilityDefinition,
+    fn resolve_ability_targets(
+        &mut self,
+        ability: &'static AbilityDefinition,
         actor: Piece,
         at: Position,
-    ) -> Option<EffectCommand<'static>> {
-        let effect = ability.effect;
+    ) -> Result<(), Error> {
         let target = match ability.target {
             AbilityTargeting::Actor => actor.id,
             AbilityTargeting::EnemyNonroyal {
@@ -126,26 +150,71 @@ impl Battle {
                 let opponent = if actor.owner == PLAYER { ENEMY } else { PLAYER };
                 let living = self.living(opponent);
                 let mut candidates = living.into_iter().filter(|(position, piece)| {
-                    !self.is_royal_piece(piece.id)
+                    self.is_ability_opponent(actor, *piece)
                         && range.is_none_or(|range| mechanics::distance(*position, at) <= range)
                 });
                 if actor.owner == PLAYER {
                     let targets = candidates.map(|(_, piece)| piece.id).collect();
-                    return Some(EffectCommand::ChoosePiece {
-                        prompt: player_prompt,
+                    self.enqueue(
+                        player_prompt,
                         targets,
-                        effect,
-                    });
+                        mechanics::ChoiceEffect::Ability { actor, ability },
+                        false,
+                    );
+                    return Ok(());
                 }
-                let (_, piece) = match enemy_order {
+                let chosen = match enemy_order {
                     AutomaticTargetOrder::Board => candidates.next(),
                     AutomaticTargetOrder::Nearest => candidates.min_by_key(|(position, piece)| {
                         (mechanics::distance(*position, at), piece.id)
                     }),
-                }?;
+                };
+                let Some((_, piece)) = chosen else {
+                    return Ok(());
+                };
                 piece.id
             }
         };
-        Some(EffectCommand::ApplyPieceEffect { target, effect })
+        self.resolve_ability_target(actor, ability, target)
+    }
+
+    fn is_ability_opponent(&self, actor: Piece, target: Piece) -> bool {
+        target.owner == if actor.owner == PLAYER { ENEMY } else { PLAYER }
+            && target.kind != pieces::CORPSE
+            && !self.is_royal_piece(target.id)
+    }
+
+    pub(super) fn resolve_ability_target(
+        &mut self,
+        actor: Piece,
+        ability: &AbilityDefinition,
+        target: PieceId,
+    ) -> Result<(), Error> {
+        // Range and ordering were determined at the trigger. A queued target may
+        // since have vanished or ceased to be an eligible enemy.
+        let Some((_, piece)) = self.piece_position(target) else {
+            return Ok(());
+        };
+        if matches!(ability.target, AbilityTargeting::EnemyNonroyal { .. })
+            && !self.is_ability_opponent(actor, piece)
+        {
+            return Ok(());
+        }
+        let command = match ability.effect {
+            AbilityEffect::GrantMoveRights(count) => {
+                // The corpse reward historically cannot grant rights after victory.
+                if self.phase != Phase::Active {
+                    return Ok(());
+                }
+                EffectCommand::GrantMoveRights { target, count }
+            }
+            AbilityEffect::RemovePiece => EffectCommand::RemoveWithReactions { target },
+            AbilityEffect::WorsenHunger => EffectCommand::ChangeStatus {
+                target,
+                change: StatusChange::WorsenHunger,
+            },
+        };
+        self.execute_effect_follow_up(command)?;
+        Ok(())
     }
 }

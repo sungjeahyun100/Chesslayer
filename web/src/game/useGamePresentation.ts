@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Command, Snapshot } from "../types";
-import { combatPresentationSteps, combatTiming, type CombatPlan } from "./combatPlan";
+import { combatPresentationSteps, combatTiming, type CombatContext, type CombatPlan } from "./combatPlan";
 import { statusChanges, type StatusChange } from "./statusVisuals";
 
 export type FloorTransition = { next: Snapshot; stage: "out" | "in" };
@@ -30,13 +30,13 @@ export function useGamePresentation(onEnterGame: () => void) {
   // The engine result is committed before presentation starts. Keep the previous
   // snapshot on screen until contact, then reveal the committed next snapshot.
   const present = useCallback((next: Snapshot, before: Snapshot | null, source: "start" | "resume" | Command,
-    context: { enemyTarget?: number; blast?: number[]; directDrag?: boolean } = {}) => {
+    context: CombatContext = {}) => {
     clearAnimation();
     const newRun = typeof source === "string";
     if (newRun || (before?.phase !== "combat" && next.phase === "combat")) {
       setLastEnemyMove(null);
       setBoardRevision((revision) => revision + 1);
-    } else if (source.type === "enemy_step_selected" && next.phase === "combat") {
+    } else if ((source.type === "enemy_step_selected" || source.type === "enemy_ability_selected") && next.phase === "combat") {
       const moved = before?.pieces.find((piece) => piece.owner === 1 && next.pieces.some((after) => after.id === piece.id && after.cell !== piece.cell));
       const destination = next.pieces.find((piece) => piece.id === moved?.id)?.cell;
       if (moved && destination !== undefined) setLastEnemyMove({ from: moved.cell, to: destination });

@@ -2,15 +2,6 @@
 use super::*;
 
 impl Battle {
-    pub fn plague_cells(&self) -> Vec<(Position, u32)> {
-        (0..64)
-            .filter_map(|i| {
-                let remaining = self.mechanics.plague[i].saturating_sub(self.mechanics.rounds);
-                (remaining > 0)
-                    .then_some((Position::new((i % 8) as i32, (i / 8) as i32), remaining))
-            })
-            .collect()
-    }
     pub(in crate::battle) fn initialize_statuses(&mut self) {
         self.mechanics.statuses.clear();
         self.mechanics.pending_agility.clear();
@@ -117,6 +108,13 @@ impl Battle {
             StatusChange::RelieveHunger => {
                 let status = self.mechanics.statuses.entry(target).or_default();
                 status.hunger = status.hunger.saturating_sub(1);
+            }
+            StatusChange::MarkIngredient => {
+                self.mechanics
+                    .statuses
+                    .entry(target)
+                    .or_default()
+                    .ingredient = true;
             }
             StatusChange::ApplyPest => self.mechanics.statuses.entry(target).or_default().pest = 3,
         }
@@ -244,33 +242,29 @@ impl Battle {
         let s = self.mechanics.statuses.entry(id).or_default();
         s.hunger = s.hunger.saturating_add(1).min(3);
     }
-    pub(in crate::battle) fn filter_hunger(&self, p: Piece, actions: &mut Vec<DefaultAction>) {
+    pub(in crate::battle) fn filter_hunger(&self, p: Piece, actions: &mut Vec<BattleAction>) {
         let hunger = self.status(p.id).hunger;
         if hunger < 2 {
             return;
         }
-        let corpse = |a: &DefaultAction| {
-            a.steps().any(|s| {
-                !matches!(s.effect, Effect::Move | Effect::Shift)
-                    && self
-                        .board
-                        .piece_at(s.take)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|p| p.kind == pieces::CORPSE)
+        let corpse = |action: &BattleAction| {
+            self.action_capture_squares(action).any(|at| {
+                self.board
+                    .piece_at(at)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|p| p.kind == pieces::CORPSE)
             })
         };
-        if !actions.iter().any(corpse) {
-            return;
+        if actions.iter().any(corpse) {
+            actions.retain(|action| {
+                corpse(action)
+                    || (hunger == 2
+                        && self
+                            .action_capture_squares(action)
+                            .all(|at| self.board.piece_at(at).ok().flatten().is_none()))
+            });
         }
-        actions.retain(|a| {
-            corpse(a)
-                || (hunger == 2
-                    && a.steps().all(|s| {
-                        matches!(s.effect, Effect::Move | Effect::Shift)
-                            || self.board.piece_at(s.take).ok().flatten().is_none()
-                    }))
-        });
     }
     pub(in crate::battle) fn persistent_outcome(&self) -> Vec<PlayerPiece> {
         let mut out = self.players.clone();
@@ -309,18 +303,7 @@ impl Battle {
         }
     }
     pub(in crate::battle) fn finish_mechanics_turn(&mut self) -> Result<(), Error> {
-        // Fallout damages the side whose turn is ending. A newly created cloud
-        // remains through two complete enemy-to-enemy round boundaries.
-        let hazardous: Vec<_> = self
-            .living(self.turn)
-            .into_iter()
-            .filter(|(pos, _)| self.fallout_remaining(*pos) > 0)
-            .collect();
-        for (pos, piece) in hazardous {
-            self.kill_at(pos, false)?;
-            self.events
-                .push(format!("방사성 낙진: {} 제거.", piece_name(piece.kind)));
-        }
+        self.resolve_cell_occupant_turn_end()?;
         if !self.sandbox {
             self.sync_players();
             self.update_result(ResultReason::RoyalCaptured);
@@ -369,13 +352,10 @@ impl Battle {
                 .collect();
             for target in neighbors {
                 if self.mechanics.rng.index(2) == 0 {
-                    self.execute_effect(
-                        EffectSource::Piece(p.id),
-                        EffectCommand::ChangeStatus {
-                            target,
-                            change: StatusChange::ApplyPest,
-                        },
-                    )?;
+                    self.execute_effect(EffectCommand::ChangeStatus {
+                        target,
+                        change: StatusChange::ApplyPest,
+                    })?;
                 }
             }
             if stacks == 1 {
@@ -420,16 +400,7 @@ impl Battle {
         if self.turn == ENEMY {
             self.mechanics.suppressed.clear();
             self.mechanics.rounds += 1;
-            for expires in &mut self.mechanics.fallout {
-                if *expires <= self.mechanics.rounds {
-                    *expires = 0;
-                }
-            }
-            for expires in &mut self.mechanics.plague {
-                if *expires <= self.mechanics.rounds {
-                    *expires = 0;
-                }
-            }
+            self.expire_cell_effects();
             let n = self.mechanics.rounds;
             // Resolve the enemy's bell first to preserve its established random choice.
             for guest_owner in [ENEMY, PLAYER] {
@@ -471,13 +442,10 @@ impl Battle {
                 if matches!(n, 3 | 6) {
                     if let Some(id) = self.mechanics.bell_targets[usize::from(guest_owner)].take() {
                         if self.piece_position(id).is_some() {
-                            self.execute_effect(
-                                EffectSource::BattleRule,
-                                EffectCommand::ChangeStatus {
-                                    target: id,
-                                    change: StatusChange::WorsenHunger,
-                                },
-                            )?;
+                            self.execute_effect(EffectCommand::ChangeStatus {
+                                target: id,
+                                change: StatusChange::WorsenHunger,
+                            })?;
                             self.events
                                 .push("만찬의 종소리: 표시된 기물의 허기가 악화되었습니다.".into());
                         }
@@ -559,24 +527,6 @@ impl Battle {
         self.sync_players();
         Ok(())
     }
-    pub(in crate::battle) fn apply_plague_on_entry(&mut self, id: PieceId) {
-        if let Some((at, p)) = self.piece_position(id) {
-            if p.kind == pieces::CORPSE {
-                return;
-            }
-            if self
-                .board
-                .index(at)
-                .is_some_and(|i| self.mechanics.plague[i] > self.mechanics.rounds)
-            {
-                let s = self.mechanics.statuses.entry(id).or_default();
-                s.ingredient = true;
-                s.pest = 3;
-                self.events
-                    .push(format!("역병: {}에 식재료와 페스트 3.", piece_name(p.kind)));
-            }
-        }
-    }
     pub(in crate::battle) fn hunger_near(&mut self, at: Position, owner: PlayerId, range: i32) {
         if owner == PLAYER {
             let targets = self
@@ -655,7 +605,7 @@ impl Battle {
         self.mechanics.corpse_eaten[usize::from(owner)] += 1;
         let eaten = self.mechanics.corpse_eaten[usize::from(owner)];
         // Keep the captor's side at capture time, including when the meal caused defection.
-        self.resolve_abilities(BattleEvent::CorpseCaptured { captor: p, at })?;
+        self.resolve_battle_event(BattleEvent::CorpseCaptured { captor: p, at })?;
         let k = key(p.kind);
         {
             if is_cart(k) && owner == PLAYER {
@@ -715,13 +665,10 @@ impl Battle {
                         false,
                     );
                 } else if let Some(target) = targets.first() {
-                    self.execute_effect(
-                        EffectSource::Piece(id),
-                        EffectCommand::ChangeStatus {
-                            target: *target,
-                            change: StatusChange::RelieveHunger,
-                        },
-                    )?;
+                    self.execute_effect(EffectCommand::ChangeStatus {
+                        target: *target,
+                        change: StatusChange::RelieveHunger,
+                    })?;
                 }
             }
             if k == "tempting_dancer" {
@@ -762,13 +709,10 @@ impl Battle {
                     self.mechanics.pending_draw += 1;
                 }
                 if k != "smiling_king" {
-                    self.execute_effect(
-                        EffectSource::Piece(q.id),
-                        EffectCommand::ChangeStatus {
-                            target: id,
-                            change: StatusChange::GrantAgility(1),
-                        },
-                    )?;
+                    self.execute_effect(EffectCommand::ChangeStatus {
+                        target: id,
+                        change: StatusChange::GrantAgility(1),
+                    })?;
                 }
                 if k == "ecstatic_lord" && owner == PLAYER {
                     self.mechanics.pending_mana += 1;

@@ -1,5 +1,6 @@
 use super::PieceDefinition;
-use crate::PieceType;
+use crate::battle::shooting_profile::{GRENADE_PROFILE, MACHINE_GUN_PROFILE};
+use crate::{ActiveAbilityDefinition, BlastShape, PieceType};
 
 pub const DRONE: PieceType = 72;
 pub const C4_DRONE: PieceType = 83;
@@ -8,6 +9,9 @@ pub const TACTICAL_NUKE_DRONE: PieceType = 85;
 pub const GRENADE_LAUNCHER_DRONE: PieceType = 86;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[
+        ActiveAbilityDefinition::self_destruct(BlastShape::Cross, false, "십자포화 자폭"),
+    ],
     value: 45,
     description: "나이트 도약과 상하좌우 한 칸 이동·포획. 십자포화 자폭으로 자신과 직교 인접 칸의 모든 기물을 제거합니다.",
     upgrades: &[
@@ -17,6 +21,11 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     ..PieceDefinition::new(DRONE, "drone", "수류탄 드론", movement)
 };
 pub const C4_DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[ActiveAbilityDefinition::self_destruct(
+        BlastShape::King,
+        false,
+        "광역 자폭",
+    )],
     value: 55,
     description: "기존 드론 행마. 광역 자폭으로 자신과 주변 8칸의 모든 기물을 제거합니다.",
     upgrades: &[super::UpgradeDefinition {
@@ -28,17 +37,28 @@ pub const C4_DEFINITION: PieceDefinition = PieceDefinition {
     ..PieceDefinition::new(C4_DRONE, "c4_drone", "C4 드론", movement)
 };
 pub const MACHINE_GUN_DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[
+        ActiveAbilityDefinition::self_destruct(BlastShape::Cross, false, "십자포화 자폭"),
+        ActiveAbilityDefinition::named_shot(MACHINE_GUN_PROFILE, "기관총 사격", "직교 4칸 이내 적 한 기물을 사격합니다. 탄약 1과 행동 1회를 소모합니다."),
+    ],
     value: 60,
     description: "기존 드론 행마. 직교 4칸 이내 명중률 90%에서 거리당 5%p 감소하는 기관총 사격(탄약 1) 또는 십자포화 자폭을 선택합니다.",
     upgrades: &[super::UpgradeDefinition { target: GRENADE_LAUNCHER_DRONE, key: "grenade_launcher_drone", effect: GRENADE_LAUNCHER_DEFINITION.description, requirement: "살아 있는 기관총 드론 · 쉼터 행동 1회" }],
     ..PieceDefinition::new(MACHINE_GUN_DRONE, "machine_gun_drone", "기관총 드론", movement)
 };
 pub const TACTICAL_NUKE_DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[
+        ActiveAbilityDefinition::self_destruct(BlastShape::Nuclear, true, "전술핵 자폭"),
+    ],
     value: 90,
     description: "기존 드론 행마. 자신과 킹·나이트 범위의 모든 기물을 제거하고 해당 칸에 2라운드 방사성 낙진을 남깁니다.",
     ..PieceDefinition::new(TACTICAL_NUKE_DRONE, "tactical_nuke_drone", "전술핵 드론", movement)
 };
 pub const GRENADE_LAUNCHER_DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[
+        ActiveAbilityDefinition::self_destruct(BlastShape::Cross, false, "십자포화 자폭"),
+        ActiveAbilityDefinition::named_shot(GRENADE_PROFILE, "유탄 발사", "직교 4칸 이내 적을 사격합니다. 명중하면 탄착 칸과 직교 인접 칸을 폭발시킵니다. 탄약 1과 행동 1회를 소모합니다."),
+    ],
     value: 75,
     description: "기존 드론 행마. 직교 4칸 이내 유탄 사격은 명중률 90%에서 거리당 5%p 감소하며 명중 지점과 직교 인접 칸을 폭발시킵니다. 십자포화 자폭도 사용할 수 있습니다.",
     ..PieceDefinition::new(GRENADE_LAUNCHER_DRONE, "grenade_launcher_drone", "유탄발사기 드론", movement)

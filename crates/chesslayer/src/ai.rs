@@ -2,7 +2,7 @@
 use crate::{
     battle::{Battle, Error, Phase, ENEMY, PLAYER},
     content::pieces,
-    DefaultAction, Effect, GameResult, Position,
+    ActiveAbilityId, BattleAction, Effect, GameResult, Position,
 };
 use std::collections::HashMap;
 
@@ -51,7 +51,7 @@ struct Entry {
     actions: u8,
     score: i32,
     bound: Bound,
-    best: DefaultAction,
+    best: BattleAction,
 }
 #[derive(Clone, Copy)]
 enum Bound {
@@ -60,21 +60,34 @@ enum Bound {
     Upper,
 }
 
-pub(crate) fn choose(battle: &Battle, budget: Budget) -> Result<Option<DefaultAction>, Error> {
+pub(crate) fn choose(battle: &Battle, budget: Budget) -> Result<Option<BattleAction>, Error> {
+    choose_with_protocol(battle, budget, false)
+}
+
+pub(crate) fn choose_legacy(
+    battle: &Battle,
+    budget: Budget,
+) -> Result<Option<BattleAction>, Error> {
+    choose_with_protocol(battle, budget, true)
+}
+
+fn choose_with_protocol(
+    battle: &Battle,
+    budget: Budget,
+    legacy: bool,
+) -> Result<Option<BattleAction>, Error> {
     let mut search = Search {
         nodes: 0,
         budget,
+        legacy,
         table: HashMap::new(),
     };
     choose_with_search(battle, &mut search)
 }
 
-fn choose_with_search(
-    battle: &Battle,
-    search: &mut Search,
-) -> Result<Option<DefaultAction>, Error> {
+fn choose_with_search(battle: &Battle, search: &mut Search) -> Result<Option<BattleAction>, Error> {
     let budget = search.budget;
-    let actions = search_legal(battle, budget.style)?;
+    let actions = search_legal(battle, budget.style, search.legacy)?;
     if actions.is_empty() {
         return Ok(None);
     }
@@ -88,13 +101,13 @@ fn choose_with_search(
         let mut ranked = Vec::with_capacity(fallback.len());
         let mut finishes = HashMap::new();
         for action in fallback {
-            let outcomes = dictator_outcomes(battle, &action)?;
+            let outcomes = dictator_outcomes(battle, &action, search.legacy)?;
             let mut value = 0.0;
             for (next, probability) in outcomes {
                 // A move may be valuable only because it puts the royal in the
                 // following shot's range. Finish both slots even in the fallback
                 // pass, before the deeper chance search can run out of budget.
-                let score = dictator_turn_finish(&next, &mut finishes)?;
+                let score = dictator_turn_finish(&next, &mut finishes, search.legacy)?;
                 value += if next.turn == battle.turn {
                     score
                 } else {
@@ -147,14 +160,14 @@ fn choose_with_search(
 /// The live battle and its RNG are untouched; Game still keeps this plan fixed
 /// throughout the player's turn, including when the player makes it impossible.
 #[cfg(test)]
-pub(crate) fn choose_dictator(battle: &Battle) -> Result<Option<DefaultAction>, Error> {
+pub(crate) fn choose_dictator(battle: &Battle) -> Result<Option<BattleAction>, Error> {
     Ok(choose_dictator_plan(battle)?
         .into_iter()
         .next()
         .map(|(_, action)| action))
 }
 
-pub(crate) fn choose_dictator_plan(battle: &Battle) -> Result<Vec<(Battle, DefaultAction)>, Error> {
+pub(crate) fn choose_dictator_plan(battle: &Battle) -> Result<Vec<(Battle, BattleAction)>, Error> {
     let mut projected = battle.clone();
     if projected.turn == PLAYER {
         projected.end_turn()?;
@@ -169,6 +182,7 @@ pub(crate) fn choose_dictator_plan(battle: &Battle) -> Result<Vec<(Battle, Defau
             style: Style::Dictator,
             ..Budget::boss()
         },
+        legacy: false,
         table: HashMap::new(),
     };
     let mut plan = vec![];
@@ -176,7 +190,7 @@ pub(crate) fn choose_dictator_plan(battle: &Battle) -> Result<Vec<(Battle, Defau
         let Some(action) = choose_with_search(&projected, &mut search)? else {
             break;
         };
-        let outcomes = dictator_outcomes(&projected, &action)?;
+        let outcomes = dictator_outcomes(&projected, &action, false)?;
         plan.push((projected.clone(), action));
         // Announce a useful follow-up even if the first shot is likely to win:
         // it is still needed on a miss. Use a fixed most-probable continuing
@@ -198,7 +212,11 @@ pub(crate) fn choose_dictator_plan(battle: &Battle) -> Result<Vec<(Battle, Defau
 /// Expected static value after using or declining the other enemy-turn slot.
 /// Identical miss branches share a cached value so three-ray chance trees do
 /// not repeatedly enumerate the same follow-up movements.
-fn dictator_turn_finish(battle: &Battle, finishes: &mut HashMap<u64, f64>) -> Result<f64, Error> {
+fn dictator_turn_finish(
+    battle: &Battle,
+    finishes: &mut HashMap<u64, f64>,
+    legacy: bool,
+) -> Result<f64, Error> {
     if battle.turn != ENEMY || battle.phase != Phase::Active || battle.pending_choice().is_some() {
         return Ok(f64::from(evaluate(battle, Style::Dictator)));
     }
@@ -207,8 +225,8 @@ fn dictator_turn_finish(battle: &Battle, finishes: &mut HashMap<u64, f64>) -> Re
         return Ok(*score);
     }
     let mut best = dictator_pass_value(battle)?;
-    for action in search_legal(battle, Style::Dictator)? {
-        let score = dictator_outcomes(battle, &action)?
+    for action in search_legal(battle, Style::Dictator, legacy)? {
+        let score = dictator_outcomes(battle, &action, legacy)?
             .into_iter()
             .map(|(next, probability)| {
                 let score = f64::from(evaluate(&next, Style::Dictator));
@@ -239,6 +257,7 @@ fn dictator_pass_value(battle: &Battle) -> Result<f64, Error> {
 struct Search {
     nodes: usize,
     budget: Budget,
+    legacy: bool,
     table: HashMap<u64, Entry>,
 }
 impl Search {
@@ -319,7 +338,7 @@ impl Search {
                 return Ok(Some(score));
             }
         }
-        let mut moves = search_legal(battle, self.budget.style)?;
+        let mut moves = search_legal(battle, self.budget.style, self.legacy)?;
         if moves.is_empty() {
             return Ok(Some(if best_score > -INF {
                 best_score
@@ -385,7 +404,7 @@ impl Search {
     fn move_score(
         &mut self,
         battle: &Battle,
-        action: &DefaultAction,
+        action: &BattleAction,
         depth: u8,
         actions: u8,
         alpha: i32,
@@ -393,7 +412,7 @@ impl Search {
         quiet: bool,
     ) -> Result<Option<i32>, Error> {
         if matches!(self.budget.style, Style::Dictator) {
-            let outcomes = dictator_outcomes(battle, action)?;
+            let outcomes = dictator_outcomes(battle, action, self.legacy)?;
             let chance_node = outcomes.len() > 1;
             let mut weighted = 0.0;
             for (next, probability) in outcomes {
@@ -420,13 +439,7 @@ impl Search {
             }
             return Ok(Some(weighted.round() as i32));
         }
-        let shot = if action.continuation.is_empty() && action.first.effect == Effect::Catch {
-            battle
-                .hit_chance(action.first.from, action.first.take)
-                .filter(|&p| p < 100)
-        } else {
-            None
-        };
+        let shot = battle.battle_action_hit_chance(action).filter(|&p| p < 100);
         let outcomes: &[(Option<bool>, i32)] = match shot {
             Some(0) => &[(Some(false), 100)],
             Some(_) => &[(Some(true), 0), (Some(false), 0)],
@@ -455,7 +468,7 @@ impl Search {
                 first.force_search_shot(*hit);
             }
             first.force_search_random(0);
-            first.apply_piece_action_unchecked(action)?;
+            first.apply_battle_action_unchecked(action)?;
             let arity = first.take_search_random_arity().unwrap_or(1);
             // Bell targets and corpse effects are exact for up to three results;
             // larger target sets use three evenly spaced samples.
@@ -475,7 +488,7 @@ impl Search {
                         branch.force_search_shot(*hit);
                     }
                     branch.force_search_random(*sample);
-                    branch.apply_piece_action_unchecked(action)?;
+                    branch.apply_battle_action_unchecked(action)?;
                     branch.take_search_random_arity();
                     branch
                 };
@@ -531,7 +544,7 @@ impl Search {
             return Ok(Some(stand));
         }
         alpha = alpha.max(stand);
-        let mut captures: Vec<_> = search_legal(battle, self.budget.style)?
+        let mut captures: Vec<_> = search_legal(battle, self.budget.style, self.legacy)?
             .into_iter()
             .filter(|a| tactical_value(battle, a, self.budget.style) > 0)
             .collect();
@@ -551,67 +564,72 @@ impl Search {
     fn order(
         &self,
         battle: &Battle,
-        actions: &mut [DefaultAction],
-        previous: Option<&DefaultAction>,
+        actions: &mut [BattleAction],
+        previous: Option<&BattleAction>,
     ) {
         actions.sort_by_cached_key(|a| {
             let tt = i32::from(previous.is_some_and(|p| p == a)) * 100_000;
             let capture = tactical_value(battle, a, self.budget.style);
-            let promotion = a.steps().last().is_some_and(|s| s.transition.is_some()) as i32 * 50;
+            let priority = match a {
+                BattleAction::Move(movement) => movement
+                    .steps()
+                    .last()
+                    .is_some_and(|step| step.transition.is_some()),
+                BattleAction::Ability(ability) => {
+                    ability.copied_kind.is_some()
+                        || matches!(
+                            ability.id,
+                            ActiveAbilityId::BossShot | ActiveAbilityId::BossReload
+                        )
+                }
+            };
+            let promotion = i32::from(priority) * 50;
             -(tt + capture + promotion)
         });
     }
 }
 
-fn legal(battle: &Battle) -> Result<Vec<DefaultAction>, Error> {
+fn legal(battle: &Battle) -> Result<Vec<BattleAction>, Error> {
     let mut all = Vec::new();
     for (i, piece) in battle.board.cells().iter().enumerate() {
         if piece.is_some_and(|p| p.owner == battle.turn) {
-            all.extend(battle.legal_actions(Position::new((i % 8) as i32, (i / 8) as i32))?);
+            all.extend(battle.battle_actions(Position::new((i % 8) as i32, (i / 8) as i32))?);
         }
     }
     Ok(all)
 }
 
-fn search_legal(battle: &Battle, style: Style) -> Result<Vec<DefaultAction>, Error> {
-    if matches!(style, Style::Dictator) && battle.turn == ENEMY {
-        return battle
+fn search_legal(battle: &Battle, style: Style, legacy: bool) -> Result<Vec<BattleAction>, Error> {
+    let mut actions = if matches!(style, Style::Dictator) && battle.turn == ENEMY {
+        battle
             .piece_position(battle.royal_id)
-            .map_or(Ok(vec![]), |(at, _)| battle.legal_actions(at));
+            .map_or(Ok(vec![]), |(at, _)| battle.battle_actions(at))?
+    } else {
+        legal(battle)?
+    };
+    if legacy {
+        actions.retain(|action| action.legacy_action().is_some());
     }
-    legal(battle)
+    Ok(actions)
 }
 
-fn copied_shot_chance(battle: &Battle, action: &DefaultAction) -> Option<u8> {
-    if !action.continuation.is_empty()
-        || action.first.effect != Effect::Catch
-        || action.first.move_to != action.first.from
-        || action.first.take == action.first.from
-    {
-        return None;
-    }
-    if let Some(kind) = action
-        .first
-        .transition
-        .as_deref()
-        .and_then(|tag| tag.strip_prefix("boss_copy:"))
-        .and_then(|tag| tag.split_once(':'))
-        .and_then(|(kind, _)| kind.parse().ok())
-    {
-        battle.boss_copied_hit_chance(kind, action.first.from, action.first.take)
-    } else {
-        battle.hit_chance(action.first.from, action.first.take)
-    }
+fn uses_ability(action: &BattleAction, id: ActiveAbilityId) -> bool {
+    matches!(action, BattleAction::Ability(ability) if ability.id == id)
 }
 
 /// Replay engine transitions, branching at the engine's next unresolved shot.
 /// Later rays can acquire different targets after an earlier explosion, so their
 /// probabilities must be read during execution, not from the initial preview.
-fn dictator_outcomes(battle: &Battle, action: &DefaultAction) -> Result<Vec<(Battle, f64)>, Error> {
+fn dictator_outcomes(
+    battle: &Battle,
+    action: &BattleAction,
+    legacy: bool,
+) -> Result<Vec<(Battle, f64)>, Error> {
     #[allow(clippy::too_many_arguments)]
     fn visit(
         battle: &Battle,
-        action: &DefaultAction,
+        action: &BattleAction,
+        legacy: bool,
         shotgun: bool,
         hits: Vec<bool>,
         single_hit: Option<bool>,
@@ -626,14 +644,14 @@ fn dictator_outcomes(battle: &Battle, action: &DefaultAction) -> Result<Vec<(Bat
             next.force_search_shot(hit);
         }
         next.force_search_random(random.unwrap_or(0));
-        next.apply_piece_action_unchecked(action)?;
+        next.apply_battle_action_unchecked(action)?;
         // The engine preserves the unused movement/special slot. An unusable
         // remaining slot is passed by Game, so search advances it likewise.
         if battle.turn == ENEMY
             && next.turn == ENEMY
             && next.phase == Phase::Active
             && next.pending_choice().is_none()
-            && search_legal(&next, Style::Dictator)?.is_empty()
+            && search_legal(&next, Style::Dictator, legacy)?.is_empty()
         {
             next.end_turn()?;
         }
@@ -649,6 +667,7 @@ fn dictator_outcomes(battle: &Battle, action: &DefaultAction) -> Result<Vec<(Bat
                 visit(
                     battle,
                     action,
+                    legacy,
                     shotgun,
                     hits.clone(),
                     single_hit,
@@ -665,6 +684,7 @@ fn dictator_outcomes(battle: &Battle, action: &DefaultAction) -> Result<Vec<(Bat
                     visit(
                         battle,
                         action,
+                        legacy,
                         shotgun,
                         branch,
                         single_hit,
@@ -679,10 +699,10 @@ fn dictator_outcomes(battle: &Battle, action: &DefaultAction) -> Result<Vec<(Bat
         }
         Ok(())
     }
-    let shotgun = action.first.transition.as_deref() == Some("boss_shot");
+    let shotgun = uses_ability(action, ActiveAbilityId::BossShot);
     let mut outcomes = Vec::new();
     if let Some(chance) = (!shotgun)
-        .then(|| copied_shot_chance(battle, action))
+        .then(|| battle.battle_action_hit_chance(action))
         .flatten()
     {
         for (hit, weight) in [(true, chance), (false, 100 - chance)] {
@@ -690,6 +710,7 @@ fn dictator_outcomes(battle: &Battle, action: &DefaultAction) -> Result<Vec<(Bat
                 visit(
                     battle,
                     action,
+                    legacy,
                     false,
                     vec![],
                     Some(hit),
@@ -703,6 +724,7 @@ fn dictator_outcomes(battle: &Battle, action: &DefaultAction) -> Result<Vec<(Bat
         visit(
             battle,
             action,
+            legacy,
             shotgun,
             vec![],
             None,
@@ -714,69 +736,36 @@ fn dictator_outcomes(battle: &Battle, action: &DefaultAction) -> Result<Vec<(Bat
     Ok(outcomes)
 }
 
-fn tactical_value(battle: &Battle, action: &DefaultAction, style: Style) -> i32 {
-    if !matches!(style, Style::Dictator) {
-        return capture_value(battle, action);
-    }
-    let shotgun = action.first.transition.as_deref() == Some("boss_shot");
-    if action.first.transition.as_deref() == Some("boss_reload") {
-        return 0;
-    }
-    let targets = if shotgun {
-        battle.boss_shot_area(action).1
-    } else {
-        action
+fn tactical_value(battle: &Battle, action: &BattleAction, style: Style) -> i32 {
+    let dictator = matches!(style, Style::Dictator);
+    let shotgun = uses_ability(action, ActiveAbilityId::BossShot);
+    let targets = match action {
+        BattleAction::Move(movement) => movement
             .steps()
             .filter(|step| !matches!(step.effect, Effect::Move | Effect::Shift))
             .map(|step| step.take)
-            .collect()
+            .collect(),
+        BattleAction::Ability(ability) => match ability.id {
+            ActiveAbilityId::BossShot => battle.boss_battle_shot_area(action).1,
+            ActiveAbilityId::BossReload
+            | ActiveAbilityId::TyphoonShift
+            | ActiveAbilityId::KingReposition => vec![],
+            _ => ability.targets.clone(),
+        },
     };
     targets
         .into_iter()
         .filter_map(|at| {
             let victim = battle.board.piece_at(at).ok().flatten()?;
-            let mut value =
-                if victim.id == battle.royal_id && battle.boss().is_some_and(|b| b.hp > 1) {
-                    300
-                } else if battle.is_royal_piece(victim.id) {
-                    10_000
-                } else {
-                    pieces::definition(victim.kind).map_or(10, |d| d.value) * 10
-                };
-            if battle.has_ward(victim.id) {
-                value /= 4;
-            }
-            let chance = if shotgun {
-                battle.hit_chance(action.first.from, at)
-            } else {
-                copied_shot_chance(battle, action)
-            };
-            value = value * i32::from(chance.unwrap_or(100)) / 100;
-            Some(if victim.owner == battle.turn {
-                -value
-            } else {
-                value
-            })
-        })
-        .sum()
-}
-
-fn capture_value(battle: &Battle, action: &DefaultAction) -> i32 {
-    action
-        .steps()
-        .filter_map(|step| {
-            if matches!(step.effect, Effect::Move | Effect::Shift) {
+            if !dictator && victim.owner == battle.turn {
                 return None;
             }
-            battle
-                .board
-                .piece_at(step.take)
-                .ok()
-                .flatten()
-                .filter(|p| p.owner != battle.turn)
-        })
-        .map(|victim| {
-            let mut value = if battle.is_royal_piece(victim.id) {
+            let mut value = if dictator
+                && victim.id == battle.royal_id
+                && battle.boss().is_some_and(|b| b.hp > 1)
+            {
+                300
+            } else if battle.is_royal_piece(victim.id) {
                 10_000
             } else {
                 pieces::definition(victim.kind).map_or(10, |d| d.value) * 10
@@ -784,16 +773,17 @@ fn capture_value(battle: &Battle, action: &DefaultAction) -> i32 {
             if battle.has_ward(victim.id) {
                 value /= 4;
             }
-            if action.first.effect == Effect::Catch {
-                value = value
-                    * i32::from(
-                        battle
-                            .hit_chance(action.first.from, action.first.take)
-                            .unwrap_or(100),
-                    )
-                    / 100;
-            }
-            value
+            let chance = if shotgun {
+                battle.hit_chance(action.from(), at)
+            } else {
+                battle.battle_action_hit_chance(action)
+            };
+            value = value * i32::from(chance.unwrap_or(100)) / 100;
+            Some(if victim.owner == battle.turn {
+                -value
+            } else {
+                value
+            })
         })
         .sum()
 }
@@ -1024,9 +1014,9 @@ mod tests {
         let plan = choose_dictator_plan(&battle).unwrap();
         let (before_shot, action) = plan
             .iter()
-            .find(|(_, action)| action.first.transition.as_deref() == Some("boss_shot"))
+            .find(|(_, action)| uses_ability(action, ActiveAbilityId::BossShot))
             .expect("the two-action plan should threaten the royal with a shot");
-        assert!(before_shot.boss_shot_area(action).1.contains(&king));
+        assert!(before_shot.boss_battle_shot_area(action).1.contains(&king));
         assert_eq!(
             battle.search_hash(),
             hash,
@@ -1055,17 +1045,17 @@ mod tests {
         let movement = legal(&battle)
             .unwrap()
             .into_iter()
-            .find(Battle::boss_action_is_movement)
+            .find(Battle::boss_battle_action_is_movement)
             .unwrap();
-        battle.forfeit_boss_action(&movement).unwrap();
+        battle.forfeit_boss_battle_action(&movement).unwrap();
         let action = choose_dictator(&battle).unwrap().unwrap();
-        assert_eq!(action.first.transition.as_deref(), Some("boss_shot"));
-        assert_eq!(battle.boss_shot_area(&action).1.len(), 3);
-        let outcomes = dictator_outcomes(&battle, &action).unwrap();
+        assert!(uses_ability(&action, ActiveAbilityId::BossShot));
+        assert_eq!(battle.boss_battle_shot_area(&action).1.len(), 3);
+        let outcomes = dictator_outcomes(&battle, &action, false).unwrap();
         assert_eq!(outcomes.len(), 8);
         assert!((outcomes.iter().map(|(_, p)| p).sum::<f64>() - 1.0).abs() < 1e-9);
         let mut live = battle.clone();
-        live.apply_piece_action(&action).unwrap();
+        live.apply_battle_action(&action).unwrap();
         assert!(
             outcomes
                 .iter()
@@ -1080,7 +1070,7 @@ mod tests {
                 .sum();
             assert!(
                 (hit_probability
-                    - f64::from(battle.hit_chance(action.first.from, at).unwrap()) / 100.0)
+                    - f64::from(battle.hit_chance(action.from(), at).unwrap()) / 100.0)
                     .abs()
                     < 1e-9
             );
@@ -1099,8 +1089,8 @@ mod tests {
             }],
         );
         let action = choose_dictator(&battle).unwrap().unwrap();
-        assert_ne!(action.first.transition.as_deref(), Some("boss_shot"));
-        battle.forfeit_boss_action(&action).unwrap();
+        assert!(!uses_ability(&action, ActiveAbilityId::BossShot));
+        battle.forfeit_boss_battle_action(&action).unwrap();
         assert!(choose_dictator_plan(&battle).unwrap().is_empty());
     }
 
@@ -1113,12 +1103,12 @@ mod tests {
         let ammo = battle.boss().unwrap().ammo;
         let plan = choose_dictator_plan(&battle).unwrap();
         assert_eq!(plan.len(), 1, "an unused shooting slot is optional");
-        assert!(Battle::boss_action_is_movement(&plan[0].1));
-        battle.apply_piece_action(&plan[0].1).unwrap();
-        assert!(search_legal(&battle, Style::Dictator)
+        assert!(Battle::boss_battle_action_is_movement(&plan[0].1));
+        battle.apply_battle_action(&plan[0].1).unwrap();
+        assert!(search_legal(&battle, Style::Dictator, false)
             .unwrap()
             .iter()
-            .any(|action| action.first.transition.as_deref() == Some("boss_shot")));
+            .any(|action| uses_ability(action, ActiveAbilityId::BossShot)));
         assert!(choose_dictator_plan(&battle).unwrap().is_empty());
         assert_eq!(battle.boss().unwrap().ammo, ammo);
     }
@@ -1137,25 +1127,26 @@ mod tests {
         assert!(healthy - evaluate(&battle, Style::Dictator) > 900);
         battle.remove_nonroyals(&[1]).unwrap();
         let actions = legal(&battle).unwrap();
-        assert_eq!(actions, battle.boss_action_candidates());
-        assert!(actions.iter().any(|a| a
-            .first
-            .transition
-            .as_deref()
-            .is_some_and(|tag| tag.starts_with("boss_copy:"))));
+        assert_eq!(actions, battle.boss_battle_action_candidates());
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            BattleAction::Ability(ability) if ability.copied_kind == Some(RIFLEMAN)
+        ) || matches!(action, BattleAction::Move(movement)
+            if movement.first.transition.as_deref().is_some_and(|tag| tag.starts_with("boss_copy:"))
+        )));
         battle.grant_agility(100, 2);
         let action = actions
             .into_iter()
-            .find(|a| a.first.move_to != a.first.from)
+            .find(|a| Battle::boss_battle_action_is_movement(a))
             .unwrap();
-        for (next, _) in dictator_outcomes(&battle, &action).unwrap() {
+        for (next, _) in dictator_outcomes(&battle, &action, false).unwrap() {
             assert_eq!(next.turn, ENEMY);
-            let remaining = search_legal(&next, Style::Dictator).unwrap();
+            let remaining = search_legal(&next, Style::Dictator, false).unwrap();
             assert!(!remaining.is_empty());
             assert!(remaining
                 .iter()
-                .all(|a| !Battle::boss_action_is_movement(a)));
-            for (finished, _) in dictator_outcomes(&next, &remaining[0]).unwrap() {
+                .all(|a| !Battle::boss_battle_action_is_movement(a)));
+            for (finished, _) in dictator_outcomes(&next, &remaining[0], false).unwrap() {
                 assert_eq!(finished.turn, PLAYER, "agility cannot grant a third slot");
             }
         }
@@ -1166,8 +1157,8 @@ mod tests {
         let king = Position::new(7, 6);
         let battle = dictator_scene(king, &[], vec![]);
         assert!(legal(&battle).unwrap().iter().all(|action| {
-            action.first.transition.as_deref() != Some("boss_shot")
-                || !battle.boss_shot_area(action).1.contains(&king)
+            !uses_ability(action, ActiveAbilityId::BossShot)
+                || !battle.boss_battle_shot_area(action).1.contains(&king)
         }));
         let fallback = choose(
             &battle,
@@ -1180,22 +1171,29 @@ mod tests {
         .unwrap()
         .unwrap();
         let mut after_fallback = battle.clone();
-        after_fallback.apply_piece_action(&fallback).unwrap();
+        after_fallback.apply_battle_action(&fallback).unwrap();
         assert!(legal(&after_fallback).unwrap().iter().any(|action| {
-            action.first.transition.as_deref() == Some("boss_shot")
-                && after_fallback.boss_shot_area(action).1.contains(&king)
+            uses_ability(action, ActiveAbilityId::BossShot)
+                && after_fallback
+                    .boss_battle_shot_area(action)
+                    .1
+                    .contains(&king)
         }));
         let plan = choose_dictator_plan(&battle).unwrap();
         assert_eq!(plan.len(), 2);
-        assert!(Battle::boss_action_is_movement(&plan[0].1));
-        assert_eq!(plan[1].1.first.from, plan[0].1.first.move_to);
-        assert_eq!(plan[1].1.first.transition.as_deref(), Some("boss_shot"));
-        assert!(plan[1].0.boss_shot_area(&plan[1].1).1.contains(&king));
+        assert!(Battle::boss_battle_action_is_movement(&plan[0].1));
+        assert_eq!(plan[1].1.from(), plan[0].1.destination());
+        assert!(uses_ability(&plan[1].1, ActiveAbilityId::BossShot));
+        assert!(plan[1]
+            .0
+            .boss_battle_shot_area(&plan[1].1)
+            .1
+            .contains(&king));
         let mut actual = battle.clone();
-        actual.apply_piece_action(&plan[0].1).unwrap();
+        actual.apply_battle_action(&plan[0].1).unwrap();
         assert_eq!(actual.turn, ENEMY);
         assert_eq!(actual.search_hash(), plan[1].0.search_hash());
-        actual.apply_piece_action(&plan[1].1).unwrap();
+        actual.apply_battle_action(&plan[1].1).unwrap();
         assert!(actual.turn == PLAYER || actual.phase != Phase::Active);
     }
 
@@ -1205,14 +1203,14 @@ mod tests {
         let battle = dictator_scene(king, &[(pieces::QUEEN, Position::new(2, 2))], vec![]);
         let plan = choose_dictator_plan(&battle).unwrap();
         assert_eq!(plan.len(), 2);
-        assert_eq!(plan[0].1.first.transition.as_deref(), Some("boss_shot"));
-        assert!(Battle::boss_action_is_movement(&plan[1].1));
-        assert_eq!(plan[1].1.first.take, king);
+        assert!(uses_ability(&plan[0].1, ActiveAbilityId::BossShot));
+        assert!(Battle::boss_battle_action_is_movement(&plan[1].1));
+        assert_eq!(plan[1].1.target(), king);
         let mut actual = battle.clone();
-        actual.apply_piece_action(&plan[0].1).unwrap();
+        actual.apply_battle_action(&plan[0].1).unwrap();
         assert_eq!(actual.turn, ENEMY);
         assert!(actual.absorbed_kinds(100).contains(&pieces::QUEEN));
-        actual.apply_piece_action(&plan[1].1).unwrap();
+        actual.apply_battle_action(&plan[1].1).unwrap();
         assert!(matches!(
             actual.result,
             GameResult::Win { winner: ENEMY, .. }
@@ -1228,14 +1226,14 @@ mod tests {
         );
         battle.end_turn().unwrap();
         let attack = battle
-            .legal_actions(Position::new(3, 5))
+            .battle_actions(Position::new(3, 5))
             .unwrap()
             .into_iter()
-            .find(|a| a.first.take == Position::new(3, 3))
+            .find(|a| a.target() == Position::new(3, 3))
             .unwrap();
         let mut live = battle.clone();
-        live.apply_piece_action(&attack).unwrap();
-        let outcomes = dictator_outcomes(&battle, &attack).unwrap();
+        live.apply_battle_action(&attack).unwrap();
+        let outcomes = dictator_outcomes(&battle, &attack, false).unwrap();
         assert_eq!(outcomes.len(), 1);
         let next = &outcomes[0].0;
         assert_eq!(next.search_hash(), live.search_hash());
@@ -1250,20 +1248,15 @@ mod tests {
         let battle = scene(UNICORN, Position::new(4, 0), Position::new(7, 7));
         let action = choose(&battle, Budget::normal()).unwrap().unwrap();
         assert!(battle
-            .legal_actions(action.first.from)
+            .battle_actions(action.from())
             .unwrap()
             .contains(&action));
         assert_eq!(
-            battle
-                .board
-                .piece_at(action.first.from)
-                .unwrap()
-                .unwrap()
-                .kind,
+            battle.board.piece_at(action.from()).unwrap().unwrap().kind,
             UNICORN
         );
         let mut next = battle.clone();
-        next.apply_piece_action(&action).unwrap();
+        next.apply_battle_action(&action).unwrap();
     }
 
     #[test]
@@ -1279,12 +1272,9 @@ mod tests {
             KING
         );
         let action = choose(&battle, Budget::elite()).unwrap().unwrap();
-        assert_eq!(action.first.effect, Effect::Catch);
-        assert_eq!(action.first.take, Position::new(4, 5));
-        assert_eq!(
-            battle.hit_chance(action.first.from, action.first.take),
-            Some(90)
-        );
+        assert!(uses_ability(&action, ActiveAbilityId::Shoot));
+        assert_eq!(action.target(), Position::new(4, 5));
+        assert_eq!(battle.hit_chance(action.from(), action.target()), Some(90));
     }
 
     #[test]
@@ -1312,7 +1302,7 @@ mod tests {
                     battle.end_turn().unwrap();
                     continue;
                 };
-                battle.apply_piece_action(&action).unwrap();
+                battle.apply_battle_action(&action).unwrap();
                 actions += 1;
             }
             assert!(

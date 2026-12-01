@@ -1,4 +1,9 @@
 //! Stable piece IDs and their definitions. List each new definition once in ALL.
+
+pub(crate) fn expansion_upgrade_allowed(target: crate::PieceType, legacy_expansion: bool) -> bool {
+    !legacy_expansion || !matches!(target, TYPHOON_PAWN | ELASTIC_BODY)
+}
+
 mod amazon;
 mod bishop;
 mod bouncing_bishop;
@@ -207,6 +212,7 @@ pub enum PieceFamily {
 pub type NativeMovement = fn(&Board, Position) -> Result<Vec<DefaultAction>, MovementError>;
 
 pub struct PieceDefinition {
+    pub active_abilities: &'static [crate::ActiveAbilityDefinition],
     pub abilities: &'static [crate::AbilityDefinition],
     /// Optional variant-specific class and game score, independent of royal status and AI value.
     pub combat_profile: Option<(crate::battle::PieceClass, i32)>,
@@ -274,6 +280,7 @@ impl PieceDefinition {
         movement: fn() -> String,
     ) -> Self {
         Self {
+            active_abilities: &[],
             abilities: &[],
             kind,
             key,
@@ -404,6 +411,10 @@ pub fn required_owned(target: PieceType) -> &'static [PieceType] {
         BOUNCING_TEMPEST_BISHOP => &[TEMPEST_BISHOP, BOUNCING_BISHOP],
         _ => &[],
     }
+}
+
+pub(crate) fn shot_profile(kind: PieceType) -> Option<crate::ShotProfile> {
+    definition(kind)?.active_abilities.iter().find_map(crate::ActiveAbilityDefinition::shot_profile)
 }
 
 pub fn definition(kind: PieceType) -> Option<&'static PieceDefinition> {

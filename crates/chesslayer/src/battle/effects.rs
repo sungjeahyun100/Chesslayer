@@ -63,13 +63,10 @@ impl Battle {
         Ok(())
     }
     pub fn grant_death_threshold(&mut self, id: PieceId) -> Result<(), Error> {
-        self.execute_effect(
-            EffectSource::BattleRule,
-            EffectCommand::ChangeStatus {
-                target: id,
-                change: StatusChange::GrantDeathThreshold,
-            },
-        )?;
+        self.execute_effect(EffectCommand::ChangeStatus {
+            target: id,
+            change: StatusChange::GrantDeathThreshold,
+        })?;
         Ok(())
     }
     pub fn apply_resolved_card_effect(&mut self, action: &DefaultAction) -> Result<(), Error> {
@@ -97,37 +94,32 @@ impl Battle {
         id == self.royal_id || self.additional_royal_ids.contains(&id)
     }
     pub fn grant_ward(&mut self, id: PieceId) -> Result<(), Error> {
-        self.execute_effect(
-            EffectSource::BattleRule,
-            EffectCommand::ChangeStatus {
-                target: id,
-                change: StatusChange::GrantWard,
-            },
-        )?;
+        self.execute_effect(EffectCommand::ChangeStatus {
+            target: id,
+            change: StatusChange::GrantWard,
+        })?;
         Ok(())
     }
     pub fn remove_nonroyals(&mut self, ids: &[PieceId]) -> Result<usize, Error> {
-        let EffectOutcome::Removed(count) = self.execute_effect(
-            EffectSource::BattleRule,
-            EffectCommand::RemoveNonroyals { targets: ids },
-        )?
+        let EffectOutcome::Removed(count) =
+            self.execute_effect(EffectCommand::RemoveNonroyals { targets: ids })?
         else {
             unreachable!("a removal command returns a removal count")
         };
         Ok(count)
     }
     pub(in crate::battle) fn remove_for_limiter(&mut self, ids: &[PieceId]) -> Result<(), Error> {
-        self.remove_pieces(ids, true, None).map(|_| ())
+        self.remove_pieces(ids, true).map(|_| ())
     }
     pub(in crate::battle) fn remove_pieces(
         &mut self,
         ids: &[PieceId],
         include_royals: bool,
-        attacker: Option<PieceId>,
     ) -> Result<usize, Error> {
         if self.phase != Phase::Active {
             return Err(Error::Finished);
         }
+        let had_boss = self.boss.is_some();
         let mut removed = 0;
         for rank in 0..8 {
             for file in 0..8 {
@@ -138,17 +130,20 @@ impl Battle {
                             || (piece.id != self.king_id && !self.is_enemy_royal(piece.id))
                             || (self.boss.is_some() && piece.id == self.boss_id))
                     {
-                        if !self.boss_hit(piece, attacker) {
+                        if !self.boss_hit(piece, None) {
                             continue;
                         }
                         self.remove_board_piece(pos, piece)?;
+                        self.limiter.remove(&piece.id);
                         removed += 1;
                     }
                 }
             }
         }
         self.sync_players();
-        self.update_result(ResultReason::RoyalCaptured);
+        if had_boss || include_royals {
+            self.update_result(ResultReason::RoyalCaptured);
+        }
         Ok(removed)
     }
     /// Cleanup shared by removal effects after their own protection checks.
@@ -160,10 +155,6 @@ impl Battle {
             self.boss = None;
         }
         self.wards.remove(&piece.id);
-        let had_limiter = self.limiter.remove(&piece.id).is_some();
-        if piece.owner == self.turn && (had_limiter || self.agility(piece.id) > 0) {
-            self.refresh_remaining_turn_budget();
-        }
         Ok(())
     }
     pub(in crate::battle) fn apply_effect(

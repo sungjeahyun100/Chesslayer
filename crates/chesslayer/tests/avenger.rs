@@ -1,3 +1,7 @@
+#[path = "fixtures/card_play.rs"]
+mod card_play;
+use card_play::play_on_board;
+
 use chesslayer::{
     cards::{Card, CardCombat, CardTurnRule},
     content::{self, cards::CardKind, relics::Relic},
@@ -221,7 +225,7 @@ fn major_order_grants_a_move_to_the_allied_king_and_its_upgrades() {
     .unwrap();
     assert_eq!(g.battle.stats(5).move_rights, 1);
     g.battle.change_player_royal(9).unwrap();
-    assert!(!g.battle.avenger_targets(CardKind::MajorOrder).contains(&9));
+    assert!(!(CardKind::MajorOrder.definition().target_candidates)(&g.battle).contains(&9));
 }
 #[test]
 fn nonlethal_attack_stays_and_retaliation_waits_for_direct_death() {
@@ -247,7 +251,7 @@ fn disarm_blocks_capture_but_not_empty_moves_and_expires_on_affected_turn() {
     let moves = b.legal_actions(Position::new(0, 4)).unwrap();
     assert!(!moves.is_empty());
     assert!(!moves.iter().any(|a| a.first.move_to == Position::new(0, 2)));
-    b.avenger_effect(CardKind::DisarmAll, None, None).unwrap();
+    play_on_board(&mut b, CardKind::DisarmAll, None).unwrap();
     b.end_turn().unwrap();
     assert!(!b.stats(1).disarmed);
     assert!(b.stats(101).disarmed);
@@ -257,8 +261,7 @@ fn disarm_blocks_capture_but_not_empty_moves_and_expires_on_affected_turn() {
 #[test]
 fn mind_control_moves_enemy_during_player_turn_and_consumes_right() {
     let mut b = fixture();
-    b.avenger_effect(CardKind::MindControl, Some(101), None)
-        .unwrap();
+    play_on_board(&mut b, CardKind::MindControl, Some(101)).unwrap();
     move_to(&mut b, Position::new(0, 2), Position::new(1, 2));
     assert_eq!(b.turn, PLAYER);
     assert_eq!(b.stats(101).move_rights, 0);
@@ -301,7 +304,7 @@ fn exile_and_revolution_spare_designated_royals_on_both_sides() {
     .unwrap();
     battle.change_player_royal(9).unwrap(); // Allied pawn.
     battle.set_health(102, 8, 8);
-    battle.avenger_effect(CardKind::Exile, None, None).unwrap();
+    play_on_board(&mut battle, CardKind::Exile, None).unwrap();
     for id in [9, 100, 101, 103] {
         assert!(battle.piece_position(id).is_some());
     }
@@ -311,9 +314,7 @@ fn exile_and_revolution_spare_designated_royals_on_both_sides() {
 
     battle.change_player_royal(1).unwrap(); // Allied rook.
     battle.set_health(103, 8, 8);
-    battle
-        .avenger_effect(CardKind::Revolution, None, None)
-        .unwrap();
+    play_on_board(&mut battle, CardKind::Revolution, None).unwrap();
     for id in [1, 100, 101] {
         assert!(battle.piece_position(id).is_some());
     }
@@ -393,8 +394,7 @@ fn gun_removes_friendly_pawn_and_high_health_enemies_ignoring_gaps() {
     b.stats_mut(100).health = 999;
     b.stats_mut(100).max_health = 999;
     assert_eq!(b.gun_formations(PLAYER), vec![[1, 2, 3]]);
-    b.avenger_effect(CardKind::AlekhineGun, Some(1), None)
-        .unwrap();
+    play_on_board(&mut b, CardKind::AlekhineGun, Some(1)).unwrap();
     assert!(b.piece_position(4).is_none());
     assert!(b.piece_position(100).is_none());
     assert!(b.piece_position(101).is_some());
@@ -407,17 +407,12 @@ fn spawning_requires_real_pattern_and_rejects_occupied_or_last_rank() {
         id: g.available_nodes()[0],
     })
     .unwrap();
-    let targets = g.battle.avenger_targets(CardKind::MakeBaby);
+    let targets = (CardKind::MakeBaby.definition().target_candidates)(&g.battle);
     assert!(targets.iter().all(|id| *id >= 10008));
     assert!(!targets.contains(&10000));
-    assert!(g
-        .battle
-        .avenger_effect(CardKind::MakeBaby, Some(10000), None)
-        .is_err());
+    assert!(play_on_board(&mut g.battle, CardKind::MakeBaby, Some(10000)).is_err());
     let target = targets[0];
-    g.battle
-        .avenger_effect(CardKind::MakeBaby, Some(target), None)
-        .unwrap();
+    play_on_board(&mut g.battle, CardKind::MakeBaby, Some(target)).unwrap();
     let summoned = g
         .snapshot()
         .pieces
@@ -426,10 +421,7 @@ fn spawning_requires_real_pattern_and_rejects_occupied_or_last_rank() {
         .unwrap()
         .id;
     assert!(g.battle.outcome().iter().any(|piece| piece.id == summoned));
-    assert!(!g
-        .battle
-        .avenger_targets(CardKind::MakeBaby)
-        .contains(&target));
+    assert!(!(CardKind::MakeBaby.definition().target_candidates)(&g.battle).contains(&target));
     assert!(!g.battle.family_formations(PLAYER).is_empty());
 }
 #[test]
@@ -475,12 +467,41 @@ fn resources_exhaustion_and_failure_rollback() {
     assert_eq!(g.cards.exhausted.len(), 2);
     assert_eq!(g.phase, RunPhase::Combat);
 }
+
+#[test]
+fn invalid_legacy_named_card_preserves_the_hand_cost_and_battle() {
+    let mut g = game();
+    hand(&mut g, &[CardKind::Rename]);
+    g.cards.cost_overrides.insert(1, 2);
+    let before = serde_json::to_string(&g.snapshot()).unwrap();
+    assert!(g
+        .dispatch(Command::PlayNamedCard {
+            id: 1,
+            target: 1,
+            name: "등록되지 않은 이름".into(),
+        })
+        .is_err());
+    assert_eq!(before, serde_json::to_string(&g.snapshot()).unwrap());
+    assert_eq!(g.cards.cost_overrides.get(&1), Some(&2));
+    assert!(g.cards.discard.is_empty());
+
+    let name = piece_name(KING);
+    g.dispatch(Command::PlayNamedCard {
+        id: 1,
+        target: 1,
+        name: name.into(),
+    })
+    .unwrap();
+    assert_eq!(g.battle.stats(1).name.as_deref(), Some(name));
+    assert_eq!(g.cards.mana, 18);
+    assert_eq!(g.cards.discard[0].id, 1);
+}
+
 #[test]
 fn full_armor_uses_current_health_instead_of_always_raising_maximum() {
     let mut b = fixture();
     b.set_health(1, 4, 10);
-    b.avenger_effect(CardKind::FullArmor, Some(1), None)
-        .unwrap();
+    play_on_board(&mut b, CardKind::FullArmor, Some(1)).unwrap();
     assert_eq!(b.stats(1).health, 7);
     assert_eq!(b.stats(1).max_health, 10);
 }
@@ -495,6 +516,24 @@ fn draw_effect_cannot_redraw_itself_and_bad_hand_blocks_further_draws() {
     .unwrap();
     assert!(g.cards.hand.is_empty());
     assert_eq!(g.cards.discard.len(), 1);
+
+    let mut kinds = vec![CardKind::PawnOrder; content::HAND_LIMIT];
+    kinds[0] = CardKind::PotOfGreed;
+    hand(&mut g, &kinds);
+    let next_id = content::HAND_LIMIT as u32 + 1;
+    g.cards.draw = vec![Card {
+        id: next_id,
+        kind: CardKind::MajorOrder,
+    }];
+    g.dispatch(Command::PlayCard {
+        id: 1,
+        target: None,
+    })
+    .unwrap();
+    assert_eq!(g.cards.hand.len(), content::HAND_LIMIT);
+    assert!(g.cards.hand.iter().any(|card| card.id == next_id));
+    assert_eq!(g.cards.discard[0].id, 1);
+
     hand(&mut g, &[CardKind::BadHand, CardKind::PotOfGreed]);
     g.cards.draw = vec![
         Card {
@@ -530,8 +569,7 @@ fn draw_effect_cannot_redraw_itself_and_bad_hand_blocks_further_draws() {
 #[test]
 fn limiter_does_not_kill_on_third_move_but_at_next_player_turn_and_can_be_cured() {
     let mut b = fixture();
-    b.avenger_effect(CardKind::AvengerLimiter, Some(1), None)
-        .unwrap();
+    play_on_board(&mut b, CardKind::AvengerLimiter, Some(1)).unwrap();
     for (a, c) in [(0, 1), (1, 2), (2, 3)] {
         move_to(&mut b, Position::new(a, 4), Position::new(c, 4));
     }
@@ -541,9 +579,8 @@ fn limiter_does_not_kill_on_third_move_but_at_next_player_turn_and_can_be_cured(
     b.end_turn().unwrap();
     assert!(b.piece_position(1).is_none());
     let mut b = fixture();
-    b.avenger_effect(CardKind::AvengerLimiter, Some(1), None)
-        .unwrap();
-    b.avenger_effect(CardKind::Scp500, Some(1), None).unwrap();
+    play_on_board(&mut b, CardKind::AvengerLimiter, Some(1)).unwrap();
+    play_on_board(&mut b, CardKind::Scp500, Some(1)).unwrap();
     b.end_turn().unwrap();
     b.end_turn().unwrap();
     assert!(b.piece_position(1).is_some());
@@ -642,10 +679,27 @@ fn pawn_order_includes_en_passant_after_the_last_double_step() {
             }),
         )
         .unwrap();
-    assert!(g.battle.avenger_targets(CardKind::PawnOrder).contains(&9));
+    assert!((CardKind::PawnOrder.definition().target_candidates)(&g.battle).contains(&9));
     g.battle.end_turn().unwrap();
     move_to(&mut g.battle, Position::new(3, 1), Position::new(3, 3));
-    assert!(g.battle.avenger_targets(CardKind::PawnOrder).contains(&9));
+    assert!((CardKind::PawnOrder.definition().target_candidates)(&g.battle).contains(&9));
+
+    let mut legacy = g.clone();
+    hand(&mut legacy, &[CardKind::EnPassant]);
+    legacy
+        .dispatch(Command::PlayCard {
+            id: 1,
+            target: Some(9),
+        })
+        .unwrap();
+    assert_eq!(legacy.battle.turn, ENEMY);
+    assert_eq!(
+        legacy.battle.piece_position(9).unwrap().0,
+        Position::new(3, 2)
+    );
+    assert!(legacy.battle.piece_position(101).is_none());
+    assert_eq!(legacy.cards.discard[0].id, 1);
+
     g.dispatch(Command::PlayCard {
         id: 1,
         target: Some(9),
@@ -930,8 +984,7 @@ fn changing_enemy_royal_does_not_transfer_the_dictators_health_or_abilities() {
     assert_eq!(b.remove_nonroyals(&[101]).unwrap(), 0);
     assert_eq!(b.stats(100).health, 5);
     assert_eq!(b.stats(101).health, 1);
-    b.avenger_effect(CardKind::FullArmor, Some(100), None)
-        .unwrap();
+    play_on_board(&mut b, CardKind::FullArmor, Some(100)).unwrap();
     assert_eq!(b.stats(100).health, 8);
     assert_eq!(b.boss().unwrap().hp, 8);
     b.force_remove(&[100]).unwrap();

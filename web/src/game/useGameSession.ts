@@ -7,7 +7,7 @@ import { developerProgress } from "../progress";
 import { readSavedRun, useRunStorage } from "./useRunStorage";
 import { useGamePresentation } from "./useGamePresentation";
 import { useEnemyTurn } from "./useEnemyTurn";
-import { selfDestructKeys } from "./combatPlan";
+import { combatContext } from "./combatPlan";
 
 export function useGameSession(active: boolean, onEnterGame: () => void) {
   const engine = useRef<WebGame | null>(null);
@@ -45,18 +45,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     if (!engine.current) return false;
     try {
       const before: Snapshot = JSON.parse(engine.current.snapshot());
-      const context: { enemyTarget?: number; blast?: number[]; directDrag?: boolean } = { directDrag };
-      if (command.type === "enemy_step_selected" && command.from !== null && command.index !== null) {
-        context.enemyTarget = before.boss
-          ? before.boss.plan?.targets[0]?.cell ?? before.boss.plan?.to
-          : engine.current.enemy_action_target(command.from, command.index);
-        if (context.enemyTarget === command.from && before.pieces.some((piece) => piece.cell === command.from && selfDestructKeys.has(piece.key))) {
-          context.blast = JSON.parse(engine.current.blast_cells(command.from));
-        }
-      }
-      if (command.type === "special_action" && command.from === command.to && before.pieces.some((piece) => piece.cell === command.from && selfDestructKeys.has(piece.key))) {
-        context.blast = JSON.parse(engine.current.blast_cells(command.from));
-      }
+      const context = combatContext(engine.current, before, command, directDrag);
       const next: Snapshot = JSON.parse(engine.current.dispatch(JSON.stringify(command)));
       setCardMovement({ sequence: ++cardSequence.current, before, next });
       setSnapshot(next);

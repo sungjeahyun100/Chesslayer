@@ -1,6 +1,20 @@
 //! battle flow rules. The call sites retain their original ordering.
 use super::*;
 
+enum EnemySelection {
+    Indexed { from: Position, index: usize },
+    Typed(BattleAction),
+}
+
+impl EnemySelection {
+    fn from(&self) -> Position {
+        match self {
+            Self::Indexed { from, .. } => *from,
+            Self::Typed(action) => action.from(),
+        }
+    }
+}
+
 impl Game {
     pub(super) fn starting_roster(&self) -> Result<Vec<PlayerPiece>, String> {
         let mut roster = self.battle.outcome();
@@ -122,27 +136,34 @@ impl Game {
     }
     pub(super) fn perform_action<F>(&mut self, select: F) -> Result<bool, String>
     where
-        F: for<'a> FnOnce(&'a Battle) -> Result<Option<GeneratedAction<'a>>, Error>,
+        F: for<'a> FnOnce(&'a Battle) -> Result<Option<GeneratedBattleAction<'a>>, Error>,
     {
         let side = self.battle.turn;
-        let Some((action, piece, captured)) =
-            self.battle.select_and_apply(select).map_err(engine_error)?
+        let Some((action, piece, captured)) = self
+            .battle
+            .select_and_apply_battle_action(select)
+            .map_err(engine_error)?
         else {
             return Ok(false);
         };
-        let destination = action.steps().last().unwrap().move_to;
+        let from = action.from();
+        let destination = action.destination();
         let still_at = self
             .battle
             .board
-            .piece_at(action.first.from)
+            .piece_at(from)
             .ok()
             .flatten()
             .is_some_and(|p| p.id == piece.id);
         let (dx, dy) = (
-            (destination.file - action.first.from.file).abs(),
-            (destination.rank - action.first.from.rank).abs(),
+            (destination.file - from.file).abs(),
+            (destination.rank - from.rank).abs(),
         );
-        let rule = if action.first.effect == Effect::Shift {
+        let ability = match &action {
+            BattleAction::Ability(ability) => Some(ability.id),
+            BattleAction::Move(_) => None,
+        };
+        let rule = if ability == Some(ActiveAbilityId::TyphoonShift) {
             " · 태풍 조정"
         } else if side != ENEMY {
             ""
@@ -150,12 +171,14 @@ impl Game {
             " · 규칙: 빈칸 순간이동"
         } else if piece.kind == content::pieces::EMPEROR && (dx > 1 || dy > 1) {
             " · 규칙: 포획한 기물의 행마 흡수"
-        } else if !action.continuation.is_empty() {
+        } else if matches!(&action, BattleAction::Move(movement) if !movement.continuation.is_empty())
+        {
             " · 규칙: 특수 경로 행마"
         } else if still_at
-            && action.first.effect == Effect::Catch
-            && content::pieces::definition(piece.kind)
-                .is_some_and(|d| d.description.contains("사격"))
+            && matches!(
+                ability,
+                Some(ActiveAbilityId::Shoot | ActiveAbilityId::BossShot)
+            )
         {
             " · 규칙: 제자리 사격 (명중·빗나감은 아래 기록)"
         } else if piece.kind == content::pieces::TEMPEST_PAWN && dy == 2 {
@@ -163,25 +186,35 @@ impl Game {
         } else {
             ""
         };
-        self.log(format!(
-            "{} {} · {} → {}{}{}",
-            if side == PLAYER { "백" } else { "흑" },
-            piece_name(piece.kind),
-            square(action.first.from),
-            square(destination),
-            if still_at {
-                " (제자리 판정)".to_string()
-            } else {
-                captured
-                    .map(|p| format!(" · {} 포획", piece_name(p.kind)))
-                    .unwrap_or_default()
-            },
-            rule
-        ));
-        if !still_at {
-            if let Some(key) = action.steps().last().and_then(|s| s.transition.as_deref()) {
-                if let Some(d) = content::pieces::ALL.iter().find(|d| d.key == key) {
-                    self.log(format!("승격: {} → {}", piece_name(piece.kind), d.name));
+        if ability != Some(ActiveAbilityId::KingReposition)
+            && !(side == PLAYER && ability == Some(ActiveAbilityId::SelfDestruct))
+        {
+            self.log(format!(
+                "{} {} · {} → {}{}{}",
+                if side == PLAYER { "백" } else { "흑" },
+                piece_name(piece.kind),
+                square(from),
+                square(destination),
+                if still_at {
+                    " (제자리 판정)".to_string()
+                } else {
+                    captured
+                        .map(|p| format!(" · {} 포획", piece_name(p.kind)))
+                        .unwrap_or_default()
+                },
+                rule
+            ));
+        }
+        if let BattleAction::Move(movement) = &action {
+            if !still_at {
+                if let Some(key) = movement
+                    .steps()
+                    .last()
+                    .and_then(|s| s.transition.as_deref())
+                {
+                    if let Some(d) = content::pieces::ALL.iter().find(|d| d.key == key) {
+                        self.log(format!("승격: {} → {}", piece_name(piece.kind), d.name));
+                    }
                 }
             }
         }
@@ -214,102 +247,98 @@ impl Game {
             .map(|(before, action)| Self::describe_boss_action(&before, action))
             .collect();
     }
-    pub(super) fn describe_boss_action(battle: &Battle, action: DefaultAction) -> BossPlan {
-        let from = action.first.from;
-        let to = action.steps().last().unwrap().move_to;
-        let tag = action.first.transition.as_deref();
-        let copied = tag
-            .and_then(|tag| tag.strip_prefix("boss_copy:"))
-            .and_then(|tag| tag.split_once(':'))
-            .and_then(|(kind, _)| kind.parse::<PieceType>().ok());
-        let (mut area, mut target_positions) = battle.boss_shot_area(&action);
-        if let Some(kind) = copied {
-            if action.first.effect == Effect::Catch && action.first.take == from {
-                area = battle.blast_preview(kind, from);
-                target_positions = area
-                    .iter()
-                    .copied()
-                    .filter(|&at| battle.board.piece_at(at).ok().flatten().is_some())
-                    .collect();
-            } else if action.first.effect == Effect::Catch && to == from {
-                let (blast, paths) = battle.shot_effect_preview(kind, from, action.first.take);
-                area.push(action.first.take);
-                area.extend(blast);
-                area.extend(paths.into_iter().flatten());
-                target_positions.push(action.first.take);
-            } else {
-                area.push(to);
-                if battle
-                    .board
-                    .piece_at(action.first.take)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
-                    target_positions.push(action.first.take);
+    pub(super) fn describe_boss_action(battle: &Battle, action: BattleAction) -> BossPlan {
+        let from = action.from();
+        let to = action.destination();
+        let target = action.target();
+        let occupied = |at| battle.board.piece_at(at).ok().flatten();
+        let (name, area, target_positions) = match &action {
+            BattleAction::Ability(ability) => {
+                let (_, blast, paths) = battle.ability_preview(ability);
+                match ability.id {
+                    ActiveAbilityId::BossReload => {
+                        ("샷건 재장전 · 행동 1회".into(), vec![], vec![])
+                    }
+                    ActiveAbilityId::BossShot => {
+                        let (area, targets) = battle.boss_battle_shot_area(&action);
+                        (
+                            format!("3갈래 샷건 · {} 방향 · 탄도별 첫 기물 공격", square(target)),
+                            area,
+                            targets,
+                        )
+                    }
+                    _ => {
+                        let name = format!(
+                            "습득 능력 · {} · {}",
+                            piece_name(
+                                ability
+                                    .copied_kind
+                                    .unwrap_or(content::pieces::TRIBAL_DICTATOR)
+                            ),
+                            if ability.id == ActiveAbilityId::SelfDestruct {
+                                "자폭".into()
+                            } else {
+                                square(target)
+                            },
+                        );
+                        let (area, targets) = if ability.id == ActiveAbilityId::SelfDestruct {
+                            let targets = blast
+                                .iter()
+                                .copied()
+                                .filter(|&at| occupied(at).is_some())
+                                .collect();
+                            (blast, targets)
+                        } else if ability.id == ActiveAbilityId::KingReposition {
+                            (ability.targets.clone(), ability.targets.clone())
+                        } else {
+                            let mut area = vec![target];
+                            area.extend(blast);
+                            area.extend(paths.into_iter().flatten());
+                            (area, vec![target])
+                        };
+                        (name, area, targets)
+                    }
                 }
             }
-        } else if tag != Some("boss_shot") && tag != Some("boss_reload") {
-            area.push(to);
-            if battle
-                .board
-                .piece_at(action.first.take)
-                .ok()
-                .flatten()
-                .is_some()
-            {
-                target_positions.push(action.first.take);
+            BattleAction::Move(movement) => {
+                let take = movement.first.take;
+                let copied = movement
+                    .first
+                    .transition
+                    .as_deref()
+                    .and_then(|tag| tag.strip_prefix("boss_copy:"))
+                    .and_then(|tag| tag.split_once(':'))
+                    .and_then(|(kind, _)| kind.parse::<PieceType>().ok());
+                let name = if let Some(kind) = copied {
+                    format!("습득 행마 · {} · {}", piece_name(kind), square(to))
+                } else if occupied(take).is_some_and(|p| p.owner == PLAYER) {
+                    format!("포획 · {}", square(take))
+                } else {
+                    format!("이동 · {}", square(to))
+                };
+                (
+                    name,
+                    vec![to],
+                    occupied(take).map(|_| vec![take]).unwrap_or_default(),
+                )
             }
-        }
-        let targets: Vec<_> = target_positions
-            .iter()
-            .filter_map(|&at| {
-                battle
-                    .board
-                    .piece_at(at)
-                    .ok()
-                    .flatten()
-                    .map(|p| BossTargetView {
-                        cell: cell(at),
-                        chance: copied
-                            .and_then(|kind| battle.boss_copied_hit_chance(kind, from, at))
-                            .or_else(|| battle.hit_chance(from, at))
-                            .unwrap_or(100),
-                        name: piece_name(p.kind).into(),
-                    })
+        };
+        let targets = target_positions
+            .into_iter()
+            .filter_map(|at| {
+                occupied(at).map(|p| BossTargetView {
+                    cell: cell(at),
+                    chance: match &action {
+                        BattleAction::Ability(ability) if ability.id == ActiveAbilityId::Shoot => {
+                            battle.battle_action_hit_chance(&action)
+                        }
+                        _ => battle.hit_chance(from, at),
+                    }
+                    .unwrap_or(100),
+                    name: piece_name(p.kind).into(),
+                })
             })
             .collect();
-        let name = match tag {
-            Some("boss_reload") => "샷건 재장전 · 행동 1회".into(),
-            Some("boss_shot") => format!(
-                "3갈래 샷건 · {} 방향 · 탄도별 첫 기물 공격",
-                square(action.first.take)
-            ),
-            _ if copied.is_some() && action.first.effect == Effect::Catch => format!(
-                "습득 능력 · {} · {}",
-                piece_name(copied.unwrap()),
-                if action.first.take == from {
-                    "자폭".into()
-                } else {
-                    square(action.first.take)
-                }
-            ),
-            _ if copied.is_some() => format!(
-                "습득 행마 · {} · {}",
-                piece_name(copied.unwrap()),
-                square(to)
-            ),
-            _ if battle
-                .board
-                .piece_at(action.first.take)
-                .ok()
-                .flatten()
-                .is_some_and(|p| p.owner == PLAYER) =>
-            {
-                format!("포획 · {}", square(action.first.take))
-            }
-            _ => format!("이동 · {}", square(to)),
-        };
         BossPlan {
             action,
             name,
@@ -318,19 +347,59 @@ impl Game {
         }
     }
     pub fn enemy_recommendation(&self) -> Result<Option<(usize, usize)>, String> {
+        self.enemy_choice(true)?
+            .as_ref()
+            .map(|action| self.indexed_enemy_choice(action))
+            .transpose()
+    }
+    pub fn enemy_battle_recommendation(&self) -> Result<Option<Command>, String> {
+        let Some(action) = self.enemy_choice(false)? else {
+            return Ok(None);
+        };
+        let command = match action {
+            BattleAction::Move(_) => {
+                let (from, index) = self.indexed_enemy_choice(&action)?;
+                Command::EnemyStepSelected {
+                    from: Some(from),
+                    index: Some(index),
+                }
+            }
+            BattleAction::Ability(ability) => Command::EnemyAbilitySelected {
+                from: cell(ability.from),
+                ability: ability.id,
+                targets: ability.targets.into_iter().map(cell).collect(),
+                copied_kind: ability.copied_kind,
+            },
+        };
+        Ok(Some(command))
+    }
+    fn indexed_enemy_choice(&self, action: &BattleAction) -> Result<(usize, usize), String> {
+        let from = action.from();
+        let index = self
+            .battle
+            .battle_actions(from)
+            .map_err(engine_error)?
+            .into_iter()
+            .filter(|candidate| candidate.legacy_action().is_some())
+            .position(|candidate| &candidate == action)
+            .ok_or("AI가 선택한 행동이 현재 전투에서 유효하지 않습니다.")?;
+        Ok((cell(from), index))
+    }
+    fn enemy_choice(&self, legacy: bool) -> Result<Option<BattleAction>, String> {
         if self.phase != RunPhase::Combat || self.battle.turn != ENEMY {
             return Err("적의 턴이 아닙니다.".into());
         }
         if self.battle.boss().is_some() {
             let plan = self.boss_plans.get(usize::from(self.boss_sequence_step));
             return Ok(plan.and_then(|plan| {
-                let from = plan.action.first.from;
+                if legacy && plan.action.legacy_action().is_none() {
+                    return None;
+                }
                 self.battle
-                    .legal_actions(from)
+                    .battle_actions(plan.action.from())
                     .ok()?
-                    .iter()
-                    .position(|action| action == &plan.action)
-                    .map(|index| (cell(from), index))
+                    .into_iter()
+                    .find(|action| action == &plan.action)
             }));
         }
         let budget = if self
@@ -346,33 +415,48 @@ impl Game {
                 _ => Budget::normal(),
             }
         };
-        let choice = ai::choose(&self.battle, budget).map_err(engine_error)?;
-        let Some(choice) = choice else {
-            return Ok(None);
+        let choose = if legacy {
+            ai::choose_legacy
+        } else {
+            ai::choose
         };
-        let actions = self
-            .battle
-            .legal_actions(choice.first.from)
-            .map_err(engine_error)?;
-        let index = actions
-            .iter()
-            .position(|a| a == &choice)
-            .ok_or("AI가 선택한 행동이 현재 전투에서 유효하지 않습니다.")?;
-        Ok(Some((cell(choice.first.from), index)))
+        choose(&self.battle, budget).map_err(engine_error)
     }
     pub(super) fn enemy_step(&mut self) -> Result<(), String> {
-        let selected = self.enemy_recommendation()?;
-        self.enemy_step_selected(selected.map(|s| s.0), selected.map(|s| s.1))
+        // Historical commands without a recorded selection used the indexed action list.
+        if self.replaying_command {
+            let selected = self.enemy_recommendation()?;
+            self.enemy_step_selected(selected.map(|s| s.0), selected.map(|s| s.1))
+        } else {
+            let action = self.enemy_choice(false)?;
+            self.enemy_battle_step_selected(action)
+        }
     }
     pub(super) fn enemy_step_selected(
         &mut self,
         from: Option<usize>,
         index: Option<usize>,
     ) -> Result<(), String> {
+        let selected = match (from, index) {
+            (Some(from), Some(index)) => Some(EnemySelection::Indexed {
+                from: pos(from)?,
+                index,
+            }),
+            (None, None) => None,
+            _ => return Err("적의 턴이 아닙니다.".into()),
+        };
+        self.perform_enemy_selection(selected)
+    }
+    pub(super) fn enemy_battle_step_selected(
+        &mut self,
+        action: Option<BattleAction>,
+    ) -> Result<(), String> {
+        self.perform_enemy_selection(action.map(EnemySelection::Typed))
+    }
+    fn perform_enemy_selection(&mut self, selected: Option<EnemySelection>) -> Result<(), String> {
         if self.phase != RunPhase::Combat
             || self.battle.turn != ENEMY
             || self.battle.pending_choice().is_some()
-            || from.is_some() != index.is_some()
         {
             return Err("적의 턴이 아닙니다.".into());
         }
@@ -383,47 +467,63 @@ impl Game {
             .get(usize::from(self.boss_sequence_step))
             .map(|p| p.action.clone());
         let acted = self.perform_action(|battle| {
-            let (Some(from), Some(index)) = (from, index) else {
+            let Some(selection) = selected else {
                 if boss_fight {
                     return Ok(None);
                 }
                 for (i, piece) in battle.board.cells().iter().enumerate() {
-                    if piece.is_some_and(|p| p.owner == ENEMY)
-                        && !battle
-                            .legal_actions(pos(i).map_err(|_| Error::IllegalAction)?)?
-                            .is_empty()
-                    {
+                    if !piece.is_some_and(|p| p.owner == ENEMY) {
+                        continue;
+                    }
+                    let from = pos(i).map_err(|_| Error::IllegalAction)?;
+                    let has_actions = if replaying {
+                        !battle.legal_actions(from)?.is_empty()
+                    } else {
+                        !battle.battle_actions(from)?.is_empty()
+                    };
+                    if has_actions {
                         return Err(Error::IllegalAction);
                     }
                 }
                 return Ok(None);
             };
-            let from = pos(from).map_err(|_| Error::IllegalAction)?;
+            let from = selection.from();
             if boss_fight && !replaying {
                 let Some(plan) = planned.as_ref() else {
                     return Ok(None);
                 };
-                if plan.first.from != from {
+                if plan.from() != from
+                    || matches!(&selection, EnemySelection::Typed(action) if action != plan)
+                {
                     return Err(Error::IllegalAction);
                 }
                 return Ok(battle
-                    .generated_legal_actions(from)
+                    .generated_battle_actions(from)
                     .unwrap_or_default()
                     .into_iter()
                     .find(|candidate| candidate.action() == plan));
             }
-            battle
-                .generated_legal_actions(from)?
-                .into_iter()
-                .nth(index)
-                .map(Some)
-                .ok_or(Error::IllegalAction)
+            let result = match selection {
+                EnemySelection::Indexed { index, .. } => battle
+                    .generated_battle_actions(from)?
+                    .into_iter()
+                    .filter(|candidate| candidate.action().legacy_action().is_some())
+                    .nth(index),
+                EnemySelection::Typed(BattleAction::Ability(action)) => {
+                    return battle.generated_ability_action(action).map(Some);
+                }
+                EnemySelection::Typed(action) => battle
+                    .generated_battle_actions(from)?
+                    .into_iter()
+                    .find(|candidate| candidate.action() == &action),
+            };
+            result.map(Some).ok_or(Error::IllegalAction)
         })?;
         if !acted {
             if boss_fight {
                 if let Some(action) = &planned {
                     self.battle
-                        .forfeit_boss_action(action)
+                        .forfeit_boss_battle_action(action)
                         .map_err(engine_error)?;
                 } else {
                     self.battle.end_turn().map_err(engine_error)?;

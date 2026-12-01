@@ -50,13 +50,20 @@ impl Battle {
             .filter(|&pos| self.board.contains(pos))
             .collect()
     }
-    pub fn blast_preview(&self, kind: PieceType, at: Position) -> Vec<Position> {
-        let shape = match kind {
-            pieces::C4_DRONE => BlastShape::King,
-            pieces::TACTICAL_NUKE_DRONE => BlastShape::Nuclear,
-            _ => BlastShape::Cross,
-        };
-        self.blast_cells(at, shape)
+    pub fn blast_preview(&self, kind: PieceType, center: Position) -> Vec<Position> {
+        use crate::battle::active_abilities::ActiveAbilityEffect;
+        let shape = pieces::definition(kind)
+            .and_then(|piece| {
+                piece
+                    .active_abilities
+                    .iter()
+                    .find_map(|ability| match ability.effect {
+                        ActiveAbilityEffect::SelfDestruct { shape, .. } => Some(shape),
+                        _ => None,
+                    })
+            })
+            .unwrap_or(BlastShape::Cross);
+        self.blast_cells(center, shape)
     }
     pub fn shot_effect_preview(
         &self,
@@ -64,60 +71,39 @@ impl Battle {
         from: Position,
         to: Position,
     ) -> (Vec<Position>, Vec<Vec<Position>>) {
-        let blast = if matches!(
-            kind,
-            pieces::HE_TANK | pieces::DOUBLE_BARREL | pieces::GRENADE_LAUNCHER_DRONE
-        ) {
-            self.blast_cells(to, BlastShape::Cross)
-        } else {
-            vec![]
-        };
-        let mut paths = vec![];
-        if matches!(kind, pieces::AP_TANK | pieces::FRAGMENT_TANK) {
-            let direction = (
-                (to.file - from.file).signum(),
-                (to.rank - from.rank).signum(),
-            );
-            let directions = if kind == pieces::FRAGMENT_TANK {
-                vec![direction, rotate45(direction, -1), rotate45(direction, 1)]
-            } else {
-                vec![direction]
-            };
-            for (dx, dy) in directions {
-                let mut path = vec![];
-                let mut pos = to;
-                loop {
-                    pos = Position::new(pos.file + dx, pos.rank + dy);
-                    if !self.board.contains(pos) {
-                        break;
-                    }
-                    path.push(pos);
-                }
-                paths.push(path);
+        pieces::shot_profile(kind)
+            .map(|profile| self.shot_profile_effect_preview(profile, from, to))
+            .unwrap_or_default()
+    }
+    pub(in crate::battle) fn shot_profile_effect_preview(
+        &self,
+        profile: ShotProfile,
+        from: Position,
+        to: Position,
+    ) -> (Vec<Position>, Vec<Vec<Position>>) {
+        match profile.impact {
+            ShotImpact::Direct => (vec![], vec![]),
+            ShotImpact::Blast(shape) => (self.blast_cells(to, shape), vec![]),
+            ShotImpact::Penetration { offsets, .. } => {
+                let paths = penetration_directions(from, to, offsets)
+                    .into_iter()
+                    .map(|(dx, dy)| {
+                        (1..)
+                            .map(|step| Position::new(to.file + dx * step, to.rank + dy * step))
+                            .take_while(|&pos| self.board.contains(pos))
+                            .collect()
+                    })
+                    .collect();
+                (vec![], paths)
             }
         }
-        (blast, paths)
-    }
-    pub fn fallout_remaining(&self, at: Position) -> u32 {
-        self.board.index(at).map_or(0, |i| {
-            self.mechanics.fallout[i].saturating_sub(self.mechanics.rounds)
-        })
-    }
-    pub fn fallout_cells(&self) -> Vec<(Position, u32)> {
-        (0..64)
-            .filter_map(|i| {
-                let at = Position::new(i % 8, i / 8);
-                let remaining = self.fallout_remaining(at);
-                (remaining > 0).then_some((at, remaining))
-            })
-            .collect()
     }
     pub(in crate::battle) fn explode(
         &mut self,
         at: Position,
         shape: BlastShape,
-        fallout: bool,
-        attacker: Option<PieceId>,
+        attacker: Piece,
+        cell_effect: Option<(CellEffectId, &'static str)>,
     ) -> Result<(), Error> {
         let cells = self.blast_cells(at, shape);
         for &pos in &cells {
@@ -125,25 +111,20 @@ impl Battle {
                 if piece.owner == ENEMY && self.turn == PLAYER {
                     self.mechanics.killed_this_turn = true;
                 }
-                self.kill_at_by(pos, false, attacker)?;
+                self.kill_at_by(pos, false, Some(attacker.id))?;
             }
         }
-        if fallout {
-            let expires = self.mechanics.rounds + FALLOUT_ROUNDS + u32::from(self.turn == ENEMY);
-            for pos in &cells {
-                let index = self.board.index(*pos).expect("valid blast cell");
-                self.mechanics.fallout[index] = self.mechanics.fallout[index].max(expires);
+        if let Some((id, _)) = cell_effect {
+            let source = attacker.into();
+            for &at in &cells {
+                self.execute_effect(EffectCommand::ApplyCellEffect { at, id, source })?;
             }
         }
         self.events.push(format!(
             "{} 폭발: {}칸 처리{}.",
             square(at),
             cells.len(),
-            if fallout {
-                " · 방사성 낙진 2라운드"
-            } else {
-                ""
-            }
+            cell_effect.map_or("", |(_, description)| description)
         ));
         Ok(())
     }
@@ -208,71 +189,36 @@ impl Battle {
         Ok(())
     }
     pub fn use_drone_ability(&mut self, from: Position) -> Result<(), Error> {
-        let actor = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
-        if !matches!(
-            actor.kind,
-            pieces::DRONE
-                | pieces::C4_DRONE
-                | pieces::MACHINE_GUN_DRONE
-                | pieces::TACTICAL_NUKE_DRONE
-                | pieces::GRENADE_LAUNCHER_DRONE
-        ) {
-            return Err(Error::IllegalAction);
-        }
-        let action = self
-            .legal_actions(from)?
-            .into_iter()
-            .find(|action| action.first.effect == Effect::Catch && action.first.take == from)
-            .ok_or(Error::IllegalAction)?;
-        self.apply_piece_action(&action)
+        self.apply_battle_action(&BattleAction::Ability(AbilityAction {
+            from,
+            id: ActiveAbilityId::SelfDestruct,
+            targets: vec![from],
+            copied_kind: None,
+        }))
     }
+
     pub fn hit_chance(&self, from: Position, to: Position) -> Option<u8> {
         let p = self.board.piece_at(from).ok().flatten()?;
-        let base_chance = if p.kind == pieces::DOUBLE_BARREL {
-            let mut board = self.board.clone();
-            board
-                .set_piece(
-                    from,
-                    Some(Piece {
-                        kind: pieces::TEMPEST_ROOK,
-                        ..p
-                    }),
-                )
-                .ok()?;
-            let program = self.programs.get(&pieces::TEMPEST_ROOK)?;
-            let in_range = program
-                .execute(&board, from)
-                .ok()?
-                .iter()
-                .any(|action| action.steps().last().is_some_and(|step| step.move_to == to));
-            in_range.then_some(90)?
-        } else {
-            shot_preview(p.kind, p.owner, from, to).or_else(|| {
-                if p.owner != PLAYER || !self.mechanics.entrenched_ready.contains(&p.id) {
-                    return None;
-                }
-                let dx = (to.file - from.file).signum();
-                let dy = (to.rank - from.rank).signum();
-                let closer = Position::new(to.file - dx, to.rank - dy);
-                let (_, falloff, range) = shot_profile(key(p.kind))?;
-                (distance(from, to) == range + 1)
-                    .then(|| shot_preview(p.kind, p.owner, from, closer))
-                    .flatten()
-                    .map(|chance| chance.saturating_sub(falloff))
-            })?
-        };
-        let dx = to.file - from.file;
-        let dy = to.rank - from.rank;
-        let d = distance(from, to);
-        let k = key(p.kind);
-        if !matches!(k, "mortar" | "double_barrel") {
-            for n in 1..d {
-                let at = Position::new(from.file + dx.signum() * n, from.rank + dy.signum() * n);
-                if self.board.piece_at(at).ok().flatten().is_some() {
-                    return None;
-                }
-            }
-        }
+        self.shot_hit_chance(from, to, pieces::shot_profile(p.kind)?)
+    }
+    pub(in crate::battle) fn shot_hit_chance(
+        &self,
+        from: Position,
+        to: Position,
+        profile: ShotProfile,
+    ) -> Option<u8> {
+        let p = self.board.piece_at(from).ok().flatten()?;
+        let entrenched = self.mechanics.entrenched_ready.contains(&p.id);
+        let base_chance = profile.base_chance(
+            &self.board,
+            p,
+            from,
+            to,
+            profile
+                .movement_kind()
+                .and_then(|kind| self.programs.get(&kind)),
+            p.owner == PLAYER && entrenched,
+        )?;
         let bonus = if p.owner == PLAYER {
             [(Relic::FireControl, 10), (Relic::ReconScope, 15)]
                 .iter()
@@ -298,11 +244,7 @@ impl Battle {
             } else {
                 0
             }
-            + if self.mechanics.entrenched_ready.contains(&p.id) {
-                15
-            } else {
-                0
-            }
+            + if entrenched { 15 } else { 0 }
             + if self.mechanics.fire_data_sharing
                 && self.mechanics.shared_target
                     == self.board.piece_at(to).ok().flatten().map(|p| p.id)
@@ -312,5 +254,267 @@ impl Battle {
                 0
             };
         Some((i32::from(base_chance) + bonus).clamp(0, 100) as u8)
+    }
+
+    pub(in crate::battle) fn execute_shot(
+        &mut self,
+        actor: Piece,
+        from: Position,
+        to: Position,
+        profile: ShotProfile,
+    ) -> Result<(), Error> {
+        let victim = self
+            .board
+            .piece_at(to)?
+            .filter(|target| target.owner != actor.owner && target.owner < 2)
+            .ok_or(Error::IllegalAction)?;
+        let chance = self
+            .shot_hit_chance(from, to, profile)
+            .ok_or(Error::IllegalAction)?;
+        let mut penetration_bonus = 0;
+        if actor.owner == PLAYER {
+            let cost = profile.ammo_cost;
+            if self.mechanics.ammo < cost {
+                return Err(Error::IllegalAction);
+            }
+            self.mechanics.ammo -= cost;
+            self.mechanics.pending_ammo -= cost as i32;
+            *self.mechanics.shot_counts.entry(actor.id).or_default() += 1;
+            self.mechanics.aimed.remove(&actor.id);
+            penetration_bonus = self.mechanics.propellant.remove(&actor.id).unwrap_or(0);
+            if self.mechanics.fire_data_sharing && self.mechanics.shared_target == Some(victim.id) {
+                self.mechanics.shared_target = None;
+            }
+        }
+        if self.roll_shot(chance) {
+            self.events.push(format!(
+                "{} 사격 명중 ({}%).",
+                piece_name(actor.kind),
+                chance
+            ));
+            self.resolve_shot_hit(actor, victim, from, to, profile.impact, penetration_bonus)?;
+        } else {
+            self.events.push(format!(
+                "{} 사격 빗나감 (명중률 {}%).",
+                piece_name(actor.kind),
+                chance
+            ));
+        }
+        self.sync_players();
+        self.update_result(ResultReason::RoyalCaptured);
+        Ok(())
+    }
+
+    fn resolve_shot_hit(
+        &mut self,
+        actor: Piece,
+        victim: Piece,
+        from: Position,
+        to: Position,
+        impact: ShotImpact,
+        penetration_bonus: u8,
+    ) -> Result<(), Error> {
+        if actor.owner == PLAYER {
+            if self.mechanics.fire_data_sharing {
+                self.mechanics.shared_target = Some(victim.id);
+            }
+            self.mechanics.shot_hits_this_turn =
+                self.mechanics.shot_hits_this_turn.saturating_add(1);
+            if self.mechanics.relics.contains(&Relic::AmmunitionLine)
+                && self.mechanics.shot_hits_this_turn >= 2
+                && self.mechanics.turn_used.insert("ammunition_line".into())
+            {
+                if self.mechanics.player_artillery {
+                    self.mechanics.pending_ammo += 1;
+                } else {
+                    self.mechanics.pending_mana += 1;
+                }
+            }
+        }
+        if self.wards.remove(&victim.id) {
+            self.combat_events.push(CombatEvent::StatusTriggered {
+                piece_id: victim.id,
+                at: to,
+                status: "ward",
+            });
+            self.events.push(format!(
+                "가호: {}에게 명중한 사격을 한 번 막았습니다.",
+                piece_name(victim.kind)
+            ));
+            return Ok(());
+        }
+        if actor.owner == PLAYER
+            && self.mechanics.relics.contains(&Relic::Silencer)
+            && self.mechanics.used.insert("silencer".into())
+        {
+            self.grant_agility(actor.id, 1);
+        }
+        if victim.kind != pieces::TRIBAL_DICTATOR {
+            let damage = self.stats(actor.id).attack.max(0);
+            let stats = self.stats_mut(victim.id);
+            stats.health = stats.health.saturating_sub(damage);
+            if stats.health > 0 {
+                return Ok(());
+            }
+        }
+        if !self.boss_hit(victim, Some(actor.id)) {
+            return Ok(());
+        }
+        if impact == ShotImpact::Direct
+            && self.status(victim.id).ingredient
+            && !self.is_royal_piece(victim.id)
+        {
+            self.make_corpse(to)?;
+            self.record_kill(actor, victim);
+            if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
+                self.kill_at(from, false)?;
+            }
+            return Ok(());
+        }
+
+        self.board.set_piece(to, None)?;
+        self.boss_on_death(victim, to);
+        self.record_kill(actor, victim);
+        match impact {
+            ShotImpact::Direct => {}
+            ShotImpact::Blast(shape) => self.explode(to, shape, actor, None)?,
+            ShotImpact::Penetration {
+                initial,
+                decay,
+                offsets,
+            } => {
+                self.penetrate_paths(
+                    to,
+                    &penetration_directions(from, to, offsets),
+                    initial.saturating_add(penetration_bonus).min(100),
+                    decay,
+                    None,
+                    actor,
+                )?;
+            }
+        }
+        if victim.kind == pieces::WAREHOUSE {
+            self.warehouse_explosion(to, victim.owner)?;
+        }
+        if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
+            if let Some((at, _)) = self.piece_position(actor.id) {
+                self.kill_at(at, false)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn penetration_directions(from: Position, to: Position, offsets: &[i32]) -> Vec<(i32, i32)> {
+    let direction = (
+        (to.file - from.file).signum(),
+        (to.rank - from.rank).signum(),
+    );
+    if direction == (0, 0) {
+        return vec![];
+    }
+    offsets
+        .iter()
+        .map(|&offset| rotate45(direction, offset))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mortar_preview_and_resolved_attempt_share_the_profile() {
+        let mut battle = Battle::sandbox().unwrap();
+        let from = Position::new(3, 5);
+        let target = Position::new(3, 2);
+        battle
+            .sandbox_place(1, pieces::MORTAR, PLAYER, from)
+            .unwrap();
+        battle
+            .sandbox_place(2, pieces::PAWN, PLAYER, Position::new(3, 4))
+            .unwrap();
+        battle
+            .sandbox_place(3, pieces::PAWN, ENEMY, target)
+            .unwrap();
+        battle.set_ammunition(2);
+        battle.mechanics.aimed.insert(1, 7);
+
+        let action = battle
+            .ability_candidates(from)
+            .unwrap()
+            .into_iter()
+            .find(|candidate| {
+                candidate.id == ActiveAbilityId::Shoot && candidate.targets.contains(&target)
+            })
+            .unwrap()
+            .action(vec![target]);
+        let (chance, _, _) = battle.ability_preview(&action);
+        assert_eq!(chance, Some(87));
+        battle.force_search_shot(false);
+        battle
+            .apply_battle_action(&BattleAction::Ability(action))
+            .unwrap();
+
+        assert!(battle
+            .events
+            .iter()
+            .any(|event| event.contains("사격 빗나감 (명중률 87%)")));
+        assert_eq!(battle.take_resource_effects().2, -2);
+        assert_eq!(battle.piece_position(3).unwrap().0, target);
+    }
+
+    #[test]
+    fn enemy_fallout_and_plague_keep_their_entry_and_turn_end_timing() {
+        let mut battle = Battle::sandbox().unwrap();
+        let center = Position::new(3, 3);
+        let cart = Position::new(3, 7);
+        let pawn = Position::new(3, 2);
+        battle
+            .sandbox_place(1, pieces::TACTICAL_NUKE_DRONE, ENEMY, center)
+            .unwrap();
+        battle.sandbox_drone_ability(center).unwrap();
+        battle
+            .sandbox_place(2, pieces::SLAUGHTER_CART, ENEMY, cart)
+            .unwrap();
+        battle.mechanics.statuses.entry(2).or_default().corpse_bags = 1;
+        let throw = battle
+            .sandbox_actions(cart)
+            .unwrap()
+            .into_iter()
+            .find(|action| action.first.effect == Effect::Catch && action.first.take == center)
+            .unwrap();
+        battle.sandbox_apply_action(&throw).unwrap();
+
+        assert_eq!(battle.fallout_remaining(center), 3);
+        assert_eq!(battle.plague_cells(), vec![(center, 3)]);
+
+        battle.sandbox_place(3, pieces::PAWN, ENEMY, pawn).unwrap();
+        assert_eq!(battle.status(3).pest, 0);
+        let enter = battle
+            .sandbox_actions(pawn)
+            .unwrap()
+            .into_iter()
+            .find(|action| action.first.move_to == center)
+            .unwrap();
+        battle.sandbox_apply_action(&enter).unwrap();
+        assert!(battle.status(3).ingredient);
+        assert_eq!(battle.status(3).pest, 3);
+
+        battle.end_turn().unwrap();
+        assert_eq!(battle.piece_position(3).unwrap().0, center);
+        assert_eq!(battle.fallout_remaining(center), 3);
+        assert_eq!(battle.plague_cells(), vec![(center, 3)]);
+        battle.end_turn().unwrap();
+        assert!(battle.piece_position(3).is_none());
+        assert_eq!(battle.fallout_remaining(center), 2);
+        assert_eq!(battle.plague_cells(), vec![(center, 2)]);
+
+        battle.sandbox_progress_effects().unwrap();
+        assert_eq!(battle.fallout_remaining(center), 1);
+        assert_eq!(battle.plague_cells(), vec![(center, 1)]);
+        battle.sandbox_progress_effects().unwrap();
+        assert!(battle.fallout_cells().is_empty());
+        assert!(battle.plague_cells().is_empty());
     }
 }

@@ -1,9 +1,16 @@
 use super::PieceDefinition;
+use crate::battle::{ActiveAbilityDefinition, ShotPath, ShotProfile};
 use crate::PieceType;
 
 pub const MARKSMAN: PieceType = 79;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    active_abilities: &[ActiveAbilityDefinition::shot(ShotProfile::new(
+        100,
+        2,
+        7,
+        ShotPath::Queen,
+    ))],
     value: 90,
     description: "킹 행마. 여덟 방향 일곱 칸 사격, 기본 명중률 100%, 거리당 2%p 감소.",
     ..PieceDefinition::new(MARKSMAN, "marksman", "명사수", movement)

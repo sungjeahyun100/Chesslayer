@@ -40,9 +40,19 @@ export interface Piece {
 export interface Ability {
   piece_id: number;
   kind: string;
+  id: string;
   name: string;
   description: string;
+  min_targets: number;
+  max_targets: number;
   targets: { cell: number; chance: number | null; blast: number[]; paths: number[][] }[];
+}
+export interface CellEffect {
+  id: string;
+  cell: number;
+  source: { owner: number; piece_id: number | null };
+  expires_at_round: number;
+  remaining: number;
 }
 export interface EnemyInspection {
   piece_id: number;
@@ -87,6 +97,8 @@ export interface CardDefinition {
   retain: boolean;
   innate: boolean;
   ethereal: boolean;
+  requires_name?: boolean;
+  expedition_only?: string;
 }
 export interface Card {
   id: number;
@@ -174,6 +186,7 @@ export interface Snapshot {
   ammo: number | null;
   ammo_capacity: number | null;
   abilities: Ability[];
+  cell_effects: CellEffect[];
   fallout: { cell: number; remaining: number }[];
   plague: { cell: number; remaining: number }[];
   effect_choice: { name: string; targets: number[]; can_finish: boolean } | null;
@@ -188,6 +201,7 @@ export type Command =
   | { type: "play_card_selection"; id: number; targets?: number[]; upgrades?: { id: number; target: number }[] }
   | { type: "end_turn" | "enemy_step" | "claim_treasure" | "skip_treasure" | "rest_skip" }
   | { type: "enemy_step_selected"; from: number | null; index: number | null }
+  | { type: "enemy_ability_selected"; from: number; ability: Ability["id"]; targets: number[]; copied_kind?: number | null }
   | { type: "choose_reward"; index: number }
   | { type: "claim_reward"; index: number }
   | { type: "continue_reward" | "advance_floor" }
@@ -199,11 +213,14 @@ export type Command =
   | { type: "shop_buy"; index: number }
   | { type: "shop_burn"; id: number }
   | { type: "shop_leave" }
+  | { type: "use_ability"; from: number; ability: Ability["id"]; targets: number[] }
   | { type: "special_action"; from: number; to: number }
   | { type: "king_reposition"; from: number; targets: number[] }
   | { type: "protect_hunger"; id: number }
   | { type: "choose_ppongtta_piece"; id: number }
   | { type: "resolve_effect"; target: number };
+
+export type EnemyCommand = Extract<Command, { type: "enemy_step_selected" | "enemy_ability_selected" }>;
 
 export type NodeKind = "combat" | "elite" | "rest" | "treasure" | "boss" | "event" | "shop";
 export interface MapNode {

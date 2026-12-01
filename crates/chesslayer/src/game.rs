@@ -1,6 +1,6 @@
 use crate::{
     ai::{self, Budget},
-    battle::GeneratedAction,
+    battle::GeneratedBattleAction,
     cards::*,
     content::*,
     map::*,
@@ -98,6 +98,11 @@ pub enum Command {
         from: usize,
         to: usize,
     },
+    UseAbility {
+        from: usize,
+        ability: ActiveAbilityId,
+        targets: Vec<usize>,
+    },
     KingReposition {
         from: usize,
         targets: Vec<usize>,
@@ -135,6 +140,13 @@ pub enum Command {
     EnemyStepSelected {
         from: Option<usize>,
         index: Option<usize>,
+    },
+    EnemyAbilitySelected {
+        from: usize,
+        ability: ActiveAbilityId,
+        targets: Vec<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copied_kind: Option<PieceType>,
     },
     ChooseReward {
         index: usize,
@@ -249,7 +261,7 @@ pub struct Game {
 }
 #[derive(Clone)]
 struct BossPlan {
-    action: DefaultAction,
+    action: BattleAction,
     name: String,
     area: Vec<usize>,
     targets: Vec<BossTargetView>,
@@ -488,7 +500,9 @@ impl Game {
         let message = message.into();
         if self.expedition_debugger {
             self.debug_log.push(message.clone());
-            let actor = self.relics.iter()
+            let actor = self
+                .relics
+                .iter()
                 .find(|relic| message.starts_with(&format!("{}:", relic.name())))
                 .map(|relic| relic.name().to_string());
             self.debug_event("engine_log", actor, None, &message);
@@ -498,8 +512,16 @@ impl Game {
             self.log.remove(0);
         }
     }
-    fn debug_event(&mut self, kind: &str, actor: Option<String>, target: Option<String>, result: &str) {
-        if !self.expedition_debugger { return; }
+    fn debug_event(
+        &mut self,
+        kind: &str,
+        actor: Option<String>,
+        target: Option<String>,
+        result: &str,
+    ) {
+        if !self.expedition_debugger {
+            return;
+        }
         let state = serde_json::json!({
             "phase": self.phase, "floor": self.floor, "current_node": self.current_node,
             "gold": self.gold, "deck": self.deck, "relics": self.relics,
@@ -531,6 +553,23 @@ impl Game {
             .copied()
             .find(|r| r.formation().is_some())
     }
+    fn use_player_ability(
+        &mut self,
+        from: usize,
+        id: ActiveAbilityId,
+        targets: Vec<usize>,
+    ) -> Result<(), String> {
+        self.require_player()?;
+        let action = AbilityAction {
+            from: pos(from)?,
+            id,
+            targets: targets.into_iter().map(pos).collect::<Result<_, _>>()?,
+            copied_kind: None,
+        };
+        self.perform_action(|battle| battle.generated_ability_action(action).map(Some))?;
+        Ok(())
+    }
+
     fn require_player(&self) -> Result<(), String> {
         if self.phase != RunPhase::Combat || self.battle.turn != PLAYER {
             return Err("플레이어의 전투 턴에만 사용할 수 있습니다.".into());
@@ -575,7 +614,14 @@ impl Game {
         }
         // One dispatch owns one presentation batch. Queries and AI clones never
         // drain or append to the live game's resolved effect records.
-        self.battle.combat_events.clear();
+        if !matches!(
+            command,
+            Command::PlayCard { .. }
+                | Command::PlayNamedCard { .. }
+                | Command::PlayCardSelection { .. }
+        ) {
+            self.battle.combat_events.clear();
+        }
         match command {
             Command::Move {
                 from,
@@ -594,28 +640,30 @@ impl Game {
                     .transpose()?;
                 if !self.perform_action(|battle| {
                     Ok(battle
-                        .generated_legal_actions(from)?
+                        .generated_battle_actions(from)?
                         .into_iter()
-                        .filter(|a| {
-                            !matches!(a.action().first.effect, Effect::Catch | Effect::Shift)
-                                && a.action().steps().last().is_some_and(|s| {
-                                    s.move_to == to && s.transition.as_deref() == promotion_key
-                                })
+                        .filter_map(|candidate| {
+                            let BattleAction::Move(action) = candidate.action() else {
+                                return None;
+                            };
+                            let last = action.steps().last()?;
+                            (last.move_to == to && last.transition.as_deref() == promotion_key)
+                                .then_some((!action.free_move, candidate))
                         })
-                        .min_by_key(|a| !a.action().free_move))
+                        .min_by_key(|(spends_right, _)| *spends_right)
+                        .map(|(_, candidate)| candidate))
                 })? {
                     return Err("합법적인 이동이 아닙니다.".into());
                 }
             }
             Command::PlayNamedCard { id, target, name } => {
-                self.require_player()?;
-                let index = self
-                    .cards
-                    .hand
-                    .iter()
-                    .position(|c| c.id == id && c.kind == CardKind::Rename)
-                    .ok_or("이름 변경 카드가 없습니다.")?;
-                self.play_avenger_card(index, Some(target), Some(&name))?;
+                self.play_card(
+                    id,
+                    content::cards::CardSelection {
+                        name: Some(name),
+                        ..content::cards::CardSelection::single(Some(target))
+                    },
+                )?;
             }
             Command::PlayCard { id, target } => {
                 self.play_card(id, content::cards::CardSelection::single(target))?
@@ -628,9 +676,9 @@ impl Game {
             } => self.play_card(
                 id,
                 content::cards::CardSelection {
-                    target: None,
                     targets,
                     upgrades: upgrades.into_iter().map(|u| (u.id, u.target)).collect(),
+                    ..Default::default()
                 },
             )?,
             Command::ResolveEffect { target } => {
@@ -667,56 +715,28 @@ impl Game {
                 self.require_player()?;
                 let from = pos(from)?;
                 let to = pos(to)?;
-                if from == to
-                    && self
-                        .battle
-                        .board
-                        .piece_at(from)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|p| {
-                            matches!(
-                                p.kind,
-                                content::pieces::DRONE
-                                    | content::pieces::C4_DRONE
-                                    | content::pieces::MACHINE_GUN_DRONE
-                                    | content::pieces::TACTICAL_NUKE_DRONE
-                                    | content::pieces::GRENADE_LAUNCHER_DRONE
-                            )
-                        })
-                {
-                    self.battle.use_drone_ability(from).map_err(engine_error)?;
-                    self.events();
-                    self.check_finish()?;
-                    if self.phase == RunPhase::Combat && self.battle.turn != PLAYER {
-                        self.cards.end_turn();
-                    }
-                    return Ok(());
-                }
                 if !self.perform_action(|battle| {
-                    Ok(battle.generated_legal_actions(from)?.into_iter().find(|a| {
-                        matches!(a.action().first.effect, Effect::Catch | Effect::Shift)
-                            && a.action().first.take == to
-                    }))
+                    Ok(battle
+                        .generated_battle_actions(from)?
+                        .into_iter()
+                        .find(|candidate| {
+                            matches!(candidate.action(), BattleAction::Ability(action)
+                            if action.id != ActiveAbilityId::KingReposition
+                                && action.targets.as_slice() == [to])
+                        }))
                 })? {
                     return Err("사용할 수 없는 특수 능력 대상입니다.".into());
                 }
             }
+            Command::UseAbility {
+                from,
+                ability,
+                targets,
+            } => {
+                self.use_player_ability(from, ability, targets)?;
+            }
             Command::KingReposition { from, targets } => {
-                self.require_player()?;
-                let side = self.battle.turn;
-                let positions = targets
-                    .into_iter()
-                    .map(pos)
-                    .collect::<Result<Vec<_>, _>>()?;
-                self.battle
-                    .reposition_enemies(pos(from)?, &positions)
-                    .map_err(engine_error)?;
-                self.events();
-                self.check_finish()?;
-                if self.phase == RunPhase::Combat && self.battle.turn != side {
-                    self.cards.end_turn();
-                }
+                self.use_player_ability(from, ActiveAbilityId::KingReposition, targets)?;
             }
             Command::RestConfess { id } => {
                 if self.phase != RunPhase::Rest {
@@ -858,6 +878,19 @@ impl Game {
             }
             Command::EnemyStep => self.enemy_step()?,
             Command::EnemyStepSelected { from, index } => self.enemy_step_selected(from, index)?,
+            Command::EnemyAbilitySelected {
+                from,
+                ability,
+                targets,
+                copied_kind,
+            } => {
+                self.enemy_battle_step_selected(Some(BattleAction::Ability(AbilityAction {
+                    from: pos(from)?,
+                    id: ability,
+                    targets: targets.into_iter().map(pos).collect::<Result<_, _>>()?,
+                    copied_kind,
+                })))?;
+            }
             Command::ChooseReward { index } => {
                 // Retain the original one-step command for saved command streams and callers.
                 self.claim_reward(index)?;
@@ -1098,14 +1131,14 @@ mod final_boss_tests {
         game.dispatch(Command::SelectNode { id: 0 }).unwrap();
         game.dispatch(Command::EndTurn).unwrap();
         let announced = game.boss_plans.first().unwrap().action.clone();
-        let from = announced.first.from;
+        let from = announced.from();
         let (index, recorded) = game
             .battle
-            .legal_actions(from)
+            .battle_actions(from)
             .unwrap()
             .into_iter()
             .enumerate()
-            .find(|(_, action)| action.first.move_to != from && action != &announced)
+            .find(|(_, action)| action.destination() != from && action != &announced)
             .unwrap();
         let command = Command::EnemyStepSelected {
             from: Some(cell(from)),
@@ -1119,13 +1152,13 @@ mod final_boss_tests {
                 .piece_position(replayed.battle.royal_id)
                 .unwrap()
                 .0,
-            recorded.first.move_to
+            recorded.destination()
         );
         assert!(!replayed.replaying_command);
         game.dispatch(command).unwrap();
         assert_eq!(
             game.battle.piece_position(game.battle.royal_id).unwrap().0,
-            announced.first.move_to
+            announced.destination()
         );
     }
 
@@ -1175,7 +1208,10 @@ mod final_boss_tests {
         }
         if let Some((from, index)) = game.enemy_recommendation().unwrap() {
             assert_eq!(
-                game.battle.legal_actions(pos(from).unwrap()).unwrap()[index],
+                game.battle
+                    .legacy_battle_action(pos(from).unwrap(), index)
+                    .unwrap()
+                    .unwrap(),
                 announced
             );
         }
@@ -1199,19 +1235,19 @@ mod final_boss_tests {
         projected.end_turn().unwrap();
         let from = projected.piece_position(projected.royal_id).unwrap().0;
         let movement = projected
-            .legal_actions(from)
+            .battle_actions(from)
             .unwrap()
             .into_iter()
-            .find(Battle::boss_action_is_movement)
+            .find(Battle::boss_battle_action_is_movement)
             .unwrap();
         let first = Game::describe_boss_action(&projected, movement.clone());
-        projected.apply_piece_action(&movement).unwrap();
+        projected.apply_battle_action(&movement).unwrap();
         let at = projected.piece_position(projected.royal_id).unwrap().0;
         let shot = projected
-            .legal_actions(at)
+            .battle_actions(at)
             .unwrap()
             .into_iter()
-            .find(|action| action.first.transition.as_deref() == Some("boss_shot"))
+            .find(|action| matches!(action, BattleAction::Ability(action) if action.id == ActiveAbilityId::BossShot))
             .unwrap();
         let second = Game::describe_boss_action(&projected, shot.clone());
         game.boss_plans = vec![first, second];

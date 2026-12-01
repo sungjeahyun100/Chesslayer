@@ -68,11 +68,8 @@ impl Battle {
                 if let Some(cell) = self.friendly_empty_cells(true).first().copied() {
                     let cell = cell - 10000;
                     let at = Position::new((cell % 8) as i32, (cell / 8) as i32);
-                    self.execute_effect(
-                        EffectSource::Relic(relic),
-                        EffectCommand::SummonReservePawn { at },
-                    )
-                    .map_err(|e| format!("{e:?}"))?;
+                    self.execute_effect(EffectCommand::SummonReservePawn { at })
+                        .map_err(|e| format!("{e:?}"))?;
                 }
             }
             self.mechanics.relics.push(relic);

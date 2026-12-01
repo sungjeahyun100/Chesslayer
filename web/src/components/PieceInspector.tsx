@@ -27,7 +27,7 @@ export function PieceInspector({ piece: selectedPiece, enemy: inspectedEnemy, ab
         </small>}
         {selectedPiece.key === "tribal_dictator" && boss?.learned.length ? <small className="effect-note">습득 행마: {boss.learned.join(", ")}</small> : null}
         {selectedPiece.key === "tribal_dictator" && boss?.learned_abilities.map((ability) => <small className="effect-note" key={ability.name}><b>제왕학 · {ability.name}</b> — {ability.description}</small>)}
-        {canUseAbility && !inspectedEnemy && abilities.map((ability, index) => <button key={index} className={`ability-button ${activeAbility === ability ? "selected" : ""}`}
+        {canUseAbility && !inspectedEnemy && abilities.map((ability) => <button key={ability.id} className={`ability-button ${activeAbility?.id === ability.id ? "selected" : ""}`}
           title={ability.description} onClick={() => onAbility(ability)}
           disabled={!inputEnabled || ability.targets.length === 0}>{ability.name} <span>{ability.targets.length ? "대상 선택 →" : "대상 없음"}</span></button>)}
         <PieceStatuses statuses={selectedPiece.statuses} compact details />

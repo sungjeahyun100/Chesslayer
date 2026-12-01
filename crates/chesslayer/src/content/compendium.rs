@@ -1,6 +1,6 @@
 //! Read-only views assembled from the same definitions used by a run.
 use super::{cards, characters, pieces, relics, Relic};
-use crate::battle::shot_preview;
+use crate::battle::shooting_profile::compendium_shots;
 use crate::{Board, Effect, Piece, PieceType, Position};
 use chessembly::Program;
 use serde::Serialize;
@@ -152,22 +152,10 @@ fn movement_preview(kind: PieceType) -> (Vec<usize>, Vec<usize>) {
 }
 
 fn shooting_preview(kind: PieceType) -> Vec<ShotEntry> {
-    let origin = Position::new(3, 4);
-    if kind == pieces::DOUBLE_BARREL {
-        let (moves, captures) = movement_preview(pieces::TEMPEST_ROOK);
-        return moves
-            .into_iter()
-            .chain(captures)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .map(|cell| ShotEntry { cell, chance: 90 })
-            .collect();
-    }
-    (0..64)
-        .filter_map(|cell| {
-            let target = Position::new((cell % 8) as i32, (cell / 8) as i32);
-            shot_preview(kind, 0, origin, target).map(|chance| ShotEntry { cell, chance })
-        })
+    compendium_shots(kind, Position::new(3, 4))
+        .into_iter()
+        .flatten()
+        .map(|(cell, chance)| ShotEntry { cell, chance })
         .collect()
 }
 

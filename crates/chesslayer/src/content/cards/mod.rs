@@ -1,6 +1,9 @@
-//! Card IDs and definitions for the playable Avenger squad.
+//! Card IDs and their execution rules.
 pub mod avenger;
-use crate::{cards::Card, Battle, PieceId, PieceType};
+use crate::{
+    cards::{Card, CardEffectContext, CardResourceView},
+    Battle, PieceId, PieceType,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -59,10 +62,10 @@ impl CardKind {
     }
 }
 
-/// Effects validate before mutation. Some(count) adds the shared removal log suffix.
-pub type CardEffect = fn(&mut Battle, Option<PieceId>) -> Result<Option<usize>, String>;
 pub type CardTargets = fn(&Battle) -> Vec<PieceId>;
-pub type SelectionEffect = fn(&mut Battle, &CardSelection) -> Result<Option<usize>, String>;
+pub(crate) type CardRequirement = fn(&Battle, CardResourceView) -> Result<(), &'static str>;
+pub(crate) type CardEffect =
+    fn(&mut Battle, &CardSelection, &mut CardEffectContext<'_>) -> Result<(), String>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -79,13 +82,13 @@ pub struct CardSelection {
     pub target: Option<PieceId>,
     pub targets: Vec<PieceId>,
     pub upgrades: Vec<(PieceId, PieceType)>,
+    pub name: Option<String>,
 }
 impl CardSelection {
     pub fn single(target: Option<PieceId>) -> Self {
         Self {
             target,
-            targets: vec![],
-            upgrades: vec![],
+            ..Self::default()
         }
     }
 }
@@ -104,16 +107,26 @@ pub struct CardDefinition {
     pub retain: bool,
     pub innate: bool,
     pub ethereal: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub requires_name: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expedition_only: Option<&'static str>,
     #[serde(skip)]
-    pub effect: CardEffect,
+    pub(crate) legacy_cost: Option<u32>,
+    #[serde(skip)]
+    pub(crate) ends_turn: bool,
+    #[serde(skip)]
+    pub(crate) once_per_turn: bool,
+    #[serde(skip)]
+    pub(crate) requirement: CardRequirement,
+    #[serde(skip)]
+    pub(crate) effect: CardEffect,
     #[serde(skip)]
     pub target_candidates: CardTargets,
-    #[serde(skip)]
-    pub selection_effect: Option<SelectionEffect>,
 }
 impl CardDefinition {
     /// Keywords default to false; untargeted cards have no target candidates.
-    pub fn new(
+    pub(crate) fn new(
         kind: CardKind,
         name: &'static str,
         cost: u32,
@@ -134,27 +147,23 @@ impl CardDefinition {
             retain: false,
             innate: false,
             ethereal: false,
+            requires_name: false,
+            expedition_only: None,
+            legacy_cost: None,
+            ends_turn: false,
+            once_per_turn: false,
+            requirement: |_, _| Ok(()),
             target_candidates: |_| vec![],
-            selection_effect: None,
         }
     }
-    pub fn with_targets(mut self, targets: CardTargets) -> Self {
-        self.targeted = true;
-        self.selection_mode = SelectionMode::Single;
-        self.target_candidates = targets;
-        self
+    pub fn with_targets(self, targets: CardTargets) -> Self {
+        self.with_selection(SelectionMode::Single, targets)
     }
-    pub fn with_selection(
-        mut self,
-        mode: SelectionMode,
-        targets: CardTargets,
-        effect: SelectionEffect,
-    ) -> Self {
-        self.targeted = true;
+    pub fn with_selection(mut self, mode: SelectionMode, targets: CardTargets) -> Self {
+        self.targeted = mode != SelectionMode::None;
         self.selection_mode = mode;
         self.cost_per_target = mode == SelectionMode::Upgrade;
         self.target_candidates = targets;
-        self.selection_effect = Some(effect);
         self
     }
     pub fn selected_cost(&self, selection: &CardSelection) -> Result<u32, String> {
