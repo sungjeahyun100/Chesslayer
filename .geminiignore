@@ -1,0 +1,39 @@
+# 생성물과 로컬 원본 자료
+/target/
+/web/node_modules/
+/web/dist/
+/web/src/wasm/
+/web/test-results/
+/web/playwright-report/
+/web/*.tsbuildinfo
+/chess_play/
+
+# 도구 캐시와 로그
+.git/
+.cache/
+.npm/
+.vite/
+*.log
+
+# 로컬 설정과 인증 자료
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.direnv/
+.aws/
+.ssh/
+.gnupg/
+.netrc
+.npmrc
+/.gemini/.env*
+/.gemini/oauth_creds.json
+/.gemini/google_accounts.json
+/.gemini/tmp/
+credentials.json
+service-account*.json
+*.key
+*.pem
+*.p12
+*.pfx
