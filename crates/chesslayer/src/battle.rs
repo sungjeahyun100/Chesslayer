@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 mod abilities;
+use abilities::AbilityUse;
 pub use abilities::{
     AbilityCondition, AbilityDefinition, AbilityEffect, AbilityId, AbilityLimit, AbilityTargeting,
     AbilityTrigger, AutomaticTargetOrder, BattleEvent,
@@ -30,10 +31,14 @@ pub(crate) use effect_command::{EffectCommand, EffectOutcome};
 mod effects;
 mod mechanics;
 mod movement;
+mod presentation;
+use presentation::{ActionImpact, MoveResolution};
+pub use presentation::{ActionId, ActionResult, CombatEvent, ShotgunHit, ShotgunRay, ShotgunResult};
 pub use boss::BossState;
 pub(crate) mod shooting_profile;
+pub use crate::content::statuses::StatusId;
 pub(crate) use mechanics::StatusChange;
-pub use mechanics::{EffectChoice, PieceStatus};
+pub use mechanics::{EffectChoice, PieceStatus, VisibleStatus, VisibleStatusId};
 pub use shooting_profile::{BlastShape, ShotImpact, ShotObstacles, ShotPath, ShotProfile};
 pub const PLAYER: PlayerId = 0;
 pub const ENEMY: PlayerId = 1;
@@ -76,6 +81,23 @@ pub struct PlayerPiece {
     pub upgrades: Vec<String>,
     pub persistent: BTreeMap<String, i32>,
 }
+impl PlayerPiece {
+    pub(crate) fn saved_status(&self, id: StatusId) -> Option<i32> {
+        self.persistent
+            .get(id.definition().carry.save_key()?)
+            .copied()
+    }
+
+    pub(crate) fn set_saved_status(&mut self, id: StatusId, value: Option<i32>) {
+        if let Some(key) = id.definition().carry.save_key() {
+            if let Some(value) = value {
+                self.persistent.insert(key.into(), value);
+            } else {
+                self.persistent.remove(key);
+            }
+        }
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnemyPiece {
     pub id: PieceId,
@@ -110,55 +132,37 @@ pub struct ActionPreview {
     pub captures: Vec<Position>,
     pub route: Option<Vec<Position>>,
 }
-/// Resolved presentation data. These records never participate in battle rules.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CombatEvent {
-    Shotgun {
-        actor_id: PieceId,
-        from: Position,
-        toward: Position,
-        rays: Vec<ShotgunRay>,
-        hits: Vec<ShotgunHit>,
-    },
-    ChainPull {
-        boss_id: PieceId,
-        boss_at: Position,
-        piece_id: PieceId,
-        from: Position,
-        to: Position,
-    },
-    StatusTriggered {
-        piece_id: PieceId,
-        at: Position,
-        status: &'static str,
-    },
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ShotgunRay {
-    pub direction: (i32, i32),
-    /// Traversed cells, including the first blocker and never extending past it.
-    pub cells: Vec<Position>,
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ShotgunHit {
-    pub at: Position,
-    pub piece_id: PieceId,
-    pub result: ShotgunResult,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ShotgunResult {
-    Hit,
-    Miss,
-    Ward,
-    Corpse,
-}
 /// Can only be obtained from this battle while it is immutably borrowed.
+#[derive(Clone)]
 pub(crate) struct GeneratedBattleAction<'a> {
     battle: &'a Battle,
     action: BattleAction,
 }
 impl GeneratedBattleAction<'_> {
+    pub(crate) fn battle(&self) -> &Battle {
+        self.battle
+    }
+    pub(crate) fn into_action(self) -> BattleAction {
+        self.action
+    }
+    /// Branch only the chance draws. This candidate is bound to the exact state it was generated from.
+    pub(crate) fn project(
+        &self,
+        shot: Option<bool>,
+        shotgun: Option<Vec<bool>>,
+        random_index: usize,
+    ) -> Result<Battle, Error> {
+        let mut next = self.battle.clone();
+        next.record_action_events = false;
+        if let Some(hits) = shotgun {
+            next.force_search_boss_shots(hits);
+        } else if let Some(hit) = shot {
+            next.force_search_shot(hit);
+        }
+        next.force_search_random(random_index);
+        next.apply_battle_action_unchecked(&self.action)?;
+        Ok(next)
+    }
     pub(crate) fn action(&self) -> &BattleAction {
         &self.action
     }
@@ -215,6 +219,7 @@ pub struct Battle {
     forced_turn_end: bool,
     pub events: Vec<String>,
     pub combat_events: Vec<CombatEvent>,
+    record_action_events: bool,
     actions_per_turn: u8,
     wards: HashSet<PieceId>,
     kind_passives: HashMap<PieceId, KindPassive>,
@@ -234,8 +239,6 @@ pub struct Battle {
     programs: Arc<BTreeMap<PieceType, Program>>,
     initial_double_step: Arc<Program>,
     moved_ids: HashSet<PieceId>,
-    used_abilities: BTreeSet<(PieceId, AbilityId)>,
-    used_active_abilities_this_turn: BTreeSet<(PieceId, ActiveAbilityId)>,
     mechanics: mechanics::Mechanics,
     sandbox: bool,
 }
@@ -245,9 +248,15 @@ struct LimiterState {
     moves_left: u8,
 }
 #[derive(Clone, Copy, Default)]
-struct KindPassive {
-    agility: u8,
-    ward: bool,
+pub(crate) struct KindPassive {
+    pub(crate) agility: u8,
+    pub(crate) ward: bool,
+}
+impl KindPassive {
+    pub(crate) const NONE: Self = Self {
+        agility: 0,
+        ward: false,
+    };
 }
 impl Battle {
     /// Read-only engine internals for the separate expedition debugger.
@@ -289,8 +298,6 @@ impl Battle {
             "limited_cards_played_this_turn": self.limited_cards_played_this_turn,
             "ppongtta_piece": self.ppongtta_piece,
             "battle_events": self.events,
-            "used_abilities": self.used_abilities.iter().map(|(piece, ability)| (*piece, ability.0)).collect::<Vec<_>>(),
-            "used_active_abilities_this_turn": self.used_active_abilities_this_turn,
             "mechanics": self.mechanics.debug_state(),
         })
     }
@@ -363,8 +370,6 @@ impl Battle {
             kinds.sort();
             kinds.hash(&mut h);
         }
-        self.used_abilities.hash(&mut h);
-        self.used_active_abilities_this_turn.hash(&mut h);
         self.mechanics.search_hash(&mut h);
         h.finish()
     }
@@ -447,7 +452,7 @@ impl Battle {
                 start
                     .players
                     .iter()
-                    .find(|p| pieces::definition(p.kind).is_some_and(|d| d.key == "warehouse"))
+                    .find(|p| p.kind == pieces::WAREHOUSE)
                     .map(|p| p.id)
             })
             .or(if sandbox { Some(0) } else { None })
@@ -519,6 +524,7 @@ impl Battle {
             enemy_racing_goal: options.enemy_racing_goal,
             events,
             combat_events: vec![],
+            record_action_events: true,
             wards: HashSet::new(),
             kind_passives: HashMap::new(),
             gambler_dice: HashMap::new(),
@@ -542,15 +548,9 @@ impl Battle {
                 .encounter
                 .enemies
                 .iter()
-                .any(|p| p.id == start.encounter.royal_id && p.kind == pieces::TRIBAL_DICTATOR)
-                .then_some(BossState {
-                    hp: 5,
-                    max_health: 5,
-                    ammo: 2,
-                    hook: None,
-                    movement_used: false,
-                    special_used: false,
-                }),
+                .find(|p| p.id == start.encounter.royal_id)
+                .and_then(|p| pieces::definition(p.kind)?.boss)
+                .map(|initialize| initialize()),
             actions_left: options.actions_per_turn,
             normal_actions_used: 0,
             limiter_turn: false,
@@ -567,8 +567,6 @@ impl Battle {
             programs: Arc::new(programs),
             initial_double_step: Arc::new(initial_double_step),
             moved_ids,
-            used_abilities: BTreeSet::new(),
-            used_active_abilities_this_turn: BTreeSet::new(),
             mechanics: mechanics::Mechanics::new(rng.clone()),
             sandbox,
         };
@@ -583,8 +581,11 @@ impl Battle {
             );
         }
         battle.initialize_statuses();
-        battle.roll_all_gambler_dice();
-        battle.trigger_death_thresholds()?;
+        battle.roll_gambler_dice(None);
+        crate::content::statuses::resolve_phase(
+            &mut battle,
+            crate::content::statuses::StatusPhase::BattleStart,
+        )?;
         battle.mechanics.enemy_actions = options.actions_per_turn;
         battle.update_result(ResultReason::Counterattack);
         if options.self_defense && battle.phase == Phase::Active {
@@ -661,13 +662,17 @@ impl Battle {
         self.players.retain(|p| p.id != piece.id);
         self.mechanics.statuses.remove(&piece.id);
         self.mechanics.pending_agility.remove(&piece.id);
+        self.kind_passives.remove(&piece.id);
         self.moved_ids.remove(&piece.id);
         self.wards.remove(&piece.id);
         self.limiter.remove(&piece.id);
         self.gambler_dice.remove(&piece.id);
-        self.used_abilities.retain(|(id, _)| *id != piece.id);
-        self.used_active_abilities_this_turn
-            .retain(|(id, _)| *id != piece.id);
+        self.mechanics
+            .used
+            .retain(|usage| !usage.belongs_to(piece.id));
+        self.mechanics
+            .turn_used
+            .retain(|usage| !usage.belongs_to(piece.id));
         Ok(())
     }
     pub fn sandbox_change_kind(&mut self, at: Position, kind: PieceType) -> Result<(), Error> {
@@ -684,6 +689,7 @@ impl Battle {
             .statuses
             .insert(piece.id, PieceStatus::default());
         self.mechanics.pending_agility.remove(&piece.id);
+        self.kind_passives.remove(&piece.id);
         self.roll_gambler_die(piece);
         Ok(())
     }
@@ -753,6 +759,7 @@ impl Battle {
                 .ok_or(Error::IllegalAction)?,
         };
         let mut next = self.clone();
+        next.combat_events.clear();
         if self.sandbox_uses_move_right(piece) {
             next.enable_card_movement();
         } else {
@@ -771,6 +778,7 @@ impl Battle {
         if !self.sandbox || self.pending_choice().is_some() {
             return Err(Error::IllegalAction);
         }
+        self.combat_events.clear();
         self.turn = PLAYER;
         self.end_turn()?;
         self.end_turn()?;
@@ -880,8 +888,8 @@ impl Battle {
         self.kind_passives.clear();
         self.gambler_dice.clear();
         self.temporary_upgrades.clear();
-        self.used_abilities.clear();
-        self.used_active_abilities_this_turn.clear();
+        self.mechanics.used.clear();
+        self.mechanics.turn_used.clear();
         self.limiter.clear();
         self.forced_turn_end = false;
         self.self_defense_target = None;
@@ -974,9 +982,6 @@ impl Battle {
         kinds.sort_unstable();
         kinds
     }
-    pub fn outcome(&self) -> Vec<PlayerPiece> {
-        self.persistent_outcome()
-    }
     /// Compatibility projection for callers using the original movement protocol.
     pub fn legal_actions(&self, from: Position) -> Result<Vec<DefaultAction>, Error> {
         self.actions_from(from, true)
@@ -1019,33 +1024,22 @@ impl Battle {
         actions
     }
 
-    pub fn legacy_battle_action(
-        &self,
-        from: Position,
-        index: usize,
-    ) -> Result<Option<BattleAction>, Error> {
-        Ok(self.battle_actions_from(from, true)?.into_iter().nth(index))
-    }
     pub fn gambler_die(&self, id: PieceId) -> Option<u8> {
         self.piece_position(id)
-            .filter(|(_, piece)| matches!(piece.kind, pieces::GAMBLER | pieces::JOCKEY))
+            .filter(|(_, piece)| {
+                pieces::definition(piece.kind).is_some_and(|d| d.rolled_movement.is_some())
+            })
             .and_then(|_| self.gambler_dice.get(&id).copied())
     }
     fn roll_gambler_die(&mut self, piece: Piece) {
-        if !matches!(piece.kind, pieces::GAMBLER | pieces::JOCKEY) {
+        let Some(movement) = pieces::definition(piece.kind).and_then(|d| d.rolled_movement) else {
             self.gambler_dice.remove(&piece.id);
             return;
-        }
-        let die = (self.mechanics.rng.index(6) + 1) as u8;
+        };
+        let face = self.mechanics.rng.index(movement.faces.len());
+        let die = (face + 1) as u8;
         self.gambler_dice.insert(piece.id, die);
-        let kind = [
-            pieces::PAWN,
-            pieces::KNIGHT,
-            pieces::BISHOP,
-            pieces::ROOK,
-            pieces::QUEEN,
-            pieces::KING,
-        ][usize::from(die - 1)];
+        let kind = movement.faces[face];
         self.events.push(format!(
             "{}: 주사위 {} · {} 행마",
             piece_name(piece.kind),
@@ -1053,27 +1047,20 @@ impl Battle {
             piece_name(kind)
         ));
     }
-    fn roll_all_gambler_dice(&mut self) {
-        let pieces: Vec<_> = self.board.cells().iter().flatten().copied().collect();
-        for piece in pieces {
-            if matches!(piece.kind, pieces::GAMBLER | pieces::JOCKEY) {
-                self.roll_gambler_die(piece);
-            }
-        }
-    }
-    fn roll_current_side_gambler_dice(&mut self) {
+    fn roll_gambler_dice(&mut self, owner: Option<PlayerId>) {
         let pieces: Vec<_> = self
             .board
             .cells()
             .iter()
             .flatten()
             .copied()
-            .filter(|p| p.owner == self.turn)
+            .filter(|p| {
+                owner.is_none_or(|side| p.owner == side)
+                    && pieces::definition(p.kind).is_some_and(|d| d.rolled_movement.is_some())
+            })
             .collect();
         for piece in pieces {
-            if matches!(piece.kind, pieces::GAMBLER | pieces::JOCKEY) {
-                self.roll_gambler_die(piece);
-            }
+            self.roll_gambler_die(piece);
         }
     }
     pub fn apply_piece_action(&mut self, action: &DefaultAction) -> Result<(), Error> {
@@ -1110,7 +1097,7 @@ impl Battle {
         self.apply_battle_action_unchecked(&action)
     }
 
-    pub(crate) fn apply_battle_action_unchecked(
+    fn apply_battle_action_unchecked(
         &mut self,
         action: &BattleAction,
     ) -> Result<(), Error> {
@@ -1143,14 +1130,21 @@ impl Battle {
         } else {
             None
         };
-        if !self.consume_capture_ward(action.first.take, victim) {
-            self.apply_movement_with_cell_effects(action)?;
+        let movement = if let Some((at, victim)) = victim {
+            self.consume_capture_ward(at, Some(victim))?;
+            let mut movement = MoveResolution::new(self.record_action_events);
+            movement.contact(at, victim, ActionResult::Ward);
+            movement
+        } else {
+            let movement = self.apply_movement_with_cell_effects(action)?;
             self.resolve_piece_action(
                 piece,
                 action.first.from,
                 swapped_piece.map(|swapped| (swapped, action.first.take)),
             )?;
-        }
+            movement
+        };
+        movement.record(self, action, piece);
         if piece.owner == ENEMY {
             self.en_passant = if action.first.effect != crate::Effect::Shift
                 && self.matches_kind(piece, PAWN)
@@ -1173,19 +1167,20 @@ impl Battle {
         self.complete_action(piece, true, !action.free_move)
     }
 
-    fn apply_movement_with_cell_effects(&mut self, action: &DefaultAction) -> Result<(), Error> {
+    fn apply_movement_with_cell_effects(&mut self, action: &DefaultAction) -> Result<MoveResolution, Error> {
         self.resolve_action_cell_effects(|battle| {
             battle.apply_effect(action, ActionSource::PieceMove)
         })
     }
 
-    fn resolve_action_cell_effects(
+    fn resolve_action_cell_effects<T>(
         &mut self,
-        apply: impl FnOnce(&mut Self) -> Result<(), Error>,
-    ) -> Result<(), Error> {
+        apply: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let probes = self.cell_transition_probes()?;
-        apply(self)?;
-        self.resolve_cell_transitions(probes)
+        let outcome = apply(self)?;
+        self.resolve_cell_transitions(probes)?;
+        Ok(outcome)
     }
 
     fn resolve_piece_action(
@@ -1206,20 +1201,23 @@ impl Battle {
         Ok(())
     }
 
-    fn consume_capture_ward(&mut self, at: Position, victim: Option<Piece>) -> bool {
-        let Some(victim) = victim.filter(|victim| self.wards.remove(&victim.id)) else {
-            return false;
+    fn consume_capture_ward(&mut self, at: Position, victim: Option<Piece>) -> Result<bool, Error> {
+        let Some(victim) = victim else {
+            return Ok(false);
         };
+        if !self.consume_hit_ward(victim.id)? {
+            return Ok(false);
+        }
         self.combat_events.push(CombatEvent::StatusTriggered {
             piece_id: victim.id,
             at,
-            status: "ward",
+            status: StatusId::Ward,
         });
         self.events.push(format!(
             "가호: {}의 포획을 한 번 막았습니다.",
             piece_name(victim.kind)
         ));
-        true
+        Ok(true)
     }
     fn complete_action(
         &mut self,
@@ -1227,7 +1225,7 @@ impl Battle {
         moved: bool,
         spend_move_right: bool,
     ) -> Result<(), Error> {
-        self.mechanics.statuses.entry(piece.id).or_default().dining = false;
+        self.expire_piece_statuses(piece.id, crate::content::statuses::Duration::NextAction)?;
         if moved {
             self.moved_ids.insert(piece.id);
         }
@@ -1322,7 +1320,7 @@ impl Battle {
         if self.phase != Phase::Active {
             return Ok(());
         }
-        self.roll_current_side_gambler_dice();
+        self.roll_gambler_dice(Some(self.turn));
         self.forced_turn_end = false;
         self.reset_turn_budget();
         Ok(())

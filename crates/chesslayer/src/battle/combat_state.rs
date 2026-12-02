@@ -44,24 +44,13 @@ impl Default for CombatStats {
 }
 
 pub fn classification(kind: PieceType) -> (PieceClass, i32) {
-    if let Some(profile) = pieces::definition(kind).and_then(|d| d.combat_profile) {
-        return profile;
-    }
-    let key = pieces::definition(kind).map(|d| d.key).unwrap_or("");
-    if key.contains("pawn") {
-        (PieceClass::Pawn, 1)
-    } else if key.contains("knight") || key.contains("bishop") {
-        (PieceClass::Minor, 3)
-    } else if key.contains("rook") {
-        (PieceClass::Major, 5)
-    } else if key.contains("queen") {
-        (PieceClass::Major, 9)
+    let definition = pieces::definition(kind);
+    if let Some(profile) = definition.and_then(|piece| piece.combat_profile) {
+        profile
     } else if pieces::is_royal(kind) {
         (PieceClass::Other, 0)
     } else {
-        let score = pieces::definition(kind)
-            .map(|d| (d.value / 10).max(1))
-            .unwrap_or(1);
+        let score = definition.map_or(1, |piece| (piece.value / 10).max(1));
         (
             if score <= 1 {
                 PieceClass::Pawn
@@ -294,6 +283,7 @@ impl Battle {
     }
     pub(super) fn finish_stats_turn(&mut self) -> Result<(), Error> {
         let mut dead = vec![];
+        let mut expiring = vec![];
         for (&id, s) in &mut self.combat_stats {
             if self.turn == PLAYER {
                 if self.ppongtta_piece != Some(id)
@@ -341,8 +331,15 @@ impl Battle {
                 .find(|p| p.id == id)
                 .map(|p| p.owner);
             if owner == Some(self.turn) {
-                s.disarmed = false;
+                expiring.push(id);
             }
+        }
+        // Combat-stat expiry precedes cell damage and pest in the turn-end sequence.
+        for id in expiring {
+            self.expire_piece_statuses(
+                id,
+                crate::content::statuses::Duration::OwnerCombatStatsEnd,
+            )?;
         }
         if self.turn == PLAYER {
             self.movement_god_this_turn = false;
@@ -353,14 +350,22 @@ impl Battle {
     }
     pub(super) fn start_stats_turn(&mut self) -> Result<(), Error> {
         if self.turn == PLAYER {
-            let dead: Vec<_> = self
-                .combat_stats
-                .iter()
-                .filter(|(_, s)| s.dies_next_turn)
-                .map(|(&id, _)| id)
-                .collect();
-            self.force_remove(&dead)?;
+            crate::content::statuses::resolve_phase(
+                self,
+                crate::content::statuses::StatusPhase::PlayerTurnStart,
+            )?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn resolve_next_turn_deaths(&mut self) -> Result<(), Error> {
+        let dead: Vec<_> = self
+            .combat_stats
+            .iter()
+            .filter(|(_, s)| s.dies_next_turn)
+            .map(|(&id, _)| id)
+            .collect();
+        self.execute_effect_follow_up(EffectCommand::ForceRemove { targets: &dead })?;
         Ok(())
     }
 }

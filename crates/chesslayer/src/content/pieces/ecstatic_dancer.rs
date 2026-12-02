@@ -1,9 +1,17 @@
 use super::PieceDefinition;
 use crate::PieceType;
 
+use crate::{AbilityDefinition, AbilityEffect, AbilityTargeting};
+
 pub const ECSTATIC_DANCER: PieceType = 61;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    passive_abilities: &[super::PassiveAbility::MealImmunity],
+    abilities: &[AbilityDefinition::corpse(
+        "dancer_move_rights",
+        AbilityTargeting::Actor,
+        &[AbilityEffect::GrantMoveRights(2)],
+    )],
     value: 55,
     description: "나이트 행마와 주변 8칸 시체 포획. 시체 섭취의 부정적 효과를 받지 않고 포획 시 행마권 2를 얻습니다.",
     family: super::PieceFamily::Knight,

@@ -104,7 +104,7 @@ impl Battle {
         shape: BlastShape,
         attacker: Piece,
         cell_effect: Option<(CellEffectId, &'static str)>,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<Position>, Error> {
         let cells = self.blast_cells(at, shape);
         for &pos in &cells {
             if let Some(piece) = self.board.piece_at(pos)? {
@@ -126,7 +126,7 @@ impl Battle {
             cells.len(),
             cell_effect.map_or("", |(_, description)| description)
         ));
-        Ok(())
+        Ok(cells)
     }
     /// A reusable penetration path; empty cells do not consume probability.
     pub(in crate::battle) fn penetrate_paths(
@@ -137,11 +137,19 @@ impl Battle {
         decay: u8,
         target_owner: Option<PlayerId>,
         shooter: Piece,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<Position>, Error> {
+        let mut cells = Vec::new();
         for &direction in directions {
-            self.penetrate(start, direction, initial, decay, target_owner, shooter)?;
+            cells.extend(self.penetrate(
+                start,
+                direction,
+                initial,
+                decay,
+                target_owner,
+                shooter,
+            )?);
         }
-        Ok(())
+        Ok(cells)
     }
     pub(in crate::battle) fn penetrate(
         &mut self,
@@ -151,7 +159,8 @@ impl Battle {
         decay: u8,
         target_owner: Option<PlayerId>,
         shooter: Piece,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<Position>, Error> {
+        let mut cells = Vec::new();
         let mut at = start;
         let mut successes = 0;
         loop {
@@ -160,6 +169,7 @@ impl Battle {
             if !self.board.contains(at) || chance == 0 {
                 break;
             }
+            cells.push(at);
             let Some(victim) = self.board.piece_at(at)? else {
                 continue;
             };
@@ -182,11 +192,11 @@ impl Battle {
                 break;
             }
             if self.kill_at_by(at, false, Some(shooter.id))? {
-                self.record_kill(shooter, victim);
+                self.record_kill(shooter, victim)?;
             }
             successes += 1;
         }
-        Ok(())
+        Ok(cells)
     }
     pub fn use_drone_ability(&mut self, from: Position) -> Result<(), Error> {
         self.apply_battle_action(&BattleAction::Ability(AbilityAction {
@@ -219,31 +229,8 @@ impl Battle {
                 .and_then(|kind| self.programs.get(&kind)),
             p.owner == PLAYER && entrenched,
         )?;
-        let bonus = if p.owner == PLAYER {
-            [(Relic::FireControl, 10), (Relic::ReconScope, 15)]
-                .iter()
-                .filter(|(r, _)| self.mechanics.relics.contains(r))
-                .map(|(_, n)| n)
-                .sum::<i32>()
-        } else {
-            0
-        };
-        let bonus = bonus
+        let bonus = self.relic_shot_bonus(p)
             + i32::from(*self.mechanics.aimed.get(&p.id).unwrap_or(&0))
-            + if self.mechanics.relics.contains(&Relic::BallisticComputer)
-                && self.mechanics.shot_counts.get(&p.id).copied().unwrap_or(0) >= 1
-            {
-                10
-            } else {
-                0
-            }
-            + if self.mechanics.relics.contains(&Relic::GunMount)
-                && !self.mechanics.turn_moved.contains(&p.id)
-            {
-                15
-            } else {
-                0
-            }
             + if entrenched { 15 } else { 0 }
             + if self.mechanics.fire_data_sharing
                 && self.mechanics.shared_target
@@ -262,7 +249,7 @@ impl Battle {
         from: Position,
         to: Position,
         profile: ShotProfile,
-    ) -> Result<(), Error> {
+    ) -> Result<ActionImpact, Error> {
         let victim = self
             .board
             .piece_at(to)?
@@ -286,23 +273,24 @@ impl Battle {
                 self.mechanics.shared_target = None;
             }
         }
-        if self.roll_shot(chance) {
+        let impact = if self.roll_shot(chance) {
             self.events.push(format!(
                 "{} 사격 명중 ({}%).",
                 piece_name(actor.kind),
                 chance
             ));
-            self.resolve_shot_hit(actor, victim, from, to, profile.impact, penetration_bonus)?;
+            self.resolve_shot_hit(actor, victim, from, to, profile.impact, penetration_bonus)?
         } else {
             self.events.push(format!(
                 "{} 사격 빗나감 (명중률 {}%).",
                 piece_name(actor.kind),
                 chance
             ));
-        }
+            ActionImpact::new(ActionResult::Miss)
+        };
         self.sync_players();
         self.update_result(ResultReason::RoyalCaptured);
-        Ok(())
+        Ok(impact)
     }
 
     fn resolve_shot_hit(
@@ -313,95 +301,88 @@ impl Battle {
         to: Position,
         impact: ShotImpact,
         penetration_bonus: u8,
-    ) -> Result<(), Error> {
+    ) -> Result<ActionImpact, Error> {
         if actor.owner == PLAYER {
             if self.mechanics.fire_data_sharing {
                 self.mechanics.shared_target = Some(victim.id);
             }
             self.mechanics.shot_hits_this_turn =
                 self.mechanics.shot_hits_this_turn.saturating_add(1);
-            if self.mechanics.relics.contains(&Relic::AmmunitionLine)
-                && self.mechanics.shot_hits_this_turn >= 2
-                && self.mechanics.turn_used.insert("ammunition_line".into())
-            {
-                if self.mechanics.player_artillery {
-                    self.mechanics.pending_ammo += 1;
-                } else {
-                    self.mechanics.pending_mana += 1;
-                }
-            }
+            self.resolve_relic_event(RelicEvent::AlliedShotHit {
+                count: self.mechanics.shot_hits_this_turn,
+                shooter: actor.id,
+            })?;
         }
-        if self.wards.remove(&victim.id) {
+        if self.consume_hit_ward(victim.id)? {
             self.combat_events.push(CombatEvent::StatusTriggered {
                 piece_id: victim.id,
                 at: to,
-                status: "ward",
+                status: StatusId::Ward,
             });
             self.events.push(format!(
                 "가호: {}에게 명중한 사격을 한 번 막았습니다.",
                 piece_name(victim.kind)
             ));
-            return Ok(());
+            return Ok(ActionImpact::new(ActionResult::Ward));
         }
-        if actor.owner == PLAYER
-            && self.mechanics.relics.contains(&Relic::Silencer)
-            && self.mechanics.used.insert("silencer".into())
-        {
-            self.grant_agility(actor.id, 1);
+        if actor.owner == PLAYER {
+            self.resolve_relic_event(RelicEvent::UnblockedAlliedShotHit {
+                shooter: actor.id,
+                at: from,
+            })?;
         }
-        if victim.kind != pieces::TRIBAL_DICTATOR {
+        if !pieces::has_boss_rules(victim.kind) {
             let damage = self.stats(actor.id).attack.max(0);
             let stats = self.stats_mut(victim.id);
             stats.health = stats.health.saturating_sub(damage);
             if stats.health > 0 {
-                return Ok(());
+                return Ok(ActionImpact::new(ActionResult::Hit));
             }
         }
         if !self.boss_hit(victim, Some(actor.id)) {
-            return Ok(());
+            return Ok(ActionImpact::new(ActionResult::Hit));
         }
         if impact == ShotImpact::Direct
             && self.status(victim.id).ingredient
             && !self.is_royal_piece(victim.id)
         {
             self.make_corpse(to)?;
-            self.record_kill(actor, victim);
+            self.record_kill(actor, victim)?;
             if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
                 self.kill_at(from, false)?;
             }
-            return Ok(());
+            return Ok(ActionImpact::new(ActionResult::Corpse));
         }
 
         self.board.set_piece(to, None)?;
         self.boss_on_death(victim, to);
-        self.record_kill(actor, victim);
-        match impact {
-            ShotImpact::Direct => {}
+        self.record_kill(actor, victim)?;
+        let area = match impact {
+            ShotImpact::Direct => vec![],
             ShotImpact::Blast(shape) => self.explode(to, shape, actor, None)?,
             ShotImpact::Penetration {
                 initial,
                 decay,
                 offsets,
-            } => {
-                self.penetrate_paths(
-                    to,
-                    &penetration_directions(from, to, offsets),
-                    initial.saturating_add(penetration_bonus).min(100),
-                    decay,
-                    None,
-                    actor,
-                )?;
-            }
-        }
-        if victim.kind == pieces::WAREHOUSE {
-            self.warehouse_explosion(to, victim.owner)?;
-        }
+            } => self.penetrate_paths(
+                to,
+                &penetration_directions(from, to, offsets),
+                initial.saturating_add(penetration_bonus).min(100),
+                decay,
+                None,
+                actor,
+            )?,
+        };
+        self.resolve_defeat_reaction(victim, to)?;
         if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
             if let Some((at, _)) = self.piece_position(actor.id) {
                 self.kill_at(at, false)?;
             }
         }
-        Ok(())
+        Ok(ActionImpact {
+            result: ActionResult::Hit,
+            area,
+        })
     }
 }
 
@@ -460,6 +441,18 @@ mod tests {
             .events
             .iter()
             .any(|event| event.contains("사격 빗나감 (명중률 87%)")));
+        assert!(matches!(
+            battle.combat_events.last(),
+            Some(CombatEvent::ActionResolved {
+                action_id: ActionId::Ability(ActiveAbilityId::Shoot),
+                actor_id: 1,
+                targets,
+                destination: Some(landed),
+                result: ActionResult::Miss,
+                area,
+                ..
+            }) if targets == &[(target, Some(3))] && *landed == from && area.is_empty()
+        ));
         assert_eq!(battle.take_resource_effects().2, -2);
         assert_eq!(battle.piece_position(3).unwrap().0, target);
     }

@@ -53,7 +53,7 @@ fn choice(id: impl ToString, label: impl ToString, enabled: bool) -> EventChoice
 impl Game {
     fn event_nonroyals(&self) -> Vec<PieceId> {
         self.battle
-            .outcome()
+            .player_pieces()
             .iter()
             .filter(|p| p.position.is_some() && !self.battle.is_royal_piece(p.id))
             .map(|p| p.id)
@@ -66,18 +66,17 @@ impl Game {
             .filter(|p| {
                 p.position.is_some()
                     && !self.battle.is_royal_piece(p.id)
-                    && p.persistent.get("death_threshold").copied().unwrap_or(0) == 0
+                    && p.saved_status(StatusId::DeathThreshold).unwrap_or(0) == 0
             })
             .map(|p| p.id)
             .collect()
     }
     fn event_upgrades(&self) -> Vec<(PieceId, Vec<PieceType>)> {
-        self.battle
-            .outcome()
+        let roster = self.battle.player_pieces();
+        roster
             .iter()
             .filter(|p| p.position.is_some())
             .filter_map(|p| {
-                let roster = self.battle.outcome();
                 let options: Vec<_> = content::pieces::definition(p.kind)
                     .unwrap()
                     .upgrades
@@ -399,8 +398,7 @@ impl Game {
                         .iter_mut()
                         .find(|p| p.id == chosen)
                         .unwrap()
-                        .persistent
-                        .insert("death_threshold".into(), 1);
+                        .set_saved_status(StatusId::DeathThreshold, Some(1));
                     next.battle
                         .replace_roster_at_rest(roster)
                         .map_err(engine_error)?;
@@ -513,7 +511,7 @@ impl Game {
                 if id == "eat" {
                     let mut roster = next.battle.outcome();
                     for p in &mut roster {
-                        p.persistent.remove("hunger");
+                        p.set_saved_status(StatusId::Hunger, None);
                         p.persistent.remove("hunger_worsened");
                     }
                     next.battle

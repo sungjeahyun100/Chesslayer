@@ -10,6 +10,7 @@ pub(super) const PROMOTIONS: &[PieceType] = &[
 ];
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    combat_profile: Some((crate::PieceClass::Pawn, 1)),
     value: 20,
     description: "앞·좌우 빈칸으로 한 칸 이동합니다. 앞 대각선 한 칸 또는 전방 두 칸의 적을 포획하며, 전방 두 칸 포획은 중간 칸을 검사하지 않습니다. 초기 두 칸 전진과 후진은 없습니다.",
     upgrades: &[super::UpgradeDefinition {

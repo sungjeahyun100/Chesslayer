@@ -7,7 +7,6 @@ import { emptyEndlessRecord } from "../endless";
 import { encounterTierNames, type EncounterFormation, type EncounterSummary, type FormationPiece } from "../encounters";
 import { useEnemyTurn } from "../game/useEnemyTurn";
 import { useGamePresentation } from "../game/useGamePresentation";
-import { combatContext } from "../game/combatPlan";
 import type { CompendiumSquad } from "../Compendium";
 import type { Character, Command, EnemyInspection, RestOption, Snapshot, UpgradePath } from "../types";
 import { restoreSettings, saveSettings } from "./settings";
@@ -127,10 +126,9 @@ export function SimulatorApp() {
     if (!engine.current) return false;
     try {
       const before: Snapshot = JSON.parse(engine.current.snapshot());
-      const context = combatContext(engine.current, before, command, directDrag);
       const next: Snapshot = JSON.parse(engine.current.dispatch(JSON.stringify(command)));
       setSnapshot(next); setCardMovement({ sequence: ++sequence.current, before, next });
-      present(next, before, command, context);
+      present(next, before, command, directDrag);
       setError(""); return true;
     } catch (cause) { setError(String(cause)); return false; }
   }, [present]);

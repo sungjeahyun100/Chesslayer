@@ -7,6 +7,7 @@ pub mod encounters;
 pub mod endless;
 pub mod pieces;
 pub mod relics;
+pub(crate) mod statuses;
 pub use characters::{characters, Character};
 pub use encounters::{encounter, ENCOUNTERS};
 pub use relics::{Relic, INITIATIVE_TURNS, RELIC_REWARD_POOL};

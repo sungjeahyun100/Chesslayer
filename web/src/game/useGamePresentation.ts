@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Command, Snapshot } from "../types";
-import { combatPresentationSteps, combatTiming, type CombatContext, type CombatPlan } from "./combatPlan";
+import { combatPresentationSteps, combatTiming, type CombatPlan } from "./combatPlan";
 import { statusChanges, type StatusChange } from "./statusVisuals";
 
 export type FloorTransition = { next: Snapshot; stage: "out" | "in" };
@@ -30,30 +30,34 @@ export function useGamePresentation(onEnterGame: () => void) {
   // The engine result is committed before presentation starts. Keep the previous
   // snapshot on screen until contact, then reveal the committed next snapshot.
   const present = useCallback((next: Snapshot, before: Snapshot | null, source: "start" | "resume" | Command,
-    context: CombatContext = {}) => {
+    directDrag = false) => {
     clearAnimation();
     const newRun = typeof source === "string";
     if (newRun || (before?.phase !== "combat" && next.phase === "combat")) {
       setLastEnemyMove(null);
       setBoardRevision((revision) => revision + 1);
-    } else if ((source.type === "enemy_step_selected" || source.type === "enemy_ability_selected") && next.phase === "combat") {
-      const moved = before?.pieces.find((piece) => piece.owner === 1 && next.pieces.some((after) => after.id === piece.id && after.cell !== piece.cell));
-      const destination = next.pieces.find((piece) => piece.id === moved?.id)?.cell;
-      if (moved && destination !== undefined) setLastEnemyMove({ from: moved.cell, to: destination });
+    } else if (before && before.turn === 1 && next.phase === "combat") {
+      // Reactions and swaps can move another enemy after the acting piece has
+      // resolved. Highlight a surviving enemy's committed move in those cases.
+      const action = next.combat_events.find((event) => event.kind === "action_resolved");
+      const positions = new Map(next.pieces.map((piece) => [piece.id, piece.cell]));
+      const moved = before.pieces.filter((piece) => piece.owner === 1 && positions.has(piece.id) && positions.get(piece.id) !== piece.cell);
+      const actor = moved.find((piece) => piece.id === action?.actor_id) ?? moved[0];
+      if (actor) setLastEnemyMove({ from: actor.cell, to: positions.get(actor.id)! });
     }
     const changesFloor = typeof source !== "string" && ["choose_reward", "continue_reward", "advance_floor"].includes(source.type)
       && (before?.floor !== next.floor || before?.final_battle !== next.final_battle) && next.phase === "map";
     const steps = before && typeof source !== "string" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? combatPresentationSteps(before, next, source, context) : [];
-    if (context.directDrag && steps[0] && ["move", "return"].includes(steps[0].plan.kind)) {
+      ? combatPresentationSteps(before, next) : [];
+    if (directDrag && steps[0] && ["move", "return"].includes(steps[0].plan.kind)) {
       const plan = steps[0].plan;
       plan.dragged = true;
       plan.impact = 0;
       plan.duration = plan.kind === "return" ? combatTiming.return + combatTiming.impactFlash :
         plan.result === "none" ? 0 : combatTiming.impactFlash;
     }
-    const showStatusChanges = (oldState: Snapshot, newState: Snapshot, newBatch: boolean) => {
-      const changes = statusChanges(oldState, newState, newBatch);
+    const showStatusChanges = (oldState: Snapshot, newState: Snapshot) => {
+      const changes = statusChanges(oldState, newState);
       if (!changes.length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const effects = changes.map((change) => ({ ...change, id: ++statusSequence.current }));
       setStatusEffects((current) => [...current, ...effects]);
@@ -73,7 +77,7 @@ export function useGamePresentation(onEnterGame: () => void) {
           // the victory or defeat screen replaces that board.
           setDisplayState(step.before.phase === "combat" && step.after.phase !== "combat"
             ? { ...step.after, phase: "combat" } : step.after);
-          showStatusChanges(step.before, step.after, index === 0);
+          showStatusChanges(step.before, step.after);
           setAnimation((current) => current?.sequence === plan.sequence ? { ...current, impactDone: true } : current);
         }, plan.dragged && plan.kind === "return" ? combatTiming.return : plan.impact));
         timers.current.push(window.setTimeout(() => {
@@ -92,7 +96,7 @@ export function useGamePresentation(onEnterGame: () => void) {
       setFloorTransition({ next, stage: "out" });
     } else {
       setDisplayState(next);
-      if (before) showStatusChanges(before, next, true);
+      if (before) showStatusChanges(before, next);
       setFloorTransition(null);
       if (newRun) onEnterGame();
     }

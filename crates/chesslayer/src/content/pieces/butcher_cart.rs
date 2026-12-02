@@ -1,9 +1,23 @@
 use super::PieceDefinition;
 use crate::PieceType;
 
+use crate::{AbilityDefinition, AbilityEffect, AbilityTargeting};
+
 pub const BUTCHER_CART: PieceType = 51;
 
+pub(super) const CORPSE_SUPPLIES: AbilityDefinition = AbilityDefinition::corpse(
+    "cart_corpse_supplies",
+    AbilityTargeting::Actor,
+    &[AbilityEffect::PlayerResources { draw: 1, mana: 1 }],
+);
+
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    follower_jump: Some(super::FollowerJump {
+        directions: super::movement::ORTHOGONAL,
+        max_distance: None,
+        passes_corpses: false,
+    }),
+    abilities: &[CORPSE_SUPPLIES],
     value: 50,
     description: "룩 행마. 시체 포획 시 카드 1장을 뽑고 마나 1을 얻습니다.",
     upgrades: &[super::UpgradeDefinition {

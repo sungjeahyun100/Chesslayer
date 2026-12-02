@@ -4,6 +4,7 @@ use crate::PieceType;
 pub const FRENZIED_DANCER: PieceType = 59;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    passive_abilities: &[super::PassiveAbility::MealImmunity],
     value: 35,
     description: "나이트 행마와 직교 인접 시체 포획. 시체 섭취의 부정적 효과를 받지 않습니다.",
     upgrades: &[super::UpgradeDefinition {

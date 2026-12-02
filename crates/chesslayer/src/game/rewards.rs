@@ -192,7 +192,7 @@ impl Game {
     }
     pub(super) fn ppongtta_choice_pending(&self) -> bool {
         self.ppongtta_piece.is_none()
-            && self.relics.contains(&Relic::PpongttaIceCream)
+            && relics_enable(&self.relics, RunRule::CarrySelectedMoveRights)
             && !matches!(self.phase, RunPhase::Victory | RunPhase::Defeat)
             && self
                 .battle

@@ -75,8 +75,9 @@ impl Battle {
     pub(in crate::battle) fn apply_mechanics_action(
         &mut self,
         action: &DefaultAction,
+        movement: &mut MoveResolution,
     ) -> Result<bool, Error> {
-        if self.boss_copied_action(action)? {
+        if self.boss_copied_action(action, movement)? {
             return Ok(true);
         }
         let special = action.steps().any(|s| {
@@ -84,7 +85,7 @@ impl Battle {
             s.effect == Effect::Catch
                 || q.is_some_and(|p| {
                     p.kind == pieces::CORPSE
-                        || p.kind == pieces::WAREHOUSE
+                        || pieces::definition(p.kind).is_some_and(|d| d.on_defeat.is_some())
                         || self.status(p.id).ingredient
                 })
         });
@@ -100,33 +101,35 @@ impl Battle {
             if capture {
                 let victim = victim.unwrap();
                 if victim.kind == pieces::CORPSE {
+                    movement.contact(step.take, victim, ActionResult::Hit);
                     apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
                     self.boss_on_death(victim, step.take);
                     self.eat_corpse(captor.id)?;
                     self.forced_turn_end = true;
-                } else if victim.kind != pieces::TRIBAL_DICTATOR && {
+                } else if !pieces::has_boss_rules(victim.kind) && {
                     let damage = self.stats(captor.id).attack.max(0);
                     let stats = self.stats_mut(victim.id);
                     stats.health = stats.health.saturating_sub(damage);
                     stats.health > 0
                 } || !self.boss_hit(victim, Some(captor.id))
                 {
+                    movement.contact(step.take, victim, ActionResult::Hit);
                     break;
                 } else if self.status(victim.id).ingredient && !self.is_royal_piece(victim.id) {
                     self.make_corpse(step.take)?;
-                    self.record_kill(captor, victim);
+                    movement.contact(step.take, victim, ActionResult::Corpse);
+                    self.record_kill(captor, victim)?;
                     // A live ingredient capture ends here. The new corpse needs its own action.
                     if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
                         self.kill_at(step.from, false)?;
                     }
                     break;
                 } else {
+                    movement.contact(step.take, victim, ActionResult::Hit);
                     apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
                     self.boss_on_death(victim, step.take);
-                    self.record_kill(captor, victim);
-                    if victim.kind == pieces::WAREHOUSE {
-                        self.warehouse_explosion(step.take, victim.owner)?;
-                    }
+                    self.record_kill(captor, victim)?;
+                    self.resolve_defeat_reaction(victim, step.take)?;
                     if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
                         if let Some((pos, _)) = self.piece_position(captor.id) {
                             self.kill_at(pos, false)?;
@@ -134,14 +137,22 @@ impl Battle {
                     }
                 }
             } else {
+                if let Some(swapped) = victim {
+                    movement.contact(step.take, swapped, ActionResult::None);
+                }
                 apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
             }
+            movement.landed(step.move_to);
         }
         self.sync_players();
         self.update_result(ResultReason::RoyalCaptured);
         Ok(true)
     }
-    pub(in crate::battle) fn record_kill(&mut self, captor: Piece, victim: Piece) {
+    pub(in crate::battle) fn record_kill(
+        &mut self,
+        captor: Piece,
+        victim: Piece,
+    ) -> Result<(), Error> {
         if captor.owner == PLAYER && victim.owner == ENEMY {
             self.mechanics.killed_this_turn = true;
             self.initiative_turns_left = 0;
@@ -158,11 +169,10 @@ impl Battle {
                 self.mechanics.pending_mana += 1;
             }
             self.mechanics.regular_losses = self.mechanics.regular_losses.saturating_add(1);
-            if self.mechanics.relics.contains(&Relic::WarBonds)
-                && self.mechanics.regular_losses % 3 == 0
-            {
-                self.mechanics.pending_draw += 1;
-            }
+            self.resolve_relic_event(RelicEvent::RegularLoss {
+                count: self.mechanics.regular_losses,
+                victim: victim.id,
+            })?;
             if self.turn == ENEMY && self.mechanics.reckless.remove(&victim.id) {
                 self.mechanics.pending_mana -= 1;
             }
@@ -221,6 +231,7 @@ impl Battle {
                 false,
             );
         }
+        Ok(())
     }
     pub(in crate::battle) fn kill_at(
         &mut self,
@@ -262,28 +273,16 @@ impl Battle {
         }
         self.wards.remove(&p.id);
         self.limiter.remove(&p.id);
-        if p.kind == pieces::WAREHOUSE {
-            self.warehouse_explosion(at, p.owner)?;
-        }
+        self.resolve_defeat_reaction(p, at)?;
         Ok(true)
     }
-    pub(in crate::battle) fn warehouse_explosion(
+    pub(in crate::battle) fn resolve_defeat_reaction(
         &mut self,
+        piece: Piece,
         at: Position,
-        owner: PlayerId,
     ) -> Result<(), Error> {
-        if owner == PLAYER {
-            self.mechanics.pending_ammo -= 200;
-        }
-        self.events.push(format!(
-            "{} 창고 폭발: 상하좌우 기물 소멸, 탄약 -200.",
-            square(at)
-        ));
-        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let p = Position::new(at.file + dx, at.rank + dy);
-            if self.board.contains(p) {
-                self.kill_at(p, true)?;
-            }
+        if let Some(react) = pieces::definition(piece.kind).and_then(|d| d.on_defeat) {
+            react(self, piece, at)?;
         }
         Ok(())
     }

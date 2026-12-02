@@ -3,7 +3,14 @@ use crate::{ActiveAbilityDefinition, PieceType};
 
 pub const MASKED_LADY: PieceType = 47;
 
+pub(super) const FOLLOWER_JUMP: super::FollowerJump = super::FollowerJump {
+    directions: super::movement::ALL_DIRECTIONS,
+    max_distance: None,
+    passes_corpses: false,
+};
+
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    follower_jump: Some(FOLLOWER_JUMP),
     active_abilities: &[ActiveAbilityDefinition::sacrifice(true, false, false)],
     value: 90,
     description:

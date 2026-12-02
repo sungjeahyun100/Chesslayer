@@ -1,9 +1,13 @@
 //! v0.3 battle rules. Movement programs remain independently defined by each piece.
 mod choices;
 mod combat;
+mod piece_rules;
 mod relics;
+use relics::RelicEvent;
 mod shooting;
+mod status_view;
 mod statuses;
+pub use status_view::{VisibleStatus, VisibleStatusId};
 use super::*;
 use crate::content::Relic;
 #[cfg(test)]
@@ -20,11 +24,7 @@ pub struct EffectChoice {
 }
 #[derive(Clone)]
 pub(in crate::battle) enum ChoiceEffect {
-    Agility(u8),
-    MoveRights(u32),
-    Hunger,
-    RelieveHunger,
-    Madness(u8),
+    Status(StatusChange),
     Ability {
         actor: Piece,
         ability: &'static AbilityDefinition,
@@ -45,17 +45,9 @@ struct PendingChoice {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum StatusChange {
-    GrantWard,
-    ConsumeWard,
-    GrantAgility(u8),
-    Disarm,
-    Excite,
-    GrantDeathThreshold,
-    GrantSpiritBomb,
-    WorsenHunger,
-    RelieveHunger,
-    MarkIngredient,
-    ApplyPest,
+    Grant(StatusId, u8),
+    Reduce(StatusId, u8),
+    Clear(StatusId),
 }
 
 #[derive(Clone, Default, Debug, Hash, Serialize)]
@@ -83,12 +75,12 @@ pub(super) struct Mechanics {
     pub(super) pending_agility: HashMap<PieceId, u8>,
     pub(super) rng: Rng,
     relics: Vec<Relic>,
-    used: HashSet<String>,
-    pub(super) turn_used: HashSet<String>,
+    pub(super) used: BTreeSet<AbilityUse>,
+    pub(super) turn_used: BTreeSet<AbilityUse>,
     corpse_eaten: [u32; 2],
     pub(super) pending_draw: u32,
-    pending_mana: i32,
-    pending_ammo: i32,
+    pub(super) pending_mana: i32,
+    pub(super) pending_ammo: i32,
     pub player_artillery: bool,
     pub(super) enemy_actions: u8,
     pub(super) rounds: u32,
@@ -125,7 +117,6 @@ pub(super) struct Mechanics {
     shot_counts: HashMap<PieceId, u32>,
     shot_hits_this_turn: u8,
     regular_losses: u8,
-    revived_once: bool,
     pub(super) turn_moved: HashSet<PieceId>,
 }
 impl Mechanics {
@@ -135,18 +126,13 @@ impl Mechanics {
             result.sort_unstable();
             result
         };
-        let strings = |set: &HashSet<String>| {
-            let mut result: Vec<_> = set.iter().cloned().collect();
-            result.sort();
-            result
-        };
         let statuses: BTreeMap<_, _> = self
             .statuses
             .iter()
             .map(|(id, status)| (*id, status))
             .collect();
         serde_json::json!({
-            "statuses": statuses, "used": strings(&self.used), "turn_used": strings(&self.turn_used),
+            "statuses": statuses, "used": self.used, "turn_used": self.turn_used,
             "corpse_eaten": self.corpse_eaten,
             "pending_draw": self.pending_draw, "pending_mana": self.pending_mana,
             "pending_ammo": self.pending_ammo, "pending_agility": self.pending_agility,
@@ -165,7 +151,7 @@ impl Mechanics {
             "shared_target": self.shared_target, "entrenched_pending": ids(&self.entrenched_pending),
             "entrenched_ready": ids(&self.entrenched_ready), "suppressed": ids(&self.suppressed),
             "shot_counts": self.shot_counts, "shot_hits_this_turn": self.shot_hits_this_turn,
-            "regular_losses": self.regular_losses, "revived_once": self.revived_once,
+            "regular_losses": self.regular_losses, "revived_once": false,
             "turn_moved": ids(&self.turn_moved),
         })
     }
@@ -194,7 +180,6 @@ impl Mechanics {
         self.shared_target.hash(h);
         self.shot_hits_this_turn.hash(h);
         self.regular_losses.hash(h);
-        self.revived_once.hash(h);
         let mut moved: Vec<_> = self.turn_moved.iter().collect();
         moved.sort();
         moved.hash(h);
@@ -224,12 +209,8 @@ impl Mechanics {
             id.hash(h);
             status.hash(h);
         }
-        let mut used: Vec<_> = self.used.iter().collect();
-        used.sort();
-        used.hash(h);
-        let mut turn_used: Vec<_> = self.turn_used.iter().collect();
-        turn_used.sort();
-        turn_used.hash(h);
+        self.used.hash(h);
+        self.turn_used.hash(h);
     }
     pub(super) fn force_search_shot(&mut self, hit: bool) {
         self.search_shot_outcome = Some(hit);
@@ -270,8 +251,8 @@ impl Mechanics {
             pending_agility: HashMap::new(),
             rng,
             relics: vec![],
-            used: HashSet::new(),
-            turn_used: HashSet::new(),
+            used: BTreeSet::new(),
+            turn_used: BTreeSet::new(),
             corpse_eaten: [0, 0],
             pending_draw: 0,
             pending_mana: 0,
@@ -312,13 +293,9 @@ impl Mechanics {
             shot_counts: HashMap::new(),
             shot_hits_this_turn: 0,
             regular_losses: 0,
-            revived_once: false,
             turn_moved: HashSet::new(),
         }
     }
-}
-fn key(kind: PieceType) -> &'static str {
-    pieces::definition(kind).map_or("", |d| d.key)
 }
 pub(super) fn distance(a: Position, b: Position) -> i32 {
     (a.file - b.file).abs().max((a.rank - b.rank).abs())
@@ -373,43 +350,9 @@ fn pistol_and_rifle_accuracy_keep_existing_ranges() {
         }
     }
 }
-fn is_cart(k: &str) -> bool {
-    matches!(
-        k,
-        "butcher_cart" | "funeral_cart" | "slaughter_cart" | "feast_cart"
-    )
-}
-fn is_priest(k: &str) -> bool {
-    matches!(
-        k,
-        "intoxicated_priest" | "feast_priest" | "locust_high_priest" | "hunger_priest"
-    )
-}
 impl Battle {
     pub(super) fn sandbox_ally_added(&mut self) {
         self.mechanics.initial_allies = self.mechanics.initial_allies.saturating_add(1);
-    }
-    pub(super) fn apply_kind_passive(&mut self, piece: Piece) {
-        let mut passive = KindPassive::default();
-        match key(piece.kind) {
-            "scout" => passive.agility = 1,
-            "phantom_scout" => passive.agility = 2,
-            "special_commander" => passive.ward = true,
-            "shadow_commander" => {
-                passive.ward = true;
-                passive.agility = 1;
-            }
-            _ => {}
-        }
-        if passive.ward {
-            self.wards.insert(piece.id);
-        }
-        if passive.agility > 0 {
-            self.grant_agility(piece.id, passive.agility);
-        }
-        if passive.ward || passive.agility > 0 {
-            self.kind_passives.insert(piece.id, passive);
-        }
     }
     pub fn set_ammunition(&mut self, amount: u32) {
         self.mechanics.ammo = amount;
@@ -424,13 +367,13 @@ impl Battle {
     pub fn is_royal_piece(&self, id: PieceId) -> bool {
         if self.sandbox {
             return self.piece_position(id).is_some_and(|(_, piece)| {
-                pieces::is_royal(piece.kind) || key(piece.kind) == "warehouse"
+                pieces::is_royal(piece.kind) || piece.kind == pieces::WAREHOUSE
             });
         }
         id == self.king_id
             || self.is_enemy_royal(id)
             || self.piece_position(id).is_some_and(|(_, p)| {
-                key(p.kind) == "warehouse" || (p.owner == PLAYER && pieces::is_royal(p.kind))
+                p.kind == pieces::WAREHOUSE || (p.owner == PLAYER && pieces::is_royal(p.kind))
             })
     }
     pub fn piece_position(&self, id: PieceId) -> Option<(Position, Piece)> {
@@ -480,18 +423,6 @@ impl Battle {
         Ok(id)
     }
 
-    pub(in crate::battle) fn has_ingredient_lord(&self) -> bool {
-        self.board.cells().iter().flatten().any(|p| {
-            matches!(
-                p.kind,
-                pieces::SMILING_KING
-                    | pieces::TOAST_LORD
-                    | pieces::ECSTATIC_LORD
-                    | pieces::ETERNAL_GUEST
-            )
-        })
-    }
-
     pub(in crate::battle) fn place_summoned_pawn(
         &mut self,
         id: PieceId,
@@ -520,7 +451,7 @@ impl Battle {
     }
     pub(super) fn can_act(&self, p: Piece) -> bool {
         p.kind != pieces::CORPSE
-            && key(p.kind) != "warehouse"
+            && p.kind != pieces::WAREHOUSE
             && self.status(p.id).incapacitated == 0
     }
     /// Compatibility projection for callers using the original movement protocol.
@@ -567,6 +498,45 @@ mod smoke {
         })
         .unwrap()
     }
+    #[test]
+    fn meal_relics_keep_choice_order_and_independent_turn_and_battle_limits() {
+        let mut battle = fixture(ROOK);
+        battle
+            .execute_effect(EffectCommand::Relocate {
+                target: 5,
+                to: Position::new(4, 4),
+            })
+            .unwrap();
+        let relics = [
+            Relic::SmilingMask,
+            Relic::GoldenTray,
+            Relic::EmptyGoblet,
+            Relic::CarnivalFlare,
+            Relic::TornMenu,
+        ];
+        battle.configure_v030(&relics);
+        battle.configure_v030(&relics);
+        assert_eq!(battle.status(101).hunger, 1);
+
+        battle.eat_corpse(1).unwrap();
+        assert_eq!(battle.pending_choice().unwrap().targets, [5]);
+        battle.resolve_choice(5).unwrap();
+        assert_eq!(battle.pending_choice().unwrap().targets, [101]);
+        battle.resolve_choice(101).unwrap();
+        battle.eat_corpse(1).unwrap();
+        assert!(battle.pending_choice().is_none());
+        assert_eq!(battle.take_resource_effects(), (0, 1, 0));
+        assert_eq!(battle.status(101).hunger, 2);
+
+        battle.end_turn().unwrap();
+        battle.end_turn().unwrap();
+        battle.eat_corpse(1).unwrap();
+        battle.resolve_choice(5).unwrap();
+        assert!(battle.pending_choice().is_none());
+        assert_eq!(battle.take_resource_effects(), (0, 1, 0));
+        assert_eq!(battle.status(101).hunger, 2);
+    }
+
     #[test]
     fn hungry_follower_and_upgrades_do_not_jump_over_named_families() {
         let from = Position::new(3, 4);
@@ -1019,6 +989,37 @@ mod smoke {
         assert!(matches!(b.result, GameResult::Win { winner: PLAYER, .. }));
     }
     #[test]
+    fn repeated_piece_setup_preserves_consumed_starting_bonuses() {
+        let mut battle = fixture(pieces::SHADOW_COMMANDER);
+        battle.configure_v030(&[]);
+        let actions = battle.actions_left;
+        assert_eq!(battle.status(1).agility, 1);
+        assert!(battle.wards.remove(&1));
+        battle.configure_v030(&[]);
+        assert_eq!(battle.actions_left, actions);
+        assert_eq!(battle.status(1).agility, 1);
+        assert!(!battle.wards.contains(&1));
+    }
+
+    #[test]
+    fn hunger_priest_queues_move_rights_before_the_selected_enemy_status() {
+        let mut battle = fixture(pieces::HUNGER_PRIEST);
+        battle.mechanics.statuses.entry(101).or_default().hunger = 2;
+        battle.eat_corpse(1).unwrap();
+        assert!(battle.pending_choice().unwrap().targets.contains(&5));
+        battle.resolve_choice(5).unwrap();
+        assert_eq!(battle.stats(5).move_rights, 1);
+        assert_eq!(battle.status(5).agility, 0);
+        assert_eq!(battle.pending_choice().unwrap().targets, vec![101]);
+
+        // A previously queued priest choice follows the recorded ID after removal.
+        battle.force_remove(&[101]).unwrap();
+        battle.resolve_choice(101).unwrap();
+        assert_eq!(battle.status(101).hunger, 1);
+        assert!(battle.pending_choice().is_none());
+    }
+
+    #[test]
     fn ordinary_lord_marks_both_sides_as_ingredients_without_blessing() {
         let mut b = fixture(pieces::ROOK);
         b.board
@@ -1040,9 +1041,11 @@ mod smoke {
     #[test]
     fn incapacitation_keeps_its_full_stack_on_the_application_turn() {
         let mut b = fixture(pieces::ROOK);
-        let status = b.mechanics.statuses.entry(1).or_default();
-        status.incapacitated = 3;
-        status.incapacitated_fresh = true;
+        b.execute_effect(EffectCommand::ChangeStatus {
+            target: 1,
+            change: StatusChange::Grant(StatusId::Incapacitated, 3),
+        })
+        .unwrap();
         b.end_turn().unwrap();
         assert_eq!(b.status(1).incapacitated, 3);
         b.end_turn().unwrap();
@@ -1112,8 +1115,11 @@ mod smoke {
     #[test]
     fn conscience_and_hunger_persist_once() {
         let mut b = fixture(ROOK);
-        b.mechanics.statuses.entry(1).or_default().guilt = 2;
-        b.resolve_conscience(1).unwrap();
+        b.execute_effect(EffectCommand::ChangeStatus {
+            target: 1,
+            change: StatusChange::Grant(StatusId::Guilt, 2),
+        })
+        .unwrap();
         assert!(b.status(1).incapacitated > 0);
         assert!(b.legal_actions(Position::new(3, 4)).unwrap().is_empty());
         b.mechanics.statuses.entry(1).or_default().hunger = 1;
@@ -1124,12 +1130,55 @@ mod smoke {
         assert_eq!(p.persistent.get("hunger"), Some(&2));
         assert_eq!(p.persistent.get("incapacitated"), Some(&1));
         let mut b = fixture(ROOK);
-        b.mechanics.statuses.entry(1).or_default().madness = 3;
-        b.resolve_conscience(1).unwrap();
+        b.execute_effect(EffectCommand::ChangeStatus {
+            target: 1,
+            change: StatusChange::Grant(StatusId::Madness, 3),
+        })
+        .unwrap();
         assert_eq!(b.piece_position(1).unwrap().1.owner, ENEMY);
         assert!(b.status(1).blessing);
         assert_eq!(b.status(1).madness, 0);
     }
+    #[test]
+    fn status_grants_refresh_cap_and_cleanse_without_spending_a_ward() {
+        let mut b = fixture(ROOK);
+        for (id, amount) in [
+            (StatusId::Ward, 1),
+            (StatusId::Pest, 3),
+            (StatusId::Hunger, 2),
+        ] {
+            for _ in 0..2 {
+                b.execute_effect(EffectCommand::ChangeStatus {
+                    target: 1,
+                    change: StatusChange::Grant(id, amount),
+                })
+                .unwrap();
+            }
+        }
+        assert_eq!(b.status(1).pest, 3);
+        assert_eq!(b.status(1).hunger, 3);
+        assert_eq!(
+            b.outcome()
+                .iter()
+                .find(|p| p.id == 1)
+                .unwrap()
+                .persistent
+                .get("hunger"),
+            Some(&3)
+        );
+        b.execute_effect(EffectCommand::ClearStatuses { target: 1 })
+            .unwrap();
+        assert!(b.has_ward(1));
+        assert_eq!(b.status(1).pest, 0);
+        assert!(!b
+            .outcome()
+            .iter()
+            .find(|p| p.id == 1)
+            .unwrap()
+            .persistent
+            .contains_key("hunger"));
+    }
+
     #[test]
     fn shooting_requires_and_spends_ammunition_without_moving() {
         let mut b = fixture(pieces::RIFLEMAN);
@@ -1151,6 +1200,15 @@ mod smoke {
         b.apply_piece_action(&shot).unwrap();
         assert_eq!(b.board.piece_at(from).unwrap().unwrap().id, 1);
         assert_eq!(b.take_resource_effects().2, -1);
+        assert!(matches!(
+            b.combat_events.last(),
+            Some(CombatEvent::ActionResolved {
+                action_id: ActionId::Ability(ActiveAbilityId::Shoot),
+                result: ActionResult::Ward,
+                targets,
+                ..
+            }) if targets == &[(Position::new(3, 3), Some(101))]
+        ));
         assert!(!b.has_ward(101));
         assert_eq!(
             b.board.piece_at(Position::new(3, 3)).unwrap().unwrap().kind,
@@ -1375,7 +1433,19 @@ mod ordnance_tests {
             battle.result,
             GameResult::Win { winner: ENEMY, .. }
         ));
-        assert_eq!(battle.fallout_cells().len(), 17);
+        let fallout = battle.fallout_cells();
+        assert_eq!(fallout.len(), 17);
+        assert!(matches!(
+            battle.combat_events.last(),
+            Some(CombatEvent::ActionResolved {
+                action_id: ActionId::Ability(ActiveAbilityId::SelfDestruct),
+                effect_id: "nuclear_explosion",
+                actor_id: 1,
+                destination: None,
+                area,
+                ..
+            }) if area.len() == fallout.len() && area.iter().all(|at| battle.fallout_remaining(*at) > 0)
+        ));
         battle.reset_after_battle().unwrap();
         assert!(battle.fallout_cells().is_empty());
     }

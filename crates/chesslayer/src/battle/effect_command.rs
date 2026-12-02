@@ -26,6 +26,11 @@ pub(crate) enum EffectCommand<'a> {
     /// Resolve removal against the current occupant at a previously selected square.
     RemoveOccupantWithReactions {
         at: Position,
+        leave_ingredient_corpse: bool,
+    },
+    /// Sacrifice converts the occupant even when it has no ingredient mark.
+    MakeCorpse {
+        at: Position,
     },
     ApplyCellEffect {
         at: Position,
@@ -50,15 +55,30 @@ pub(crate) enum EffectCommand<'a> {
         health: i32,
         max_health: i32,
     },
+    AddScore {
+        target: PieceId,
+        amount: i32,
+    },
     SetAttack {
         target: PieceId,
         attack: i32,
+    },
+    /// Deliver rewards at the normal game resource collection checkpoint.
+    GrantResources {
+        draw: u32,
+        mana: i32,
+        ammo: i32,
     },
     GrantMoveRights {
         target: PieceId,
         count: u32,
     },
     ChangeStatus {
+        target: PieceId,
+        change: StatusChange,
+    },
+    /// A recorded recipient keeps the choice/status even if it left the board.
+    ChangeSelectedStatus {
         target: PieceId,
         change: StatusChange,
     },
@@ -109,7 +129,11 @@ impl Battle {
                 let (at, _) = self.piece_position(target).ok_or(Error::IllegalAction)?;
                 self.kill_at(at, false)?;
             }
-            EffectCommand::RemoveOccupantWithReactions { at } => self.kill_at(at, false)?,
+            EffectCommand::RemoveOccupantWithReactions {
+                at,
+                leave_ingredient_corpse,
+            } => self.kill_at(at, leave_ingredient_corpse)?,
+            EffectCommand::MakeCorpse { at } => self.make_corpse(at)?,
             EffectCommand::ApplyCellEffect { at, id, source } => {
                 self.apply_cell_effect(at, id, source)?;
             }
@@ -130,20 +154,32 @@ impl Battle {
                 self.require_effect_target(target)?;
                 self.set_health(target, health, max_health);
             }
+            EffectCommand::AddScore { target, amount } => {
+                self.require_effect_target(target)?;
+                self.stats_mut(target).score_bonus += amount;
+            }
             EffectCommand::SetAttack { target, attack } => {
                 self.require_effect_target(target)?;
                 self.set_attack(target, attack);
+            }
+            EffectCommand::GrantResources { draw, mana, ammo } => {
+                self.mechanics.pending_draw += draw;
+                self.mechanics.pending_mana += mana;
+                self.mechanics.pending_ammo += ammo;
             }
             EffectCommand::GrantMoveRights { target, count } => {
                 self.grant_move_rights(target, count)?;
             }
             EffectCommand::ChangeStatus { target, change } => {
                 self.require_effect_target(target)?;
-                self.apply_status_change(target, change);
+                self.apply_status_change(target, change)?;
+            }
+            EffectCommand::ChangeSelectedStatus { target, change } => {
+                self.apply_status_change(target, change)?
             }
             EffectCommand::ClearStatuses { target } => {
                 self.require_effect_target(target)?;
-                self.clear_status_effects(target);
+                self.clear_status_effects(target)?;
             }
             EffectCommand::TemporaryUpgrades { choices } => self.temporary_upgrades(choices)?,
         }
@@ -186,7 +222,7 @@ mod tests {
             },
             EffectCommand::ChangeStatus {
                 target: 999,
-                change: StatusChange::Excite,
+                change: StatusChange::Grant(StatusId::Excited, 1),
             },
             EffectCommand::Relocate {
                 target: 1,
@@ -230,7 +266,7 @@ mod tests {
             },
             EffectCommand::ChangeStatus {
                 target: 1,
-                change: StatusChange::WorsenHunger,
+                change: StatusChange::Grant(StatusId::Hunger, 1),
             },
             EffectCommand::RemoveWithReactions { target: 1 },
         ] {

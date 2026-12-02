@@ -4,6 +4,7 @@ use crate::{ActiveAbilityDefinition, PieceType};
 pub const BANQUET_LADY: PieceType = 49;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    follower_jump: Some(super::masked_lady::FOLLOWER_JUMP),
     active_abilities: &[ActiveAbilityDefinition::sacrifice(false, true, false)],
     value: 110,
     description: "붉은 귀부인 능력 계승. 묻지마 살해 사용 시 카드 1장을 뽑습니다.",

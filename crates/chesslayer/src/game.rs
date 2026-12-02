@@ -1,5 +1,6 @@
+use crate::content::relics::{enables as relics_enable, RelicOpening, RunRule};
 use crate::{
-    ai::{self, Budget},
+    ai::{self, EnemyPolicy, StandardTier},
     battle::GeneratedBattleAction,
     cards::*,
     content::*,
@@ -8,6 +9,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 mod battle_flow;
+mod dictator_turn;
+mod enemy_turn;
 mod card_play;
 mod debugger;
 mod events;
@@ -249,6 +252,7 @@ pub struct Game {
     reward_choice: Option<usize>,
     upgrade_claimed: bool,
     last_cleared_node: Option<usize>,
+    enemy_policy: EnemyPolicy,
     boss_plans: Vec<BossPlan>,
     boss_sequence_step: u8,
     replaying_command: bool,
@@ -353,6 +357,7 @@ impl Game {
             reward_choice: None,
             upgrade_claimed: false,
             last_cleared_node: None,
+            enemy_policy: EnemyPolicy::Standard(StandardTier::Normal),
             boss_plans: vec![],
             boss_sequence_step: 0,
             replaying_command: false,
@@ -477,7 +482,7 @@ impl Game {
         self.ammo.map(|_| {
             10 + self
                 .battle
-                .outcome()
+                .player_pieces()
                 .iter()
                 .filter(|p| p.kind == content::pieces::WAREHOUSE && p.position.is_some())
                 .count() as u32
@@ -588,25 +593,6 @@ impl Game {
         result
     }
 
-    /// Version 19 histories finished the boss turn after one recorded action.
-    /// Keep that boundary only while replaying the migrated history prefix.
-    pub fn replay_legacy_command(&mut self, command: Command) -> Result<(), String> {
-        self.legacy_boss_turn = true;
-        let result = self.replay_command(command);
-        self.legacy_boss_turn = false;
-        result
-    }
-
-    pub fn finish_legacy_replay(&mut self) {
-        // A save may stop between a legacy action and its target selection.
-        // Keep that action's sequence until the final choice resolves; planning
-        // cannot advance a projected turn while a choice is still pending.
-        self.legacy_boss_choice = self.battle.pending_choice().is_some();
-        if !self.legacy_boss_choice {
-            self.plan_boss();
-        }
-    }
-
     pub fn dispatch(&mut self, command: Command) -> Result<(), String> {
         if self.ppongtta_choice_pending() && !matches!(command, Command::ChoosePpongttaPiece { .. })
         {
@@ -681,36 +667,7 @@ impl Game {
                     ..Default::default()
                 },
             )?,
-            Command::ResolveEffect { target } => {
-                if self.phase != RunPhase::Combat {
-                    return Err("지금은 효과 대상을 선택할 수 없습니다.".into());
-                }
-                let side = self.battle.turn;
-                self.battle.resolve_choice(target)?;
-                if (self.legacy_boss_turn || self.legacy_boss_choice)
-                    && side == ENEMY
-                    && self.battle.turn == ENEMY
-                    && self.battle.boss().is_some()
-                    && self.boss_sequence_step >= 1
-                    && self.battle.phase == Phase::Active
-                    && self.battle.pending_choice().is_none()
-                {
-                    self.battle.end_turn().map_err(engine_error)?;
-                }
-                self.events();
-                self.check_finish()?;
-                if self.phase == RunPhase::Combat && self.battle.turn != side {
-                    if side == PLAYER {
-                        self.cards.end_turn();
-                    } else {
-                        self.begin_player_turn();
-                    }
-                }
-                if self.legacy_boss_choice && self.battle.pending_choice().is_none() {
-                    self.legacy_boss_choice = false;
-                    self.plan_boss();
-                }
-            }
+            Command::ResolveEffect { target } => self.resolve_effect(target)?,
             Command::SpecialAction { from, to } => {
                 self.require_player()?;
                 let from = pos(from)?;
@@ -746,10 +703,10 @@ impl Game {
                 let p = roster
                     .iter_mut()
                     .find(|p| {
-                        p.id == id && p.persistent.get("incapacitated").copied().unwrap_or(0) > 0
+                        p.id == id && p.saved_status(StatusId::Incapacitated).unwrap_or(0) > 0
                     })
                     .ok_or("전투불능인 기물을 선택하세요.")?;
-                p.persistent.remove("incapacitated");
+                p.set_saved_status(StatusId::Incapacitated, None);
                 self.battle
                     .replace_roster_at_rest(roster)
                     .map_err(engine_error)?;
@@ -775,7 +732,7 @@ impl Game {
             Command::Reinforce { id } => {
                 if self.phase != RunPhase::Reward
                     || self.reinforcement_used
-                    || !self.relics.contains(&Relic::Reinforcement)
+                    || !relics_enable(&self.relics, RunRule::Reinforce)
                 {
                     return Err("지금은 충원할 수 없습니다.".into());
                 }
@@ -792,10 +749,10 @@ impl Game {
                     .iter_mut()
                     .find(|p| p.id == id && p.position.is_none())
                     .ok_or("사망한 기물을 선택하세요.")?;
-                let permanent_incapacitated = p.persistent.get("incapacitated").copied();
+                let permanent_incapacitated = p.saved_status(StatusId::Incapacitated);
                 *p = base.clone();
                 if let Some(value) = permanent_incapacitated {
-                    p.persistent.insert("incapacitated".into(), value);
+                    p.set_saved_status(StatusId::Incapacitated, Some(value));
                 }
                 self.battle
                     .replace_roster_at_rest(roster)
@@ -806,7 +763,7 @@ impl Game {
             Command::ProtectHunger { id } => {
                 if self.phase != RunPhase::Reward
                     || self.hunger_protection_used
-                    || !self.relics.contains(&Relic::LastPlate)
+                    || !relics_enable(&self.relics, RunRule::ProtectHunger)
                 {
                     return Err("지금은 마지막 접시를 사용할 수 없습니다.".into());
                 }
@@ -817,8 +774,8 @@ impl Game {
                         p.id == id && p.persistent.get("hunger_worsened").copied().unwrap_or(0) > 0
                     })
                     .ok_or("허기가 악화된 아군을 선택하세요.")?;
-                if let Some(hunger) = p.persistent.get_mut("hunger") {
-                    *hunger = (*hunger - 1).max(0);
+                if let Some(hunger) = p.saved_status(StatusId::Hunger) {
+                    p.set_saved_status(StatusId::Hunger, Some((hunger - 1).max(0)));
                 }
                 p.persistent.remove("hunger_worsened");
                 self.battle
@@ -895,13 +852,6 @@ impl Game {
                 // Retain the original one-step command for saved command streams and callers.
                 self.claim_reward(index)?;
                 self.continue_reward()?;
-                if self.phase == RunPhase::Map
-                    && self.current_node.is_some_and(|id| {
-                        self.map.nodes[id].kind == NodeKind::Boss && self.completed.contains(&id)
-                    })
-                {
-                    self.finish_boss()?;
-                }
             }
             Command::ClaimReward { index } => self.claim_reward(index)?,
             Command::ClaimUpgrade { id, target } => self.claim_upgrade(id, target)?,
@@ -1029,11 +979,19 @@ impl Game {
                 }
                 let replacement = candidates[self.rng.index(candidates.len())];
                 self.relics.remove(index);
-                match relic {
-                    Relic::StrawberryIceCream => self.carried_health.clear(),
-                    Relic::BlueberryIceCream => self.carried_attack.clear(),
-                    Relic::PpongttaIceCream => self.ppongtta_piece = None,
-                    _ => {}
+                let loses_rule = |rule| {
+                    relic.enables(rule)
+                        && !replacement.enables(rule)
+                        && !relics_enable(&self.relics, rule)
+                };
+                if loses_rule(RunRule::CarryHealth) {
+                    self.carried_health.clear();
+                }
+                if loses_rule(RunRule::CarryAttack) {
+                    self.carried_attack.clear();
+                }
+                if loses_rule(RunRule::CarrySelectedMoveRights) {
+                    self.ppongtta_piece = None;
                 }
                 self.grant_relic(replacement);
                 self.complete_node();
@@ -1123,7 +1081,7 @@ mod combat_event_tests {
 
 #[cfg(test)]
 mod final_boss_tests {
-    use super::*;
+    use super::{enemy_turn::EnemySelection, *};
 
     #[test]
     fn recorded_boss_selection_replays_without_changing_live_plan_enforcement() {
@@ -1144,6 +1102,22 @@ mod final_boss_tests {
             from: Some(cell(from)),
             index: Some(index),
         };
+        let empty = Command::EnemyStepSelected { from: None, index: None };
+        let before = game.battle.search_hash();
+        assert!(game.dispatch_for_history(empty.clone()).is_err());
+        let other = game.battle.battle_actions(from).unwrap().into_iter()
+            .filter(|choice| choice != &announced)
+            .find_map(|choice| match choice { BattleAction::Ability(action) => Some(action), _ => None })
+            .unwrap();
+        assert!(game.dispatch_for_history(Command::EnemyAbilitySelected {
+            from: cell(from),
+            ability: other.id,
+            targets: other.targets.into_iter().map(cell).collect(),
+            copied_kind: other.copied_kind,
+        }).is_err());
+        assert_eq!(game.battle.search_hash(), before);
+        assert_eq!(game.boss_sequence_step, 0);
+        game.clone().replay_command(empty).unwrap(); // Recorded forfeits stay reproducible.
         let mut replayed = game.clone();
         replayed.replay_command(command.clone()).unwrap();
         assert_eq!(
@@ -1160,6 +1134,25 @@ mod final_boss_tests {
             game.battle.piece_position(game.battle.royal_id).unwrap().0,
             announced.destination()
         );
+    }
+
+    #[test]
+    fn invalidated_announcement_records_a_replayable_forfeit() {
+        let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
+        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+        game.dispatch(Command::EndTurn).unwrap();
+        let from = game.boss_plans.first().unwrap().action.from();
+        let empty = Position::new(7, 4);
+        game.battle.apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
+            from, empty, empty, Effect::Move,
+        ))).unwrap();
+        assert!(game.enemy_battle_recommendation().unwrap().is_none());
+        let mut restored = game.clone();
+        let recorded = game.dispatch_for_history(Command::EnemyStepSelected { from: Some(cell(from)), index: Some(0) }).unwrap();
+        assert!(matches!(recorded, Command::EnemyStepSelected { from: None, index: None }));
+        restored.replay_command(recorded).unwrap();
+        assert_eq!(restored.battle.search_hash(), game.battle.search_hash());
+        assert_eq!(restored.boss_sequence_step, game.boss_sequence_step);
     }
 
     #[test]
@@ -1207,11 +1200,12 @@ mod final_boss_tests {
             game.dispatch(Command::EndTurn).unwrap();
         }
         if let Some((from, index)) = game.enemy_recommendation().unwrap() {
+            let indexed = EnemySelection::Indexed {
+                from: pos(from).unwrap(),
+                index,
+            };
             assert_eq!(
-                game.battle
-                    .legacy_battle_action(pos(from).unwrap(), index)
-                    .unwrap()
-                    .unwrap(),
+                indexed.resolve(&game.battle).unwrap().into_action(),
                 announced
             );
         }

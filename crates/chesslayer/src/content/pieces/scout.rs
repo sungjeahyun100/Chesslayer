@@ -4,6 +4,10 @@ use crate::PieceType;
 pub const SCOUT: PieceType = 76;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    starting_bonuses: crate::battle::KindPassive {
+        agility: 1,
+        ward: false,
+    },
     value: 40,
     description: "나이트 도약. 매 전투 시작 시 민첩 1을 얻습니다.",
     upgrades: &[super::UpgradeDefinition {

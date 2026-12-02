@@ -7,7 +7,6 @@ import { developerProgress } from "../progress";
 import { readSavedRun, useRunStorage } from "./useRunStorage";
 import { useGamePresentation } from "./useGamePresentation";
 import { useEnemyTurn } from "./useEnemyTurn";
-import { combatContext } from "./combatPlan";
 
 export function useGameSession(active: boolean, onEnterGame: () => void) {
   const engine = useRef<WebGame | null>(null);
@@ -45,11 +44,10 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     if (!engine.current) return false;
     try {
       const before: Snapshot = JSON.parse(engine.current.snapshot());
-      const context = combatContext(engine.current, before, command, directDrag);
       const next: Snapshot = JSON.parse(engine.current.dispatch(JSON.stringify(command)));
       setCardMovement({ sequence: ++cardSequence.current, before, next });
       setSnapshot(next);
-      present(next, before, command, context);
+      present(next, before, command, directDrag);
       persist(engine.current.save(), next, developerRun.current);
       setError("");
       return true;

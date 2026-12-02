@@ -27,7 +27,7 @@ fn death_threshold_reports_its_trigger_at_battle_start() {
     };
     let battle = Battle::with_options(start, BattleOptions::default(), &mut Rng::new(1)).unwrap();
     assert!(battle.combat_events.iter().any(|event| matches!(event,
-        CombatEvent::StatusTriggered { piece_id, at, status: "death_threshold" }
+        CombatEvent::StatusTriggered { piece_id, at, status: StatusId::DeathThreshold }
             if *piece_id == doomed_id && *at == doomed_at)));
     assert!(battle.piece_position(doomed_id).is_none());
 }
@@ -98,7 +98,7 @@ fn direct_capture_retaliates_against_normal_elite_boss_and_royal_after_ward() {
                 assert_eq!(b.result, GameResult::Ongoing);
                 assert!(!b.has_ward(target));
                 assert!(b.combat_events.iter().any(|event| matches!(event,
-                    CombatEvent::StatusTriggered { piece_id, status: "ward", .. }
+                    CombatEvent::StatusTriggered { piece_id, status: StatusId::Ward, .. }
                         if *piece_id == target)));
                 assert!(b.has_self_defense(target));
                 assert_eq!(b.board.piece_at(at(4, 4)).unwrap().unwrap().id, 100);

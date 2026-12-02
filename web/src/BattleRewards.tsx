@@ -84,7 +84,7 @@ export function BattleRewards({ state, send, revisit, onUpgrade, embedded = fals
       </section>}
       {!!state.hunger_protection_options?.length && <section className="postbattle-choice"><h3>마지막 한 접시</h3><p>이번 전투 후 허기 악화를 막을 기물 1기를 선택하세요.</p>
         <div className="postbattle-options">{state.hunger_protection_options.map((piece) => <button key={piece.id} onClick={() => send({ type: "protect_hunger", id: piece.id })}>
-          <PieceImage pieceKey={piece.key} name={piece.name} /><span>{piece.name}</span><small>{piece.statuses?.filter((status) => /공복|굶주림|기아/.test(status)).join(" ")}</small>
+          <PieceImage pieceKey={piece.key} name={piece.name} /><span>{piece.name}</span><small>{piece.statuses.find((status) => status.id === "hunger")?.label}</small>
         </button>)}</div>
       </section>}
       <button className="primary large reward-continue" onClick={() => send({ type: "continue_reward" })}>

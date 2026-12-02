@@ -33,6 +33,12 @@ pub enum ActiveAbilityId {
     BossReload,
 }
 
+impl ActiveAbilityId {
+    pub(crate) fn is_native_boss_ability(self) -> bool {
+        matches!(self, Self::BossShot | Self::BossReload)
+    }
+}
+
 impl BattleAction {
     pub fn from(&self) -> Position {
         match self {
@@ -178,6 +184,28 @@ pub(super) enum ActiveAbilityEffect {
     Reposition { shuffle: bool },
     BossShot(ShotProfile),
     BossReload,
+}
+
+impl ActiveAbilityEffect {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Shoot(profile) => match profile.impact {
+                ShotImpact::Direct => "direct_shot",
+                ShotImpact::Blast(_) => "blast_shot",
+                ShotImpact::Penetration { .. } => "penetrating_shot",
+            },
+            Self::SelfDestruct { fallout: true, .. } => "nuclear_explosion",
+            Self::SelfDestruct { .. } => "explosion",
+            Self::CorpseThrow => "plague",
+            Self::Feast => "grant_move_rights",
+            Self::Sacrifice { .. } => "sacrifice",
+            Self::Shift => "shift",
+            Self::Reposition { shuffle: true } => "shuffle",
+            Self::Reposition { .. } => "reposition",
+            Self::BossShot(_) => "shotgun",
+            Self::BossReload => "reload",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -396,8 +424,9 @@ impl Battle {
         let condition = match definition.condition {
             Condition::Available => true,
             Condition::OncePerTurn => !self
-                .used_active_abilities_this_turn
-                .contains(&(actor.id, definition.id)),
+                .mechanics
+                .turn_used
+                .contains(&AbilityUse::Active(actor.id, definition.id)),
             Condition::BossActor => self.is_boss_actor(actor),
             Condition::BossEmpty => {
                 self.is_boss_actor(actor) && self.boss.as_ref().is_some_and(|boss| boss.ammo == 0)
@@ -581,7 +610,7 @@ impl Battle {
             .collect();
         // Dining grants an ordinary capture. It can still spend a move right or promote.
         let kind = copied_kind.unwrap_or(actor.kind);
-        if kind != pieces::TRIBAL_DICTATOR
+        if !pieces::has_boss_rules(kind)
             && self.can_act(Piece { kind, ..actor })
             && self.status(actor.id).dining
         {
@@ -720,6 +749,35 @@ impl Battle {
         self.shot_hit_chance(action.from, *action.targets.first()?, profile)
     }
 
+    /// Direct target squares and the hit chance at each one before resolution.
+    /// Secondary explosions, penetration and defeat reactions resolve after contact.
+    pub(crate) fn action_target_chances(
+        &self,
+        action: &BattleAction,
+    ) -> Vec<(Position, Option<u8>)> {
+        match action {
+            BattleAction::Move(_) => self
+                .action_capture_squares(action)
+                .map(|at| (at, None))
+                .collect(),
+            BattleAction::Ability(ability) => match ability.id {
+                ActiveAbilityId::BossShot => self
+                    .boss_battle_shot_area(action)
+                    .1
+                    .into_iter()
+                    .map(|at| (at, self.hit_chance(ability.from, at)))
+                    .collect(),
+                ActiveAbilityId::BossReload
+                | ActiveAbilityId::TyphoonShift
+                | ActiveAbilityId::KingReposition => vec![],
+                _ => {
+                    let chance = self.battle_action_hit_chance(action);
+                    ability.targets.iter().map(|&at| (at, chance)).collect()
+                }
+            },
+        }
+    }
+
     pub fn ability_preview(
         &self,
         action: &AbilityAction,
@@ -765,8 +823,20 @@ impl Battle {
         let from = action.from;
         let at = action.targets[0];
         let boss_actor = self.is_boss_actor(actor);
+        let target_piece = self.board.piece_at(at)?;
+        let record = self.record_action_events
+            && !matches!(definition.effect, ActiveAbilityEffect::BossShot(_));
+        let targets = if record {
+            action
+                .targets
+                .iter()
+                .map(|&at| (at, self.board.piece_at(at).ok().flatten().map(|p| p.id)))
+                .collect()
+        } else {
+            vec![]
+        };
         let swapped = if action.id == ActiveAbilityId::TyphoonShift {
-            self.board.piece_at(at)?
+            target_piece
         } else {
             None
         };
@@ -774,15 +844,39 @@ impl Battle {
             definition.effect,
             ActiveAbilityEffect::Shoot(_) | ActiveAbilityEffect::BossShot(_)
         ) && action.affected_square().is_some()
-            && self.consume_capture_ward(
-                at,
-                self.board.piece_at(at)?.filter(|p| p.owner != actor.owner),
-            );
-        if !blocked {
-            self.apply_active_ability_effect(actor, action, definition)?;
+            && self.consume_capture_ward(at, target_piece.filter(|p| p.owner != actor.owner))?;
+        let impact = if blocked {
+            ActionImpact::new(ActionResult::Ward)
+        } else {
+            let impact = self.apply_active_ability_effect(actor, action, definition)?;
             if !matches!(definition.effect, ActiveAbilityEffect::Reposition { .. }) {
                 self.resolve_piece_action(actor, from, swapped.map(|piece| (piece, at)))?;
             }
+            impact
+        };
+        if record {
+            let path = if from != at
+                && matches!(
+                    definition.effect,
+                    ActiveAbilityEffect::Shoot(_)
+                        | ActiveAbilityEffect::Shift
+                        | ActiveAbilityEffect::CorpseThrow
+                ) {
+                vec![from, at]
+            } else {
+                vec![from]
+            };
+            self.combat_events.push(CombatEvent::ActionResolved {
+                action_id: ActionId::Ability(action.id),
+                effect_id: definition.effect.id(),
+                actor_id: actor.id,
+                from,
+                targets,
+                destination: self.piece_position(actor.id).map(|(at, _)| at),
+                result: impact.result,
+                path,
+                area: impact.area,
+            });
         }
         if boss_actor {
             self.spend_boss_slot(action.moves_on_board());
@@ -805,10 +899,10 @@ impl Battle {
         action: &BattleAction,
     ) -> Result<(), Error> {
         match action {
-            BattleAction::Move(action) if self.legacy_cell_effects => {
-                self.apply_effect(action, ActionSource::PieceMove)
-            }
-            BattleAction::Move(action) => self.apply_movement_with_cell_effects(action),
+            BattleAction::Move(action) if self.legacy_cell_effects => self
+                .apply_effect(action, ActionSource::PieceMove)
+                .map(|_| ()),
+            BattleAction::Move(action) => self.apply_movement_with_cell_effects(action).map(|_| ()),
             BattleAction::Ability(action) => {
                 let actor = self
                     .board
@@ -818,10 +912,11 @@ impl Battle {
                     .ability_definition(actor, action)
                     .ok_or(Error::IllegalAction)?;
                 if self.legacy_cell_effects {
-                    self.execute_active_effect(actor, action, definition)
+                    self.execute_active_effect(actor, action, definition)?;
                 } else {
-                    self.apply_active_ability_effect(actor, action, definition)
+                    self.apply_active_ability_effect(actor, action, definition)?;
                 }
+                Ok(())
             }
         }
     }
@@ -831,7 +926,7 @@ impl Battle {
         actor: Piece,
         action: &AbilityAction,
         definition: &ActiveAbilityDefinition,
-    ) -> Result<(), Error> {
+    ) -> Result<ActionImpact, Error> {
         if matches!(definition.effect, ActiveAbilityEffect::Reposition { .. }) {
             // Reposition uses the target order for its own cell checkpoint.
             self.execute_active_effect(actor, action, definition)
@@ -847,7 +942,7 @@ impl Battle {
         actor: Piece,
         action: &AbilityAction,
         definition: &ActiveAbilityDefinition,
-    ) -> Result<(), Error> {
+    ) -> Result<ActionImpact, Error> {
         let copied = action.copied_kind;
         let effective_actor = Piece {
             kind: copied.unwrap_or(actor.kind),
@@ -869,19 +964,19 @@ impl Battle {
         } else {
             self.resolve_active_effect(actor, action, definition.effect)
         };
-        result?;
+        let impact = result?;
         if matches!(definition.condition, Condition::OncePerTurn) {
-            self.used_active_abilities_this_turn
-                .insert((actor.id, definition.id));
+            self.mechanics
+                .turn_used
+                .insert(AbilityUse::Active(actor.id, definition.id));
         }
         if matches!(definition.cost, Cost::CorpseBag) {
-            self.mechanics
-                .statuses
-                .entry(actor.id)
-                .or_default()
-                .corpse_bags -= 1;
+            self.execute_effect_follow_up(EffectCommand::ChangeSelectedStatus {
+                target: actor.id,
+                change: StatusChange::Reduce(StatusId::CorpseBags, 1),
+            })?;
         }
-        Ok(())
+        Ok(impact)
     }
 
     fn resolve_active_effect(
@@ -889,13 +984,17 @@ impl Battle {
         actor: Piece,
         action: &AbilityAction,
         effect: ActiveAbilityEffect,
-    ) -> Result<(), Error> {
+    ) -> Result<ActionImpact, Error> {
         let from = action.from;
         let at = action.targets[0];
+        let mut impact = ActionImpact::new(ActionResult::None);
         match effect {
-            ActiveAbilityEffect::Shoot(profile) => self.execute_shot(actor, from, at, profile)?,
+            ActiveAbilityEffect::Shoot(profile) => {
+                return self.execute_shot(actor, from, at, profile)
+            }
             ActiveAbilityEffect::SelfDestruct { shape, fallout } => {
-                self.explode(
+                impact.result = ActionResult::Hit;
+                impact.area = self.explode(
                     from,
                     shape,
                     actor,
@@ -910,6 +1009,7 @@ impl Battle {
                     id: PLAGUE,
                     source: actor.into(),
                 })?;
+                impact.area.push(at);
                 self.events
                     .push(format!("시체 투척: {}에 역병 생성.", square(at)));
             }
@@ -925,9 +1025,10 @@ impl Battle {
                                 == 1
                             && self.status(q.id).blessing
                     })
-                    .map(|(_, q)| q.id)
+                    .map(|(at, q)| (at, q.id))
                     .collect();
-                for id in ids {
+                for (at, id) in ids {
+                    impact.area.push(at);
                     self.execute_effect(EffectCommand::GrantMoveRights {
                         target: id,
                         count: 1,
@@ -937,12 +1038,18 @@ impl Battle {
                     .push("고기다!: 주변 황충의 축복 아군에 행마권 1.".into());
             }
             ActiveAbilityEffect::Sacrifice { draw, hunger } => {
-                self.make_corpse(at)?;
+                self.execute_effect(EffectCommand::MakeCorpse { at })?;
+                impact.result = ActionResult::Corpse;
+                impact.area.push(at);
                 if draw && actor.owner == PLAYER {
-                    self.mechanics.pending_draw += 1;
+                    self.execute_effect(EffectCommand::GrantResources {
+                        draw: 1,
+                        mana: 0,
+                        ammo: 0,
+                    })?;
                 }
                 if hunger {
-                    self.hunger_near(from, actor.owner, 8);
+                    self.hunger_near(from, actor.owner, 8)?;
                 }
                 self.events.push(format!(
                     "{}: 아군을 제물로 삼아 시체를 남겼습니다.",
@@ -958,13 +1065,14 @@ impl Battle {
                 )?;
             }
             ActiveAbilityEffect::Reposition { shuffle } => {
-                self.execute_reposition(actor, &action.targets, shuffle)?
+                self.execute_reposition(actor, &action.targets, shuffle)?;
+                impact.area.clone_from(&action.targets);
             }
             ActiveAbilityEffect::BossShot(profile) => {
                 self.fire_boss_shot(actor, from, at, profile)?
             }
             ActiveAbilityEffect::BossReload => self.reload_boss()?,
         }
-        Ok(())
+        Ok(impact)
     }
 }

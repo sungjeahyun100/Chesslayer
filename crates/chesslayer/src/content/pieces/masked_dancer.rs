@@ -1,9 +1,17 @@
 use super::PieceDefinition;
 use crate::PieceType;
 
+use crate::{AbilityDefinition, AbilityEffect, AbilityTargeting};
+
 pub const MASKED_DANCER: PieceType = 60;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    passive_abilities: &[super::PassiveAbility::MealImmunity],
+    abilities: &[AbilityDefinition::corpse(
+        "dancer_move_rights",
+        AbilityTargeting::Actor,
+        &[AbilityEffect::GrantMoveRights(1)],
+    )],
     value: 45,
     description: "나이트 행마와 주변 8칸 시체 포획. 시체 섭취의 부정적 효과를 받지 않고 포획 시 행마권 1을 얻습니다.",
     upgrades: &[

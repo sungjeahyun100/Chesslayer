@@ -41,45 +41,31 @@ export const statusDefinitions: Record<StatusKind, { name: string; icon: string;
 };
 
 const orderedKinds = Object.keys(statusDefinitions) as StatusKind[];
-const prefixes: [StatusKind, string][] = [
-  ["ingredient", "식재료"], ["blessing", "황충의 축복"], ["madness", "광기"],
-  ["guilt", "죄책감"], ["agility", "민첩"], ["weakness", "약화"],
-  ["incapacitated", "전투불능"], ["pest", "페스트"], ["corpse_bags", "시체자루"], ["spirit_bomb", "원기옥"], ["dining", "식사의 예법"],
-  ["excited", "흥분"], ["movement_god", "행마의 신"],
-  ["death_threshold", "죽음의 문턱"], ["bell", "다음 수 만찬의 종소리"],
-  ["temporary", "임시 기물"], ["aimed", "다음 사격 명중률"],
-  ["propellant", "다음 관통"], ["entrenched_pending", "진지 유지 중"],
-  ["entrenched_ready", "방어 진지 강화"], ["suppressed", "이동 제압"],
-  ["reckless", "무모한 돌격"],
-];
 
 export function statusVisuals(piece: Pick<Piece, "statuses" | "ward">): StatusVisual[] {
-  const result = new Map<StatusKind, StatusVisual>();
-  for (const label of piece.statuses ?? []) {
-    const kind = hungerStages.some((stage) => stage.label === label) ? "hunger" : prefixes.find(([, prefix]) => label === prefix || label.startsWith(`${prefix} `))?.[0];
-    if (!kind) continue;
-    const definition = statusDefinitions[kind];
-    const count = kind === "hunger" ? hungerStages.findIndex((stage) => stage.label === label) + 1
-      : Number(label.match(/^(?:광기|죄책감|민첩|약화|전투불능|페스트|시체자루) (\d+)$/)?.[1]
-        ?? (kind === "aimed" || kind === "propellant" ? label.match(/\+(\d+)%p$/)?.[1] : undefined) ?? 1);
-    const stage = kind === "hunger" ? hungerStages[count - 1] : undefined;
-    result.set(kind, { kind, ...definition, ...stage, count, label });
-  }
-  if (piece.ward) result.set("ward", { kind: "ward", ...statusDefinitions.ward, count: 1, label: "가호" });
-  return orderedKinds.flatMap((kind) => result.get(kind) ?? []);
+  const byId = new Map(piece.statuses.map((status) => [status.id, status]));
+  if (piece.ward) byId.set("ward", { id: "ward", stacks: 1, label: statusDefinitions.ward.name });
+  return orderedKinds.flatMap((kind) => {
+    const status = byId.get(kind);
+    if (!status) return [];
+    const stage = kind === "hunger" ? hungerStages[status.stacks - 1] : undefined;
+    return [{ kind, ...statusDefinitions[kind], ...stage, count: status.stacks, label: status.label }];
+  });
 }
 
 // Compare the engine's visible state once per accepted command. Position changes
 // alone do not produce events; status effects are tied to piece IDs.
-export function statusChanges(before: Snapshot, after: Snapshot, newBatch = false): Omit<StatusChange, "id">[] {
+export function statusChanges(before: Snapshot, after: Snapshot): Omit<StatusChange, "id">[] {
   if (before.phase !== "combat" && after.phase !== "combat") return [];
   const oldPieces = new Map(before.pieces.map((piece) => [piece.id, piece]));
   const changes: Omit<StatusChange, "id">[] = [];
-  for (const event of after.combat_events ?? []) {
-    if (event.kind !== "status_triggered") continue;
-    const seen = (before.combat_events ?? []).some((previous) => previous.kind === "status_triggered"
-      && previous.piece_id === event.piece_id && previous.cell === event.cell && previous.status === event.status);
-    if (newBatch || !seen) changes.push({ pieceId: event.piece_id, cell: event.cell, kind: event.status, event: "trigger" });
+  // Snapshots staged only to animate a pull share the same event batch. A
+  // newly dispatched command has its own batch, even for an identical trigger.
+  if (before.combat_events !== after.combat_events) {
+    for (const event of after.combat_events) {
+      if (event.kind === "status_triggered")
+        changes.push({ pieceId: event.piece_id, cell: event.cell, kind: event.status, event: "trigger" });
+    }
   }
   for (const piece of after.pieces) {
     const old = oldPieces.get(piece.id);

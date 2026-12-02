@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     cards::CardResourceEffect::*, classification, content::pieces, game::engine_error,
-    EffectCommand, Piece, PieceClass, Position, StatusChange, ENEMY, KING, PAWN, PLAYER,
+    EffectCommand, Piece, PieceClass, Position, StatusChange, StatusId, ENEMY, KING, PAWN, PLAYER,
 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -472,7 +472,7 @@ pub fn definition(kind: CardKind) -> CardDefinition {
                         b,
                         EffectCommand::ChangeStatus {
                             target,
-                            change: StatusChange::Disarm,
+                            change: StatusChange::Grant(StatusId::Disarmed, 1),
                         },
                     )?;
                 }
@@ -512,7 +512,7 @@ pub fn definition(kind: CardKind) -> CardDefinition {
                         b,
                         EffectCommand::ChangeStatus {
                             target,
-                            change: StatusChange::GrantSpiritBomb,
+                            change: StatusChange::Grant(StatusId::SpiritBomb, 1),
                         },
                     )?;
                 }
@@ -674,7 +674,7 @@ pub fn definition(kind: CardKind) -> CardDefinition {
                     b,
                     EffectCommand::ChangeStatus {
                         target: target(s)?,
-                        change: StatusChange::Excite,
+                        change: StatusChange::Grant(StatusId::Excited, 1),
                     },
                 )
             },
@@ -824,7 +824,7 @@ fn tactical_move(
         battle,
         EffectCommand::ChangeStatus {
             target,
-            change: StatusChange::Disarm,
+            change: StatusChange::Grant(StatusId::Disarmed, 1),
         },
     )
 }
@@ -915,11 +915,17 @@ fn limiter(
         battle,
         EffectCommand::ChangeStatus {
             target,
-            change: StatusChange::GrantDeathThreshold,
+            change: StatusChange::Grant(StatusId::DeathThreshold, 1),
         },
     )?;
     apply(battle, EffectCommand::GrantMoveRights { target, count: 3 })?;
-    battle.stats_mut(target).dies_next_turn = true;
+    apply(
+        battle,
+        EffectCommand::ChangeStatus {
+            target,
+            change: StatusChange::Grant(StatusId::DiesNextTurn, 1),
+        },
+    )?;
     Ok(())
 }
 
@@ -1064,7 +1070,13 @@ fn gun_barrage(
         .ok_or_else(|| engine_error(crate::Error::IllegalAction))?;
     remove_ahead_of_gun(battle, id, |front, at| at.rank >= front.rank - 4)?;
     for target in formation {
-        battle.add_incapacitation(target, 3);
+        // The formation was selected before casualties from the removal batch.
+        battle
+            .execute_effect_follow_up(EffectCommand::ChangeSelectedStatus {
+                target,
+                change: StatusChange::Grant(StatusId::Incapacitated, 3),
+            })
+            .map_err(engine_error)?;
     }
     Ok(())
 }

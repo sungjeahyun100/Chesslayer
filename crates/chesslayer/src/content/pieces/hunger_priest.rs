@@ -1,9 +1,27 @@
 use super::PieceDefinition;
 use crate::PieceType;
 
+use crate::content::statuses::StatusId;
+use crate::{AbilityDefinition, AbilityEffect, AbilityTargeting};
+
 pub const HUNGER_PRIEST: PieceType = 58;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    passive_abilities: &[super::PassiveAbility::MealImmunity],
+    follower_jump: Some(super::intoxicated_priest::FOLLOWER_JUMP),
+    abilities: &[
+        super::feast_priest::SHARE_MOVE_RIGHT,
+        AbilityDefinition::corpse(
+            "priest_relieve_hunger",
+            AbilityTargeting::EnemyNonroyal {
+                range: None,
+                player_prompt: "허기를 약화시킬 적 선택",
+                enemy_order: crate::AutomaticTargetOrder::Board,
+                recheck_on_choice: false,
+            },
+            &[AbilityEffect::ReduceStatus(StatusId::Hunger, 1)],
+        ),
+    ],
     value: 55,
     description: "향연의 사제 능력 계승. 시체 포획 시 적 비로얄 하나의 허기를 한 단계 약화합니다.",
     family: super::PieceFamily::Bishop,

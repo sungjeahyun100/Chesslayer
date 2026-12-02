@@ -5,6 +5,7 @@ use crate::PieceType;
 pub const BOUNCING_QUEEN: PieceType = 16;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    combat_profile: Some((crate::PieceClass::Major, 9)),
     value: 130,
     description: "바운싱 룩과 바운싱 비숍의 반사 행마를 모두 사용합니다. 아군 바운싱 폰에서 반사하고 적군 바운싱 폰은 포획합니다.",
     upgrades: &[super::UpgradeDefinition {

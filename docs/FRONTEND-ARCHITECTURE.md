@@ -1,6 +1,6 @@
 # 프론트엔드 UI 구조
 
-이번 변경은 `version/v0.3.3`의 React 내부 구조를 정리한다. Rust 엔진, Chesssembly, 게임 콘텐츠, WASM `Command`/`Snapshot`, 저장 키와 저장 포맷은 변경하지 않는다.
+React는 WASM 명령과 스냅샷을 연결해 원정 상태와 전투 결과를 표시한다. 게임 규칙의 실행 경계는 [엔진 아키텍처](ARCHITECTURE.md)에 있다.
 
 ## 책임과 의존 방향
 
@@ -53,15 +53,14 @@ web/src/
 
 `inputPolicy`는 모달·표시 대기·승격·턴·엔진 효과 선택에 따른 입력 허용을 결정한다. 적 턴에는 기존의 적 기물 정보 조회를 허용하되 플레이어 명령은 차단한다. 원정 현황을 닫으면 선택을 보존하며, 일반 Esc는 선택을 취소한다. 보상 강화에서 Esc는 보상 화면으로 돌아간다. 원정 지도·결과 화면의 명령도 `GameScreen`에서 모달과 표시 대기를 확인한다.
 
-## 표시 계층과 향후 애니메이션
+## 표시 계층과 애니메이션
 
-- `useGameSession.snapshot`: 엔진이 확정한 실제 상태.
-- `useGamePresentation.displayState`: 현재 화면에 표시할 상태. 현재는 같은 Snapshot 참조를 넘기며, 기존 층 전환만 표시를 지연한다.
-- `useGamePresentation.present(next, before, source)`: 명령 전후 상태와 명령을 받을 수 있는 애니메이션 연결 지점.
-- `presentationBusy`: 표시가 끝날 때까지 사용자 입력을 제한하는 공통 연결 지점.
-- `ChessBoard`: 칸 → 경로 → 기물 → 주석 → 선택적 `effects` 순서의 슬롯. 현재 DOM과 CSS 배치를 보존하며, 효과 슬롯에는 아직 구현을 넣지 않는다.
+- `useGameSession`이 엔진에서 확정한 `snapshot`을 보관한다.
+- `useGamePresentation`은 층 전환이나 전투 애니메이션 동안 `displayState`의 반영 시점을 조절한다. `presentationBusy`는 이 동안 사용자 입력을 제한한다.
+- `combatPlan.ts`가 구조화된 `combat_events`를 이동·사격·자폭·갈고리 애니메이션으로 변환한다. 경로·명중·가호는 이벤트의 값이며, 순서에 맞춰 화면의 기물 배치만 단계적으로 표시한다.
+- `statusVisuals.ts`와 `TargetPreview.tsx`는 상태 ID·중첩량과 칸 효과 ID·잔여 라운드를 표시한다. `ChessBoard`가 칸 → 경로 → 기물 → 주석 → 효과 슬롯 순서로 그린다.
 
-기물 표시와 엔진 상태 갱신은 별도 책임이다. 추후 표시 계층에서 이전 Snapshot을 유지한 채 보드 효과를 출력하고, 종료 시 최종 Snapshot을 표시할 수 있다. 이번 변경에는 애니메이션 큐, 타임라인, VFX registry를 추가하지 않는다.
+이전 화면 상태는 표시용으로만 유지한다. 애니메이션이 끝나면 현재 엔진 스냅샷을 표시한다.
 
 ## CSS
 

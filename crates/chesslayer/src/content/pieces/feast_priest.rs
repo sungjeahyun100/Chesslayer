@@ -1,9 +1,22 @@
 use super::PieceDefinition;
 use crate::PieceType;
 
+use crate::{AbilityDefinition, AbilityEffect, AbilityTargeting};
+
 pub const FEAST_PRIEST: PieceType = 56;
 
+pub(super) const SHARE_MOVE_RIGHT: AbilityDefinition = AbilityDefinition::corpse(
+    "priest_share_move_rights",
+    AbilityTargeting::Ally {
+        player_prompt: "사제: 행마권을 받을 아군 선택",
+    },
+    &[AbilityEffect::GrantMoveRights(1)],
+);
+
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    passive_abilities: &[super::PassiveAbility::MealImmunity],
+    follower_jump: Some(super::intoxicated_priest::FOLLOWER_JUMP),
+    abilities: &[SHARE_MOVE_RIGHT],
     value: 45,
     description:
         "도취의 사제 능력 계승. 시체 포획 시 직접 선택한 아군 하나에 행마권 1을 부여합니다.",

@@ -99,7 +99,7 @@ impl Game {
                             .battle
                             .limiter_status(p.id)
                             .map(|(active, moves_left)| LimiterView { active, moves_left }),
-                        statuses: self.battle.status_labels(p.id),
+                        statuses: self.battle.visible_statuses(p.id),
                         dice_roll: self.battle.gambler_die(p.id),
                         absorbed_moves: self
                             .battle
@@ -176,6 +176,7 @@ impl Game {
             })
             .collect();
         let roster = self.battle.outcome();
+        let opening = RelicOpening::from_relics(&self.relics);
         let next_battle_pieces = if !matches!(self.phase, RunPhase::Victory | RunPhase::Defeat) {
             self.starting_roster()
                 .map(|players| {
@@ -188,7 +189,7 @@ impl Game {
                                     id: p.id,
                                     kind: p.kind,
                                     name: definition.name.into(),
-                                    stats: self.next_battle_stats(p.id),
+                                    stats: self.next_battle_stats(p.id, &opening),
                                     class: crate::battle::classification(p.kind).0,
                                     score: crate::battle::classification(p.kind).1,
                                     key: definition.key,
@@ -202,7 +203,7 @@ impl Game {
                                     temporary_upgrade: false,
                                     limiter: None,
                                     absorbed_moves: vec![],
-                                    statuses: self.battle.status_labels(p.id),
+                                    statuses: self.battle.visible_statuses(p.id),
                                     dice_roll: None,
                                 }
                             })
@@ -256,9 +257,9 @@ impl Game {
                             .iter()
                             .any(|other| other.position.is_some() && other.position == origin),
                     dead: p.position.is_none(),
-                    statuses: self.battle.status_labels(p.id),
+                    statuses: self.battle.visible_statuses(p.id),
                     can_confess: self.phase == RunPhase::Rest
-                        && p.persistent.get("incapacitated").copied().unwrap_or(0) > 0,
+                        && p.saved_status(StatusId::Incapacitated).unwrap_or(0) > 0,
                 }
             })
             .collect();
@@ -267,7 +268,7 @@ impl Game {
             .filter(|p| {
                 self.phase == RunPhase::Reward
                     && !self.reinforcement_used
-                    && self.relics.contains(&Relic::Reinforcement)
+                    && relics_enable(&self.relics, RunRule::Reinforce)
                     && p.dead
                     && content::characters::roster(&self.squad_id)
                         .iter()
@@ -283,7 +284,7 @@ impl Game {
             .filter(|p| {
                 self.phase == RunPhase::Reward
                     && !self.hunger_protection_used
-                    && self.relics.contains(&Relic::LastPlate)
+                    && relics_enable(&self.relics, RunRule::ProtectHunger)
                     && roster.iter().find(|r| r.id == p.id).is_some_and(|r| {
                         r.persistent.get("hunger_worsened").copied().unwrap_or(0) > 0
                     })
@@ -423,7 +424,7 @@ impl Game {
             round: self.round,
             actions_left: self.battle.actions_left,
             mana: self.cards.mana,
-            mana_rule: if self.relics.contains(&Relic::IceCream) {
+            mana_rule: if relics_enable(&self.relics, RunRule::CarryMana) {
                 "아이스크림: 내 턴 시작마다 남은 코스트에 3을 더합니다."
             } else {
                 "내 턴 시작 시 코스트가 3으로 회복됩니다."
@@ -770,6 +771,17 @@ pub struct BossAbilityView {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CombatEventView {
+    ActionResolved {
+        action_id: ActionId,
+        effect_id: &'static str,
+        actor_id: PieceId,
+        from: usize,
+        targets: Vec<ActionTargetView>,
+        destination: Option<usize>,
+        result: ActionResult,
+        path: Vec<usize>,
+        area: Vec<usize>,
+    },
     Shotgun {
         actor_id: PieceId,
         from: usize,
@@ -788,8 +800,13 @@ pub enum CombatEventView {
     StatusTriggered {
         piece_id: PieceId,
         cell: usize,
-        status: &'static str,
+        status: StatusId,
     },
+}
+#[derive(Serialize)]
+pub struct ActionTargetView {
+    pub cell: usize,
+    pub piece_id: Option<PieceId>,
 }
 #[derive(Serialize)]
 pub struct ShotgunRayView {
@@ -805,6 +822,30 @@ pub struct ShotgunHitView {
 impl From<&CombatEvent> for CombatEventView {
     fn from(event: &CombatEvent) -> Self {
         match event {
+            CombatEvent::ActionResolved {
+                action_id,
+                effect_id,
+                actor_id,
+                from,
+                targets,
+                destination,
+                result,
+                path,
+                area,
+            } => Self::ActionResolved {
+                action_id: *action_id,
+                effect_id,
+                actor_id: *actor_id,
+                from: cell(*from),
+                targets: targets
+                    .iter()
+                    .map(|&(at, piece_id)| ActionTargetView { cell: cell(at), piece_id })
+                    .collect(),
+                destination: destination.map(cell),
+                result: *result,
+                path: path.iter().copied().map(cell).collect(),
+                area: area.iter().copied().map(cell).collect(),
+            },
             CombatEvent::StatusTriggered {
                 piece_id,
                 at,
@@ -812,7 +853,7 @@ impl From<&CombatEvent> for CombatEventView {
             } => Self::StatusTriggered {
                 piece_id: *piece_id,
                 cell: cell(*at),
-                status,
+                status: *status,
             },
             CombatEvent::Shotgun {
                 actor_id,
@@ -935,7 +976,7 @@ pub struct PieceView {
     pub stats: crate::battle::CombatStats,
     pub class: crate::battle::PieceClass,
     pub score: i32,
-    pub statuses: Vec<String>,
+    pub statuses: Vec<crate::VisibleStatus>,
     pub dice_roll: Option<u8>,
     pub id: u32,
     pub kind: u16,
@@ -1005,7 +1046,7 @@ pub struct RelicView {
 }
 #[derive(Clone, Serialize)]
 pub struct RestOption {
-    pub statuses: Vec<String>,
+    pub statuses: Vec<crate::VisibleStatus>,
     pub can_confess: bool,
     pub id: u32,
     pub kind: PieceType,

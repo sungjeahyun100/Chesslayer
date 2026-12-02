@@ -39,7 +39,12 @@ impl Battle {
                 .filter(|(pos, p)| p.id != except && distance(*pos, at) <= range)
                 .map(|(_, p)| p.id)
                 .collect();
-            self.enqueue(label, targets, ChoiceEffect::Agility(n), false);
+            self.enqueue(
+                label,
+                targets,
+                ChoiceEffect::Status(StatusChange::Grant(StatusId::Agility, n)),
+                false,
+            );
         } else if let Some(id) = self.ally_near(at, owner, except, range) {
             self.grant_agility(id, n);
         }
@@ -68,23 +73,16 @@ impl Battle {
             }
             self.mechanics.choices.pop_front();
             match choice.effect {
-                ChoiceEffect::Agility(n) => self.grant_agility(target, n),
-                ChoiceEffect::MoveRights(n) => {
-                    self.grant_move_rights(target, n)
-                        .map_err(|e| format!("{e:?}"))?;
-                }
-                ChoiceEffect::Hunger => self.worsen_hunger(target),
-                ChoiceEffect::RelieveHunger => {
-                    self.apply_status_change(target, StatusChange::RelieveHunger);
-                }
-                ChoiceEffect::Madness(n) => {
-                    let s = self.mechanics.statuses.entry(target).or_default();
-                    s.madness = s.madness.saturating_add(n);
-                    self.resolve_conscience(target)
-                        .map_err(|e| format!("{e:?}"))?;
+                ChoiceEffect::Status(change) => {
+                    // Choices are captured when queued; their recipient may already have left the board.
+                    self.execute_effect_follow_up(EffectCommand::ChangeSelectedStatus {
+                        target,
+                        change,
+                    })
+                    .map_err(|e| format!("{e:?}"))?;
                 }
                 ChoiceEffect::Ability { actor, ability } => {
-                    self.resolve_ability_target(actor, ability, target)
+                    self.resolve_queued_ability_target(actor, ability, target)
                         .map_err(|e| format!("{e:?}"))?;
                 }
                 ChoiceEffect::Relocate(id) => {

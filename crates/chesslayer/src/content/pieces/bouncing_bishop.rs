@@ -5,6 +5,7 @@ use crate::PieceType;
 pub const BOUNCING_BISHOP: PieceType = 15;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    combat_profile: Some((crate::PieceClass::Minor, 3)),
     family: super::PieceFamily::Bishop,
     value: 70,
     description: "대각선으로 이동합니다. 첫 보드 경계·아군 바운싱 폰 직전에서 가로 또는 세로 방향 성분을 반전해 직진합니다. 반사 뒤 다음 장애물에서 멈춥니다.",

@@ -116,7 +116,7 @@ mod inviting_follower;
 pub use inviting_follower::INVITING_FOLLOWER;
 mod corpse;
 pub use corpse::CORPSE;
-mod eternal_guest;
+pub(crate) mod eternal_guest;
 pub use eternal_guest::ETERNAL_GUEST;
 mod warehouse;
 pub use warehouse::WAREHOUSE;
@@ -144,7 +144,7 @@ mod special_commander;
 pub use special_commander::SPECIAL_COMMANDER;
 mod shadow_commander;
 pub use shadow_commander::SHADOW_COMMANDER;
-mod tribal_dictator;
+pub(crate) mod tribal_dictator;
 pub use tribal_dictator::TRIBAL_DICTATOR;
 
 use crate::{Board, DefaultAction, PieceType, Position};
@@ -211,7 +211,52 @@ pub enum PieceFamily {
 
 pub type NativeMovement = fn(&Board, Position) -> Result<Vec<DefaultAction>, MovementError>;
 
+/// Board rules supplied by a living piece. Presence checks never multiply a side-wide rule.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PassiveAbility {
+    IngredientAura,
+    MealImmunity,
+    BlessAlliesAtStart,
+    EternalBanquet,
+    SecondEnemyAction,
+    AbsorbCapturedMovement,
+}
+
+pub(crate) fn has_boss_rules(kind: PieceType) -> bool {
+    definition(kind).is_some_and(|p| p.boss.is_some())
+}
+
+pub fn has_passive(kind: PieceType, ability: PassiveAbility) -> bool {
+    definition(kind).is_some_and(|piece| piece.passive_abilities.contains(&ability))
+}
+
+#[derive(Clone, Copy)]
+pub struct FollowerJump {
+    pub directions: &'static [(i32, i32)],
+    pub max_distance: Option<i32>,
+    pub passes_corpses: bool,
+}
+
+pub type DefeatReaction =
+    fn(&mut crate::Battle, crate::Piece, Position) -> Result<(), crate::Error>;
+pub type MovementGoal = fn(crate::Piece, Position) -> Option<crate::ResultReason>;
+
+#[derive(Clone, Copy)]
+pub struct RolledMovement {
+    pub faces: &'static [PieceType; 6],
+    pub additional: Option<PieceType>,
+}
+
 pub struct PieceDefinition {
+    pub on_defeat: Option<DefeatReaction>,
+    pub movement_goal: Option<MovementGoal>,
+    pub rolled_movement: Option<RolledMovement>,
+    pub passive_abilities: &'static [PassiveAbility],
+    pub follower_jump: Option<FollowerJump>,
+    pub(crate) starting_bonuses: crate::battle::KindPassive,
+    pub(crate) boss: Option<fn() -> crate::BossState>,
+    /// Overrides the encounter tier when this piece is the designated enemy royal.
+    pub(crate) enemy_policy: Option<crate::ai::EnemyPolicy>,
     pub active_abilities: &'static [crate::ActiveAbilityDefinition],
     pub abilities: &'static [crate::AbilityDefinition],
     /// Optional variant-specific class and game score, independent of royal status and AI value.
@@ -227,6 +272,8 @@ pub struct PieceDefinition {
     pub description: &'static str,
     pub upgrades: &'static [UpgradeDefinition],
     pub promotions: &'static [PieceType],
+    /// Permanent-roster prerequisites for entering this upgrade.
+    pub required_owned: &'static [PieceType],
     pub initial_double_step: bool,
     pub family: PieceFamily,
 }
@@ -280,6 +327,14 @@ impl PieceDefinition {
         movement: fn() -> String,
     ) -> Self {
         Self {
+            passive_abilities: &[],
+            follower_jump: None,
+            starting_bonuses: crate::battle::KindPassive::NONE,
+            boss: None,
+            enemy_policy: None,
+            on_defeat: None,
+            movement_goal: None,
+            rolled_movement: None,
             active_abilities: &[],
             abilities: &[],
             kind,
@@ -293,6 +348,7 @@ impl PieceDefinition {
             description: "",
             upgrades: &[],
             promotions: &[],
+            required_owned: &[],
             initial_double_step: false,
             family: PieceFamily::Other,
         }
@@ -404,31 +460,35 @@ pub const ALL: &[PieceDefinition] = &[
 
 /// Permanent-roster prerequisites. The source piece still has to be alive at rest.
 pub fn required_owned(target: PieceType) -> &'static [PieceType] {
-    match target {
-        MOVEMENT_GOD => &[HOOK, TENGU],
-        BOUNCING_TEMPEST_QUEEN => &[TEMPEST_QUEEN, BOUNCING_QUEEN],
-        BOUNCING_TEMPEST_ROOK => &[TEMPEST_ROOK, BOUNCING_ROOK],
-        BOUNCING_TEMPEST_BISHOP => &[TEMPEST_BISHOP, BOUNCING_BISHOP],
-        _ => &[],
-    }
+    definition(target).map_or(&[], |piece| piece.required_owned)
 }
 
 pub(crate) fn shot_profile(kind: PieceType) -> Option<crate::ShotProfile> {
     definition(kind)?.active_abilities.iter().find_map(crate::ActiveAbilityDefinition::shot_profile)
 }
 
+// Combat and AI inspect living pieces' rules at every checkpoint. Keep registration
+// order in ALL, and address the same definitions by their stable numeric IDs on the hot path.
+static BY_KIND: std::sync::LazyLock<Vec<Option<&'static PieceDefinition>>> =
+    std::sync::LazyLock::new(|| {
+        let max = ALL.iter().map(|piece| piece.kind).max().unwrap_or(0);
+        let mut by_kind = vec![None; usize::from(max) + 1];
+        for definition in ALL {
+            by_kind[usize::from(definition.kind)] = Some(definition);
+        }
+        by_kind
+    });
+
 pub fn definition(kind: PieceType) -> Option<&'static PieceDefinition> {
-    ALL.iter().find(|d| d.kind == kind)
+    BY_KIND.get(usize::from(kind)).copied().flatten()
 }
 
 /// Board and Chesssembly index catalog names by numeric kind; zero is reserved.
 pub(crate) fn catalog() -> Vec<String> {
-    let max = ALL.iter().map(|d| d.kind).max().unwrap_or(0);
-    let mut names = vec![String::new(); usize::from(max) + 1];
-    for d in ALL {
-        names[usize::from(d.kind)] = d.key.into();
-    }
-    names
+    BY_KIND
+        .iter()
+        .map(|entry| entry.map_or("", |piece| piece.key).into())
+        .collect()
 }
 
 pub fn piece_name(kind: PieceType) -> &'static str {

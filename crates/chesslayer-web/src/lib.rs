@@ -1,6 +1,6 @@
 use chesslayer::game::{Command, ExpeditionDebugConfig, Game, Progress, RunMode, SimulatorConfig};
 use chesslayer::map::NodeKind;
-use chesslayer::{AbilityAction, ActiveAbilityId, BattleAction, Encounter, Position};
+use chesslayer::{ActiveAbilityId, Encounter, Position};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -215,13 +215,6 @@ impl WebGame {
     pub fn snapshot(&self) -> String {
         serde_json::to_string(&self.game.snapshot()).expect("snapshot is serializable")
     }
-    pub fn recommend_enemy(&self) -> Result<String, JsValue> {
-        let choice = self
-            .game
-            .enemy_recommendation()
-            .map_err(|e| JsValue::from_str(&e))?;
-        Ok(serde_json::to_string(&choice).expect("recommendation is serializable"))
-    }
     pub fn recommend_enemy_battle(&self) -> Result<String, JsValue> {
         let choice = self
             .game
@@ -237,74 +230,6 @@ impl WebGame {
             .map_err(|e| JsValue::from_str(&e))?;
         Ok(serde_json::to_string(&view).expect("inspection is serializable"))
     }
-    /// The engine's exact blast cells for a piece before its action is dispatched.
-    /// This is presentation data only and is never written to the saved run.
-    pub fn blast_cells(&self, cell: usize) -> Result<String, JsValue> {
-        if cell >= 64 {
-            return Err(JsValue::from_str("보드 밖의 칸입니다."));
-        }
-        let at = Position::new((cell % 8) as i32, (cell / 8) as i32);
-        let piece = self
-            .game
-            .battle
-            .board
-            .piece_at(at)
-            .map_err(|_| JsValue::from_str("기물을 조회할 수 없습니다."))?
-            .ok_or_else(|| JsValue::from_str("해당 칸에 기물이 없습니다."))?;
-        let cells: Vec<usize> = self
-            .game
-            .battle
-            .blast_preview(piece.kind, at)
-            .into_iter()
-            .map(|p| (p.rank * 8 + p.file) as usize)
-            .collect();
-        Ok(serde_json::to_string(&cells).expect("blast cells are serializable"))
-    }
-    pub fn ability_blast_cells(
-        &self,
-        from: usize,
-        id: &str,
-        target: usize,
-        copied_kind: Option<u16>,
-    ) -> Result<String, JsValue> {
-        if from >= 64 || target >= 64 {
-            return Err(JsValue::from_str("보드 밖의 칸입니다."));
-        }
-        let position = |cell: usize| Position::new((cell % 8) as i32, (cell / 8) as i32);
-        let ability = AbilityAction {
-            from: position(from),
-            id: parse_ability_id(id)?,
-            targets: vec![position(target)],
-            copied_kind,
-        };
-        let (_, blast, _) = self.game.battle.ability_preview(&ability);
-        let cells: Vec<_> = blast
-            .into_iter()
-            .map(|p| (p.rank * 8 + p.file) as usize)
-            .collect();
-        Ok(serde_json::to_string(&cells).expect("blast cells are serializable"))
-    }
-    /// Target of the indexed legal enemy action used by EnemyStepSelected.
-    pub fn enemy_action_target(&self, cell: usize, index: usize) -> Result<usize, JsValue> {
-        if cell >= 64 {
-            return Err(JsValue::from_str("보드 밖의 칸입니다."));
-        }
-        let from = Position::new((cell % 8) as i32, (cell / 8) as i32);
-        let action = self
-            .game
-            .battle
-            .legacy_battle_action(from, index)
-            .map_err(|_| JsValue::from_str("적 행동을 조회할 수 없습니다."))?
-            .ok_or_else(|| JsValue::from_str("해당 적 행동이 없습니다."))?;
-        let target = match action {
-            BattleAction::Move(action) => {
-                let last = action.steps().last().expect("legal action has a step");
-                if last.move_to == from { last.take } else { last.move_to }
-            }
-            BattleAction::Ability(_) => action.target(),
-        };
-        Ok((target.rank * 8 + target.file) as usize)
-    }
     pub fn dispatch(&mut self, command: &str) -> Result<String, JsValue> {
         let command: Command = serde_json::from_str(command)
             .map_err(|_| JsValue::from_str("잘못된 게임 명령입니다."))?;
@@ -313,19 +238,7 @@ impl WebGame {
                 "개발자 모드에서만 강화 상태를 바꿀 수 있습니다.",
             ));
         }
-        // Persist the exact recommendation. Unindexed actions in older saves
-        // still replay with their original search behavior.
-        let command = if matches!(&command, Command::EnemyStep) {
-            self.game
-                .enemy_battle_recommendation()
-                .map_err(|e| JsValue::from_str(&e))?
-                .unwrap_or(Command::EnemyStepSelected { from: None, index: None })
-        } else {
-            command
-        };
-        self.game
-            .dispatch(command.clone())
-            .map_err(|e| JsValue::from_str(&e))?;
+        let command = self.game.dispatch_for_history(command).map_err(|e| JsValue::from_str(&e))?;
         if self.save.expedition_debugger.is_some() {
             self.save.debug_ops.push(DebugOp::Command { command });
         } else {
@@ -418,9 +331,8 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
             game.battle.legacy_cell_effects = index < save.legacy_cell_effect_steps;
             game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
             let result = match op {
-                DebugOp::Command { command: Command::EnemyStep } => {
-                    game.replay_command(Command::EnemyStep)
-                }
+                // Historical empty selections could forfeit a slot even with a legal announcement.
+                DebugOp::Command { command: command @ (Command::EnemyStep | Command::EnemyStepSelected { from: None, index: None }) } => game.replay_command(command),
                 _ => op.apply(&mut game),
             };
             result.map_err(|_| "디버거 기록이 올바르지 않습니다.")?;
@@ -736,8 +648,39 @@ mod save_tests {
         let (typed, replay) = restore_saved_run(&history.to_string()).unwrap();
         let (typed_restored, _) = restore_saved_run(&serde_json::to_string(&replay).unwrap()).unwrap();
         let snapshot = |game: &Game| serde_json::to_value(game.snapshot()).unwrap();
-        assert_eq!(snapshot(&legacy), snapshot(&typed));
-        assert_eq!(snapshot(&typed), snapshot(&typed_restored));
+        let expected = snapshot(&typed);
+        let blast = expected["combat_events"].as_array().unwrap().iter()
+            .find(|event| event["kind"] == "action_resolved").unwrap();
+        assert_eq!(blast["action_id"], "self_destruct");
+        assert_eq!(blast["actor_id"], 2);
+        assert_eq!(blast["from"], 57);
+        assert!(blast["destination"].is_null());
+        assert!(!blast["area"].as_array().unwrap().is_empty());
+        assert_eq!(snapshot(&legacy), expected);
+        assert_eq!(snapshot(&typed_restored), expected);
+    }
+
+    #[test]
+    fn live_stale_index_saves_the_announcement_that_actually_executed() {
+        let mut web = WebGame::start_run("avenger", 19, 0, &serde_json::to_string(&Progress::default()).unwrap()).unwrap();
+        web.dispatch(r#"{"type":"select_node","id":0}"#).unwrap();
+        web.dispatch(r#"{"type":"end_turn"}"#).unwrap();
+        let announced = web.game.enemy_battle_recommendation().unwrap().unwrap();
+        let from = match &announced {
+            Command::EnemyStepSelected { from: Some(from), .. } | Command::EnemyAbilitySelected { from, .. } => *from,
+            _ => panic!("expected a committed action"),
+        };
+        let expected = serde_json::to_value(&announced).unwrap();
+        let alternate = if expected["index"] == 0 { 1 } else { 0 };
+        let stale = serde_json::json!({"type": "enemy_step_selected", "from": from, "index": alternate});
+        assert_ne!(stale, expected);
+        let live = web.dispatch(&stale.to_string()).unwrap();
+        let saved = web.save();
+        let envelope: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(envelope["commands"].as_array().unwrap().last(), Some(&expected));
+        let restored = WebGame::restore(&saved).unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&live).unwrap();
+        assert_eq!(serde_json::to_value(restored.game.snapshot()).unwrap(), snapshot);
     }
 
     #[test]
@@ -804,6 +747,19 @@ mod save_tests {
         history["version"] = SAVE_VERSION.into();
         let (modern, _) = restore_saved_run(&history.to_string()).unwrap();
         assert_eq!(modern.battle.status(11).pest, 2);
+        let snapshot = modern.snapshot();
+        let actions = serde_json::to_value(snapshot.combat_events).unwrap();
+        let swap = actions.as_array().unwrap().iter()
+            .find(|event| event["action_id"] == "king_reposition").unwrap();
+        assert_eq!(swap["targets"], serde_json::json!([
+            {"cell": 51, "piece_id": 12},
+            {"cell": 34, "piece_id": 11},
+        ]));
+        assert_eq!(swap["path"], serde_json::json!([4]));
+        let pawn = snapshot.pieces.into_iter().find(|p| p.id == 11).unwrap();
+        let badges = serde_json::to_value(pawn.statuses).unwrap();
+        assert!(badges.as_array().unwrap().iter()
+            .any(|s| s["id"] == "pest" && s["stacks"] == 2));
 
         // The plague is still active during the next enemy turn. A new swap
         // on the migrated run infects the pawn returning to d2.

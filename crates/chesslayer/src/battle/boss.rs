@@ -10,87 +10,8 @@ pub struct BossState {
     pub special_used: bool,
 }
 
-pub(super) fn hit_boss(
-    boss: &mut Option<BossState>,
-    events: &mut Vec<String>,
-    board: &Board,
-    victim: Piece,
-    attacker: Option<PieceId>,
-    damage: i32,
-) -> bool {
-    let Some(state) = boss.as_mut() else {
-        return true;
-    };
-    state.max_health = state.max_health.max(state.hp);
-    state.hp = state.hp.saturating_sub(damage.max(0));
-    events.push(format!(
-        "부족의 독재자 HP -{damage} · 현재 {}.",
-        state.hp.max(0)
-    ));
-    if state.hp <= 0 {
-        state.hook = None;
-        return true;
-    }
-    if let Some(id) = attacker.filter(|id| *id != victim.id) {
-        if board.cells().iter().flatten().any(|p| p.id == id) {
-            state.hook = Some(id);
-            events.push(format!(
-                "갈고리 반격: 기물 #{id}에 갈고리가 박혔습니다. 다음 적 턴에 끌어옵니다."
-            ));
-        }
-    }
-    false
-}
-
-pub(super) fn death_near_boss(
-    boss: &mut Option<BossState>,
-    absorbed: &mut HashMap<PieceId, HashSet<PieceType>>,
-    events: &mut Vec<String>,
-    boss_id: PieceId,
-    board: &Board,
-    victim: Piece,
-    at: Position,
-) {
-    if victim.id == boss_id {
-        return;
-    }
-    let Some(state) = boss.as_mut() else { return };
-    if state.hp <= 0 {
-        return;
-    }
-    let Some((index, _)) = board
-        .cells()
-        .iter()
-        .enumerate()
-        .find(|(_, p)| p.is_some_and(|p| p.id == boss_id))
-    else {
-        return;
-    };
-    let boss_at = Position::new(
-        (index % board.width()) as i32,
-        (index / board.width()) as i32,
-    );
-    if (boss_at.file - at.file)
-        .abs()
-        .max((boss_at.rank - at.rank).abs())
-        != 1
-    {
-        return;
-    }
-    state.hp = state.hp.saturating_add(1);
-    state.max_health = state.max_health.max(state.hp);
-    events.push(format!(
-        "찢고 죽여라: {}의 죽음으로 HP +1 · 현재 {}.",
-        piece_name(victim.kind),
-        state.hp
-    ));
-    if victim.kind != pieces::CORPSE && absorbed.entry(boss_id).or_default().insert(victim.kind) {
-        events.push(format!(
-            "제왕학: {}의 행마를 습득했습니다.",
-            piece_name(victim.kind)
-        ));
-    }
-}
+// The dictator definition owns its state factory and staged-board reactions.
+pub(super) use pieces::tribal_dictator::{death_near_boss, hit_boss};
 
 impl Battle {
     pub fn boss(&self) -> Option<&BossState> {
@@ -99,16 +20,9 @@ impl Battle {
 
     pub fn boss_battle_action_candidates(&self) -> Vec<BattleAction> {
         self.piece_position(self.boss_id)
-            .filter(|(_, p)| p.kind == pieces::TRIBAL_DICTATOR)
+            .filter(|(_, p)| pieces::has_boss_rules(p.kind))
             .and_then(|(at, _)| self.battle_actions_from(at, false).ok())
             .unwrap_or_default()
-    }
-
-    pub fn boss_action_candidates(&self) -> Vec<DefaultAction> {
-        self.boss_battle_action_candidates()
-            .into_iter()
-            .filter_map(|action| action.legacy_action())
-            .collect()
     }
 
     /// Classify the intended move, so a ward or failed attack still consumes that slot.
@@ -127,7 +41,7 @@ impl Battle {
         self.boss.is_some()
             && piece.owner == ENEMY
             && piece.id == self.boss_id
-            && piece.kind == pieces::TRIBAL_DICTATOR
+            && pieces::has_boss_rules(piece.kind)
     }
 
     pub(super) fn boss_slot_available(&self, movement: bool) -> bool {
@@ -156,15 +70,8 @@ impl Battle {
             .is_some_and(|boss| boss.movement_used && boss.special_used)
     }
 
-    pub fn forfeit_boss_action(&mut self, action: &DefaultAction) -> Result<(), Error> {
-        self.forfeit_boss_slot(Self::boss_action_is_movement(action))
-    }
-
     pub fn forfeit_boss_battle_action(&mut self, action: &BattleAction) -> Result<(), Error> {
-        self.forfeit_boss_slot(Self::boss_battle_action_is_movement(action))
-    }
-
-    fn forfeit_boss_slot(&mut self, movement: bool) -> Result<(), Error> {
+        let movement = Self::boss_battle_action_is_movement(action);
         if self.boss.is_none()
             || self.turn != ENEMY
             || self.phase != Phase::Active
@@ -314,7 +221,7 @@ impl Battle {
         );
     }
 
-    pub(super) fn boss_copied_action(&mut self, action: &DefaultAction) -> Result<bool, Error> {
+    pub(super) fn boss_copied_action(&mut self, action: &DefaultAction, movement: &mut MoveResolution) -> Result<bool, Error> {
         let Some((kind, original)) = action
             .first
             .transition
@@ -338,7 +245,7 @@ impl Battle {
         let Some(piece) = self.board.piece_at(from)? else {
             return Err(Error::IllegalAction);
         };
-        if piece.id != self.boss_id || piece.kind != pieces::TRIBAL_DICTATOR {
+        if piece.id != self.boss_id || !pieces::has_boss_rules(piece.kind) {
             return Err(Error::IllegalAction);
         }
         self.board.set_piece(from, Some(Piece { kind, ..piece }))?;
@@ -354,7 +261,7 @@ impl Battle {
                 }),
             )?;
         }
-        result?;
+        *movement = result?;
         Ok(true)
     }
 
@@ -421,7 +328,7 @@ impl Battle {
 
     pub(super) fn reload_boss(&mut self) -> Result<(), Error> {
         let boss = self.boss.as_mut().ok_or(Error::IllegalAction)?;
-        boss.ammo = 2;
+        boss.ammo = pieces::tribal_dictator::MAGAZINE;
         self.events.push("부족의 독재자: 샷건 재장전 · 2/2.".into());
         Ok(())
     }
@@ -460,7 +367,7 @@ impl Battle {
                     ));
                     let mut result = ShotgunResult::Miss;
                     if hit {
-                        if self.wards.remove(&victim.id) {
+                        if self.consume_hit_ward(victim.id)? {
                             result = ShotgunResult::Ward;
                             triggered_wards.push((victim.id, target));
                             self.events.push(format!(
@@ -484,7 +391,7 @@ impl Battle {
                                 ShotgunResult::Hit
                             };
                             if self.piece_position(victim.id).is_none() {
-                                self.record_kill(actor, victim);
+                                self.record_kill(actor, victim)?;
                             }
                         }
                     }
@@ -508,7 +415,7 @@ impl Battle {
             self.combat_events.push(CombatEvent::StatusTriggered {
                 piece_id,
                 at,
-                status: "ward",
+                status: StatusId::Ward,
             });
         }
         self.sync_players();
@@ -729,9 +636,18 @@ mod tests {
         assert!(battle.boss().unwrap().movement_used);
         assert_ne!(battle.search_hash(), hash);
         assert!(battle.apply_piece_action_unchecked(&capture).is_err());
-        assert!(battle.forfeit_boss_action(&capture).is_err());
-        let shot = shotgun(&battle, p(4, 4), p(4, 3));
-        battle.forfeit_boss_action(&shot).unwrap();
+        assert!(battle
+            .forfeit_boss_battle_action(&BattleAction::Move(capture))
+            .is_err());
+        let shot = battle
+            .boss_battle_action_candidates()
+            .into_iter()
+            .find(|action| {
+                matches!(action, BattleAction::Ability(ability) if ability.id == ActiveAbilityId::BossShot)
+                    && action.target() == p(4, 3)
+            })
+            .unwrap();
+        battle.forfeit_boss_battle_action(&shot).unwrap();
         assert_eq!(battle.turn, PLAYER);
         assert_eq!(battle.boss().unwrap().ammo, 2);
     }

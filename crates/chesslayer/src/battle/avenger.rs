@@ -179,10 +179,10 @@ impl Battle {
 
     pub(crate) fn en_passant(&mut self, pawn: PieceId) -> Result<(), Error> {
         let action = self.en_passant_action(pawn).ok_or(Error::IllegalAction)?;
-        if let Some(victim) = self.warded_victim(&action, PLAYER)? {
+        if let Some((_, victim)) = self.warded_victim(&action, PLAYER)? {
             self.execute_effect(EffectCommand::ChangeStatus {
                 target: victim.id,
-                change: StatusChange::ConsumeWard,
+                change: StatusChange::Clear(StatusId::Ward),
             })?;
         } else if self.legacy_cell_effects {
             self.apply_effect(&action, ActionSource::PieceMove)?;
@@ -196,12 +196,6 @@ impl Battle {
 
     pub(crate) fn enable_movement_god_this_turn(&mut self) {
         self.movement_god_this_turn = true;
-    }
-
-    pub(crate) fn add_incapacitation(&mut self, target: PieceId, turns: u8) {
-        let status = self.mechanics.statuses.entry(target).or_default();
-        status.incapacitated = status.incapacitated.saturating_add(turns);
-        status.incapacitated_fresh = true;
     }
 
     pub(crate) fn random_battle_index(&mut self, len: usize) -> usize {

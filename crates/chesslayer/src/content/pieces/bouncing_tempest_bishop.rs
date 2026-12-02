@@ -5,6 +5,8 @@ use crate::PieceType;
 pub const BOUNCING_TEMPEST_BISHOP: PieceType = 26;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    combat_profile: Some((crate::PieceClass::Minor, 3)),
+    required_owned: &[super::TEMPEST_BISHOP, super::BOUNCING_BISHOP],
     family: super::PieceFamily::Bishop,
     value: 85,
     description: "직교 경유 칸에서 양쪽 대각선으로 갈라집니다. 각 실제 경로는 경계나 아군 바운싱 폰 직전에 최대 한 번 반사하며 포획하면 멈춥니다.",

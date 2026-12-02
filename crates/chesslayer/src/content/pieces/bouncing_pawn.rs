@@ -9,6 +9,7 @@ pub(super) const PROMOTIONS: &[PieceType] = &[
 ];
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    combat_profile: Some((crate::PieceClass::Pawn, 1)),
     value: 20,
     description: "일반 폰처럼 전진·대각 포획합니다. 이동 전 초기 랭크에서는 두 칸 전진합니다. 아군 바운싱 기물은 이 폰 앞에서 반사하며 적군 바운싱 기물은 포획할 수 있습니다.",
     upgrades: &[super::UpgradeDefinition {

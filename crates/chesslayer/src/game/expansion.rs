@@ -71,7 +71,7 @@ impl Game {
         }
         chosen
     }
-    pub(super) fn configure_expansion(&mut self) -> Result<(), String> {
+    pub(super) fn configure_expansion(&mut self, opening: &RelicOpening) -> Result<(), String> {
         if content::characters::definition(&self.squad_id).is_some_and(|squad| squad.card_movement)
         {
             self.battle.enable_card_movement();
@@ -79,16 +79,10 @@ impl Game {
         if let Some(id) = self.ppongtta_piece {
             self.battle.set_ppongtta_piece(id);
         }
-        if self
-            .relics
-            .iter()
-            .any(|r| matches!(r, Relic::Sugar | Relic::DevilSugar))
-        {
-            self.cards.mana = 4;
+        if let Some(mana) = opening.initial_mana {
+            self.cards.mana = mana;
         }
-        if self.relics.contains(&Relic::DesireBag) {
-            self.cards.draw_cards(2, &mut self.rng);
-        }
+        self.cards.draw_cards(opening.draw, &mut self.rng);
         let allies: Vec<_> = self
             .battle
             .board
@@ -98,40 +92,61 @@ impl Game {
             .filter(|p| p.owner == PLAYER)
             .map(|p| p.id)
             .collect();
-        if self.relics.contains(&Relic::GhostBoots) && !allies.is_empty() {
+        if opening.random_move_rights > 0 && !allies.is_empty() {
             let target = allies[self.rng.index(allies.len())];
             self.battle
-                .execute_effect(EffectCommand::GrantMoveRights { target, count: 2 })
+                .execute_effect(EffectCommand::GrantMoveRights {
+                    target,
+                    count: opening.random_move_rights,
+                })
                 .map_err(engine_error)?;
         }
         for id in &allies {
-            let stats = self.next_battle_stats(*id);
+            let stats = self.next_battle_stats(*id, opening);
             if (stats.health, stats.max_health) != (1, 1) {
-                self.battle.set_health(*id, stats.health, stats.max_health);
+                self.battle
+                    .execute_effect_follow_up(EffectCommand::SetHealth {
+                        target: *id,
+                        health: stats.health,
+                        max_health: stats.max_health,
+                    })
+                    .map_err(engine_error)?;
             }
             if stats.attack != 1 {
-                self.battle.set_attack(*id, stats.attack);
+                self.battle
+                    .execute_effect_follow_up(EffectCommand::SetAttack {
+                        target: *id,
+                        attack: stats.attack,
+                    })
+                    .map_err(engine_error)?;
             }
-            if self.relics.contains(&Relic::Pride) {
-                self.battle.stats_mut(*id).score_bonus += 2;
+            if opening.score != 0 {
+                self.battle
+                    .execute_effect_follow_up(EffectCommand::AddScore {
+                        target: *id,
+                        amount: opening.score,
+                    })
+                    .map_err(engine_error)?;
             }
         }
-        if self.relics.contains(&Relic::DevilSugar) {
+        if opening.remove_random_nonroyal {
             let targets: Vec<_> = allies
                 .into_iter()
                 .filter(|id| !self.battle.is_royal_piece(*id))
                 .collect();
             if !targets.is_empty() {
                 self.battle
-                    .force_remove(&[targets[self.rng.index(targets.len())]])
+                    .execute_effect_follow_up(EffectCommand::ForceRemove {
+                        targets: &[targets[self.rng.index(targets.len())]],
+                    })
                     .map_err(engine_error)?;
             }
         }
         Ok(())
     }
     pub(super) fn save_carried_stats(&mut self) {
-        let carry_health = self.relics.contains(&Relic::StrawberryIceCream);
-        let carry_attack = self.relics.contains(&Relic::BlueberryIceCream);
+        let carry_health = relics_enable(&self.relics, RunRule::CarryHealth);
+        let carry_attack = relics_enable(&self.relics, RunRule::CarryAttack);
         self.carried_health.clear();
         self.carried_attack.clear();
         if !carry_health && !carry_attack {
@@ -159,7 +174,11 @@ impl Game {
             }
         }
     }
-    pub(super) fn next_battle_stats(&self, id: PieceId) -> crate::battle::CombatStats {
+    pub(super) fn next_battle_stats(
+        &self,
+        id: PieceId,
+        opening: &RelicOpening,
+    ) -> crate::battle::CombatStats {
         let mut stats = crate::battle::CombatStats::default();
         if let Some(&(health, max_health)) = self.carried_health.get(&id) {
             stats.health = health;
@@ -168,9 +187,7 @@ impl Game {
         if let Some(&attack) = self.carried_attack.get(&id) {
             stats.attack = attack;
         }
-        if self.relics.contains(&Relic::FullyArmed) {
-            stats.attack = stats.attack.saturating_add(1);
-        }
+        stats.attack = stats.attack.saturating_add(opening.attack);
         stats
     }
 }

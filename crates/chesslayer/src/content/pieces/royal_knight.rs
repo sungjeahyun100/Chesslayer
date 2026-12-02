@@ -3,6 +3,7 @@ use crate::PieceType;
 
 pub const ROYAL_KNIGHT: PieceType = 95;
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    combat_profile: Some((crate::PieceClass::Minor, 3)),
     value: 10,
     description: "킹의 기본 행마와 나이트 도약을 함께 사용합니다.",
     upgrades: &[

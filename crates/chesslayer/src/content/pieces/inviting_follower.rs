@@ -14,8 +14,12 @@ const CORPSE_INVITATION: AbilityDefinition = AbilityDefinition {
         range: Some(2),
         player_prompt: "허기를 악화시킬 적 선택",
         enemy_order: AutomaticTargetOrder::Nearest,
+        recheck_on_choice: true,
     },
-    effect: AbilityEffect::WorsenHunger,
+    effects: &[AbilityEffect::GrantStatus(
+        crate::content::statuses::StatusId::Hunger,
+        1,
+    )],
     limit: AbilityLimit::OncePerBattle,
 };
 

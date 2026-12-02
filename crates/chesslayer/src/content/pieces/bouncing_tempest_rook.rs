@@ -5,6 +5,8 @@ use crate::PieceType;
 pub const BOUNCING_TEMPEST_ROOK: PieceType = 25;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    combat_profile: Some((crate::PieceClass::Major, 5)),
+    required_owned: &[super::TEMPEST_ROOK, super::BOUNCING_ROOK],
     value: 105,
     description: "대각 경유 칸에서 가로 또는 세로로 갈라집니다. 각 실제 경로는 경계나 아군 바운싱 폰 직전에 최대 한 번 반사하며 포획하면 멈춥니다.",
     ..PieceDefinition::new(BOUNCING_TEMPEST_ROOK, "bouncing_tempest_rook", "바운싱 템페스트 룩", movement)

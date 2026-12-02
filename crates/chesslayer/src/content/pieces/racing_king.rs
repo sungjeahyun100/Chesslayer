@@ -3,6 +3,7 @@ use crate::PieceType;
 
 pub const RACING_KING: PieceType = 91;
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    movement_goal: Some(finish_line),
     value: 10,
     description: "킹의 기본 행마를 사용합니다. 상대 진영의 끝 랭크에 도달하면 승리합니다.",
     upgrades: &[
@@ -21,6 +22,11 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     ],
     ..PieceDefinition::new(RACING_KING, "racing_king", "레이싱 킹", movement)
 };
+
+pub(super) fn finish_line(actor: crate::Piece, at: crate::Position) -> Option<crate::ResultReason> {
+    (at.rank == if actor.owner == crate::PLAYER { 0 } else { 7 })
+        .then_some(crate::ResultReason::RacingGoal)
+}
 
 fn movement() -> String {
     movement::steps(&movement::all_directions())

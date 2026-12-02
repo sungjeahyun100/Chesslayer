@@ -4,6 +4,7 @@ use crate::PieceType;
 pub const MOUNTED_COMMANDER: PieceType = 43;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    passive_abilities: &[super::PassiveAbility::SecondEnemyAction],
     value: 100,
     description: "로얄. 두 칸 이내 모든 칸으로 도약해 이동·포획합니다.",
     ..PieceDefinition::new(

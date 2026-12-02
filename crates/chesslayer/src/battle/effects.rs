@@ -6,7 +6,7 @@ impl Battle {
         &self,
         action: &DefaultAction,
         owner: PlayerId,
-    ) -> Result<Option<Piece>, Error> {
+    ) -> Result<Option<(Position, Piece)>, Error> {
         if action.continuation.is_empty() {
             let step = &action.first;
             return Ok(
@@ -16,6 +16,7 @@ impl Battle {
                     self.board
                         .piece_at(step.take)?
                         .filter(|p| p.owner != owner && self.wards.contains(&p.id))
+                        .map(|piece| (step.take, piece))
                 },
             );
         }
@@ -26,7 +27,7 @@ impl Battle {
                     .piece_at(step.take)?
                     .filter(|p| p.owner != owner && self.wards.contains(&p.id))
                 {
-                    return Ok(Some(victim));
+                    return Ok(Some((step.take, victim)));
                 }
             }
             apply_default_action(&mut board, &DefaultAction::one(step.clone()))?;
@@ -65,7 +66,7 @@ impl Battle {
     pub fn grant_death_threshold(&mut self, id: PieceId) -> Result<(), Error> {
         self.execute_effect(EffectCommand::ChangeStatus {
             target: id,
-            change: StatusChange::GrantDeathThreshold,
+            change: StatusChange::Grant(StatusId::DeathThreshold, 1),
         })?;
         Ok(())
     }
@@ -96,7 +97,7 @@ impl Battle {
     pub fn grant_ward(&mut self, id: PieceId) -> Result<(), Error> {
         self.execute_effect(EffectCommand::ChangeStatus {
             target: id,
-            change: StatusChange::GrantWard,
+            change: StatusChange::Grant(StatusId::Ward, 1),
         })?;
         Ok(())
     }
@@ -161,7 +162,7 @@ impl Battle {
         &mut self,
         action: &DefaultAction,
         source: ActionSource,
-    ) -> Result<(), Error> {
+    ) -> Result<MoveResolution, Error> {
         if source == ActionSource::PieceMove
             && action
                 .steps()
@@ -172,8 +173,12 @@ impl Battle {
                 self.mechanics.turn_moved.insert(p.id);
             }
         }
-        if source == ActionSource::PieceMove && self.apply_mechanics_action(action)? {
-            return Ok(());
+        let mut movement =
+            MoveResolution::new(self.record_action_events && source == ActionSource::PieceMove);
+        if source == ActionSource::PieceMove
+            && self.apply_mechanics_action(action, &mut movement)?
+        {
+            return Ok(movement);
         }
         // Card effects need royal-protection rollback; compound moves need a staging board
         // while rule effects inspect each intermediate position. A single piece step can
@@ -198,7 +203,7 @@ impl Battle {
                     .filter(|p| p.owner == PLAYER)
                     .map(|p| p.id);
                 if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                    && victim.is_some_and(|p| p.kind == pieces::TRIBAL_DICTATOR)
+                    && victim.is_some_and(|p| pieces::has_boss_rules(p.kind))
                     && !boss::hit_boss(
                         &mut self.boss,
                         &mut self.events,
@@ -247,9 +252,17 @@ impl Battle {
                 // Resolve the actual captor and victim at this step, including multi-step moves.
                 let captor = next.piece_at(step.from)?;
                 let victim = next.piece_at(step.take)?;
+                if let Some(victim) = victim {
+                    let result = if step.effect == crate::Effect::Shift {
+                        ActionResult::None
+                    } else {
+                        ActionResult::Hit
+                    };
+                    movement.contact(step.take, victim, result);
+                }
                 if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift) {
                     if let (Some(captor), Some(victim)) = (captor, victim) {
-                        if victim.kind != pieces::CORPSE && victim.kind != pieces::TRIBAL_DICTATOR {
+                        if victim.kind != pieces::CORPSE && !pieces::has_boss_rules(victim.kind) {
                             let damage = self
                                 .combat_stats
                                 .get(&captor.id)
@@ -265,8 +278,13 @@ impl Battle {
                         }
                     }
                 }
-                if captor.is_some_and(|p| p.owner == ENEMY && p.kind == pieces::EMPEROR)
-                    && victim.is_some_and(|p| p.owner == PLAYER)
+                if captor.is_some_and(|p| {
+                    p.owner == ENEMY
+                        && pieces::has_passive(
+                            p.kind,
+                            pieces::PassiveAbility::AbsorbCapturedMovement,
+                        )
+                }) && victim.is_some_and(|p| p.owner == PLAYER)
                     && !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
                 {
                     absorbed.push((captor.unwrap().id, victim.unwrap().kind));
@@ -276,7 +294,7 @@ impl Battle {
                     && victim
                         .is_some_and(|p| p.owner == PLAYER && self_defense_target == Some(p.id));
                 if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                    && victim.is_some_and(|p| p.kind == pieces::TRIBAL_DICTATOR)
+                    && victim.is_some_and(|p| pieces::has_boss_rules(p.kind))
                     && !boss::hit_boss(
                         &mut self.boss,
                         &mut self.events,
@@ -291,6 +309,7 @@ impl Battle {
                     break;
                 }
                 apply_default_action(next, &DefaultAction::one(step.clone()))?;
+                movement.landed(step.move_to);
                 corpse_captured |= victim.is_some_and(|p| p.kind == pieces::CORPSE)
                     && !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
                     && victim.is_some_and(|p| next.cells().iter().flatten().all(|q| q.id != p.id));
@@ -367,7 +386,7 @@ impl Battle {
                 .push("선공권: 적의 포획이 성공해 보호가 끝났습니다.".into());
         }
         for (captor, victim) in captures {
-            self.record_kill(captor, victim);
+            self.record_kill(captor, victim)?;
         }
         self.wards
             .retain(|id| self.board.cells().iter().flatten().any(|p| p.id == *id));
@@ -387,24 +406,10 @@ impl Battle {
                 ResultReason::RoyalCaptured
             });
         }
-        Ok(())
+        Ok(movement)
     }
     pub(in crate::battle) fn sync_players(&mut self) {
-        if self.has_ingredient_lord() {
-            for piece in self
-                .board
-                .cells()
-                .iter()
-                .flatten()
-                .filter(|p| p.kind != pieces::CORPSE)
-            {
-                self.mechanics
-                    .statuses
-                    .entry(piece.id)
-                    .or_default()
-                    .ingredient = true;
-            }
-        }
+        self.refresh_ingredient_aura();
         if self.boss.is_some()
             && !self
                 .board
@@ -505,18 +510,9 @@ impl Battle {
         if at == from || current.kind != actor.kind {
             return;
         }
-        let racing = matches!(actor.kind, pieces::RACING_KING | pieces::JOCKEY);
-        let reached_racing_goal = racing && at.rank == if actor.owner == PLAYER { 0 } else { 7 };
-        let reached_hill = actor.kind == pieces::HILL_KING
-            && (3..=4).contains(&at.file)
-            && (3..=4).contains(&at.rank);
-        let reason = if reached_hill {
-            Some(ResultReason::HillGoal)
-        } else if reached_racing_goal {
-            Some(ResultReason::RacingGoal)
-        } else {
-            None
-        };
+        let reason = pieces::definition(actor.kind)
+            .and_then(|definition| definition.movement_goal)
+            .and_then(|goal| goal(actor, at));
         if let Some(reason) = reason {
             self.result = GameResult::Win {
                 winner: actor.owner,

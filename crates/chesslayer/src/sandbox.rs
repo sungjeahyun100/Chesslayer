@@ -39,7 +39,7 @@ pub struct SandboxPiece {
     pub owner: PlayerId,
     pub cell: usize,
     pub stats: CombatStats,
-    pub statuses: Vec<String>,
+    pub statuses: Vec<crate::VisibleStatus>,
     pub dice_roll: Option<u8>,
     pub ward: bool,
 }
@@ -352,7 +352,7 @@ impl Sandbox {
                     owner: piece.owner,
                     cell: at,
                     stats: self.battle.stats(piece.id),
-                    statuses: self.battle.status_labels(piece.id),
+                    statuses: self.battle.visible_statuses(piece.id),
                     dice_roll: self.battle.gambler_die(piece.id),
                     ward: self.battle.has_ward(piece.id),
                 })

@@ -45,6 +45,237 @@ pub enum Relic {
     PpongttaIceCream,
 }
 
+/// Rules queried at expedition and battle boundaries. These are composed once per
+/// setup, or read from the same definitions for the map preview.
+#[derive(Default)]
+pub(crate) struct RelicOpening {
+    pub options: crate::BattleOptions,
+    pub initial_mana: Option<u32>,
+    pub draw: usize,
+    pub random_move_rights: u32,
+    pub attack: i32,
+    pub score: i32,
+    pub remove_random_nonroyal: bool,
+    pub recruit_rear_pawn: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RunRule {
+    CarryHealth,
+    CarryAttack,
+    CarrySelectedMoveRights,
+    CarryMana,
+    Reinforce,
+    ProtectHunger,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpeningTargets {
+    AllLiving,
+    LivingAllies,
+    FirstEnemyNonroyal,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum AccuracyCondition {
+    Allied,
+    HasFired,
+    Stationary,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RelicTrigger {
+    CorpseMeal { number: Option<u32> },
+    RegularLoss { every: u8 },
+    AlliedShotHit { minimum: u8 },
+    UnblockedAlliedShotHit,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RelicReward {
+    Apply(&'static [crate::AbilityEffect]),
+    ChooseAllyAgility {
+        range: i32,
+        amount: u8,
+        prompt: &'static str,
+    },
+    ChooseEnemyHunger {
+        range: i32,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RelicAbility {
+    pub id: crate::AbilityId,
+    pub trigger: RelicTrigger,
+    pub limit: crate::AbilityLimit,
+    pub reward: RelicReward,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RelicEffect {
+    Actions(u8),
+    EnemyRacingGoal(i32),
+    SelfDefense,
+    Initiative,
+    InitialMana(u32),
+    OpeningDraw(usize),
+    RandomMoveRights(u32),
+    AlliedAttack(i32),
+    AlliedScore(i32),
+    RemoveRandomNonroyal,
+    RecruitRearPawn,
+    OpeningStatus(OpeningTargets, crate::content::statuses::StatusId, u8),
+    Formation(&'static [(i32, i32); 16]),
+    RunRule(RunRule),
+    ShotAccuracy(AccuracyCondition, i32),
+    Reaction(RelicAbility),
+}
+
+impl Relic {
+    pub(crate) fn effects(self) -> &'static [RelicEffect] {
+        use self::RunRule as Rule;
+        use crate::content::statuses::StatusId;
+        use crate::AbilityEffect::{CurrentPlayerResource, GrantStatus, PlayerResources};
+        use crate::AbilityLimit::{OncePerBattle, OncePerTurn, Unlimited};
+        use RelicEffect::*;
+        use RelicReward::*;
+        use RelicTrigger::*;
+        match self {
+            Self::DesireBag => &[OpeningDraw(2)],
+            Self::GhostBoots => &[RandomMoveRights(2)],
+            Self::FullyArmed => &[AlliedAttack(1)],
+            Self::Pride => &[AlliedScore(2)],
+            Self::AlekhineMuzzle => &[Formation(&ALEKHINE_MUZZLE)],
+            Self::PalaceFamily => &[Formation(&PALACE_FAMILY)],
+            Self::DevilSugar => &[InitialMana(4), RemoveRandomNonroyal],
+            Self::Sugar => &[InitialMana(4)],
+            Self::Omnipotence => &[EnemyRacingGoal(7)],
+            Self::Haste => &[Actions(super::HASTE_ACTIONS)],
+            Self::SelfDefense => &[SelfDefense],
+            Self::KingsIndian => &[Formation(&KIA)],
+            Self::QueensIndian => &[Formation(&QID)],
+            Self::Hedgehog => &[Formation(&HEDGEHOG)],
+            Self::Initiative => &[Initiative],
+            Self::IceCream => &[RunRule(Rule::CarryMana)],
+            Self::Reinforcement => &[RunRule(Rule::Reinforce)],
+            Self::CarnivalFlare => &[
+                OpeningStatus(OpeningTargets::AllLiving, StatusId::Ingredient, 1),
+                OpeningStatus(OpeningTargets::LivingAllies, StatusId::Blessing, 1),
+            ],
+            Self::TornMenu => &[OpeningStatus(
+                OpeningTargets::FirstEnemyNonroyal,
+                StatusId::Hunger,
+                1,
+            )],
+            Self::LastPlate => &[RunRule(Rule::ProtectHunger)],
+            Self::SilverCutlery => &[Reaction(RelicAbility {
+                id: crate::AbilityId("first_meal_draw"),
+                trigger: CorpseMeal { number: Some(1) },
+                limit: Unlimited,
+                reward: Apply(&[PlayerResources { draw: 1, mana: 0 }]),
+            })],
+            Self::EmptyGoblet => &[Reaction(RelicAbility {
+                id: crate::AbilityId("meal_mana"),
+                trigger: CorpseMeal { number: None },
+                limit: OncePerTurn,
+                reward: Apply(&[PlayerResources { draw: 0, mana: 1 }]),
+            })],
+            Self::GoldenTray => &[Reaction(RelicAbility {
+                id: crate::AbilityId("meal_agility"),
+                trigger: CorpseMeal { number: None },
+                limit: OncePerTurn,
+                reward: ChooseAllyAgility {
+                    range: 1,
+                    amount: 1,
+                    prompt: "금박 쟁반: 민첩을 받을 아군 선택",
+                },
+            })],
+            Self::SmilingMask => &[Reaction(RelicAbility {
+                id: crate::AbilityId("meal_hunger"),
+                trigger: CorpseMeal { number: None },
+                limit: OncePerBattle,
+                reward: ChooseEnemyHunger { range: 8 },
+            })],
+            Self::EternalFeastBell => &[Reaction(RelicAbility {
+                id: crate::AbilityId("third_meal_supplies"),
+                trigger: CorpseMeal { number: Some(3) },
+                limit: Unlimited,
+                reward: Apply(&[PlayerResources { draw: 2, mana: 1 }]),
+            })],
+            Self::FireControl => &[ShotAccuracy(AccuracyCondition::Allied, 10)],
+            Self::ReconScope => &[ShotAccuracy(AccuracyCondition::Allied, 15)],
+            Self::BallisticComputer => &[ShotAccuracy(AccuracyCondition::HasFired, 10)],
+            Self::GunMount => &[ShotAccuracy(AccuracyCondition::Stationary, 15)],
+            Self::RecruitmentOffice => &[RecruitRearPawn],
+            Self::WarBonds => &[Reaction(RelicAbility {
+                id: crate::AbilityId("regular_loss_draw"),
+                trigger: RegularLoss { every: 3 },
+                limit: Unlimited,
+                reward: Apply(&[PlayerResources { draw: 1, mana: 0 }]),
+            })],
+            Self::AmmunitionLine => &[Reaction(RelicAbility {
+                id: crate::AbilityId("hit_supplies"),
+                trigger: AlliedShotHit { minimum: 2 },
+                limit: OncePerTurn,
+                reward: Apply(&[CurrentPlayerResource(1)]),
+            })],
+            Self::Silencer => &[Reaction(RelicAbility {
+                id: crate::AbilityId("first_hit_agility"),
+                trigger: UnblockedAlliedShotHit,
+                limit: OncePerBattle,
+                reward: Apply(&[GrantStatus(StatusId::Agility, 1)]),
+            })],
+            // This retired relic never had a combat revival trigger. Keep old
+            // sandbox/replay behavior and its original pending UI status.
+            Self::PopulationMobilization => &[],
+            Self::StrawberryIceCream => &[RunRule(Rule::CarryHealth)],
+            Self::BlueberryIceCream => &[RunRule(Rule::CarryAttack)],
+            Self::PpongttaIceCream => &[RunRule(Rule::CarrySelectedMoveRights)],
+        }
+    }
+
+    pub(crate) fn enables(self, rule: RunRule) -> bool {
+        self.effects()
+            .iter()
+            .any(|e| matches!(e, RelicEffect::RunRule(r) if *r == rule))
+    }
+}
+
+pub(crate) fn enables(relics: &[Relic], rule: RunRule) -> bool {
+    relics.iter().any(|r| r.enables(rule))
+}
+
+impl RelicOpening {
+    pub fn from_relics(relics: &[Relic]) -> Self {
+        use RelicEffect::*;
+        let mut opening = Self::default();
+        for effect in relics
+            .iter()
+            .enumerate()
+            .filter(|(index, relic)| !relics[..*index].contains(relic))
+            .flat_map(|(_, r)| r.effects())
+            .copied()
+        {
+            match effect {
+                Actions(n) => opening.options.actions_per_turn = n,
+                EnemyRacingGoal(rank) => opening.options.enemy_racing_goal = Some(rank),
+                SelfDefense => opening.options.self_defense = true,
+                Initiative => opening.options.initiative = true,
+                InitialMana(n) => opening.initial_mana = Some(n),
+                OpeningDraw(n) => opening.draw += n,
+                RandomMoveRights(n) => opening.random_move_rights += n,
+                AlliedAttack(n) => opening.attack += n,
+                AlliedScore(n) => opening.score += n,
+                RemoveRandomNonroyal => opening.remove_random_nonroyal = true,
+                RecruitRearPawn => opening.recruit_rear_pawn = true,
+                OpeningStatus(..) | Formation(_) | RunRule(_) | ShotAccuracy(..) | Reaction(_) => {}
+            }
+        }
+        opening
+    }
+}
+
 pub const RELIC_REWARD_POOL: &[Relic] = &[
     Relic::SelfDefense,
     Relic::KingsIndian,
@@ -218,14 +449,10 @@ impl Relic {
         }
     }
     pub fn formation(self) -> Option<&'static [(i32, i32); 16]> {
-        match self {
-            Self::PalaceFamily => Some(&PALACE_FAMILY),
-            Self::AlekhineMuzzle => Some(&ALEKHINE_MUZZLE),
-            Self::KingsIndian => Some(&KIA),
-            Self::QueensIndian => Some(&QID),
-            Self::Hedgehog => Some(&HEDGEHOG),
+        self.effects().iter().find_map(|effect| match effect {
+            RelicEffect::Formation(squares) => Some(*squares),
             _ => None,
-        }
+        })
     }
     pub fn position(self, id: PieceId) -> Option<Position> {
         let &(file, rank) = self.formation()?.get(id.checked_sub(1)? as usize)?;

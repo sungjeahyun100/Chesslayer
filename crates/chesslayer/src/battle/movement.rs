@@ -343,19 +343,12 @@ impl Battle {
             return Ok(vec![]);
         }
         let movement_override = self.uses_movement_god(piece);
-        let rolled_kind = self
-            .gambler_die(piece.id)
+        let definition = pieces::definition(piece.kind).ok_or(Error::InvalidSetup)?;
+        let rolled = definition
+            .rolled_movement
             .filter(|_| !movement_override)
-            .map(|die| {
-                [
-                    pieces::PAWN,
-                    pieces::KNIGHT,
-                    pieces::BISHOP,
-                    pieces::ROOK,
-                    pieces::QUEEN,
-                    pieces::KING,
-                ][usize::from(die - 1)]
-            });
+            .zip(self.gambler_dice.get(&piece.id));
+        let rolled_kind = rolled.map(|(movement, &face)| movement.faces[usize::from(face - 1)]);
         let movement_kind = if movement_override {
             pieces::MOVEMENT_GOD
         } else {
@@ -371,8 +364,11 @@ impl Battle {
                 actions.push(action);
             }
         }
-        if piece.kind == pieces::JOCKEY && rolled_kind.is_some_and(|kind| kind != pieces::KING) {
-            actions.extend(self.piece_actions(pieces::KING, from)?);
+        if let Some(extra) = rolled
+            .and_then(|(movement, _)| movement.additional)
+            .filter(|extra| Some(*extra) != rolled_kind)
+        {
+            actions.extend(self.piece_actions(extra, from)?);
         }
         let abilities_index = actions.len();
         if !movement_override
@@ -409,12 +405,17 @@ impl Battle {
                 .collect();
             actions.extend(extra);
         }
-        if !movement_override && matches!(piece.kind, pieces::EMPEROR | pieces::TRIBAL_DICTATOR) {
+        if !movement_override
+            && (definition
+                .passive_abilities
+                .contains(&pieces::PassiveAbility::AbsorbCapturedMovement)
+                || definition.boss.is_some())
+        {
             if let Some(absorbed) = self.absorbed.get(&piece.id) {
                 let mut kinds: Vec<_> = absorbed.iter().copied().collect();
                 kinds.sort_unstable();
                 for kind in kinds {
-                    if piece.kind == pieces::TRIBAL_DICTATOR {
+                    if definition.boss.is_some() {
                         for mut action in self.boss_copied_movement_actions(kind, from)? {
                             let original = action.first.transition.take().unwrap_or_default();
                             action.first.transition = Some(format!("boss_copy:{kind}:{original}"));
@@ -427,8 +428,7 @@ impl Battle {
             }
         }
         if !movement_override
-            && (pieces::definition(piece.kind).is_some_and(|d| d.initial_double_step)
-                || rolled_kind == Some(pieces::PAWN))
+            && (definition.initial_double_step || rolled_kind == Some(pieces::PAWN))
             && !self.moved_ids.contains(&piece.id)
             && from.rank == if piece.owner == PLAYER { 6 } else { 1 }
         {
@@ -443,7 +443,6 @@ impl Battle {
             .map(BattleAction::Move)
             .chain(self.raw_special_actions(piece, from))
             .chain(later_moves.into_iter().map(BattleAction::Move));
-        let definition = pieces::definition(piece.kind).ok_or(Error::InvalidSetup)?;
         let last_rank = if piece.owner == PLAYER { 0 } else { 7 };
         let mut moves = Vec::new();
         let mut seen = None;
@@ -588,44 +587,21 @@ impl Battle {
         kind: PieceType,
         from: Position,
     ) -> Result<Vec<DefaultAction>, Error> {
-        let directions = match kind {
-            pieces::INTOXICATED_PRIEST
-            | pieces::FEAST_PRIEST
-            | pieces::LOCUST_HIGH_PRIEST
-            | pieces::HUNGER_PRIEST => pieces::movement::DIAGONAL.to_vec(),
-            pieces::BUTCHER_CART
-            | pieces::FUNERAL_CART
-            | pieces::SLAUGHTER_CART
-            | pieces::FEAST_CART => pieces::movement::ORTHOGONAL.to_vec(),
-            pieces::MASKED_LADY
-            | pieces::RED_LADY
-            | pieces::BANQUET_LADY
-            | pieces::INVITING_LADY
-            | pieces::TOAST_LORD
-            | pieces::ECSTATIC_LORD
-            | pieces::ETERNAL_GUEST => pieces::movement::all_directions(),
-            // Dancers already have knight moves, which jump over every intervening piece.
-            _ => return Ok(vec![]),
+        let Some(jump) = pieces::definition(kind).and_then(|piece| piece.follower_jump) else {
+            return Ok(vec![]);
         };
         let owner = self
             .board
             .piece_at(from)?
             .ok_or(Error::IllegalAction)?
             .owner;
-        let lord = matches!(
-            kind,
-            pieces::TOAST_LORD | pieces::ECSTATIC_LORD | pieces::ETERNAL_GUEST
-        );
-        let passes_corpses = matches!(
-            kind,
-            pieces::FUNERAL_CART | pieces::SLAUGHTER_CART | pieces::FEAST_CART
-        );
         let mut actions = Vec::new();
-        for (dx, dy) in directions {
+        for (dx, dy) in jump.directions {
             let mut square = Position::new(from.file + dx, from.rank + dy);
             let mut crossed_follower = false;
             let mut distance = 1;
-            while self.board.contains(square) && (!lord || distance <= 2) {
+            while self.board.contains(square) && jump.max_distance.is_none_or(|max| distance <= max)
+            {
                 let occupant = self.board.piece_at(square)?;
                 if occupant.is_some_and(|piece| {
                     piece.owner == owner
@@ -634,7 +610,7 @@ impl Battle {
                 }) {
                     crossed_follower = true;
                 } else if occupant
-                    .is_some_and(|piece| passes_corpses && piece.kind == pieces::CORPSE)
+                    .is_some_and(|piece| jump.passes_corpses && piece.kind == pieces::CORPSE)
                 {
                     if crossed_follower && occupant.is_some_and(|piece| piece.owner != owner) {
                         actions.push(DefaultAction::one(crate::ActionStep::new(
@@ -689,57 +665,7 @@ impl Battle {
         }
         Ok(false)
     }
-    pub fn forward_pawn_candidates(&self) -> Vec<PieceId> {
-        self.board
-            .cells()
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| {
-                let piece = p.as_ref()?;
-                if piece.owner != PLAYER || !piece_name(piece.kind).contains("폰") {
-                    return None;
-                }
-                let from = Position::new(i as i32 % 8, i as i32 / 8);
-                let to = Position::new(from.file, from.rank - 1);
-                self.board
-                    .index(to)
-                    .filter(|_| self.board.piece_at(to).ok().flatten().is_none())
-                    .map(|_| piece.id)
-            })
-            .collect()
-    }
-    pub fn advance_pawns(&mut self, ids: &[PieceId]) -> Result<(), Error> {
-        if self.phase != Phase::Active || ids.is_empty() {
-            return Err(Error::IllegalAction);
-        }
-        let eligible = self.forward_pawn_candidates();
-        let mut seen = HashSet::new();
-        if ids
-            .iter()
-            .any(|id| !seen.insert(*id) || !eligible.contains(id))
-        {
-            return Err(Error::IllegalAction);
-        }
-        let moves: Vec<_> = self
-            .board
-            .cells()
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| {
-                let piece = p.as_ref()?;
-                ids.contains(&piece.id).then(|| {
-                    let from = Position::new(i as i32 % 8, i as i32 / 8);
-                    (from, Position::new(from.file, from.rank - 1))
-                })
-            })
-            .collect();
-        if moves.len() != ids.len() {
-            return Err(Error::IllegalAction);
-        }
-        self.relocate_pieces_atomically(&moves)?;
-        self.sync_players();
-        Ok(())
-    }
+
     pub fn temporary_upgrades(&mut self, choices: &[(PieceId, PieceType)]) -> Result<(), Error> {
         if self.phase != Phase::Active || choices.is_empty() {
             return Err(Error::IllegalAction);
@@ -864,6 +790,14 @@ mod tests {
 
         battle.reposition_enemies(king, &[other, plague]).unwrap();
 
+        assert!(matches!(
+            battle.combat_events.last(),
+            Some(CombatEvent::ActionResolved {
+                action_id: ActionId::Ability(ActiveAbilityId::KingReposition),
+                targets, path, area, ..
+            }) if targets == &[(other, Some(3)), (plague, Some(2))]
+                && path == &[king] && area == &[other, plague]
+        ));
         assert_eq!(battle.piece_position(2).unwrap().0, other);
         assert_eq!(battle.piece_position(3).unwrap().0, plague);
         assert_eq!(battle.status(2).pest, 0);
@@ -940,6 +874,37 @@ mod tests {
         assert_eq!(battle.piece_position(1).unwrap().0, to);
         assert_eq!(battle.status(1).pest, 3);
         assert_eq!(battle.actions_left, actions_left);
+    }
+
+    #[test]
+    fn compound_capture_reports_only_contacts_and_landings_that_resolved() {
+        let mut battle = Battle::sandbox().unwrap();
+        let at = |file| Position::new(file, 4);
+        battle.sandbox_place(1, ROOK, PLAYER, at(1)).unwrap();
+        for id in 2..=4 {
+            battle.sandbox_place(id, PAWN, ENEMY, at(id as i32)).unwrap();
+        }
+        battle.set_health(3, 2, 2);
+        let step = |file| ActionStep::new(at(file), at(file + 1), at(file + 1), Effect::Take);
+        let mut action = DefaultAction::one(step(1));
+        action.continuation.extend([step(2), step(3)]);
+
+        let mut warded = battle.clone();
+        warded.grant_ward(3).unwrap();
+        warded.apply_piece_action_unchecked(&action).unwrap();
+        assert!(matches!(
+            warded.combat_events.last(),
+            Some(CombatEvent::ActionResolved { result: ActionResult::Ward, targets, path, .. })
+                if targets == &[(at(3), Some(3))] && path == &[at(1)]
+        ));
+
+        battle.apply_piece_action_unchecked(&action).unwrap();
+        assert!(matches!(
+            battle.combat_events.last(),
+            Some(CombatEvent::ActionResolved { result: ActionResult::Hit, targets, path, destination, .. })
+                if targets == &[(at(2), Some(2)), (at(3), Some(3))]
+                    && path == &[at(1), at(2)] && *destination == Some(at(2))
+        ));
     }
 
     #[test]

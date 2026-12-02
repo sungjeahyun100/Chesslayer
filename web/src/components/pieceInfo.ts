@@ -16,7 +16,7 @@ const simpleMovement: Record<string, string> = {
   machine_gun_drone: "나이트 + 직교 1칸", grenade_launcher_drone: "나이트 + 직교 1칸",
   tactical_nuke_drone: "나이트 + 직교 1칸", tank: "킹 + 직선 2칸",
   fragment_tank: "킹 + 직선 2칸", ap_tank: "킹 + 직선 2칸",
-  he_tank: "킹 + 직선 2칸", rifleman: "직교 1칸", mortar: "직교 1칸",
+  double_barrel: "기존 전차 행마", he_tank: "킹 + 직선 2칸", rifleman: "직교 1칸", mortar: "직교 1칸",
   sniper: "대각 1칸", marksman: "킹", special_commander: "킹", shadow_commander: "킹 + 나이트",
   tempest_rook: "대각 1칸 → 직교 직선", tempest_bishop: "직교 1칸 → 전방 대각",
   tempest_queen: "템페스트 룩 + 비숍", tempest_knight: "대각 경유 도약 + 직교 3칸",
@@ -54,6 +54,7 @@ const specialMovement: Record<string, string> = {
   machine_gun_drone: "기관총 사격 또는 십자포화", grenade_launcher_drone: "유탄 사격 또는 십자포화",
   tactical_nuke_drone: "광역 자폭 후 방사성 낙진", tank: "직선 사격 · 탄약 2",
   fragment_tank: "명중 시 주변 직교 칸 폭발", ap_tank: "관통 사격",
+  double_barrel: "템페스트 룩의 행마 범위로 사격하고 명중 시 탄착 칸과 직교 인접 4칸을 폭발시킵니다.",
   he_tank: "명중 시 주변 직교 칸 폭발", rifleman: "전방 3방향 사격 · 탄약 1",
   mortar: "장애물 너머 2~5칸 포격 · 탄약 2", marksman: "8방향 7칸 사격",
   sniper: "8방향 7칸 사격",
@@ -85,17 +86,15 @@ const specialMovement: Record<string, string> = {
 };
 export function movementInfo(piece: Piece): { movement: string; special?: string } {
   const diceMovement = piece.dice_roll ? ["폰", "나이트", "비숍", "룩", "퀸", "킹"][piece.dice_roll - 1] : null;
-  const movement = piece.statuses?.includes("행마의 신") ? simpleMovement.movement_god : diceMovement
+  const movement = piece.statuses.some((status) => status.id === "movement_god") ? simpleMovement.movement_god : diceMovement
     ? `${piece.key === "jockey" ? "킹 + " : ""}🎲 ${piece.dice_roll} · ${diceMovement}`
-    : simpleMovement[piece.key] ?? (piece.description.split(".")[0] || piece.name);
+    : simpleMovement[piece.key] ?? (piece.description || piece.name);
   const revised = new Set(["procession_follower", "hungry_follower", "glutton_follower", "inviting_follower",
     "frenzied_dancer", "masked_dancer", "ecstatic_dancer", "tempting_dancer",
     "intoxicated_priest", "feast_priest", "locust_high_priest", "hunger_priest",
     "butcher_cart", "funeral_cart", "slaughter_cart", "feast_cart",
     "masked_lady", "red_lady", "banquet_lady", "inviting_lady",
     "smiling_king", "toast_lord", "ecstatic_lord", "eternal_guest"]);
-  const special = (revised.has(piece.key) ? piece.description : specialMovement[piece.key]) ?? (piece.description.split(/(?<=\.)\s+/).slice(1)
-    .filter((sentence) => /전투당|사격|자폭|탄약|허기|민첩|카드|가호|낙진|포격|폭발|흡수|축복|제물|폭사|패배/.test(sentence))
-    .join(" ") || undefined);
+  const special = revised.has(piece.key) ? piece.description : specialMovement[piece.key];
   return { movement, special };
 }

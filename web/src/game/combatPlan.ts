@@ -1,5 +1,4 @@
-import type { CombatEvent, Command, Piece, Snapshot } from "../types";
-import type { WebGame } from "../wasm/chesslayer_web";
+import type { CombatEvent, ImpactResult, Piece, Snapshot } from "../types";
 
 export const combatTiming = {
   move: 110,
@@ -27,7 +26,8 @@ export type CombatPlan = {
   victim?: Piece;
   origin: number;
   target: number;
-  result: "none" | "hit" | "miss" | "ward" | "corpse";
+  result: ImpactResult;
+  impactCell?: number;
   blast: number[];
   count: number;
   interval: number;
@@ -40,119 +40,54 @@ export type CombatPlan = {
 };
 
 export type CombatPresentationStep = { plan: CombatPlan; before: Snapshot; after: Snapshot };
-export type CombatContext = { enemyTarget?: number; blast?: number[]; directDrag?: boolean };
 
-// Older move and special-action commands do not identify their own animation.
-const shooters = new Set([
-  "pistol_infantry", "rifleman", "mortar", "machine_gun_drone",
-  "grenade_launcher_drone", "tank", "he_tank", "ap_tank",
-  "fragment_tank", "double_barrel", "sniper", "marksman",
-  "commando", "elite_commando", "special_commander",
-  "shadow_commander", "tribal_dictator",
-]);
-const selfDestructKeys = new Set([
-  "drone", "c4_drone", "machine_gun_drone", "tactical_nuke_drone", "grenade_launcher_drone",
-]);
+type ActionEvent = Extract<CombatEvent, { kind: "action_resolved" }>;
+type ShotgunEvent = Extract<CombatEvent, { kind: "shotgun" }>;
 
-export function combatContext(engine: Pick<WebGame, "enemy_action_target" | "blast_cells" | "ability_blast_cells">,
-  before: Snapshot, command: Command, directDrag = false): CombatContext {
-  const context: CombatContext = { directDrag };
-  if (command.type === "use_ability" && command.ability === "self_destruct") {
-    const actor = before.pieces.find((piece) => piece.cell === command.from);
-    context.blast = before.abilities.find((ability) => ability.piece_id === actor?.id && ability.id === command.ability)
-      ?.targets.find((target) => target.cell === command.targets[0])?.blast;
-  } else if (command.type === "enemy_ability_selected" && command.ability === "self_destruct" && command.targets.length) {
-    context.blast = JSON.parse(engine.ability_blast_cells(command.from, command.ability, command.targets[0], command.copied_kind ?? undefined));
-  } else if (command.type === "enemy_step_selected" && command.from !== null && command.index !== null) {
-    context.enemyTarget = before.boss
-      ? before.boss.plan?.targets[0]?.cell ?? before.boss.plan?.to
-      : engine.enemy_action_target(command.from, command.index);
-    if (context.enemyTarget === command.from && before.pieces.some((piece) => piece.cell === command.from && selfDestructKeys.has(piece.key))) {
-      context.blast = JSON.parse(engine.blast_cells(command.from));
-    }
-  } else if (command.type === "special_action" && command.from === command.to &&
-      before.pieces.some((piece) => piece.cell === command.from && selfDestructKeys.has(piece.key))) {
-    context.blast = JSON.parse(engine.blast_cells(command.from));
-  }
-  return context;
-}
-
-function appendedLog(before: string[], next: string[]) {
-  for (let overlap = Math.min(before.length, next.length); overlap > 0; overlap--) {
-    if (before.slice(-overlap).every((line, index) => line === next[index])) {
-      return next.slice(overlap).join(" ");
-    }
-  }
-  return next.join(" ");
-}
-
-export function combatPlan(before: Snapshot, next: Snapshot, command: Command,
-  context: CombatContext = {}): CombatPlan | null {
-  if (before.phase !== "combat") return null;
-  const shotgun = next.combat_events?.find((event) => event.kind === "shotgun");
-  if (shotgun) {
-    const actor = before.pieces.find((piece) => piece.id === shotgun.actor_id)
-      ?? next.pieces.find((piece) => piece.id === shotgun.actor_id);
-    if (!actor) return null;
-    const impact = combatTiming.shotgunReady + combatTiming.shotgunFlight;
-    return { kind: "shotgun", actor, origin: shotgun.from, target: shotgun.toward,
-      result: "none", blast: shotgun.area, count: 0, interval: 0, shotgun,
-      victims: shotgun.hits.flatMap((hit) => {
-        const victim = before.pieces.find((piece) => piece.id === hit.piece_id);
-        return victim && hit.result !== "miss" && !next.pieces.some((piece) => piece.id === hit.piece_id)
-          ? [{ ...victim, cell: hit.cell }] : [];
-      }),
-      impact, duration: impact + combatTiming.impactFlash, impactDone: false };
-  }
-  const from = "from" in command ? command.from : undefined;
-  const active = command.type === "use_ability" || command.type === "enemy_ability_selected" ? command : null;
-  const target = active ? (active.targets.length === 1 ? active.targets[0] : undefined)
-    : "to" in command ? command.to : context.enemyTarget;
-  if (typeof from !== "number" || typeof target !== "number" || target < 0 || target >= 64) return null;
-  const actor = before.pieces.find((piece) => piece.cell === from);
+function shotgunPlan(before: Snapshot, next: Snapshot, shotgun: ShotgunEvent): CombatPlan | null {
+  const actor = before.pieces.find((piece) => piece.id === shotgun.actor_id)
+    ?? next.pieces.find((piece) => piece.id === shotgun.actor_id);
   if (!actor) return null;
-  const afterActor = next.pieces.find((piece) => piece.id === actor.id);
-  const beforeTarget = before.pieces.find((piece) => piece.cell === target && piece.id !== actor.id);
-  const afterTarget = beforeTarget && next.pieces.find((piece) => piece.id === beforeTarget.id);
-  if (afterActor?.cell === target && afterTarget?.cell === from) return null;
-  const newLog = appendedLog(before.log, next.log);
-  const ward = !!beforeTarget?.ward && !afterTarget?.ward && !!afterTarget;
-  const corpse = !!beforeTarget && afterTarget?.key === "corpse" && beforeTarget.key !== "corpse";
-  const miss = /사격 빗나감/.test(newLog);
-  const result = ward ? "ward" : corpse ? "corpse" : miss ? "miss" : beforeTarget ? "hit" : "none";
+  const impact = combatTiming.shotgunReady + combatTiming.shotgunFlight;
+  return { kind: "shotgun", actor, origin: shotgun.from, target: shotgun.toward,
+    result: "none", blast: shotgun.area, count: 0, interval: 0, shotgun,
+    victims: shotgun.hits.flatMap((hit) => {
+      const victim = before.pieces.find((piece) => piece.id === hit.piece_id);
+      return victim && hit.result !== "miss" && !next.pieces.some((piece) => piece.id === hit.piece_id)
+        ? [{ ...victim, cell: hit.cell }] : [];
+    }),
+    impact, duration: impact + combatTiming.impactFlash, impactDone: false };
+}
 
-  const selfDestruct = active ? active.ability === "self_destruct"
-    : (command.type === "special_action" || command.type === "enemy_step_selected") && selfDestructKeys.has(actor.key);
-  if (from === target && selfDestruct) {
+function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): CombatPlan | null {
+  const actor = before.pieces.find((piece) => piece.id === event.actor_id);
+  if (!actor) return null;
+  const { from, destination, result } = event;
+  const { cell: target, piece_id: targetId } = event.targets[0];
+  const victim = result === "hit" && targetId !== actor.id && !next.pieces.some((piece) => piece.id === targetId)
+    ? before.pieces.find((piece) => piece.id === targetId) : undefined;
+  const base = { actor, victim, origin: from, target, result, blast: event.area,
+    count: 0, interval: 0, impactDone: false };
+
+  if (event.action_id === "self_destruct") {
     const nuke = actor.key === "tactical_nuke_drone";
-    return { kind: nuke ? "nuke" : "blast", actor, origin: from, target, result: "hit",
-      blast: context.blast ?? [], count: 0, interval: 0, impact: 0,
-      duration: nuke ? combatTiming.nuke : combatTiming.blast, impactDone: false };
+    return { ...base, kind: nuke ? "nuke" : "blast", impact: 0,
+      duration: nuke ? combatTiming.nuke : combatTiming.blast };
   }
-  // A copied single-target firearm still uses the ordinary tracer. The boss's
-  // native shotgun is identified exclusively by the engine event above.
-  const bossShot = actor.key === "tribal_dictator" && /사격 (명중|빗나감)/.test(newLog);
-  const singleTargetShot = active ? active.ability === "shoot"
-    : shooters.has(actor.key) && (actor.key !== "tribal_dictator" || bossShot) &&
-      (command.type === "special_action" || command.type === "enemy_step_selected" || command.type === "move");
-  if (from !== target && singleTargetShot && (afterActor?.cell === from || !afterActor) && beforeTarget) {
+  if (event.action_id === "shoot") {
     const kind = actor.key === "mortar" ? "mortar" : "tracer";
     const count = actor.key === "machine_gun_drone" ? 10 : ["pistol_infantry", "tribal_dictator"].includes(actor.key) ? 1 : 3;
     const interval = actor.key === "machine_gun_drone" ? combatTiming.machineGun : combatTiming.burst;
     const impact = kind === "mortar" ? combatTiming.mortar : (count - 1) * interval + combatTiming.projectile;
-    return { kind, actor, victim: beforeTarget && !afterTarget ? beforeTarget : undefined,
-      origin: from, target, result, blast: [], count, interval, impact,
-      duration: impact + combatTiming.impactFlash, impactDone: false };
+    return { ...base, kind, count, interval, impact, duration: impact + combatTiming.impactFlash };
   }
-  if (actor.key === "tribal_dictator" && afterActor?.cell === from) return null;
-  if (from !== target && (afterActor?.cell === target || (beforeTarget && afterActor?.cell === from))) {
-    const returns = afterActor?.cell === from;
-    const kind = returns ? "return" : "move";
-    return { kind, actor, victim: beforeTarget && !afterTarget ? beforeTarget : undefined,
-      origin: from, target, result, blast: [], count: 0, interval: 0,
-      impact: combatTiming.move,
-      duration: returns ? combatTiming.move + combatTiming.return : beforeTarget ? combatTiming.move + combatTiming.impactFlash : combatTiming.move,
-      impactDone: false };
+  if (event.effect_id === "shift" || event.action_id === "king_reposition" || from === target) return null;
+  if (destination !== null && destination !== from) {
+    return { ...base, kind: "move", target: destination, impactCell: target, impact: combatTiming.move,
+      duration: combatTiming.move + (result === "none" ? 0 : combatTiming.impactFlash) };
+  }
+  if (destination === from && targetId !== null && actor.key !== "tribal_dictator") {
+    return { ...base, kind: "return", impact: combatTiming.move, duration: combatTiming.move + combatTiming.return };
   }
   return null;
 }
@@ -181,38 +116,28 @@ function chainPlan(before: Snapshot, next: Snapshot,
     impact, duration: impact + combatTiming.chainFade, impactDone: false };
 }
 
-// Only the displayed piece positions are staged. All commands have already been
-// resolved by Rust, and every pull endpoint comes directly from that result.
-export function combatPresentationSteps(before: Snapshot, next: Snapshot, command: Command,
-  context: CombatContext = {}): CombatPresentationStep[] {
+// A command can resolve a piece action and an automatic hook. Stage the piece
+// positions in engine event order so each impact reveals the matching board.
+export function combatPresentationSteps(before: Snapshot, next: Snapshot): CombatPresentationStep[] {
   if (before.phase !== "combat") return [];
-  const pulls = (next.combat_events ?? []).filter((event) => event.kind === "chain_pull");
-  if (!pulls.length) {
-    const plan = combatPlan(before, next, command, context);
-    return plan ? [{ plan, before, after: next }] : [];
-  }
+  const events = next.combat_events.filter((event) => event.kind !== "status_triggered");
   const steps: CombatPresentationStep[] = [];
-  // Entering the enemy turn happens after the player's action is resolved.
-  // Rewind only the reported pulls so that action makes contact before the
-  // chain carries its target away. An enemy action can instead follow a pull.
-  const pullsAfterAction = before.turn !== 1;
   let current = before;
-  if (pullsAfterAction) {
-    const beforePulls = [...pulls].reverse().reduce((state, event) =>
-      movePresentedPiece(state, before, event.piece_id, event.from), next);
-    const plan = combatPlan(before, beforePulls, command, context);
-    if (plan) steps.push({ plan, before, after: beforePulls });
-    current = beforePulls;
-  }
-  for (const event of pulls) {
-    const after = movePresentedPiece(current, next, event.piece_id, event.to);
-    const plan = chainPlan(current, next, event);
+  for (const [index, event] of events.entries()) {
+    let after: Snapshot;
+    let plan: CombatPlan | null;
+    if (event.kind === "chain_pull") {
+      after = movePresentedPiece(current, next, event.piece_id, event.to);
+      plan = chainPlan(current, next, event);
+    } else {
+      // The committed snapshot already includes later pulls. Undo their board
+      // positions only while displaying this action's impact.
+      after = events.slice(index + 1).reduceRight((state, later) =>
+        later.kind === "chain_pull" ? movePresentedPiece(state, current, later.piece_id, later.from) : state, next);
+      plan = event.kind === "shotgun" ? shotgunPlan(current, after, event) : actionPlan(current, after, event);
+    }
     if (plan) steps.push({ plan, before: current, after });
     current = after;
-  }
-  if (!pullsAfterAction) {
-    const plan = combatPlan(current, next, command, context);
-    if (plan) steps.push({ plan, before: current, after: next });
   }
   if (steps.length) steps[steps.length - 1].after = next;
   return steps;

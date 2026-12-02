@@ -14,8 +14,9 @@ pub(super) const LAST_RANK_REMOVAL: AbilityDefinition = AbilityDefinition {
         range: None,
         player_prompt: "행렬의 신도: 제거할 적 비로얄 기물 선택",
         enemy_order: AutomaticTargetOrder::Board,
+        recheck_on_choice: true,
     },
-    effect: AbilityEffect::RemovePiece,
+    effects: &[AbilityEffect::RemovePiece],
     limit: AbilityLimit::Unlimited,
 };
 

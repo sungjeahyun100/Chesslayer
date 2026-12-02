@@ -71,8 +71,8 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
           const enemyMove = !!inspectedEnemy && !piece && enemyMoves.has(i);
           const abilityTarget = activeAbility?.targets.find((target) => target.cell === i);
           const preview = activeAbility?.targets.find((target) => target.cell === hoveredAbilityTarget) ?? (activeAbility?.targets.length === 1 ? activeAbility.targets[0] : undefined);
-          const fallout = state.fallout.find((effect) => effect.cell === i);
-          const plague = state.plague?.find((effect) => effect.cell === i);
+          const fallout = state.cell_effects.find((effect) => effect.cell === i && effect.id === "fallout");
+          const plague = state.cell_effects.find((effect) => effect.cell === i && effect.id === "plague");
           const pathIndex = preview?.paths.findIndex((path) => path.includes(i)) ?? -1;
           const targetId = piece?.id ?? 10000 + i;
           const effectTarget = state.effect_choice?.targets.includes(targetId);

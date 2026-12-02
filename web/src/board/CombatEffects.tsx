@@ -125,6 +125,7 @@ export function CombatEffects({ plan }: { plan: CombatPlan | null }) {
   if (!plan) return null;
   const a = point(plan.origin);
   const b = point(plan.target);
+  const impactAt = point(plan.impactCell ?? plan.target);
   const moving = plan.kind === "move" || plan.kind === "return";
   let motion: { x: number; y: number } | null = null;
   if (moving && (plan.kind === "return" || elapsed < plan.impact)) {
@@ -168,8 +169,8 @@ export function CombatEffects({ plan }: { plan: CombatPlan | null }) {
         <circle cx={a.x + (b.x - a.x) * mortarT} cy={mortarY} r=".19" opacity=".25" />
       </g>}
     </svg>}
-    {impactVisible && !["blast", "nuke"].includes(plan.kind) && <Impact cell={plan.target} result={plan.result} />}
-    {impactVisible && plan.victim && <span className="combat-vanish-piece" style={{ left: `${(b.x - .5) * 12.5}%`, top: `${(b.y - .5) * 12.5}%` }}>
+    {impactVisible && !["blast", "nuke"].includes(plan.kind) && <Impact cell={plan.impactCell ?? plan.target} result={plan.result} />}
+    {impactVisible && plan.victim && <span className="combat-vanish-piece" style={{ left: `${(impactAt.x - .5) * 12.5}%`, top: `${(impactAt.y - .5) * 12.5}%` }}>
       <PieceImage pieceKey={plan.victim.key} owner={plan.victim.owner} />
     </span>}
     {impactVisible && plan.kind === "mortar" && <span className="combat-mortar-impact" style={{ left: `${b.x * 12.5}%`, top: `${b.y * 12.5}%` }} />}

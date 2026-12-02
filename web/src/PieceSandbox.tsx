@@ -8,11 +8,10 @@ import { buildUpgradeTree } from "./upgradeTree";
 import type { CompendiumPiece, CompendiumSquad } from "./Compendium";
 import type { Ability, Card, CellEffect, Piece, PileCard, RestOption, UpgradePath } from "./types";
 
-type BoardPiece = { id: number; kind: number; key: string; name: string; description: string; owner: number; cell: number; statuses: string[]; dice_roll: number | null; ward: boolean; stats: NonNullable<Piece["stats"]> };
+type BoardPiece = { id: number; kind: number; key: string; name: string; description: string; owner: number; cell: number; statuses: Piece["statuses"]; dice_roll: number | null; ward: boolean; stats: NonNullable<Piece["stats"]> };
 type BoardAction = { index: number; target: number; capture: boolean; special: boolean; promotion: number | null; route: number[] | null };
 type BoardSnapshot = {
   pieces: BoardPiece[]; actions: BoardAction[]; abilities: Ability[]; choice: { name: string; targets: number[]; can_finish: boolean } | null;
-  fallout: { cell: number; remaining: number }[];
   cell_effects: CellEffect[];
   events: string[]; relics: string[]; mana: number; ammo: number;
   hand: Card[]; deck: PileCard[]; draw_count: number; discard_count: number; exhausted_count: number;
@@ -190,7 +189,7 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
             const piece = snapshot.pieces.find((piece) => piece.cell === cell);
             const action = actionTargets.get(cell);
             const abilityTarget = activeAbility?.targets.find((target) => target.cell === cell);
-            const fallout = snapshot.fallout.find((effect) => effect.cell === cell);
+            const fallout = snapshot.cell_effects.find((effect) => effect.cell === cell && effect.id === "fallout");
             const pathIndex = abilityPreview?.paths.findIndex((path) => path.includes(cell)) ?? -1;
             const targetId = piece?.id ?? 10000 + cell;
             const effectCandidate = (snapshot.choice ?? targetCard)?.targets.includes(targetId);
@@ -220,7 +219,7 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
               <button type="button" onClick={() => { setCardChoice(null); setError(""); }}>카드 선택 취소</button></> :
             boardPiece ? <><strong>{boardPiece.owner === 0 ? "백" : "흑"} {boardPiece.stats.name ?? boardPiece.name} · {squareName(boardPiece.cell)}</strong>
               <span>체력 {boardPiece.stats.health}/{boardPiece.stats.max_health} · 공격력 {boardPiece.stats.attack} · 행마권 {boardPiece.stats.move_rights}</span>
-              <span>{[boardPiece.dice_roll ? `🎲 ${boardPiece.dice_roll} · ${["폰", "나이트", "비숍", "룩", "퀸", "킹"][boardPiece.dice_roll - 1]} 행마` : "", boardPiece.ward ? "가호" : "", ...boardPiece.statuses].filter(Boolean).join(" · ") || (snapshot.actions.length ? "표시된 칸으로 이동할 수 있습니다." : "현재 배치에서 가능한 행동이 없습니다.")}</span>
+              <span>{[boardPiece.dice_roll ? `🎲 ${boardPiece.dice_roll} · ${["폰", "나이트", "비숍", "룩", "퀸", "킹"][boardPiece.dice_roll - 1]} 행마` : "", boardPiece.ward ? "가호" : "", ...boardPiece.statuses.map((status) => status.label)].filter(Boolean).join(" · ") || (snapshot.actions.length ? "표시된 칸으로 이동할 수 있습니다." : "현재 배치에서 가능한 행동이 없습니다.")}</span>
               {snapshot.abilities.map((ability) => <button key={ability.id} className={activeAbility?.id === ability.id ? "selected" : ""}
                 title={ability.description} onClick={() => { setHoveredAction(null); setAbilityChoice(activeAbility?.id === ability.id ? null : { id: ability.id, targets: [] }); }}>
                 {ability.name} · {ability.targets.length === 1 && ability.targets[0].blast.length > 0 ? "범위 보기" : `${ability.targets.length}곳`}

@@ -261,3 +261,44 @@ fn glutton_corpse_reward_remains_after_spending_the_card_move_right() {
     assert_eq!(battle.stats(2).move_rights, 1);
     assert_eq!(battle.turn, PLAYER);
 }
+
+#[test]
+fn corpse_rewards_share_a_trigger_but_keep_their_own_limits_and_budgets() {
+    use chesslayer::content::{pieces::ECSTATIC_LORD, Relic};
+    let mut battle = battle(
+        &[
+            (1, ECSTATIC_LORD, at(1, 6)),
+            (2, GLUTTON_FOLLOWER, at(2, 5)),
+        ],
+        &[
+            (100, KING, at(7, 0)),
+            (101, CORPSE, at(2, 4)),
+            (102, CORPSE, at(2, 3)),
+            (103, CORPSE, at(2, 2)),
+        ],
+    );
+    battle.configure_v030(&[
+        Relic::EternalFeastBell,
+        Relic::EmptyGoblet,
+        Relic::SilverCutlery,
+        Relic::CarnivalFlare,
+    ]);
+    battle.enable_card_movement();
+    battle.grant_move_rights(2, 1).unwrap();
+    move_piece(&mut battle, at(2, 5), at(2, 4));
+    assert_eq!(battle.take_resource_effects(), (2, 2, 0));
+    assert_eq!(battle.status(2).agility, 1);
+    assert_eq!(battle.stats(2).move_rights, 1);
+
+    move_piece(&mut battle, at(2, 4), at(2, 3));
+    assert_eq!(battle.take_resource_effects(), (0, 0, 0));
+    assert_eq!(battle.status(2).agility, 1);
+    battle.end_turn().unwrap();
+    battle.end_turn().unwrap();
+    assert_eq!(battle.status(2).agility, 6);
+    assert_eq!(battle.stats(2).move_rights, 0);
+
+    battle.grant_move_rights(2, 1).unwrap();
+    move_piece(&mut battle, at(2, 3), at(2, 2));
+    assert_eq!(battle.take_resource_effects(), (2, 2, 0));
+}

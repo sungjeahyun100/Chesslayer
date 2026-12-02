@@ -177,7 +177,7 @@ export function ExpeditionDebugger() {
       }
       setSnapshot(next); setInternal(after.state);
       setCardMovement({ sequence: ++sequence.current, before: before.snapshot, next });
-      present(next, before.snapshot, command ?? "resume", { directDrag });
+      present(next, before.snapshot, command ?? "resume", directDrag);
       setTransitions((current) => {
         const updated = [...current, { label, before, after, changes, checks: [...automatic, ...results] }];
         setSelectedTransition(updated.length - 1);

@@ -1,5 +1,6 @@
 //! Synchronous reactions to resolved battle events.
 use super::*;
+use crate::content::statuses::StatusId;
 
 /// A rules event at a resolution point in a piece action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,19 +23,21 @@ pub enum BattleEvent {
     CellOccupantTurnEnded { piece: Piece, at: Position },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub struct AbilityId(pub &'static str);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AbilityTrigger {
     AfterPieceAction,
     AfterCorpseCapture,
+    AfterAlliedCorpseCapture,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AbilityCondition {
     Always,
     AtLastRank,
+    WithinSourceRange(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,11 +48,17 @@ pub enum AutomaticTargetOrder {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AbilityTargeting {
+    /// The piece that performed the action, even when an allied observer owns the ability.
     Actor,
+    RandomAlly,
+    Ally {
+        player_prompt: &'static str,
+    },
     EnemyNonroyal {
         range: Option<i32>,
         player_prompt: &'static str,
         enemy_order: AutomaticTargetOrder,
+        recheck_on_choice: bool,
     },
 }
 
@@ -57,12 +66,16 @@ pub enum AbilityTargeting {
 pub enum AbilityEffect {
     GrantMoveRights(u32),
     RemovePiece,
-    WorsenHunger,
+    GrantStatus(StatusId, u8),
+    ReduceStatus(StatusId, u8),
+    PlayerResources { draw: u32, mana: i32 },
+    CurrentPlayerResource(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AbilityLimit {
     Unlimited,
+    OncePerTurn,
     OncePerBattle,
 }
 
@@ -73,11 +86,70 @@ pub struct AbilityDefinition {
     pub trigger: AbilityTrigger,
     pub condition: AbilityCondition,
     pub target: AbilityTargeting,
-    pub effect: AbilityEffect,
+    pub effects: &'static [AbilityEffect],
     pub limit: AbilityLimit,
 }
 
+/// A relic is owned once by the expedition. Piece abilities are owned by the
+/// individual actor, including when another kind supplies its active ability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum AbilityUse {
+    Piece(PieceId, AbilityId),
+    Active(PieceId, ActiveAbilityId),
+    Relic(crate::content::Relic, AbilityId),
+}
+
+impl AbilityUse {
+    pub(super) fn belongs_to(self, piece: PieceId) -> bool {
+        matches!(self, Self::Piece(id, _) | Self::Active(id, _) if id == piece)
+    }
+}
+
+impl AbilityDefinition {
+    pub const fn corpse(
+        id: &'static str,
+        target: AbilityTargeting,
+        effects: &'static [AbilityEffect],
+    ) -> Self {
+        Self {
+            id: AbilityId(id),
+            trigger: AbilityTrigger::AfterCorpseCapture,
+            condition: AbilityCondition::Always,
+            target,
+            effects,
+            limit: AbilityLimit::Unlimited,
+        }
+    }
+}
+
 impl Battle {
+    fn record_ability_use(&mut self, usage: AbilityUse, limit: AbilityLimit) -> bool {
+        match limit {
+            AbilityLimit::Unlimited => true,
+            AbilityLimit::OncePerTurn => self.mechanics.turn_used.insert(usage),
+            AbilityLimit::OncePerBattle => self.mechanics.used.insert(usage),
+        }
+    }
+
+    pub(crate) fn use_piece_ability(
+        &mut self,
+        piece: PieceId,
+        ability: AbilityId,
+        limit: AbilityLimit,
+    ) -> bool {
+        self.record_ability_use(AbilityUse::Piece(piece, ability), limit)
+    }
+
+    pub(crate) fn use_relic_ability(
+        &mut self,
+        relic: crate::content::Relic,
+        id: AbilityId,
+        limit: AbilityLimit,
+    ) -> bool {
+        self.record_ability_use(AbilityUse::Relic(relic, id), limit)
+    }
+
     pub(super) fn resolve_battle_event(&mut self, event: BattleEvent) -> Result<(), Error> {
         self.dispatch_battle_event(event, None)
     }
@@ -108,27 +180,51 @@ impl Battle {
                 return self.resolve_cell_event(event, eligible_cell_effects);
             }
         };
-        let Some(definition) = pieces::definition(actor.kind) else {
+        self.resolve_piece_abilities(trigger, actor, at, actor, at)?;
+        if trigger == AbilityTrigger::AfterCorpseCapture {
+            // Apply the captor's own reactions first. Then visit allied observers on the
+            // resulting board in row order, using the original captor side after defection.
+            for (source_at, source) in self.living(actor.owner) {
+                self.resolve_piece_abilities(
+                    AbilityTrigger::AfterAlliedCorpseCapture,
+                    source,
+                    source_at,
+                    actor,
+                    at,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_piece_abilities(
+        &mut self,
+        trigger: AbilityTrigger,
+        source: Piece,
+        source_at: Position,
+        actor: Piece,
+        at: Position,
+    ) -> Result<(), Error> {
+        let Some(definition) = pieces::definition(source.kind) else {
             return Ok(());
         };
-
-        // Each event resolves at its call site. Within an event, earlier definitions
-        // can affect the board seen by later ones. Player choices retain FIFO order.
-        for ability in definition.abilities {
-            let usage = (actor.id, ability.id);
-            let limited = ability.limit == AbilityLimit::OncePerBattle;
-            if ability.trigger != trigger
-                || (limited && self.used_abilities.contains(&usage))
-                || (ability.condition == AbilityCondition::AtLastRank
-                    && at.rank != if actor.owner == PLAYER { 0 } else { 7 })
-            {
-                continue;
-            }
-
-            self.resolve_ability_targets(ability, actor, at)?;
-            // The invitation spends its use on the capture, even with no eligible target.
-            if limited {
-                self.used_abilities.insert(usage);
+        for ability in definition
+            .abilities
+            .iter()
+            .filter(|ability| ability.trigger == trigger)
+        {
+            let eligible = match ability.condition {
+                AbilityCondition::Always => true,
+                AbilityCondition::AtLastRank => {
+                    at.rank == if actor.owner == PLAYER { 0 } else { 7 }
+                }
+                AbilityCondition::WithinSourceRange(range) => {
+                    mechanics::distance(source_at, at) <= range
+                }
+            };
+            if eligible && self.use_piece_ability(source.id, ability.id, ability.limit) {
+                // Uses are spent on the triggering event, including an empty choice.
+                self.resolve_ability_targets(ability, actor, at)?;
             }
         }
         Ok(())
@@ -142,10 +238,34 @@ impl Battle {
     ) -> Result<(), Error> {
         let target = match ability.target {
             AbilityTargeting::Actor => actor.id,
+            AbilityTargeting::RandomAlly => {
+                let candidates = self.living(actor.owner);
+                if candidates.is_empty() {
+                    return Ok(());
+                }
+                candidates[self.mechanics.rng.index(candidates.len())].1.id
+            }
+            AbilityTargeting::Ally { player_prompt } => {
+                let candidates = self.living(actor.owner);
+                if actor.owner == PLAYER {
+                    self.enqueue(
+                        player_prompt,
+                        candidates.into_iter().map(|(_, p)| p.id).collect(),
+                        mechanics::ChoiceEffect::Ability { actor, ability },
+                        false,
+                    );
+                    return Ok(());
+                }
+                let Some((_, ally)) = candidates.first() else {
+                    return Ok(());
+                };
+                ally.id
+            }
             AbilityTargeting::EnemyNonroyal {
                 range,
                 player_prompt,
                 enemy_order,
+                ..
             } => {
                 let opponent = if actor.owner == PLAYER { ENEMY } else { PLAYER };
                 let living = self.living(opponent);
@@ -175,7 +295,7 @@ impl Battle {
                 piece.id
             }
         };
-        self.resolve_ability_target(actor, ability, target)
+        self.apply_ability_effects(actor.owner, ability.effects, target, false)
     }
 
     fn is_ability_opponent(&self, actor: Piece, target: Piece) -> bool {
@@ -184,37 +304,80 @@ impl Battle {
             && !self.is_royal_piece(target.id)
     }
 
-    pub(super) fn resolve_ability_target(
+    pub(super) fn resolve_queued_ability_target(
         &mut self,
         actor: Piece,
         ability: &AbilityDefinition,
         target: PieceId,
     ) -> Result<(), Error> {
-        // Range and ordering were determined at the trigger. A queued target may
-        // since have vanished or ceased to be an eligible enemy.
-        let Some((_, piece)) = self.piece_position(target) else {
-            return Ok(());
-        };
-        if matches!(ability.target, AbilityTargeting::EnemyNonroyal { .. })
-            && !self.is_ability_opponent(actor, piece)
+        if matches!(
+            ability.target,
+            AbilityTargeting::EnemyNonroyal {
+                recheck_on_choice: true,
+                ..
+            }
+        ) && !self
+            .piece_position(target)
+            .is_some_and(|(_, piece)| self.is_ability_opponent(actor, piece))
         {
             return Ok(());
         }
-        let command = match ability.effect {
-            AbilityEffect::GrantMoveRights(count) => {
-                // The corpse reward historically cannot grant rights after victory.
-                if self.phase != Phase::Active {
-                    return Ok(());
-                }
-                EffectCommand::GrantMoveRights { target, count }
+        self.apply_ability_effects(actor.owner, ability.effects, target, true)
+    }
+
+    pub(super) fn apply_ability_effects(
+        &mut self,
+        owner: PlayerId,
+        effects: &[AbilityEffect],
+        target: PieceId,
+        queued: bool,
+    ) -> Result<(), Error> {
+        let status_effect = |change| {
+            if queued {
+                EffectCommand::ChangeSelectedStatus { target, change }
+            } else {
+                EffectCommand::ChangeStatus { target, change }
             }
-            AbilityEffect::RemovePiece => EffectCommand::RemoveWithReactions { target },
-            AbilityEffect::WorsenHunger => EffectCommand::ChangeStatus {
-                target,
-                change: StatusChange::WorsenHunger,
-            },
         };
-        self.execute_effect_follow_up(command)?;
+        for &effect in effects {
+            let command = match effect {
+                AbilityEffect::GrantMoveRights(count) => {
+                    if !queued && self.phase != Phase::Active {
+                        continue;
+                    }
+                    EffectCommand::GrantMoveRights { target, count }
+                }
+                AbilityEffect::RemovePiece => EffectCommand::RemoveWithReactions { target },
+                AbilityEffect::GrantStatus(id, n) => status_effect(StatusChange::Grant(id, n)),
+                AbilityEffect::ReduceStatus(id, n) => status_effect(StatusChange::Reduce(id, n)),
+                AbilityEffect::CurrentPlayerResource(amount) => {
+                    if owner != PLAYER {
+                        continue;
+                    }
+                    let (mana, ammo) = if self.mechanics.player_artillery {
+                        (0, amount)
+                    } else {
+                        (amount, 0)
+                    };
+                    EffectCommand::GrantResources {
+                        draw: 0,
+                        mana,
+                        ammo,
+                    }
+                }
+                AbilityEffect::PlayerResources { draw, mana } => {
+                    if owner != PLAYER {
+                        continue;
+                    }
+                    EffectCommand::GrantResources {
+                        draw,
+                        mana,
+                        ammo: 0,
+                    }
+                }
+            };
+            self.execute_effect_follow_up(command)?;
+        }
         Ok(())
     }
 }

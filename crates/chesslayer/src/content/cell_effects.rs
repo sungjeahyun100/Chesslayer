@@ -1,7 +1,7 @@
 //! Cell-effect rules supplied by Chesslayer content.
 use crate::battle::{
     piece_name, Battle, CellEffectDefinition, CellEffectDuration, CellEffectId, CellEffectStacking,
-    CellEffectTrigger, EffectCommand, StatusChange,
+    CellEffectTrigger, EffectCommand, StatusChange, StatusId,
 };
 use crate::Position;
 
@@ -19,7 +19,10 @@ const FALLOUT_DEFINITION: CellEffectDefinition = CellEffectDefinition {
     remove_on: None,
     condition: |_, _, piece, _| piece.kind != super::pieces::CORPSE,
     effect: |battle, _, piece, at| {
-        battle.execute_effect_follow_up(EffectCommand::RemoveOccupantWithReactions { at })?;
+        battle.execute_effect_follow_up(EffectCommand::RemoveOccupantWithReactions {
+            at,
+            leave_ingredient_corpse: false,
+        })?;
         battle
             .events
             .push(format!("방사성 낙진: {} 제거.", piece_name(piece.kind)));
@@ -38,7 +41,10 @@ const PLAGUE_DEFINITION: CellEffectDefinition = CellEffectDefinition {
     remove_on: None,
     condition: |_, _, piece, _| piece.kind != super::pieces::CORPSE,
     effect: |battle, _, piece, _| {
-        for change in [StatusChange::MarkIngredient, StatusChange::ApplyPest] {
+        for change in [
+            StatusChange::Grant(StatusId::Ingredient, 1),
+            StatusChange::Grant(StatusId::Pest, 3),
+        ] {
             battle.execute_effect_follow_up(EffectCommand::ChangeStatus {
                 target: piece.id,
                 change,

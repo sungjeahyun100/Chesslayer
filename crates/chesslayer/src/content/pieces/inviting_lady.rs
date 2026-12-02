@@ -4,6 +4,7 @@ use crate::{ActiveAbilityDefinition, PieceType};
 pub const INVITING_LADY: PieceType = 50;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    follower_jump: Some(super::masked_lady::FOLLOWER_JUMP),
     active_abilities: &[ActiveAbilityDefinition::sacrifice(false, false, true)],
     value: 110,
     description: "붉은 귀부인 능력 계승. 묻지마 살해 사용 시 임의의 적 비로얄 하나의 허기를 한 단계 악화합니다.",

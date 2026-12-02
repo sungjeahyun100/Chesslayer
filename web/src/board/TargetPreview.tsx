@@ -1,8 +1,8 @@
-import type { Ability, Snapshot } from "../types";
+import type { Ability, CellEffect } from "../types";
 
 export function TargetPreview({ legal, occupied, enemyMove, enemyCapture, bossTarget, hookTarget, abilityTarget, fallout, staged, selectionNumber }: {
   legal: boolean; occupied: boolean; enemyMove: boolean; enemyCapture: boolean; bossTarget: boolean; hookTarget: boolean;
-  abilityTarget: Ability["targets"][number] | undefined; fallout: Snapshot["fallout"][number] | undefined; staged: boolean; selectionNumber: number | string;
+  abilityTarget: Ability["targets"][number] | undefined; fallout: CellEffect | undefined; staged: boolean; selectionNumber: number | string;
 }) {
   return <>
                           {legal && (

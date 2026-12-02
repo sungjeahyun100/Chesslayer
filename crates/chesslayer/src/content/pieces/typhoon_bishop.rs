@@ -4,6 +4,7 @@ use crate::PieceType;
 pub const TYPHOON_BISHOP: PieceType = 29;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    combat_profile: Some((crate::PieceClass::Minor, 3)),
     family: super::PieceFamily::Bishop,
     value: 65,
     description:

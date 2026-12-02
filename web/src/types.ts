@@ -16,6 +16,11 @@ export interface Character {
   relic: string;
   unlock_floor: number;
 }
+export interface PieceStatus {
+  id: string;
+  stacks: number;
+  label: string;
+}
 export interface Piece {
   stats?: { health: number; max_health: number; attack: number; move_rights: number; disarmed: boolean; name: string | null };
   class?: "pawn" | "minor" | "major" | "other";
@@ -34,7 +39,7 @@ export interface Piece {
   temporary_upgrade: boolean;
   limiter: { active: boolean; moves_left: number } | null;
   absorbed_moves: string[];
-  statuses: string[];
+  statuses: PieceStatus[];
   dice_roll: number | null;
 }
 export interface Ability {
@@ -77,7 +82,12 @@ export interface BossState {
   plan: BossActionPlan | null;
   plans: BossActionPlan[];
 }
+export type ImpactResult = "none" | "hit" | "miss" | "ward" | "corpse";
+export type ActionTarget = { cell: number; piece_id: number | null };
 export type CombatEvent =
+  | { kind: "action_resolved"; action_id: string; effect_id: string; actor_id: number;
+      from: number; targets: [ActionTarget, ...ActionTarget[]]; destination: number | null;
+      result: ImpactResult; path: number[]; area: number[] }
   | { kind: "shotgun"; actor_id: number; from: number; toward: number; area: number[];
       rays: { direction: [number, number]; cells: number[] }[];
       hits: { cell: number; piece_id: number; result: "hit" | "miss" | "ward" | "corpse" }[] }
@@ -187,8 +197,6 @@ export interface Snapshot {
   ammo_capacity: number | null;
   abilities: Ability[];
   cell_effects: CellEffect[];
-  fallout: { cell: number; remaining: number }[];
-  plague: { cell: number; remaining: number }[];
   effect_choice: { name: string; targets: number[]; can_finish: boolean } | null;
 }
 export type Command =
@@ -253,7 +261,7 @@ export interface RestOption {
   can_upgrade: boolean;
   can_revive: boolean;
   dead: boolean;
-  statuses: string[];
+  statuses: PieceStatus[];
   can_confess?: boolean;
 }
 export interface UpgradePath {

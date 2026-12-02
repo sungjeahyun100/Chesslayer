@@ -5,13 +5,41 @@ use crate::{
 };
 use serde::Serialize;
 
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(into = "&'static str")]
+pub enum Modifier {
+    IronFormation,
+    EliteTroops,
+    Reinforcements,
+    BattleReady,
+    RoyalGuard,
+    ReinforcedArmor,
+    Berserker,
+    TacticalDoctrine,
+}
+
+impl From<Modifier> for &'static str {
+    fn from(modifier: Modifier) -> Self {
+        match modifier {
+            Modifier::IronFormation => "철벽 진형",
+            Modifier::EliteTroops => "정예 부대",
+            Modifier::Reinforcements => "물량 공세",
+            Modifier::BattleReady => "전투 준비",
+            Modifier::RoyalGuard => "왕실 근위대",
+            Modifier::ReinforcedArmor => "강화 장갑",
+            Modifier::Berserker => "광전사",
+            Modifier::TacticalDoctrine => "전술 교리",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Scaling {
     pub stage: u64,
     pub extra_pieces: usize,
     pub health: i32,
     pub attack: i32,
-    pub modifiers: Vec<&'static str>,
+    pub modifiers: Vec<Modifier>,
     pub special: &'static str,
 }
 impl Scaling {
@@ -32,14 +60,14 @@ impl Scaling {
         let block = stage.saturating_sub(1) / 15;
         let mut rng = Rng::new(seed ^ stage as u32 ^ 0xe11d_1357);
         let mut effects = vec![
-            "철벽 진형",
-            "정예 부대",
-            "물량 공세",
-            "전투 준비",
-            "왕실 근위대",
-            "강화 장갑",
-            "광전사",
-            "전술 교리",
+            Modifier::IronFormation,
+            Modifier::EliteTroops,
+            Modifier::Reinforcements,
+            Modifier::BattleReady,
+            Modifier::RoyalGuard,
+            Modifier::ReinforcedArmor,
+            Modifier::Berserker,
+            Modifier::TacticalDoctrine,
         ];
         rng.shuffle(&mut effects);
         let count = if block < 3 {
@@ -96,12 +124,20 @@ impl Scaling {
             if self.modifiers.is_empty() {
                 String::new()
             } else {
-                format!(" · {}", self.modifiers.join(" / "))
+                format!(
+                    " · {}",
+                    self.modifiers
+                        .iter()
+                        .copied()
+                        .map(<&str>::from)
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                )
             }
         )
     }
     pub fn deploy(&self, encounter: &mut Encounter, occupied: &[Position]) {
-        if self.modifiers.contains(&"왕실 근위대") {
+        if self.modifiers.contains(&Modifier::RoyalGuard) {
             if let Some(royal) = encounter
                 .enemies
                 .iter()
@@ -128,7 +164,7 @@ impl Scaling {
             }
         }
         let extra = self.extra_pieces
-            + usize::from(self.modifiers.contains(&"물량 공세")) * 3
+            + usize::from(self.modifiers.contains(&Modifier::Reinforcements)) * 3
             + usize::from(self.special == "위험 진형") * 2;
         for n in 0..extra {
             let major = self.stage >= 46 && n % 4 == 0;
@@ -171,14 +207,14 @@ impl Scaling {
                 health += 1;
             }
             let mut attack = if i % 3 == 0 { self.attack } else { 0 };
-            if self.modifiers.contains(&"철벽 진형") && near {
+            if self.modifiers.contains(&Modifier::IronFormation) && near {
                 health += 1;
             }
-            if self.modifiers.contains(&"정예 부대") && elite == Some(p.id) {
+            if self.modifiers.contains(&Modifier::EliteTroops) && elite == Some(p.id) {
                 health += 1;
                 attack += 1;
             }
-            if self.modifiers.contains(&"전투 준비")
+            if self.modifiers.contains(&Modifier::BattleReady)
                 && class == crate::battle::PieceClass::Major
                 && !enemies[..i].iter().any(|q| {
                     crate::battle::classification(q.kind).0 == crate::battle::PieceClass::Major
@@ -186,10 +222,10 @@ impl Scaling {
             {
                 attack += 1;
             }
-            if self.modifiers.contains(&"강화 장갑") && i % 3 == 0 {
+            if self.modifiers.contains(&Modifier::ReinforcedArmor) && i % 3 == 0 {
                 health += 2;
             }
-            if self.modifiers.contains(&"광전사") && i % 3 == 1 {
+            if self.modifiers.contains(&Modifier::Berserker) && i % 3 == 1 {
                 attack += 2;
                 health -= 1;
             }

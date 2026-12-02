@@ -11,7 +11,7 @@ const CORPSE_REWARD: AbilityDefinition = AbilityDefinition {
     trigger: AbilityTrigger::AfterCorpseCapture,
     condition: AbilityCondition::Always,
     target: AbilityTargeting::Actor,
-    effect: AbilityEffect::GrantMoveRights(1),
+    effects: &[AbilityEffect::GrantMoveRights(1)],
     limit: AbilityLimit::Unlimited,
 };
 

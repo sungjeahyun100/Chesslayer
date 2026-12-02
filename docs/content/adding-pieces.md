@@ -1,20 +1,18 @@
 # 기물 추가
 
-정의 파일은 `crates/chesslayer/src/content/pieces/`에 만든다. 현재 22종도 각 파일에서 숫자 ID, Chesssembly 이름, 표시 이름·능력 설명, 행마, AI 가치를 정의한다. 합법 수 계산은 기존 `chessembly::Program`과 `Battle`을 그대로 사용한다.
+정의 파일은 `crates/chesslayer/src/content/pieces/`에 만든다. 숫자 ID, Chesssembly 키, 표시 정보, 행마, AI 가치, 효과 구성을 같은 정의에서 관리한다. 합법 수 계산에는 `chessembly::Program`과 `Battle`을 사용한다.
 
 ## 1. 완전한 정의 파일 만들기
 
-아래 무희의 ID·편성 예시는 초기 버전의 값이다. 새 기물의 ID는 현재 등록부에서 확인한다.
-
 아래는 대각선 두 칸을 뛰는 **새 기물 예시**다. 중간 칸은 검사하지 않고 도착 칸의 아군/적 여부를 공통 계산기가 판정한다. 아직 등록된 콘텐츠가 아니므로 2단계 등록을 함께 적용한다.
 
-`crates/chesslayer/src/content/pieces/dancer.rs` 전체:
+`crates/chesslayer/src/content/pieces/dancer.rs` 예시
 
 ```rust
 use super::{movement, PieceDefinition};
 use crate::PieceType;
 
-pub const DANCER: PieceType = 23;
+pub const DANCER: PieceType = 101;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
     value: 30,
@@ -27,7 +25,7 @@ fn movement() -> String {
 }
 ```
 
-18은 현재 비어 있는 다음 ID다. 다른 기물을 먼저 추가했다면 사용하지 않는 ID를 선택한다. 종류 ID와 실제 보드 위 `Piece.id`는 다른 값이다.
+`101`은 예시다. 현재 등록부에서 사용 가능한 종류 ID를 확인한다. 보드의 `Piece.id`는 배치할 때 따로 배정한다.
 
 ### 기본 속성
 
@@ -35,7 +33,7 @@ fn movement() -> String {
 
 | 속성 | 설명 |
 | --- | --- |
-| `kind: PieceType` | `u16` 숫자 종류 ID. 0은 예약, 기존 1~17 재사용·변경 금지 |
+| `kind: PieceType` | `u16` 숫자 종류 ID. 0은 예약하고, 이미 출시한 ID는 유지한다. |
 | `key: &'static str` | 보드 카탈로그/DSL의 고유 이름. `piece(dancer)`, `transition(dancer)` 등이 참조하므로 단순한 영문 식별자를 권장 |
 | `name: &'static str` | UI·기록의 한글 이름 |
 | `movement: fn() -> String` | Chesssembly 소스를 반환. 각 전투 시작 때 파싱 |
@@ -45,8 +43,11 @@ fn movement() -> String {
 | 선택 속성 | 기본값 | 설명 |
 | --- | --- | --- |
 | `value: i32` | `10` | 적 AI의 포획 점수. 기존 킹 ID 포획 최우선과 가호 점수 처리는 코어에 남음 |
+| `combat_profile: Option<(PieceClass, i32)>` | `None` | 카드가 참조하는 전투 분류와 점수. 비어 있으면 로얄 여부와 `value`에서 기본값을 계산한다. 예를 들어 `Some((PieceClass::Minor, 3))`은 표시 이름과 무관하게 경량 기물 점수 3을 지정한다. |
+| `enemy_policy: Option<EnemyPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 행동 정책. 기본은 전투 노드 등급을 따르며, 부족의 독재자 정의는 `TribalDictator`를 지정해 한 턴의 행동을 미리 예고한다. |
 | `description: &'static str` | `""` | 실제 능력 설명. 등록 시 반드시 작성하며 UI가 그대로 표시 |
 | `upgrades: &'static [UpgradeDefinition]` | `&[]` | 휴식 강화 분기 목록. 각 항목은 대상 ID·이력 key·능력 변화·선행 조건 |
+| `required_owned: &'static [PieceType]` | `&[]` | 복합 강화의 대상 정의에 필요한 선행 기물 종류를 나열한다. |
 | `promotions: &'static [PieceType]` | `&[]` | 최종 랭크 승격 대상. 휴식 강화와 독립적인 목록 |
 | `initial_double_step: bool` | `false` | 기존 폰 첫 두 칸 규칙 재사용. 일반 행마는 별도로 정의 |
 
@@ -73,7 +74,7 @@ dancer::DEFINITION,
 
 ## 3. 행마와 Chesssembly 연결
 
-`Battle::with_options()`가 `ALL`의 `key`들로 보드 카탈로그를 만들고 `(definition.movement)()`를 `Program::parse()`로 파싱한다. 턴 중 `Battle::legal_actions(from)`가 해당 종류의 프로그램을 실행한다. 반환된 후보 중 하나를 `Battle::apply_piece_action()`으로 적용하면 행동 수, 이동 이력, 가호, 지속 상태, 로얄 판정까지 기존 경로를 따른다.
+`Battle::with_options()`가 `ALL`의 `key`로 보드 카탈로그를 만들고 `(definition.movement)()`를 `Program::parse()`로 파싱한다. 턴 중 `Battle::battle_actions(from)`가 행마와 등록된 능력의 합법 후보를 만든다. `Battle::apply_battle_action()`은 행동 수, 이동 이력, 가호, 지속 상태, 로얄 판정을 처리한다.
 
 일반 기물의 행마 정의는 보드를 변경하지 않는 Chesssembly 식이다. 추기경의 무제한 분기 반사는 `cardinal.rs` 전용 계산기가 같은 액션 자료형으로 후보를 만든다.
 
@@ -86,7 +87,7 @@ dancer::DEFINITION,
 - `DIAGONAL`, `ORTHOGONAL`, `KNIGHT`: 기존 방향 순서.
 - `all_directions()`: 대각선 다음 직선 순서. 퀸·킹·아마존이 공유한다.
 
-퀸은 `movement::slides(&movement::all_directions())`, 아마존은 이 소스와 `movement::steps(movement::KNIGHT)`를 `;`로 합친다. 바운싱 폰은 일반 폰과 같은 식을 자신의 파일에 보유한다. 템페스트/바운싱 퀸과 태풍 계열도 각자의 파일에 완결된 행마 식을 둔다. 다른 기물의 `movement()`를 호출하지 않는다. **후보 순서는 동점 AI의 시드 선택에 영향을 준다.** 기존 기물에서 의미 없이 방향/체인 순서를 바꾸지 않는다.
+퀸은 `movement::slides(&movement::all_directions())`를 사용하며, 아마존은 이 소스와 `movement::steps(movement::KNIGHT)`를 합친다. 같은 행마를 물려받는 강화는 기존 함수를 참조할 수 있다. 태풍 폰은 템페스트 폰의 행마를 참조하고 자신의 능력만 추가한다. 후보 순서는 동점 AI와 인덱스를 사용하는 명령 기록에 영향을 준다.
 
 ### 직접 DSL 반환
 
@@ -106,35 +107,30 @@ fn movement() -> String {
 
 ### 적 편성 — 선택한 전투에 출현시키려면
 
-`crates/chesslayer/src/content/encounters.rs::encounter(index)`에서 최종 `Encounter { enemies, royal_id: 100 }`를 반환하기 전에 다음을 추가하면 첫 편성에 무희가 생긴다.
+`crates/chesslayer/src/content/encounters/floorN/encounter_*.rs`에서 목표 전투의 `EncounterDefinition.placements`에 배치를 추가한다. 예를 들어 다음 항목은 c7에 무희를 배치한다.
 
 ```rust
-if index == 0 {
-    enemies.push(EnemyPiece {
-        id: 120,
-        kind: crate::content::pieces::DANCER,
-        position: Position::new(2, 1), // c7
-    });
-}
+Placement::new(crate::content::pieces::DANCER, 2, 1),
 ```
 
-이 파일에는 이미 `EnemyPiece`와 `Position`이 임포트되어 있다. 새 종류는 `crate::content::pieces::DANCER`로 참조하거나 명시적으로 임포트한다. 같은 전투의 다른 적/아군과 인스턴스 ID가 겹치면 안 된다. 적끼리 위치가 겹쳐도 안 된다. 적 로얄은 종류가 아니라 `royal_id`로 지정하며, 예시에서는 기존 100을 유지한다. 기존 편성 인덱스·맵 구조를 바꿀 필요는 없다.
+적 인스턴스 ID는 배치 목록 순서에 따라 100부터 할당한다. 기존 배치 순서와 ID를 유지하고 새 항목은 비어 있는 칸에 추가한다. 고정 로얄은 `royal_id`와 `additional_royal_ids`에 배치 ID로 지정한다. 신규 편성이면 해당 층 모듈과 `encounters::ENCOUNTERS`에 등록하고 원하는 원정 후보에 연결한다.
 
 ### 아군 시작 진형 — 필요할 때만
 
-`crates/chesslayer/src/battle.rs::Battle::standard_roster()`에서 원하는 종류를 `crate::content::pieces::DANCER`로 바꾼다. 기존 ID와 위치를 유지하고 `KING` 한 개를 남겨야 한다. 모든 캐릭터에 공통 적용되며 부활 원점도 이 함수에서 읽는다. `PlayerPiece`의 `moved`, `upgrades`, `persistent`는 개별 인스턴스 상태이며 종류 정의에 넣지 않는다.
+부대 정의의 `SquadDefinition.formation`에 원하는 종류를 넣는다. 시작 진형이 영구 로스터의 ID와 부활 원점을 결정한다. 기존 부대의 진형 변경은 저장 복원에 영향을 준다. [부대 추가](adding-characters.md)
 
 ### 휴식 강화·다른 콘텐츠의 참조 — 필요할 때만
 
-일반 폰·룩·비숍·퀸의 템페스트/바운싱 분기, 일반 나이트의 템페스트 분기는 각 기본 기물 파일의 `upgrades`에 정의한다. `RestUpgrade { id, target }`, `rest_options`, `upgrade_paths`는 같은 정의를 읽는다. 새 분기는 `upgrades`에 추가하고 대상 ID와 SVG를 등록한다. 최종 랭크 승격은 `promotions`에 등록하며 `Move { from, to, promotion }`과 공통 선택 UI로 처리한다. 새 자원 비용을 도입한다면 실제 비용 검증도 구현해야 한다. 카드는 기존 종류 ID를 정확히 검사하므로, 새 기물에 룩 행마를 주더라도 청바지의 제거 대상이나 총의 진형으로 자동 편입되지 않는다.
+일반 폰·룩·비숍·퀸의 템페스트/바운싱 분기와 일반 나이트의 템페스트 분기는 기본 기물의 `upgrades`에 정의한다. `RestUpgrade { id, target }`, `rest_options`, `upgrade_paths`는 같은 정의를 읽는다. 복합 강화의 선행 종류는 대상 정의의 `required_owned`에서 읽는다. 최종 랭크 승격은 `promotions`에 별도로 등록한다. 카드나 진형이 요구하는 종류·분류는 각 효과의 조건을 따른다.
 
 ## 5. 특수 능력의 경계
 
 - 기존 DSL로 표현 가능한 조건부 행마·제자리 포획·교환·종류 변환은 정의의 `movement()`에서 작성할 수 있다. 기존 액션 적용기가 실행한다.
 - `initial_double_step: true`는 일반 폰/바운싱 폰의 첫 두 칸 규칙을 재사용한다. 이동한 적이 없고 플레이어 rank 6 / 적 rank 1일 때, 두 칸 모두 비어 있는 후보만 일반 후보 뒤에 붙인다. DSL은 `movement.rs`, 이동 이력 검사는 `Battle`이 담당한다.
 - 가호·역습·로얄 보호는 종류별 행마가 아니라 공통 전투 규칙이다. 새 기물에도 기존 규칙이 적용된다.
-- 매 턴 발동, 포획 후 자원 획득, 새로운 지속 상태 효과 등은 현재 정의에 콜백이 없다. `battle.rs` 또는 `game.rs`의 해당 실행 시점에 실제 규칙을 추가해야 한다. `persistent`에 값을 저장하는 것만으로 능력이 실행되지 않는다.
-- `transition(name)`은 등록된 `key`를 사용한다. 자체적으로 승격 조건을 판정하지 않는다. 최종 랭크 승격은 Battle이 `promotions`를 확인해 같은 transition 효과를 붙인다. 로얄 인스턴스는 전투 중 ID로 추적하고 다음 전투의 아군 킹 검사는 `KING` 종류를 요구하므로 아군 킹을 다른 종류로 변환하는 규칙은 별도 검토가 필요하다.
+- 행동 완료와 시체 포획 반응은 기물 정의의 `abilities`에 등록한다. `AbilityDefinition`에 ID, 시점, 조건, 대상, 횟수 제한과 효과 목록을 지정한다. 예를 들어 살육의 수레는 도살 수레의 자원 보상과 시체자루 획득을 순서대로 등록한다. 같은 효과를 물려받는 강화형은 같은 정의를 참조할 수 있다.
+- 사용자가 선택하는 능력은 `active_abilities`, 살아 있는 기물이 제공하는 규칙은 `passive_abilities`에서 추적한다. 정찰병의 시작 보너스, 기수의 행마 주사위, 언덕의 왕의 승리 칸, 창고의 폭발에는 각각 `starting_bonuses`, `rolled_movement`, `movement_goal`, `on_defeat`가 있다. 상태·유물과의 실행 순서는 [전투 능력과 효과](../ARCHITECTURE.md#전투-능력과-효과)에 정리되어 있다.
+- `transition(name)`은 등록된 `key`로 전투 보드의 종류를 변환한다. 최종 랭크 승격은 Battle이 `promotions`를 확인해 같은 효과를 붙인다. 로얄은 전투 중 인스턴스 ID로 추적한다. 다음 전투의 아군 로얄은 영구 `royal` 지정과 로얄 종류 정의로 확인한다.
 - `danger`, `check`, `state`, `set-state`, `if-state`는 현재 DSL에서 지원하지 않는다. 체스의 체크메이트·캐슬링·앙파상도 새로 구현되지 않는다.
 
 ## 6. 확인하기

@@ -4,6 +4,7 @@ use crate::{ActiveAbilityDefinition, PieceType};
 pub const RED_LADY: PieceType = 48;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    follower_jump: Some(super::masked_lady::FOLLOWER_JUMP),
     active_abilities: &[ActiveAbilityDefinition::sacrifice(false, false, false)],
     value: 100,
     description:

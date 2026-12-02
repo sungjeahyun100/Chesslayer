@@ -4,6 +4,10 @@ use crate::PieceType;
 pub const PHANTOM_SCOUT: PieceType = 77;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    starting_bonuses: crate::battle::KindPassive {
+        agility: 2,
+        ward: false,
+    },
     value: 60,
     description: "나이트 및 대각선 두 칸 도약. 매 전투 시작 시 민첩 2를 얻습니다.",
     family: super::PieceFamily::Knight,

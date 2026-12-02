@@ -54,13 +54,9 @@ impl Game {
         let id = self.current_node.expect("reward requires a selected node");
         if self.completed.contains(&id) {
             self.phase = RunPhase::Map;
-            if self.map.nodes[id].kind == NodeKind::Boss {
-                self.finish_boss()?;
-            }
-            self.debug_event("reward_continue_after", None, None, "노드 완료 및 다음 진행 반영");
-            return Ok(());
+        } else {
+            self.complete_node();
         }
-        self.complete_node();
         if self.map.nodes[id].kind == NodeKind::Boss {
             self.finish_boss()?;
         }
@@ -108,7 +104,7 @@ impl Game {
         // Incapacitation lasts within one floor, across its battles.
         let mut roster = self.battle.outcome();
         for piece in &mut roster {
-            piece.persistent.remove("incapacitated");
+            content::statuses::expire_floor_statuses(&mut piece.persistent);
         }
         self.battle
             .replace_roster_at_rest(roster)
