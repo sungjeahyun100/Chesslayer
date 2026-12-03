@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="유령 임산부">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M18 52c3-5 6-3 8 0 3 4 5 4 6 0 1 4 3 4 6 0 2-3 5-5 8 0l2-22c0-11-7-19-16-19s-16 8-16 19z" fill="#f3f5fb" stroke="#2f3347" stroke-width="2.2"/>
+    <path d="M24 23c2-4 5-6 8-6s6 2 8 6" fill="none" stroke="#6d7aa8" stroke-width="1.6"/>
+    <circle cx="26" cy="25" r="2.2" fill="#2f3347"/>
+    <circle cx="38" cy="25" r="2.2" fill="#2f3347"/>
+    <circle cx="32" cy="37" r="6.5" fill="#7c63ad" stroke="#2f3347" stroke-width="1.8"/>
+    <circle cx="32" cy="37" r="2.8" fill="#eef4ff"/>
+    <path d="M12 48c-2-4-1-9 2-12m38 12c2-4 1-9-2-12" fill="none" stroke="#5b6a9c" stroke-width="1.8" stroke-dasharray="3 3"/>
+  </g>
+</svg>

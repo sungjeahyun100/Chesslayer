@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="더 핸드">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M12 52h40l2 5H10z" fill="#171929" stroke="#d5dcff" stroke-width="2"/>
+    <path d="M21 47l-2-17-6-5c-2-2 1-5 3-3l6 5V14c0-2 4-2 4 0v12h3V11c0-2 4-2 4 0v15h3V12c0-2 4-2 4 0v14h3V16c0-2 4-2 4 0v19c0 6-3 10-5 12z" fill="#1e2238" stroke="#d5dcff" stroke-width="2"/>
+    <path d="M27 32l9 9m0-9l-9 9" stroke="#64b5ff" stroke-width="2.4"/>
+    <path d="M11 18l8-6M53 18l-8-6" stroke="#8a7dff" stroke-width="2.2"/>
+  </g>
+</svg>

@@ -270,7 +270,8 @@ impl Battle {
                 let opponent = if actor.owner == PLAYER { ENEMY } else { PLAYER };
                 let living = self.living(opponent);
                 let mut candidates = living.into_iter().filter(|(position, piece)| {
-                    self.is_ability_opponent(actor, *piece)
+                    self.board.contains_base(*position)
+                        && self.is_ability_opponent(actor, *piece)
                         && range.is_none_or(|range| mechanics::distance(*position, at) <= range)
                 });
                 if actor.owner == PLAYER {
@@ -310,6 +311,12 @@ impl Battle {
         ability: &AbilityDefinition,
         target: PieceId,
     ) -> Result<(), Error> {
+        if self
+            .piece_position(target)
+            .is_some_and(|(at, piece)| piece.owner != actor.owner && !self.board.contains_base(at))
+        {
+            return Ok(());
+        }
         if matches!(
             ability.target,
             AbilityTargeting::EnemyNonroyal {

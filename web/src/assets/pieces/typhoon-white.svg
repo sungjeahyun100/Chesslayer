@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="태풍">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M8 38C4 18 19 6 33 7M56 22c6 20-9 34-24 34M16 47c-8-9-5-21 2-28" fill="none" stroke="#2f8f82" stroke-width="3.6"/>
+    <path d="M7 38l8-5M56 22l-8 4M32 56l7-8" fill="none" stroke="#53bba9" stroke-width="2.2"/>
+    <path d="M18 16h6v5h5v-5h6v5h5v-5h6v10l-4 4 2 15H20l2-15-4-4z" fill="#f1faf7" stroke="#223e3a" stroke-width="2"/>
+    <path d="M16 45h32v6H16z" fill="#e5f5ef" stroke="#223e3a" stroke-width="2"/>
+    <circle cx="32" cy="34" r="3.4" fill="#2f8f82"/>
+  </g>
+</svg>

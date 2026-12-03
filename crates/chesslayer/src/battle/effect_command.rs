@@ -14,6 +14,15 @@ pub(crate) enum EffectCommand<'a> {
     ForceRemove {
         targets: &'a [PieceId],
     },
+    /// Remove the whole batch by force, then dispatch its registered defeat reactions.
+    ForceRemoveWithDefeatReactions {
+        targets: &'a [PieceId],
+    },
+    /// Applies direct HP loss and settles the outcome after the batch.
+    DamageArea {
+        cells: &'a [Position],
+        damage: i32,
+    },
     /// Honors royal protection and the boss's hit reaction.
     RemoveNonroyals {
         targets: &'a [PieceId],
@@ -119,6 +128,14 @@ impl Battle {
             EffectCommand::Relocate { target, to } => self.relocate_for_effect(target, to)?,
             EffectCommand::ForceRemove { targets } => {
                 return self.force_remove(targets).map(EffectOutcome::Removed);
+            }
+            EffectCommand::ForceRemoveWithDefeatReactions { targets } => {
+                return self.force_remove_with_defeat_reactions(targets).map(EffectOutcome::Removed);
+            }
+            EffectCommand::DamageArea { cells, damage } => {
+                self.damage_area(cells, damage)?;
+                self.sync_players();
+                self.update_result(ResultReason::RoyalCaptured);
             }
             EffectCommand::RemoveNonroyals { targets } => {
                 return self

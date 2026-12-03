@@ -160,10 +160,14 @@ fn compendium_reads_registered_squad_content() {
             .iter()
             .any(|relic| relic.id == character.relic && relic.starting));
         assert!(entry.pieces.iter().any(|piece| piece.starting));
-        let defined: HashSet<_> = pieces::ALL.iter().map(|piece| piece.kind).collect();
+        let defined: HashSet<_> = pieces::ALL
+            .iter()
+            .chain(pieces::FLOOR_ONE_BETA)
+            .map(|piece| piece.kind)
+            .collect();
         let listed: HashSet<_> = entry.pieces.iter().map(|piece| piece.kind).collect();
         assert_eq!(defined, listed);
-        for piece in pieces::ALL {
+        for piece in pieces::ALL.iter().chain(pieces::FLOOR_ONE_BETA) {
             let shown = entry
                 .pieces
                 .iter()
@@ -178,6 +182,10 @@ fn compendium_reads_registered_squad_content() {
                     .map(|upgrade| upgrade.target)
                     .collect()
             );
+            assert_eq!(shown.beta, pieces::is_beta_piece(piece.kind));
+            assert_eq!(shown.monster_only, pieces::is_monster_only(piece.kind));
+            assert_eq!(shown.starting_stats, piece.starting_stats);
+            assert_eq!(shown.abilities.len(), piece.active_abilities.len());
         }
     }
 }

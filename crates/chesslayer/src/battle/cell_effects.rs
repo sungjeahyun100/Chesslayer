@@ -115,6 +115,9 @@ impl Battle {
         id: CellEffectId,
         source: CellEffectSource,
     ) -> Result<(), Error> {
+        if !self.board.contains_base(at) {
+            return Err(Error::IllegalAction);
+        }
         let index = self.board.index(at).ok_or(Error::IllegalAction)?;
         let definition = catalog::definition(id).ok_or(Error::IllegalAction)?;
         let boundary = definition.duration.skip_creation_round_boundary && self.turn == ENEMY;

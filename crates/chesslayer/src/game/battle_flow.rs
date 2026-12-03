@@ -47,10 +47,15 @@ impl Game {
             })
             .ok_or("전투 노드가 아닙니다.")?;
         self.debug_event("battle_start_before", None, None, "전투 시작 전 상태");
-        let definition = if self.mode == RunMode::FloorOneBeta {
+        let beta = if self.mode == RunMode::FloorOneBeta || self.simulator {
             content::encounters::floor_one_beta::definition(index)
         } else {
-            ENCOUNTERS.get(index)
+            None
+        };
+        let definition = if self.mode == RunMode::FloorOneBeta {
+            beta
+        } else {
+            beta.or_else(|| ENCOUNTERS.get(index))
         }
         .ok_or("이 모드에 등록되지 않은 전투 상대입니다.")?;
         let mut encounter = definition.encounter();
@@ -65,7 +70,7 @@ impl Game {
         self.endless_scaling = (self.mode == RunMode::Endless)
             .then(|| content::endless::Scaling::for_node(self.seed, self.cleared_stages + 1, kind));
         // Trial encounters use only their authored single-piece placement.
-        if self.mode != RunMode::FloorOneBeta {
+        if beta.is_none() {
             content::encounters::deploy(
                 &mut encounter,
                 kind,
@@ -79,8 +84,13 @@ impl Game {
                 .has_start_rule(content::encounters::StartRule::EnemyInitiative),
             ..opening.options
         };
+        let policy_kind = if self.event_state.ambush_combat && beta.is_some() {
+            NodeKind::Elite
+        } else {
+            kind
+        };
         self.enemy_policy =
-            EnemyPolicy::for_encounter(&encounter, kind, self.endless_scaling.as_ref());
+            EnemyPolicy::for_encounter(&encounter, policy_kind, self.endless_scaling.as_ref());
         let mut battle =
             Battle::with_options(BattleStart { players, encounter }, options, &mut self.rng)
                 .map_err(engine_error)?;
@@ -181,7 +191,9 @@ impl Game {
         } else {
             ""
         };
-        if ability != Some(ActiveAbilityId::KingReposition)
+        if conceals_enemy_position(piece) {
+            self.log(format!("흑 {} · 투명 행동", piece_name(piece.kind)));
+        } else if ability != Some(ActiveAbilityId::KingReposition)
             && !(side == PLAYER && ability == Some(ActiveAbilityId::SelfDestruct))
         {
             self.log(format!(
@@ -241,10 +253,12 @@ impl Game {
     }
     pub(super) fn begin_player_turn(&mut self) {
         self.round = self.round.saturating_add(1);
-        self.cards.begin_turn(
-            &mut self.rng,
-            relics_enable(&self.relics, RunRule::CarryMana),
-        );
+        let carry_mana = relics_enable(&self.relics, RunRule::CarryMana);
+        if self.battle.time_stop().is_some() {
+            self.cards.refresh_mana(carry_mana);
+        } else {
+            self.cards.begin_turn(&mut self.rng, carry_mana);
+        }
         self.plan_enemy_turn();
     }
 }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="은신비숍">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M16 52h32l2 5H14z" fill="#edf4fb" fill-opacity=".75" stroke="#364b63" stroke-width="2" stroke-dasharray="5 3"/>
+    <path d="M22 45h20l3 7H19z" fill="#f5f9fe" fill-opacity=".7" stroke="#364b63" stroke-width="2" stroke-dasharray="5 3"/>
+    <circle cx="32" cy="12" r="3.4" fill="#6fb5ea" stroke="#364b63" stroke-width="1.5"/>
+    <path d="M32 16c-7 5-11 12-9 20l-2 9h22l-2-9c2-8-2-15-9-20z" fill="#f5f9fe" fill-opacity=".68" stroke="#364b63" stroke-width="2.1" stroke-dasharray="6 3"/>
+    <path d="M27 25l10 10m0-10L27 35" stroke="#4a79a8" stroke-width="2"/>
+  </g>
+</svg>

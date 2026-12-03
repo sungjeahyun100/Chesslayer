@@ -410,7 +410,10 @@ impl Battle {
                 .filter(|q| q.kind != pieces::CORPSE && q.id != p.id)
                 .filter(|q| {
                     self.piece_position(q.id)
-                        .is_some_and(|(pos, _)| distance(at, pos) == 1)
+                        .is_some_and(|(pos, _)| {
+                            (self.board.contains_base(pos) || q.owner == p.owner)
+                                && distance(at, pos) == 1
+                        })
                 })
                 .map(|q| q.id)
                 .collect();
@@ -510,7 +513,8 @@ impl Battle {
             let targets = self
                 .living(ENEMY)
                 .into_iter()
-                .filter(|(pos, p)| distance(*pos, at) <= range && !self.is_royal_piece(p.id))
+                .filter(|(pos, p)| self.board.contains_base(*pos)
+                    && distance(*pos, at) <= range && !self.is_royal_piece(p.id))
                 .map(|(_, p)| p.id)
                 .collect();
             self.enqueue(
@@ -524,7 +528,8 @@ impl Battle {
         if let Some((_, p)) = self
             .living(if owner == PLAYER { ENEMY } else { PLAYER })
             .into_iter()
-            .filter(|(pos, p)| distance(*pos, at) <= range && !self.is_royal_piece(p.id))
+            .filter(|(pos, p)| self.board.contains_base(*pos)
+                && distance(*pos, at) <= range && !self.is_royal_piece(p.id))
             .min_by_key(|(pos, p)| (distance(*pos, at), p.id))
         {
             self.execute_effect_follow_up(EffectCommand::ChangeStatus {

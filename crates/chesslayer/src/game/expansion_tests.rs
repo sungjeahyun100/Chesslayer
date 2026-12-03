@@ -728,6 +728,34 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
     }
     panic!("ambush not sampled");
 }
+
+#[test]
+fn floor_one_beta_ambush_uses_one_beta_elite() {
+    let mut game = (0..200)
+        .find_map(|seed| {
+            let mut candidate = event_game(seed);
+            candidate.mode = RunMode::FloorOneBeta;
+            candidate.enter_random_event();
+            (candidate.event_state.active.as_ref().unwrap().kind == EventKind::Ambush)
+                .then_some(candidate)
+        })
+        .expect("ambush not sampled");
+    game.dispatch(Command::EventChoice { choice: "fight".into() }).unwrap();
+    let handle = game.map.nodes[0].encounter.unwrap();
+    let definition = content::encounters::floor_one_beta::definition(handle).unwrap();
+    assert_eq!(definition.tier, content::encounters::EncounterTier::Elite);
+    assert_eq!(game.battle.piece_position(100).unwrap().1.kind, definition.placements[0].kind);
+    assert_eq!(game.enemy_policy, EnemyPolicy::Standard(crate::ai::StandardTier::Elite));
+    game.battle.force_remove(&[100]).unwrap();
+    game.check_finish().unwrap();
+    assert_eq!(game.gold, 45);
+    assert_eq!(game.bosses_defeated, 0);
+    assert!(game.rewards.iter().all(|reward| matches!(
+        reward, Reward::Card(kind) if kind.definition().rarity >= Rarity::Epic
+    )));
+    game.dispatch(Command::ContinueReward).unwrap();
+    assert_eq!((game.phase, game.floor), (RunPhase::Map, 1));
+}
 #[test]
 fn boss_rewards_only_offer_legendary_cards() {
     let mut g = Game::new("avenger", 123).unwrap();

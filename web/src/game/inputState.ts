@@ -88,13 +88,20 @@ export interface InputGate {
 
 // Future animation playback can use presentationBusy without changing handlers.
 // Enemy inspection remains available during the enemy turn, as before.
-export function inputPolicy(state: Pick<Snapshot, "phase" | "turn" | "effect_choice">, input: InputState, gate: InputGate) {
+export function inputPolicy(
+  state: Pick<Snapshot, "phase" | "turn" | "effect_choice"> & { time_stop?: Snapshot["time_stop"] },
+  input: InputState,
+  gate: InputGate,
+) {
   const blocked = gate.modalOpen || gate.presentationBusy;
   const board = !blocked && input.mode !== "promotion" && !(input.mode === "card" && input.focus !== null);
+  const timeStopped = Boolean(state.time_stop);
+  const combatTurn = board && state.phase === "combat" && state.turn === 0 && !state.effect_choice;
   return {
     blocked,
     board,
-    act: board && state.phase === "combat" && state.turn === 0 && !state.effect_choice,
+    act: combatTurn && !timeStopped,
+    endTurn: combatTurn,
     inspect: board && state.phase === "combat" && !state.effect_choice,
     effect: board && state.phase === "combat" && !!state.effect_choice,
   };

@@ -2,16 +2,28 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { PieceImage } from "../PieceImage";
 import { StatusBadges } from "./StatusBadges";
 import { combatTiming, type CombatPlan } from "../game/combatPlan";
+import { cellCenterPercent, cellCenterPoint, cellTopLeftPercent, type SubspaceCellCoord } from "./boardCoords";
+import { CorpseSpawnOverlay, FloorOneEffects, HitFeedback, SubspacePortalOverlay } from "./effects/FloorOneEffects";
 
-const point = (cell: number) => ({ x: cell % 8 + .5, y: Math.floor(cell / 8) + .5 });
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const friction = (t: number) => (1 - Math.exp(-5 * t)) / (1 - Math.exp(-5));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
-function Impact({ cell, result }: { cell: number; result: CombatPlan["result"] }) {
+function interpolatePath(path: number[], t: number, subspaceCells?: SubspaceCellCoord[]) {
+  if (path.length <= 1) return cellCenterPoint(path[0] ?? 0, subspaceCells);
+  const scaled = clamp(t) * (path.length - 1);
+  const segment = Math.min(path.length - 2, Math.floor(scaled));
+  const localT = scaled - segment;
+  const a = cellCenterPoint(path[segment], subspaceCells);
+  const b = cellCenterPoint(path[segment + 1], subspaceCells);
+  return { x: a.x + (b.x - a.x) * localT, y: a.y + (b.y - a.y) * localT };
+}
+
+function Impact({ cell, result, subspaceCells }: { cell: number; result: CombatPlan["result"]; subspaceCells?: SubspaceCellCoord[] }) {
   if (result === "none") return null;
+  const center = cellCenterPoint(cell, subspaceCells);
   const offset = result === "miss" ? { x: .28, y: -.22 } : { x: 0, y: 0 };
-  const style = { left: `${(cell % 8 + .5 + offset.x) * 12.5}%`, top: `${(Math.floor(cell / 8) + .5 + offset.y) * 12.5}%` };
+  const style = { left: `${(center.x + offset.x) * 12.5}%`, top: `${(center.y + offset.y) * 12.5}%` };
   if (result === "ward") return <span className="combat-ward" style={style} aria-hidden="true"><span>✝</span></span>;
   return <span className={`combat-impact combat-impact-${result}`} style={style} aria-hidden="true" />;
 }
@@ -19,8 +31,8 @@ function Impact({ cell, result }: { cell: number; result: CombatPlan["result"] }
 function ShotgunEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
   const shot = plan.shotgun;
   if (!shot) return null;
-  const origin = point(shot.from);
-  const toward = point(shot.toward);
+  const origin = cellCenterPoint(shot.from, plan.subspaceCells);
+  const toward = cellCenterPoint(shot.toward, plan.subspaceCells);
   const angle = Math.atan2(toward.y - origin.y, toward.x - origin.x);
   const muzzle = { x: origin.x + Math.cos(angle) * .22, y: origin.y + Math.sin(angle) * .22 };
   const age = elapsed - combatTiming.shotgunReady;
@@ -28,13 +40,12 @@ function ShotgunEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }
   const impacting = elapsed >= plan.impact && elapsed < plan.impact + combatTiming.impactFlash;
   return <>
     {shot.area.map((cell) => <span key={cell} className="combat-shotgun-area" data-cell={cell}
-      style={{ left: `${cell % 8 * 12.5}%`, top: `${Math.floor(cell / 8) * 12.5}%`,
-        animationDuration: `${plan.duration}ms` }} />)}
+      style={{ ...cellTopLeftPercent(cell, plan.subspaceCells), animationDuration: `${plan.duration}ms` }} />)}
     <svg viewBox="0 0 8 8" preserveAspectRatio="none" className="combat-projectiles combat-shotgun">
       {shot.rays.flatMap((ray, rayIndex) => {
         const lastCell = ray.cells.at(-1);
         if (lastCell === undefined || age < 0 || age > combatTiming.shotgunFlight) return [];
-        const endpoint = point(lastCell);
+        const endpoint = cellCenterPoint(lastCell, plan.subspaceCells);
         if (shot.hits.some((hit) => hit.cell === lastCell && hit.result === "miss")) {
           endpoint.x += .28;
           endpoint.y -= .22;
@@ -62,9 +73,9 @@ function ShotgunEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }
         <ellipse className="combat-shotgun-core" cx=".12" cy="0" rx=".22" ry=".075" />
       </g>}
     </svg>
-    {impacting && shot.hits.map((hit) => <Impact key={hit.piece_id} cell={hit.cell} result={hit.result} />)}
+    {impacting && shot.hits.map((hit) => <Impact key={hit.piece_id} cell={hit.cell} result={hit.result} subspaceCells={plan.subspaceCells} />)}
     {impacting && plan.victims?.map((victim) => <span key={victim.id} className="combat-vanish-piece"
-      style={{ left: `${victim.cell % 8 * 12.5}%`, top: `${Math.floor(victim.cell / 8) * 12.5}%` }}>
+      style={cellTopLeftPercent(victim.cell, plan.subspaceCells)}>
       <PieceImage pieceKey={victim.key} owner={victim.owner} />
     </span>)}
   </>;
@@ -73,9 +84,9 @@ function ShotgunEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }
 function ChainEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
   const chain = plan.chain;
   if (!chain) return null;
-  const boss = point(plan.origin);
-  const from = point(chain.from);
-  const to = point(chain.to);
+  const boss = cellCenterPoint(plan.origin, plan.subspaceCells);
+  const from = cellCenterPoint(chain.from, plan.subspaceCells);
+  const to = cellCenterPoint(chain.to, plan.subspaceCells);
   const extension = smooth(clamp(elapsed / combatTiming.chainExtend));
   const pull = smooth(clamp((elapsed - combatTiming.chainExtend - combatTiming.chainCatch) / combatTiming.chainPull));
   const moving = { x: from.x + (to.x - from.x) * pull, y: from.y + (to.y - from.y) * pull };
@@ -109,35 +120,15 @@ function ChainEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) 
   </>;
 }
 
-function HitFeedback({ hits, victims }: { hits: NonNullable<CombatPlan["hits"]>; victims?: CombatPlan["victims"] }) {
-  return <>
-    {hits.map((hit) => {
-      const damage = Math.max(0, hit.hp_before - hit.hp_after);
-      const center = point(hit.cell);
-      return <span key={`${hit.piece_id}-${hit.cell}`} className="combat-hit-feedback"
-        data-hit-piece={hit.piece_id} data-hit-cell={hit.cell} data-hp-after={hit.hp_after}
-        style={{ left: `${center.x * 12.5}%`, top: `${center.y * 12.5}%` }}>
-        <span className="combat-impact combat-impact-hit" />
-        {damage > 0 && <span className={`combat-damage-pop${hit.hp_after <= 0 ? " lethal" : ""}`}>-{damage}</span>}
-      </span>;
-    })}
-    {victims?.map((victim) => <span key={victim.id} className="combat-vanish-piece"
-      data-vanish-piece={victim.id} data-cell={victim.cell}
-      style={{ left: `${victim.cell % 8 * 12.5}%`, top: `${Math.floor(victim.cell / 8) * 12.5}%` }}>
-      <PieceImage pieceKey={victim.key} owner={victim.owner} />
-    </span>)}
-  </>;
-}
-
 function PlantExplosiveEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
-  const origin = point(plan.origin);
+  const origin = cellCenterPoint(plan.origin, plan.subspaceCells);
   const targets = plan.centers ?? [plan.target];
   const progress = clamp(elapsed / Math.max(1, plan.impact));
   const locked = elapsed >= plan.impact;
   return <>
     <svg viewBox="0 0 8 8" preserveAspectRatio="none" className="combat-projectiles combat-plant-tether" data-effect-id={plan.effectId}>
       {targets.map((cell) => {
-        const dest = point(cell);
+        const dest = cellCenterPoint(cell, plan.subspaceCells);
         const cx = origin.x + (dest.x - origin.x) * progress;
         const cy = origin.y + (dest.y - origin.y) * progress;
         return <g key={cell}>
@@ -146,23 +137,22 @@ function PlantExplosiveEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: n
         </g>;
       })}
     </svg>
-    {locked && targets.map((cell) => {
-      const dest = point(cell);
-      return <span key={cell} className="combat-plant-lock" data-cell={cell}
-        style={{ left: `${dest.x * 12.5}%`, top: `${dest.y * 12.5}%` }} />;
-    })}
+    {locked && targets.map((cell) => (
+      <span key={cell} className="combat-plant-lock" data-cell={cell}
+        style={cellCenterPercent(cell, plan.subspaceCells)} />
+    ))}
   </>;
 }
 
 function IgniteExplosivesEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
-  const origin = point(plan.origin);
+  const origin = cellCenterPoint(plan.origin, plan.subspaceCells);
   const centers = plan.centers ?? [plan.target];
   const detonated = elapsed >= plan.impact;
   const windupT = clamp(elapsed / Math.max(1, plan.impact));
   return <>
     {!detonated && <svg viewBox="0 0 8 8" preserveAspectRatio="none" className="combat-projectiles combat-ignite-trigger" data-effect-id={plan.effectId}>
       {centers.map((cell) => {
-        const dest = point(cell);
+        const dest = cellCenterPoint(cell, plan.subspaceCells);
         const cx = origin.x + (dest.x - origin.x) * windupT;
         const cy = origin.y + (dest.y - origin.y) * windupT;
         return <g key={cell}>
@@ -173,48 +163,53 @@ function IgniteExplosivesEffects({ plan, elapsed }: { plan: CombatPlan; elapsed:
     </svg>}
     {detonated && <>
       {plan.blast.map((cell) => <span key={cell} className="combat-ignite-cell" data-effect-id={plan.effectId} data-cell={cell}
-        style={{ left: `${cell % 8 * 12.5}%`, top: `${Math.floor(cell / 8) * 12.5}%` }} />)}
-      {centers.map((cell) => {
-        const c = point(cell);
-        return <span key={cell} className="combat-ignite-center" data-center-cell={cell}
-          style={{ left: `${c.x * 12.5}%`, top: `${c.y * 12.5}%` }}>
+        style={cellTopLeftPercent(cell, plan.subspaceCells)} />)}
+      {centers.map((cell) => (
+        <span key={cell} className="combat-ignite-center" data-center-cell={cell}
+          style={cellCenterPercent(cell, plan.subspaceCells)}>
           <span className="combat-ignite-flash" />
           <span className="combat-ignite-ring" />
-        </span>;
-      })}
-      <HitFeedback hits={plan.hits ?? []} victims={plan.victims} />
+        </span>
+      ))}
+      <HitFeedback hits={plan.hits ?? []} victims={plan.victims} subspaceCells={plan.subspaceCells} />
     </>}
   </>;
 }
 
 function FormChangeEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
-  const at = point(plan.origin);
+  if (!plan.actor) return null;
+  const at = cellCenterPercent(plan.origin, plan.subspaceCells);
   const transformed = elapsed >= plan.impact;
   const isToEgg = plan.effectId === "nova_phoenix_to_egg";
   const isBlastOnly = plan.effectId === "divine_egg_blast";
   return <>
     {!transformed && <span className={`combat-transform-piece ${isToEgg ? "to-egg" : "to-phoenix"}`}
       data-effect-id={plan.effectId} data-cell={plan.origin}
-      style={{ left: `${plan.origin % 8 * 12.5}%`, top: `${Math.floor(plan.origin / 8) * 12.5}%` }}>
+      style={cellTopLeftPercent(plan.origin, plan.subspaceCells)}>
       <PieceImage pieceKey={plan.actor.key} owner={plan.actor.owner} />
     </span>}
     <span className={`combat-transform-aura ${isToEgg ? "to-egg" : isBlastOnly ? "egg-blast" : "to-phoenix"}${transformed ? " burst" : ""}`}
-      data-effect-id={plan.effectId} data-cell={plan.origin}
-      style={{ left: `${at.x * 12.5}%`, top: `${at.y * 12.5}%` }}>
+      data-effect-id={plan.effectId} data-cell={plan.origin} style={at}>
       <span className="combat-transform-core" />
       <span className="combat-transform-ring" />
     </span>
     {transformed && isBlastOnly && <span className="combat-vanish-piece"
       data-vanish-piece={plan.actor.id} data-cell={plan.origin}
-      style={{ left: `${plan.origin % 8 * 12.5}%`, top: `${Math.floor(plan.origin / 8) * 12.5}%` }}>
+      style={cellTopLeftPercent(plan.origin, plan.subspaceCells)}>
       <PieceImage pieceKey={plan.actor.key} owner={plan.actor.owner} />
     </span>}
     {transformed && plan.blast.map((cell) => <span key={cell} className="combat-hatch-cell"
       data-effect-id={plan.effectId} data-cell={cell}
-      style={{ left: `${cell % 8 * 12.5}%`, top: `${Math.floor(cell / 8) * 12.5}%` }} />)}
-    {transformed && <HitFeedback hits={plan.hits ?? []} victims={plan.victims} />}
+      style={cellTopLeftPercent(cell, plan.subspaceCells)} />)}
+    {transformed && <HitFeedback hits={plan.hits ?? []} victims={plan.victims} subspaceCells={plan.subspaceCells} />}
   </>;
 }
+
+const handledByFloorOne = new Set<CombatPlan["kind"]>([
+  "position_shift", "unequal_exchange", "vampirism", "concealed_impact", "concealed_shift",
+  "whirlwind", "escort", "space_expansion_open", "space_expansion_close",
+  "time_stop_start", "time_stop_end", "space_erasure", "annihilation",
+]);
 
 export function CombatEffects({ plan }: { plan: CombatPlan | null }) {
   const [elapsed, setElapsed] = useState(0);
@@ -230,17 +225,19 @@ export function CombatEffects({ plan }: { plan: CombatPlan | null }) {
     return () => cancelAnimationFrame(frame);
   }, [plan?.sequence]);
   if (!plan) return null;
-  const a = point(plan.origin);
-  const b = point(plan.target);
-  const impactAt = point(plan.impactCell ?? plan.target);
+  const a = cellCenterPoint(plan.origin, plan.subspaceCells);
+  const b = cellCenterPoint(plan.target, plan.subspaceCells);
   const moving = plan.kind === "move" || plan.kind === "return";
   let motion: { x: number; y: number } | null = null;
-  if (moving && (plan.kind === "return" || elapsed < plan.impact)) {
+  if (moving && plan.actor && (plan.kind === "return" || elapsed < plan.impact)) {
     const t = plan.dragged && plan.kind === "return" ? 1 - friction(clamp(elapsed / combatTiming.return))
       : elapsed < plan.impact ? clamp(elapsed / combatTiming.move)
       : 1 - friction(clamp((elapsed - plan.impact) / combatTiming.return));
-    if (!plan.dragged || plan.kind === "return" && elapsed < combatTiming.return)
-      motion = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    if (!plan.dragged || (plan.kind === "return" && elapsed < combatTiming.return)) {
+      motion = plan.kind === "move" && plan.path && plan.path.length > 2
+        ? interpolatePath(plan.path, t, plan.subspaceCells)
+        : { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
   }
   const projectiles = plan.kind === "tracer" ? Array.from({ length: plan.count }, (_, index) => {
     const age = elapsed - index * plan.interval;
@@ -261,13 +258,18 @@ export function CombatEffects({ plan }: { plan: CombatPlan | null }) {
   const mortarT = clamp(elapsed / combatTiming.mortar);
   const mortarY = a.y + (b.y - a.y) * mortarT - 4 * 1.35 * mortarT * (1 - mortarT);
   const impactVisible = elapsed >= plan.impact && elapsed < plan.impact + combatTiming.impactFlash;
+  const skipGenericImpact = handledByFloorOne.has(plan.kind)
+    || ["blast", "nuke", "plant_explosive", "ignite_explosives", "form_change"].includes(plan.kind);
   return <div className="combat-effects" data-plan-kind={plan.kind} data-effect-id={plan.effectId} aria-hidden="true">
     {plan.kind === "shotgun" && <ShotgunEffects plan={plan} elapsed={elapsed} />}
     {plan.kind === "chain" && <ChainEffects plan={plan} elapsed={elapsed} />}
     {plan.kind === "plant_explosive" && <PlantExplosiveEffects plan={plan} elapsed={elapsed} />}
     {plan.kind === "ignite_explosives" && <IgniteExplosivesEffects plan={plan} elapsed={elapsed} />}
     {plan.kind === "form_change" && <FormChangeEffects plan={plan} elapsed={elapsed} />}
-    {motion && <span className="combat-moving-piece" style={{ left: `${(motion.x - .5) * 12.5}%`, top: `${(motion.y - .5) * 12.5}%` }}>
+    {handledByFloorOne.has(plan.kind) && <FloorOneEffects plan={plan} elapsed={elapsed} />}
+    {plan.kind === "move" && <CorpseSpawnOverlay plan={plan} />}
+    {plan.kind === "move" && <SubspacePortalOverlay plan={plan} />}
+    {motion && plan.actor && <span className="combat-moving-piece" style={{ left: `${(motion.x - .5) * 12.5}%`, top: `${(motion.y - .5) * 12.5}%` }}>
       <PieceImage pieceKey={plan.actor.key} owner={plan.actor.owner} />
       <StatusBadges piece={plan.actor} />
     </span>}
@@ -279,21 +281,21 @@ export function CombatEffects({ plan }: { plan: CombatPlan | null }) {
         <circle cx={a.x + (b.x - a.x) * mortarT} cy={mortarY} r=".19" opacity=".25" />
       </g>}
     </svg>}
-    {impactVisible && !["blast", "nuke", "plant_explosive", "ignite_explosives", "form_change"].includes(plan.kind) && <Impact cell={plan.impactCell ?? plan.target} result={plan.result} />}
-    {impactVisible && plan.victim && <span className="combat-vanish-piece" style={{ left: `${(impactAt.x - .5) * 12.5}%`, top: `${(impactAt.y - .5) * 12.5}%` }}>
+    {impactVisible && !skipGenericImpact && <Impact cell={plan.impactCell ?? plan.target} result={plan.result} subspaceCells={plan.subspaceCells} />}
+    {impactVisible && plan.victim && !handledByFloorOne.has(plan.kind) && <span className="combat-vanish-piece" style={cellTopLeftPercent(plan.impactCell ?? plan.target, plan.subspaceCells)}>
       <PieceImage pieceKey={plan.victim.key} owner={plan.victim.owner} />
     </span>}
-    {impactVisible && plan.kind === "mortar" && <span className="combat-mortar-impact" style={{ left: `${b.x * 12.5}%`, top: `${b.y * 12.5}%` }} />}
+    {impactVisible && plan.kind === "mortar" && <span className="combat-mortar-impact" style={cellCenterPercent(plan.target, plan.subspaceCells)} />}
     {(plan.kind === "blast" || plan.kind === "nuke") && <>
       {plan.blast.map((cell) => {
-        const distance = Math.max(Math.abs(cell % 8 - plan.origin % 8),
-          Math.abs(Math.floor(cell / 8) - Math.floor(plan.origin / 8)));
+        const p = cellCenterPoint(cell, plan.subspaceCells);
+        const distance = Math.max(Math.abs(p.x - a.x), Math.abs(p.y - a.y));
         return <span key={cell} className="combat-blast-cell" style={{
-          left: `${cell % 8 * 12.5}%`, top: `${Math.floor(cell / 8) * 12.5}%`,
+          ...cellTopLeftPercent(cell, plan.subspaceCells),
           animationDelay: `${distance * 35}ms`, animationDuration: plan.kind === "nuke" ? "400ms" : "260ms",
         }} />;
       })}
-      <span className={`combat-explosion ${plan.kind}`} style={{ "--center-x": `${(a.x) * 12.5}%`, "--center-y": `${(a.y) * 12.5}%` } as CSSProperties}>
+      <span className={`combat-explosion ${plan.kind}`} style={{ "--center-x": `${a.x * 12.5}%`, "--center-y": `${a.y * 12.5}%` } as CSSProperties}>
         <span className="combat-explosion-flash" />
         <span className="combat-shockwave" />
         {plan.kind === "nuke" && <span className="combat-mushroom"><span className="combat-mushroom-stem" /><span className="combat-mushroom-cap" /></span>}

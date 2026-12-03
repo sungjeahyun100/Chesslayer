@@ -161,12 +161,7 @@ impl Game {
         {
             let stats = self.battle.stats(piece.id);
             if carry_health {
-                let max_health = stats
-                    .max_health
-                    .saturating_sub(stats.temporary_health)
-                    .max(1);
-                self.carried_health
-                    .insert(piece.id, (stats.health.clamp(1, max_health), max_health));
+                self.carried_health.insert(piece.id, stats.carried_health());
             }
             if carry_attack {
                 let attack = stats.attack.saturating_sub(stats.temporary_attack).max(0);

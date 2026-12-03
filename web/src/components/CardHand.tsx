@@ -20,7 +20,7 @@ export function CardHand({ state, movement, selectedCardId, selectedCount, disab
   useCardMotion(root, state, movement);
   useLayoutEffect(() => {
     const final = { draw: state.draw_count, discard: state.discard_count, exhausted: state.exhausted_count };
-    if (!movement || movement.next !== state || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!movement || movement.next !== state || (movement.before.time_stop && movement.next.time_stop) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setVisibleCounts(final);
       return;
     }
@@ -67,7 +67,7 @@ export function CardHand({ state, movement, selectedCardId, selectedCount, disab
     const shift = Math.min(20, distance * .12);
     return { transform: `translate(${dx / distance * shift}px, ${dy / distance * shift - 5}px) rotate(${dx / distance * 2}deg) scale(1.03)` };
   }
-  return <section className="hand-area" ref={root}>
+  return <section className="hand-area" ref={root} data-time-stop={state.time_stop ? "active" : undefined}>
     <div className="card-management">
       <button className="card-pile" data-pile="draw" onClick={() => setOpenPile("draw")} aria-label={`덱 ${visibleCounts.draw}장, 목록 보기`}>
         <span className="pile-stack"><span className="pile-card-back" data-pile-anchor="draw" /></span>
@@ -75,6 +75,7 @@ export function CardHand({ state, movement, selectedCardId, selectedCount, disab
       </button>
       <div className="hand-center">
         <div className="hand-heading"><h2>손패 <span>{state.hand.length}/10</span></h2>
+          {state.time_stop && <span className="time-stop-hand-note" data-testid="time-stop-hand-note">시간정지 · 드로우 정지 ({state.time_stop.remaining}수)</span>}
           <span className="exhaust-count" data-pile-anchor="exhausted">소멸 <b>{visibleCounts.exhausted}</b></span></div>
         <div className="hand" aria-label="손패">
           {state.hand.length === 0 && <p className="empty-hand">손패 없음</p>}

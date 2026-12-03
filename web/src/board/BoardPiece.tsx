@@ -2,6 +2,7 @@ import type { Piece } from "../types";
 import type { StatusKind } from "../game/statusVisuals";
 import { PieceImage } from "../PieceImage";
 import { StatusBadges } from "./StatusBadges";
+import { cellTopLeftPercent, isSubspaceCell, type SubspaceCellCoord } from "./boardCoords";
 
 export function BoardPiece({
   piece,
@@ -11,6 +12,7 @@ export function BoardPiece({
   onHoverStatus,
   dragGhost = false,
   noTransition = false,
+  subspaceCells,
 }: {
   piece: Piece;
   focused?: boolean;
@@ -19,16 +21,17 @@ export function BoardPiece({
   onHoverStatus?: (kind: StatusKind | null) => void;
   dragGhost?: boolean;
   noTransition?: boolean;
+  subspaceCells?: SubspaceCellCoord[];
 }) {
+  const overhealed = Boolean(piece.stats && piece.stats.health > piece.stats.max_health);
+  const inSubspace = isSubspaceCell(piece.cell);
   return (
     <span
-      className={`piece owner-${piece.owner} ${piece.royal ? "royal-piece" : ""} ${piece.ward ? "warded" : ""} ${focused ? "rest-focused" : ""} ${dragGhost ? "drag-ghost" : ""} ${noTransition ? "no-transition" : ""}`}
-      style={{
-        left: `${(piece.cell % 8) * 12.5}%`,
-        top: `${Math.floor(piece.cell / 8) * 12.5}%`,
-      }}
+      className={`piece owner-${piece.owner} ${piece.royal ? "royal-piece" : ""} ${piece.ward ? "warded" : ""} ${focused ? "rest-focused" : ""} ${dragGhost ? "drag-ghost" : ""} ${noTransition ? "no-transition" : ""} ${overhealed ? "overhealed" : ""}`}
+      style={cellTopLeftPercent(piece.cell, subspaceCells)}
       data-piece-id={piece.id}
       data-cell={piece.cell}
+      data-subspace-piece={inSubspace || undefined}
       aria-hidden="true"
     >
       <PieceImage pieceKey={previewKey || piece.key} owner={piece.owner} />

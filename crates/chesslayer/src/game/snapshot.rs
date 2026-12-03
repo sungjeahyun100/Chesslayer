@@ -63,10 +63,35 @@ impl Game {
         }
     }
     pub fn snapshot(&self) -> Snapshot {
+        let time_stop = (self.phase == RunPhase::Combat).then(|| self.battle.time_stop()).flatten();
+        let player_can_act = self.phase == RunPhase::Combat
+            && self.battle.turn == PLAYER
+            && time_stop.is_none();
         let resting = matches!(
             self.phase,
             RunPhase::Rest | RunPhase::Map | RunPhase::Treasure | RunPhase::Event | RunPhase::Shop
         );
+        let concealed_enemies: Vec<_> = self
+            .battle
+            .board
+            .cells()
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&piece| !resting && conceals_enemy_position(piece))
+            .map(|piece| {
+                let definition = pieces::definition(piece.kind).expect("concealed piece definition");
+                ConcealedEnemyView {
+                    id: piece.id,
+                    kind: piece.kind,
+                    key: definition.key,
+                    name: definition.name,
+                    description: definition.description,
+                    royal: self.battle.is_enemy_royal(piece.id),
+                    effect_id: "conceal_position",
+                }
+            })
+            .collect();
         let pieces: Vec<_> = self
             .battle
             .board
@@ -74,7 +99,7 @@ impl Game {
             .iter()
             .enumerate()
             .filter_map(|(i, p)| {
-                p.filter(|p| !resting || p.owner == PLAYER)
+                p.filter(|&p| (!resting || p.owner == PLAYER) && !conceals_enemy_position(p))
                     .map(|p| PieceView {
                         id: p.id,
                         kind: p.kind,
@@ -90,7 +115,7 @@ impl Game {
                         description: content::pieces::definition(p.kind).unwrap().description,
                         owner: p.owner,
                         cell: i,
-                        square: square(pos(i).unwrap()),
+                        square: square(battle_position(i).unwrap()),
                         royal: self.battle.is_royal_piece(p.id),
                         ward: self.battle.has_ward(p.id),
                         self_defense: self.battle.has_self_defense(p.id),
@@ -112,7 +137,7 @@ impl Game {
                     })
             })
             .collect();
-        let moves = if self.phase == RunPhase::Combat && self.battle.turn == PLAYER {
+        let moves = if player_can_act {
             pieces
                 .iter()
                 .filter(|p| {
@@ -121,7 +146,7 @@ impl Game {
                 })
                 .flat_map(|p| {
                     self.battle
-                        .battle_actions(pos(p.cell).unwrap())
+                        .battle_actions(battle_position(p.cell).unwrap())
                         .unwrap_or_default()
                         .into_iter()
                         .filter_map(|action| match action {
@@ -130,7 +155,7 @@ impl Game {
                         })
                         .map(move |a| MoveView {
                             from: p.cell,
-                            to: cell(a.steps().last().unwrap().move_to),
+                            to: battle_cell(a.steps().last().unwrap().move_to),
                             promotion: a.steps().last().unwrap().transition.as_ref().and_then(
                                 |key| {
                                     content::pieces::ALL.iter().find(|d| d.key == key).map(|d| {
@@ -160,7 +185,9 @@ impl Game {
                 targets.retain(|id| {
                     (*id >= 10_000 && *id < 10_064) || pieces.iter().any(|p| p.id == *id)
                 });
-                let disabled_reason = if self.battle.pending_choice().is_some() {
+                let disabled_reason = if time_stop.is_some() && self.battle.turn == PLAYER {
+                    Some("시간정지 중에는 턴 종료만 할 수 있습니다.")
+                } else if self.battle.pending_choice().is_some() {
                     Some("발동 효과의 대상을 먼저 선택하세요.")
                 } else if self.phase != RunPhase::Combat || self.battle.turn != PLAYER {
                     Some("내 턴을 기다리세요.")
@@ -197,7 +224,7 @@ impl Game {
                                     key: definition.key,
                                     description: definition.description,
                                     owner: PLAYER,
-                                    cell: cell(position),
+                                    cell: battle_cell(position),
                                     square: square(position),
                                     royal: self.battle.is_royal_piece(p.id),
                                     ward: false,
@@ -227,8 +254,8 @@ impl Game {
                     key: content::pieces::definition(p.kind).unwrap().key,
                     name: piece_name(p.kind),
                     description: content::pieces::definition(p.kind).unwrap().description,
-                    cell: p.position.map(cell),
-                    origin: origin.map(cell),
+                    cell: p.position.map(battle_cell),
+                    origin: origin.map(battle_cell),
                     upgrades: p.upgrades.clone(),
                     ward: self.battle.has_ward(p.id),
                     square: p.position.or(origin).map(square).unwrap_or_default(),
@@ -278,7 +305,7 @@ impl Game {
                         .any(|base| base.id == p.id)
                     && !roster
                         .iter()
-                        .any(|r| r.position.is_some() && r.position.map(cell) == p.origin)
+                        .any(|r| r.position.is_some() && r.position.map(battle_cell) == p.origin)
             })
             .cloned()
             .collect();
@@ -303,14 +330,24 @@ impl Game {
         } else {
             vec![]
         };
-        let abilities = if self.phase == RunPhase::Combat && self.battle.turn == PLAYER {
+        let abilities = if player_can_act {
             pieces
                 .iter()
                 .filter(|p| p.owner == PLAYER)
                 .flat_map(|p| {
-                    let from = pos(p.cell).unwrap();
+                    let from = battle_position(p.cell).unwrap();
                     let candidates = self.battle.ability_candidates(from).unwrap_or_default();
-                    AbilityView::for_piece(&self.battle, p.id, &candidates)
+                    let mut abilities = AbilityView::for_piece(&self.battle, p.id, &candidates);
+                    if !concealed_enemies.is_empty() {
+                        for ability in &mut abilities {
+                            ability.targets.retain(|target| self.public_target_cell(target.cell));
+                            ability.ordered_targets.retain(|selection| {
+                                selection.iter().all(|&target| self.public_target_cell(target))
+                            });
+                        }
+                        abilities.retain(|ability| ability.targets.len() >= ability.min_targets);
+                    }
+                    abilities
                 })
                 .collect()
         } else {
@@ -323,6 +360,8 @@ impl Game {
             endless_scaling: self.endless_scaling.clone(),
             bosses_defeated: self.bosses_defeated,
             event: self.event_state.active.clone(),
+            subspace: self.battle.subspace().map(SubspaceSnapshotView::from),
+            time_stop: time_stop.map(TimeStopSnapshotView::from),
             combat_events: self
                 .battle
                 .combat_events
@@ -336,7 +375,7 @@ impl Game {
                         hp: state.hp,
                         ammo: state.ammo,
                         max_ammo: 2,
-                        hook_target: hook.map(|(at, _)| cell(at)),
+                        hook_target: hook.map(|(at, _)| battle_cell(at)),
                         hook_name: hook.map(|(_, p)| piece_name(p.kind)),
                         learned: self
                             .battle
@@ -389,7 +428,7 @@ impl Game {
                 .fallout_cells()
                 .into_iter()
                 .map(|(pos, remaining)| FalloutView {
-                    cell: cell(pos),
+                    cell: battle_cell(pos),
                     remaining,
                 })
                 .collect(),
@@ -398,7 +437,7 @@ impl Game {
                 .plague_cells()
                 .into_iter()
                 .map(|(pos, remaining)| FalloutView {
-                    cell: cell(pos),
+                    cell: battle_cell(pos),
                     remaining,
                 })
                 .collect(),
@@ -435,6 +474,7 @@ impl Game {
             initiative_turns_left: self.battle.initiative_turns_left(),
             enemy_initiative_turns_left: self.battle.enemy_initiative_turns_left(),
             pieces,
+            concealed_enemies,
             moves,
             hand,
             draw_count: self.cards.draw.len(),
@@ -578,13 +618,13 @@ impl Game {
         if self.phase != RunPhase::Combat {
             return Err("전투 중에만 적 기물을 조회할 수 있습니다.".into());
         }
-        let from = pos(index)?;
+        let from = battle_position(index).ok_or("보드 밖의 칸입니다.")?;
         let piece = self
             .battle
             .board
             .piece_at(from)
             .map_err(|e| engine_error(e.into()))?;
-        let Some(piece) = piece.filter(|p| p.owner == ENEMY) else {
+        let Some(piece) = piece.filter(|&p| p.owner == ENEMY && !conceals_enemy_position(p)) else {
             return Err("해당 칸에 적 기물이 없습니다.".into());
         };
         let moves = self
@@ -612,16 +652,20 @@ impl Game {
                                 ax * by != ay * bx
                             }))
                     })
-                    .map(|points| points.into_iter().map(cell).collect());
+                    .map(|points| points.into_iter().map(battle_cell).collect());
                 EnemyMoveView {
-                    to: cell(preview.destination),
-                    captures: preview.captures.into_iter().map(cell).collect(),
+                    to: battle_cell(preview.destination),
+                    captures: preview.captures.into_iter().map(battle_cell).collect(),
                     route,
                 }
             })
             .collect();
         let mut effects = Vec::new();
-        if piece.kind == pieces::KILLER_QUEEN {
+        if piece.kind == pieces::DIVINE_EGG {
+            effects.push(EffectPreviewView::new(
+                "divine_egg_hatch", vec![from], self.battle.hatch_area(from),
+            ));
+        } else {
             let candidates = self.battle
                 .ability_candidates_for_turn(from, false)
                 .map_err(engine_error)?;
@@ -639,13 +683,22 @@ impl Game {
                             area,
                         ));
                     }
+                    _ if candidate.is_floor_one() => {
+                        let mut effect = EffectPreviewView::for_floor_one(&self.battle, &candidate);
+                        effect.ordered_targets.retain(|selection| {
+                            selection.iter().all(|&cell| self.public_target_cell(cell))
+                        });
+                        if candidate.id == ActiveAbilityId::Whirlwind {
+                            effect.area.retain(|&cell| self.public_target_cell(cell));
+                        }
+                        effects.push(effect);
+                    }
                     _ => {}
                 }
             }
-        } else if piece.kind == pieces::DIVINE_EGG {
-            effects.push(EffectPreviewView::new(
-                "divine_egg_hatch", vec![from], self.battle.hatch_area(from),
-            ));
+        }
+        for effect in &mut effects {
+            effect.targets.retain(|&cell| self.public_target_cell(cell));
         }
         Ok(EnemyInspectionView {
             piece_id: piece.id,
@@ -653,6 +706,12 @@ impl Game {
             moves,
             effects,
         })
+    }
+
+    fn public_target_cell(&self, index: usize) -> bool {
+        battle_position(index)
+            .and_then(|at| self.battle.board.piece_at(at).ok().flatten())
+            .is_none_or(|piece| !conceals_enemy_position(piece))
     }
 }
 
@@ -667,6 +726,8 @@ pub struct AbilityView {
     pub name: &'static str,
     pub description: &'static str,
     pub targets: Vec<AbilityTarget>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ordered_targets: Vec<Vec<usize>>,
 }
 impl AbilityView {
     pub(crate) fn for_piece(
@@ -690,6 +751,9 @@ impl AbilityView {
                 copied_kind: candidate.copied_kind,
                 name: candidate.name(),
                 description: candidate.description(),
+                ordered_targets: candidate.ordered_targets.iter().map(|selection| {
+                    selection.iter().copied().map(battle_cell).collect()
+                }).collect(),
                 targets: candidate
                     .targets
                     .iter()
@@ -697,12 +761,12 @@ impl AbilityView {
                         let (chance, blast, paths) =
                             battle.ability_preview(&candidate.action(vec![at]));
                         AbilityTarget {
-                            cell: cell(at),
+                            cell: battle_cell(at),
                             chance,
-                            blast: blast.into_iter().map(cell).collect(),
+                            blast: blast.into_iter().map(battle_cell).collect(),
                             paths: paths
                                 .into_iter()
-                                .map(|path| path.into_iter().map(cell).collect())
+                                .map(|path| path.into_iter().map(battle_cell).collect())
                                 .collect(),
                         }
                     })
@@ -756,15 +820,56 @@ pub struct EnemyInspectionView {
 #[derive(Serialize)]
 pub struct EffectPreviewView {
     pub effect_id: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ability_id: Option<ActiveAbilityId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_targets: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_targets: Option<usize>,
     pub targets: Vec<usize>,
     pub area: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ordered_targets: Vec<Vec<usize>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub possible_hits: Vec<usize>,
 }
 impl EffectPreviewView {
     fn new(effect_id: &'static str, targets: Vec<Position>, area: Vec<Position>) -> Self {
         Self {
             effect_id,
-            targets: targets.into_iter().map(cell).collect(),
-            area: area.into_iter().map(cell).collect(),
+            ability_id: None,
+            min_targets: None,
+            max_targets: None,
+            targets: targets.into_iter().map(battle_cell).collect(),
+            area: area.into_iter().map(battle_cell).collect(),
+            ordered_targets: vec![],
+            possible_hits: vec![],
+        }
+    }
+
+    fn for_floor_one(battle: &Battle, candidate: &AbilityCandidate) -> Self {
+        let selection = candidate.ordered_targets.first().cloned().unwrap_or_else(|| {
+            candidate.targets.iter().take(candidate.min_targets).copied().collect()
+        });
+        let action = candidate.action(selection);
+        let (_, area, _) = battle.ability_preview(&action);
+        let possible_hits = if candidate.id == ActiveAbilityId::UnequalExchange {
+            battle.action_target_chances(&BattleAction::Ability(action))
+                .into_iter().map(|(at, _)| battle_cell(at)).collect()
+        } else {
+            vec![]
+        };
+        Self {
+            effect_id: candidate.effect_id(),
+            ability_id: Some(candidate.id),
+            min_targets: Some(candidate.min_targets),
+            max_targets: Some(candidate.max_targets),
+            targets: candidate.targets.iter().copied().map(battle_cell).collect(),
+            area: area.into_iter().map(battle_cell).collect(),
+            ordered_targets: candidate.ordered_targets.iter().map(|selection| {
+                selection.iter().copied().map(battle_cell).collect()
+            }).collect(),
+            possible_hits,
         }
     }
 }
@@ -792,8 +897,8 @@ impl From<&BossPlan> for BossPlanView {
     fn from(plan: &BossPlan) -> Self {
         Self {
             name: plan.name.clone(),
-            from: cell(plan.action.from()),
-            to: cell(plan.action.destination()),
+            from: battle_cell(plan.action.from()),
+            to: battle_cell(plan.action.destination()),
             area: plan.area.clone(),
             targets: plan.targets.clone(),
         }
@@ -819,6 +924,18 @@ pub struct BossAbilityView {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CombatEventView {
+    SpaceExpansion {
+        actor_id: PieceId,
+        remaining: u8,
+        phase: TimedEffectChange,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        relocations: Vec<PieceRelocationView>,
+    },
+    TimeStop {
+        actor_id: PieceId,
+        remaining: u8,
+        phase: TimedEffectChange,
+    },
     ActionResolved {
         action_id: ActionId,
         effect_id: &'static str,
@@ -831,6 +948,20 @@ pub enum CombatEventView {
         area: Vec<usize>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         hits: Vec<EffectHitView>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        relocations: Vec<PieceRelocationView>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        corpse_changes: Vec<CorpseChangeView>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        removals: Vec<PieceRemovalView>,
+    },
+    ConcealedImpact {
+        targets: Vec<ActionTargetView>,
+        result: ActionResult,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        hits: Vec<EffectHitView>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        removals: Vec<PieceRemovalView>,
     },
     Shotgun {
         actor_id: PieceId,
@@ -854,6 +985,17 @@ pub enum CombatEventView {
     },
 }
 #[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimedEffectChange {
+    Started,
+    Ended,
+}
+impl TimedEffectChange {
+    fn at_remaining(remaining: u8) -> Self {
+        if remaining == 0 { Self::Ended } else { Self::Started }
+    }
+}
+#[derive(Serialize)]
 pub struct ActionTargetView {
     pub cell: usize,
     pub piece_id: Option<PieceId>,
@@ -864,6 +1006,78 @@ pub struct EffectHitView {
     pub piece_id: PieceId,
     pub hp_before: i32,
     pub hp_after: i32,
+}
+
+#[derive(Serialize)]
+pub struct SubspaceSnapshotView {
+    pub actor_id: PieceId,
+    pub remaining: u8,
+    pub cells: Vec<SubspaceCellView>,
+}
+#[derive(Serialize)]
+pub struct SubspaceCellView {
+    pub cell: usize,
+    pub file: i32,
+    pub rank: i32,
+}
+impl From<SubspaceView> for SubspaceSnapshotView {
+    fn from(view: SubspaceView) -> Self {
+        Self {
+            actor_id: view.actor_id,
+            remaining: view.remaining,
+            cells: SUBSPACE_CELLS.iter().map(|&at| SubspaceCellView {
+                cell: battle_cell(at),
+                file: at.file,
+                rank: at.rank,
+            }).collect(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct TimeStopSnapshotView {
+    pub actor_id: PieceId,
+    pub remaining: u8,
+}
+impl From<TimeStopView> for TimeStopSnapshotView {
+    fn from(view: TimeStopView) -> Self {
+        Self { actor_id: view.actor_id, remaining: view.remaining }
+    }
+}
+impl From<&EffectHit> for EffectHitView {
+    fn from(hit: &EffectHit) -> Self {
+        Self {
+            cell: battle_cell(hit.at),
+            piece_id: hit.piece_id,
+            hp_before: hit.hp_before,
+            hp_after: hit.hp_after,
+        }
+    }
+}
+#[derive(Serialize)]
+pub struct PieceRelocationView {
+    pub piece_id: PieceId,
+    pub from: usize,
+    pub to: usize,
+}
+#[derive(Serialize)]
+pub struct CorpseChangeView {
+    pub piece_id: PieceId,
+    pub cell: usize,
+    pub change: CorpseChangeKind,
+}
+#[derive(Serialize)]
+pub struct PieceRemovalView {
+    pub piece_id: PieceId,
+    pub cell: usize,
+}
+impl From<&PieceRemoval> for PieceRemovalView {
+    fn from(removal: &PieceRemoval) -> Self {
+        Self {
+            piece_id: removal.piece_id,
+            cell: battle_cell(removal.at),
+        }
+    }
 }
 #[derive(Serialize)]
 pub struct ShotgunRayView {
@@ -879,6 +1093,21 @@ pub struct ShotgunHitView {
 impl From<&CombatEvent> for CombatEventView {
     fn from(event: &CombatEvent) -> Self {
         match event {
+            CombatEvent::SpaceExpansion { actor_id, remaining, return_move } => Self::SpaceExpansion {
+                actor_id: *actor_id,
+                remaining: *remaining,
+                phase: TimedEffectChange::at_remaining(*remaining),
+                relocations: return_move.iter().map(|&(from, to)| PieceRelocationView {
+                    piece_id: *actor_id,
+                    from: battle_cell(from),
+                    to: battle_cell(to),
+                }).collect(),
+            },
+            CombatEvent::TimeStop { actor_id, remaining } => Self::TimeStop {
+                actor_id: *actor_id,
+                remaining: *remaining,
+                phase: TimedEffectChange::at_remaining(*remaining),
+            },
             CombatEvent::ActionResolved {
                 action_id,
                 effect_id,
@@ -890,25 +1119,34 @@ impl From<&CombatEvent> for CombatEventView {
                 path,
                 area,
                 hits,
+                relocations,
+                corpse_changes,
+                removals,
             } => Self::ActionResolved {
                 action_id: *action_id,
                 effect_id,
                 actor_id: *actor_id,
-                from: cell(*from),
+                from: battle_cell(*from),
                 targets: targets
                     .iter()
-                    .map(|&(at, piece_id)| ActionTargetView { cell: cell(at), piece_id })
+                    .map(|&(at, piece_id)| ActionTargetView { cell: battle_cell(at), piece_id })
                     .collect(),
-                destination: destination.map(cell),
+                destination: destination.map(battle_cell),
                 result: *result,
-                path: path.iter().copied().map(cell).collect(),
-                area: area.iter().copied().map(cell).collect(),
-                hits: hits.iter().map(|hit| EffectHitView {
-                    cell: cell(hit.at),
-                    piece_id: hit.piece_id,
-                    hp_before: hit.hp_before,
-                    hp_after: hit.hp_after,
+                path: path.iter().copied().map(battle_cell).collect(),
+                area: area.iter().copied().map(battle_cell).collect(),
+                hits: hits.iter().map(EffectHitView::from).collect(),
+                relocations: relocations.iter().map(|relocation| PieceRelocationView {
+                    piece_id: relocation.piece_id,
+                    from: battle_cell(relocation.from),
+                    to: battle_cell(relocation.to),
                 }).collect(),
+                corpse_changes: corpse_changes.iter().map(|change| CorpseChangeView {
+                    piece_id: change.piece_id,
+                    cell: battle_cell(change.at),
+                    change: change.change,
+                }).collect(),
+                removals: removals.iter().map(PieceRemovalView::from).collect(),
             },
             CombatEvent::StatusTriggered {
                 piece_id,
@@ -916,8 +1154,17 @@ impl From<&CombatEvent> for CombatEventView {
                 status,
             } => Self::StatusTriggered {
                 piece_id: *piece_id,
-                cell: cell(*at),
+                cell: battle_cell(*at),
                 status: *status,
+            },
+            CombatEvent::ConcealedImpact { targets, result, hits, removals } => Self::ConcealedImpact {
+                targets: targets.iter().map(|&(at, piece_id)| ActionTargetView {
+                    cell: battle_cell(at),
+                    piece_id,
+                }).collect(),
+                result: *result,
+                hits: hits.iter().map(EffectHitView::from).collect(),
+                removals: removals.iter().map(PieceRemovalView::from).collect(),
             },
             CombatEvent::Shotgun {
                 actor_id,
@@ -927,23 +1174,23 @@ impl From<&CombatEvent> for CombatEventView {
                 hits,
             } => Self::Shotgun {
                 actor_id: *actor_id,
-                from: cell(*from),
-                toward: cell(*toward),
+                from: battle_cell(*from),
+                toward: battle_cell(*toward),
                 area: rays
                     .iter()
-                    .flat_map(|ray| ray.cells.iter().copied().map(cell))
+                    .flat_map(|ray| ray.cells.iter().copied().map(battle_cell))
                     .collect(),
                 rays: rays
                     .iter()
                     .map(|ray| ShotgunRayView {
                         direction: ray.direction,
-                        cells: ray.cells.iter().copied().map(cell).collect(),
+                        cells: ray.cells.iter().copied().map(battle_cell).collect(),
                     })
                     .collect(),
                 hits: hits
                     .iter()
                     .map(|hit| ShotgunHitView {
-                        cell: cell(hit.at),
+                        cell: battle_cell(hit.at),
                         piece_id: hit.piece_id,
                         result: hit.result,
                     })
@@ -957,10 +1204,10 @@ impl From<&CombatEvent> for CombatEventView {
                 to,
             } => Self::ChainPull {
                 boss_id: *boss_id,
-                boss_cell: cell(*boss_at),
+                boss_cell: battle_cell(*boss_at),
                 piece_id: *piece_id,
-                from: cell(*from),
-                to: cell(*to),
+                from: battle_cell(*from),
+                to: battle_cell(*to),
             },
         }
     }
@@ -972,6 +1219,10 @@ pub struct Snapshot {
     pub bosses_defeated: u32,
     pub event: Option<EventView>,
     pub combat_events: Vec<CombatEventView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subspace: Option<SubspaceSnapshotView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_stop: Option<TimeStopSnapshotView>,
     pub boss: Option<BossView>,
     pub effect_choice: Option<crate::EffectChoice>,
     pub squad_id: String,
@@ -1004,6 +1255,8 @@ pub struct Snapshot {
     pub initiative_turns_left: u8,
     pub enemy_initiative_turns_left: u8,
     pub pieces: Vec<PieceView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub concealed_enemies: Vec<ConcealedEnemyView>,
     pub moves: Vec<MoveView>,
     pub hand: Vec<CardView>,
     pub draw_count: usize,
@@ -1058,6 +1311,16 @@ pub struct PieceView {
     pub temporary_upgrade: bool,
     pub limiter: Option<LimiterView>,
     pub absorbed_moves: Vec<&'static str>,
+}
+#[derive(Serialize)]
+pub struct ConcealedEnemyView {
+    pub id: PieceId,
+    pub kind: PieceType,
+    pub key: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub royal: bool,
+    pub effect_id: &'static str,
 }
 #[derive(Serialize)]
 pub struct LimiterView {

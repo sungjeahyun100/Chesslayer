@@ -640,6 +640,9 @@ enum Wall {
     BottomRight,
 }
 fn wall(b: &Board, p: Position, d: i32) -> Wall {
+    if b.contains(p) {
+        return Wall::None;
+    }
     let (mut l, mut r, mut t, mut bot) = (
         p.file < 0,
         p.file >= b.width() as i32,
@@ -651,9 +654,6 @@ fn wall(b: &Board, p: Position, d: i32) -> Wall {
         std::mem::swap(&mut l, &mut r);
         std::mem::swap(&mut t, &mut bot)
     }
-    if !(l || r || t || bot) && !b.contains(p) {
-        return Wall::Other;
-    }
     match (t, bot, l, r) {
         (true, _, true, _) => Wall::TopLeft,
         (true, _, _, true) => Wall::TopRight,
@@ -663,7 +663,7 @@ fn wall(b: &Board, p: Position, d: i32) -> Wall {
         (_, true, _, _) => Wall::Bottom,
         (_, _, true, _) => Wall::Left,
         (_, _, _, true) => Wall::Right,
-        _ => Wall::None,
+        _ => Wall::Other,
     }
 }
 fn wall_op(n: &str) -> bool {

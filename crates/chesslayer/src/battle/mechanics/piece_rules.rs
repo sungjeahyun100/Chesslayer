@@ -26,7 +26,7 @@ impl Battle {
         }
         let recipients: Vec<_> = self
             .board
-            .cells()
+            .base_cells()
             .iter()
             .flatten()
             .filter(|p| p.kind != pieces::CORPSE && !self.status(p.id).ingredient)
@@ -95,7 +95,9 @@ impl Battle {
             }
             if pieces::eternal_guest::MARK_ROUNDS.contains(&n) {
                 let mut targets = self.living(if guest_owner == PLAYER { ENEMY } else { PLAYER });
-                targets.retain(|(_, p)| !self.is_royal_piece(p.id));
+                targets.retain(|(at, p)| {
+                    self.board.contains_base(*at) && !self.is_royal_piece(p.id)
+                });
                 let highest = targets
                     .iter()
                     .map(|(_, p)| self.status(p.id).hunger)
@@ -120,7 +122,7 @@ impl Battle {
             }
             if pieces::eternal_guest::BELL_ROUNDS.contains(&n) {
                 if let Some(id) = self.mechanics.bell_targets[usize::from(guest_owner)].take() {
-                    if self.piece_position(id).is_some() {
+                    if self.piece_position(id).is_some_and(|(at, _)| self.board.contains_base(at)) {
                         self.execute_effect(EffectCommand::ChangeStatus {
                             target: id,
                             change: StatusChange::Grant(StatusId::Hunger, 1),

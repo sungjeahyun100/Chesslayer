@@ -20,6 +20,7 @@ pub(crate) mod divine_egg;
 mod double_king;
 mod elastic_body;
 mod emperor;
+mod floor_one_beta;
 mod gambler;
 mod hill_king;
 mod hook;
@@ -169,6 +170,10 @@ pub use divine_egg::DIVINE_EGG;
 pub use double_king::DOUBLE_KING;
 pub use elastic_body::ELASTIC_BODY;
 pub use emperor::EMPEROR;
+pub use floor_one_beta::{
+    DIMENSIONAL_GUERRILLA, PREGNANT_GHOST, STEALTH_BISHOP, TELEPORTER, THE_HAND, THE_WORLD,
+    TYPHOON, VAMPIRE,
+};
 pub use gambler::GAMBLER;
 pub use hill_king::HILL_KING;
 pub use hook::HOOK;
@@ -255,7 +260,7 @@ pub struct RolledMovement {
 
 pub struct PieceDefinition {
     /// Explicit HP and attack for pieces that do not start with ordinary combat stats.
-    pub(crate) starting_stats: Option<(i32, i32)>,
+    pub starting_stats: Option<(i32, i32)>,
     pub on_defeat: Option<DefeatReaction>,
     pub movement_goal: Option<MovementGoal>,
     pub rolled_movement: Option<RolledMovement>,
@@ -274,6 +279,8 @@ pub struct PieceDefinition {
     pub name: &'static str,
     pub movement: fn() -> String,
     pub native_movement: Option<NativeMovement>,
+    pub leaves_corpse_on_move: bool,
+    pub conceals_position: bool,
     /// Eligible allied pieces can pass through this piece with their jump moves.
     pub allows_ally_jump_over: bool,
     pub value: i32,
@@ -351,6 +358,8 @@ impl PieceDefinition {
             name,
             movement,
             native_movement: None,
+            leaves_corpse_on_move: false,
+            conceals_position: false,
             allows_ally_jump_over: false,
             combat_profile: None,
             value: 10,
@@ -477,17 +486,25 @@ pub(crate) fn shot_profile(kind: PieceType) -> Option<crate::ShotProfile> {
 }
 
 // Keep experimental definitions available to the engine and out of standard content pools.
-const FLOOR_ONE_BETA: &[PieceDefinition] = &[
+pub const FLOOR_ONE_BETA: &[PieceDefinition] = &[
     killer_queen::DEFINITION,
     nova_phoenix::DEFINITION,
     divine_egg::DEFINITION,
+    floor_one_beta::TELEPORTER_DEFINITION,
+    floor_one_beta::PREGNANT_GHOST_DEFINITION,
+    floor_one_beta::VAMPIRE_DEFINITION,
+    floor_one_beta::STEALTH_BISHOP_DEFINITION,
+    floor_one_beta::TYPHOON_DEFINITION,
+    floor_one_beta::DIMENSIONAL_GUERRILLA_DEFINITION,
+    floor_one_beta::THE_WORLD_DEFINITION,
+    floor_one_beta::THE_HAND_DEFINITION,
 ];
 
 pub(crate) fn battle_definitions() -> impl Iterator<Item = &'static PieceDefinition> {
     ALL.iter().chain(FLOOR_ONE_BETA)
 }
 
-pub(crate) fn is_beta_piece(kind: PieceType) -> bool {
+pub fn is_beta_piece(kind: PieceType) -> bool {
     FLOOR_ONE_BETA.iter().any(|piece| piece.kind == kind)
 }
 

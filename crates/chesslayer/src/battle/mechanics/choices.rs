@@ -13,7 +13,12 @@ impl Battle {
         can_finish: bool,
     ) {
         if !targets.is_empty() {
-            self.mechanics.choices.push_back(PendingChoice {
+            let queue = if self.time_stop().is_some() {
+                &mut self.mechanics.time_stop_choices
+            } else {
+                &mut self.mechanics.choices
+            };
+            queue.push_back(PendingChoice {
                 view: EffectChoice {
                     name: name.into(),
                     targets,
@@ -22,6 +27,29 @@ impl Battle {
                 effect,
             });
         }
+    }
+    pub(in crate::battle) fn restore_choices_after_time_stop(&mut self) {
+        if self.turn != PLAYER || self.time_stop().is_some() {
+            return;
+        }
+        let deferred = std::mem::take(&mut self.mechanics.time_stop_choices);
+        for mut choice in deferred {
+            choice.view.targets = match choice.effect {
+                ChoiceEffect::ReservePawn => self.friendly_empty_cells(false),
+                ChoiceEffect::Revenge(enemy) => self.counterattack_candidates(enemy, false),
+                ChoiceEffect::LastDefense(enemy) => self.counterattack_candidates(enemy, true),
+                _ => choice.view.targets,
+            };
+            if !choice.view.targets.is_empty() {
+                // An earlier choice can still change targets queued before a
+                // freeze, so the player must be able to dismiss a stale choice.
+                choice.view.can_finish = true;
+                self.mechanics.choices.push_back(choice);
+            }
+        }
+    }
+    pub(in crate::battle) fn clear_time_stop_choices(&mut self) {
+        self.mechanics.time_stop_choices.clear();
     }
     pub(in crate::battle) fn choose_ally(
         &mut self,
@@ -59,6 +87,9 @@ impl Battle {
         );
     }
     pub fn resolve_choice(&mut self, target: PieceId) -> Result<(), String> {
+        if self.time_stop().is_some() {
+            return Err("시간정지 중에는 턴 종료만 할 수 있습니다.".into());
+        }
         let choice = self
             .mechanics
             .choices
@@ -101,7 +132,7 @@ impl Battle {
                 ChoiceEffect::Formation => {
                     let targets = self
                         .board
-                        .cells()
+                        .base_cells()
                         .iter()
                         .enumerate()
                         .filter(|(_, p)| p.is_none())

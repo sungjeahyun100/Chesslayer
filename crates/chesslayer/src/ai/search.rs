@@ -1,8 +1,36 @@
 //! Iterative deepening, alpha-beta windows and a node-limited transposition table.
 use super::{candidates, Budget, Policy, WIN};
 use crate::{battle::GeneratedBattleAction, Battle, BattleAction, Error, Phase};
+use serde::Serialize;
 use std::collections::HashMap;
 const INF: i32 = WIN + 100_000;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub(super) struct ActionRank {
+    pub(super) priority: u8,
+    pub(super) score: i32,
+}
+impl ActionRank {
+    pub(super) const WIN: u8 = 6;
+}
+
+#[derive(Serialize)]
+struct CandidateDiagnostic {
+    action: serde_json::Value,
+    ordering: ActionRank,
+    score: Option<i32>,
+    upper_bound: bool,
+}
+
+#[derive(Default, Serialize)]
+pub(super) struct SearchDiagnostics {
+    depth: u8,
+    nodes: usize,
+    node_budget: usize,
+    budget_exhausted: bool,
+    used_fallback: bool,
+    candidates: Vec<CandidateDiagnostic>,
+}
 
 #[derive(Clone)]
 struct Entry {
@@ -25,6 +53,8 @@ pub(super) struct Search<P> {
     policy: P,
     legacy: bool,
     table: HashMap<u64, Entry>,
+    horizon_scores: HashMap<u64, i32>,
+    diagnostics: Option<SearchDiagnostics>,
 }
 
 impl<P: Policy> Search<P> {
@@ -35,8 +65,22 @@ impl<P: Policy> Search<P> {
             policy,
             legacy,
             table: HashMap::new(),
+            horizon_scores: HashMap::new(),
+            diagnostics: None,
         }
     }
+
+    pub(super) fn enable_diagnostics(&mut self) {
+        self.diagnostics = Some(SearchDiagnostics {
+            node_budget: self.budget.nodes,
+            ..SearchDiagnostics::default()
+        });
+    }
+
+    pub(super) fn diagnostics(&self) -> Option<&SearchDiagnostics> {
+        self.diagnostics.as_ref()
+    }
+
     pub(super) fn choose<'a>(
         &mut self,
         battle: &'a Battle,
@@ -45,31 +89,79 @@ impl<P: Policy> Search<P> {
         if actions.is_empty() {
             return Ok(None);
         }
-        let mut fallback = actions.clone();
-        self.order(battle, &mut fallback, None);
+        let ranks = self.policy.rank_root(&actions)?;
+        let mut ranked: Vec<_> = (0..actions.len()).collect();
+        let fallback = if let Some(ranks) = &ranks {
+            ranked.sort_by_key(|&index| std::cmp::Reverse(ranks[index]));
+            if let Some(diagnostics) = &mut self.diagnostics {
+                diagnostics.candidates = ranked
+                    .iter()
+                    .take(8)
+                    .map(|&index| CandidateDiagnostic {
+                        action: super::diagnostic_action(actions[index].action()),
+                        ordering: ranks[index],
+                        score: None,
+                        upper_bound: false,
+                    })
+                    .collect();
+            }
+            ranked.iter().map(|&index| actions[index].clone()).collect()
+        } else {
+            let mut fallback = actions.clone();
+            self.order(battle, &mut fallback, None);
+            fallback
+        };
         let can_pass = self.policy.can_pass(battle);
         let mut best = self.policy.fallback(battle, fallback, self.legacy)?;
+        if let Some(diagnostics) = &mut self.diagnostics {
+            diagnostics.used_fallback = best.is_some();
+        }
         for depth in 1..=self.budget.turns {
-            let mut ordered = actions.clone();
-            self.order(
-                battle,
-                &mut ordered,
-                best.as_ref().map(GeneratedBattleAction::action),
-            );
+            let previous = best.as_ref().map(GeneratedBattleAction::action);
+            let ordered = if let Some(ranks) = &ranks {
+                // Keep known immediate wins ahead of last iteration's principal move.
+                ranked.sort_by_key(|&index| {
+                    std::cmp::Reverse((
+                        ranks[index].priority == ActionRank::WIN,
+                        previous == Some(actions[index].action()),
+                        ranks[index],
+                    ))
+                });
+                ranked
+                    .iter()
+                    .map(|&index| (actions[index].clone(), ranks[index]))
+                    .collect::<Vec<_>>()
+            } else {
+                let mut ordered = actions.clone();
+                self.order(battle, &mut ordered, previous);
+                ordered
+                    .into_iter()
+                    .map(|action| (action, ActionRank::default()))
+                    .collect()
+            };
             let mut candidate = None;
             let mut alpha = -INF;
             let action_cap = depth.saturating_mul(2).saturating_add(2);
+            let mut scores = Vec::new();
             if can_pass {
                 let Some(score) = self.pass_score(battle, depth, action_cap, alpha, INF)? else {
                     return Ok(best);
                 };
                 alpha = score;
             }
-            for action in ordered {
+            for (action, ordering) in ordered {
                 let Some(score) = self.move_score(&action, depth, action_cap, alpha, INF, false)?
                 else {
                     return Ok(best);
                 };
+                if self.diagnostics.is_some() {
+                    scores.push(CandidateDiagnostic {
+                        action: super::diagnostic_action(action.action()),
+                        ordering,
+                        score: Some(score),
+                        upper_bound: score <= alpha,
+                    });
+                }
                 if score > alpha {
                     alpha = score;
                     candidate = Some(action);
@@ -78,7 +170,14 @@ impl<P: Policy> Search<P> {
             if can_pass || candidate.is_some() {
                 best = candidate;
             }
-            if alpha >= WIN - 100 {
+            if let Some(diagnostics) = &mut self.diagnostics {
+                scores.sort_by_key(|entry| std::cmp::Reverse((entry.score, !entry.upper_bound)));
+                scores.truncate(8);
+                diagnostics.candidates = scores;
+                diagnostics.depth = depth;
+                diagnostics.used_fallback = false;
+            }
+            if self.policy.stop_after_depth(alpha) {
                 break;
             }
         }
@@ -87,9 +186,15 @@ impl<P: Policy> Search<P> {
 
     fn tick(&mut self) -> bool {
         if self.nodes >= self.budget.nodes {
+            if let Some(diagnostics) = &mut self.diagnostics {
+                diagnostics.budget_exhausted = true;
+            }
             false
         } else {
             self.nodes += 1;
+            if let Some(diagnostics) = &mut self.diagnostics {
+                diagnostics.nodes = self.nodes;
+            }
             true
         }
     }
@@ -134,7 +239,16 @@ impl<P: Policy> Search<P> {
             return Ok(Some(self.policy.evaluate(battle)));
         }
         if depth == 0 || actions == 0 || battle.pending_choice().is_some() {
-            return self.quiesce(battle, 2, alpha, beta);
+            if self.policy.uses_classic_quiescence() {
+                return self.quiesce(battle, 2, alpha, beta);
+            }
+            let key = battle.search_hash();
+            if let Some(&score) = self.horizon_scores.get(&key) {
+                return Ok(Some(score));
+            }
+            let score = self.policy.stand_pat(battle)?;
+            self.horizon_scores.insert(key, score);
+            return Ok(Some(score));
         }
         let key = battle.search_hash();
         let tt = self.table.get(&key).cloned();
@@ -164,6 +278,9 @@ impl<P: Policy> Search<P> {
         }
         let mut moves = candidates(self.policy, battle, self.legacy)?;
         if moves.is_empty() {
+            if best_score == -INF && self.policy.pass_if_empty() {
+                return self.pass_score(battle, depth, actions, alpha, beta);
+            }
             return Ok(Some(if best_score > -INF {
                 best_score
             } else {

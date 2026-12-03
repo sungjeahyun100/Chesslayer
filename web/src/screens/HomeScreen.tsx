@@ -39,7 +39,7 @@ export function HomeScreen({ ready, hasSave, hasEndlessSave, hasBetaSave = false
           </section>
           {experimental && <section className="expedition-mode expedition-mode-beta" aria-label="1층 리워크 베타">
             <h2>1층 리워크 베타 <span className="beta-tag">실험</span></h2>
-            <p>모노피스형 1층 시연 · 킬러 퀸과 신성 불사조로 이어지는 2노드 경로.</p>
+            <p>일반 전투와 엘리트, 보물·휴식·상점·이벤트를 거쳐 신성 불사조에게 도전합니다.</p>
             <button className="primary large" disabled={!ready} onClick={() => onStart("floor_one_beta")}>1층 리워크 베타 시작 <span>↗</span></button>
             {ready && hasBetaSave && <button className="resume-button" onClick={() => resume("floor_one_beta")}>1층 리워크 베타 이어하기 →</button>}
           </section>}

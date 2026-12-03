@@ -138,7 +138,12 @@ impl Game {
         let (title, description, grade, choices) = match kind {
             Ambush => {
                 self.event_state.ambushed = true;
-                ("엠부쉬","1층 보스 선봉대가 길을 막았습니다. 승리하면 영웅 이상 카드 보상과 45골드를 얻습니다.","danger",vec![choice("fight","기습에 맞선다",true)])
+                let description = if self.mode == RunMode::FloorOneBeta {
+                    "1층 엘리트 몬스터가 길을 막았습니다. 승리하면 영웅 이상 카드 보상과 45골드를 얻습니다."
+                } else {
+                    "1층 보스 선봉대가 길을 막았습니다. 승리하면 영웅 이상 카드 보상과 45골드를 얻습니다."
+                };
+                ("엠부쉬", description, "danger", vec![choice("fight", "기습에 맞선다", true)])
             }
             Roulette => (
                 "룰렛",
@@ -365,8 +370,12 @@ impl Game {
         let result = match event.kind {
             Ambush => {
                 next.event_state.ambush_combat = true;
-                next.map.nodes[next.current_node.unwrap()].encounter =
-                    Some(content::encounters::VANGUARD_BOSS);
+                let encounter = if next.mode == RunMode::FloorOneBeta {
+                    content::encounters::floor_one_beta::draw_elite(&mut next.rng)
+                } else {
+                    content::encounters::VANGUARD_BOSS
+                };
+                next.map.nodes[next.current_node.unwrap()].encounter = Some(encounter);
                 next.start_battle()?;
                 next.event_state.active = None;
                 *self = next;

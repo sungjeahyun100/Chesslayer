@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import init, { WebGame, catalog, compendium, simulator_catalog } from "../wasm/chesslayer_web";
+import init, { WebGame, catalog, compendium, encounter_catalog, simulator_catalog } from "../wasm/chesslayer_web";
 import { GameScreen } from "../screens/GameScreen";
 import { PieceImage } from "../PieceImage";
 import { BuildInfo } from "../BuildInfo";
@@ -91,7 +91,10 @@ export function ExpeditionDebugger() {
     let active = true;
     init().then(() => {
       if (!active) return;
-      const data: Content = JSON.parse(simulator_catalog());
+      const data: Content = {
+        squads: JSON.parse(simulator_catalog()).squads,
+        encounters: (JSON.parse(encounter_catalog()) as (Encounter & { beta?: boolean })[]).filter((item) => !item.beta),
+      };
       const book: CompendiumSquad[] = JSON.parse(compendium());
       const restored = safeSettings(data, book);
       setContent(data); setCharacters(JSON.parse(catalog())); setEntries(book);
@@ -330,6 +333,23 @@ export function ExpeditionDebugger() {
   }
   const filteredChanges = showAll ? selected?.changes : selected?.changes.filter((item) => item.kind !== "same");
   const rawInspector = useMemo(() => internal ? JSON.stringify(internal, null, 2) : "", [internal]);
+  const aiCapture = [selected?.before, selected?.after].find((state) =>
+    state?.snapshot.phase === "combat" && state.snapshot.turn === 1 && !state.snapshot.effect_choice
+  );
+  function downloadAiReport() {
+    let restored: WebGame | undefined;
+    try {
+      const game = aiCapture ? (restored = WebGame.restore(aiCapture.saved)) : engine.current;
+      if (!game) return;
+      const started = performance.now();
+      const report = JSON.parse(game.debug_enemy_search());
+      download("chesslayer-ai-search.json", { ...report, elapsed_ms: performance.now() - started });
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      restored?.free();
+    }
+  }
 
   return <div className="ed-app">
     <header className="ed-header"><div><strong>CHESSLAYER / LOCAL TOOLS</strong><h1>원정 진행 디버거</h1><BuildInfo /></div>
@@ -434,6 +454,7 @@ export function ExpeditionDebugger() {
               used: (internal.battle as { mechanics?: { used?: unknown } })?.mechanics?.used,
               turn_used: (internal.battle as { mechanics?: { turn_used?: unknown } })?.mechanics?.turn_used }, null, 2)}</pre></details>
             <details><summary>카드 · 전투 자원</summary><pre>{JSON.stringify({ deck: internal.deck, cards: internal.cards, round: internal.round, actions_left: internal.actions_left, battle_result: internal.battle_result }, null, 2)}</pre></details>
+            <button disabled={!aiCapture && (snapshot.phase !== "combat" || snapshot.turn !== 1 || !!snapshot.effect_choice)} onClick={downloadAiReport}>적 AI 탐색 진단 받기</button>
             <details><summary>전체 엔진 내부 상태</summary><pre>{rawInspector}</pre></details>
           </> : <p>원정을 시작하면 엔진 상태가 표시됩니다.</p>}</details></aside>
       </div>

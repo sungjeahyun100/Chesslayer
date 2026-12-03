@@ -96,6 +96,7 @@ pub(super) struct Mechanics {
     endless: bool,
     pub(super) ammo: u32,
     choices: VecDeque<PendingChoice>,
+    time_stop_choices: VecDeque<PendingChoice>,
     pub(super) search_shot_outcome: Option<bool>,
     search_boss_shots: Option<VecDeque<bool>>,
     search_boss_shot_chance: Option<u8>,
@@ -182,6 +183,10 @@ impl Mechanics {
         self.shared_target.hash(h);
         self.shot_hits_this_turn.hash(h);
         self.regular_losses.hash(h);
+        for choice in &self.time_stop_choices {
+            choice.view.name.hash(h);
+            choice.view.targets.hash(h);
+        }
         let mut moved: Vec<_> = self.turn_moved.iter().collect();
         moved.sort();
         moved.hash(h);
@@ -247,6 +252,11 @@ impl Mechanics {
         self.search_random_index = None;
         self.search_random_arity.take()
     }
+    pub(super) fn floor_one_sample(&mut self, arity: usize) -> Option<usize> {
+        let index = self.search_random_index.take()?;
+        self.search_random_arity = Some(arity);
+        Some(index % arity)
+    }
     pub(super) fn new(rng: Rng) -> Self {
         Self {
             statuses: HashMap::new(),
@@ -272,6 +282,7 @@ impl Mechanics {
             endless: false,
             ammo: 400,
             choices: VecDeque::new(),
+            time_stop_choices: VecDeque::new(),
             search_shot_outcome: None,
             search_boss_shots: None,
             search_boss_shot_chance: None,
@@ -381,7 +392,7 @@ impl Battle {
     pub fn piece_position(&self, id: PieceId) -> Option<(Position, Piece)> {
         self.board.cells().iter().enumerate().find_map(|(i, p)| {
             p.filter(|p| p.id == id)
-                .map(|p| (Position::new(i as i32 % 8, i as i32 / 8), p))
+                .and_then(|p| self.board.position(i).map(|at| (at, p)))
         })
     }
     pub(super) fn living(&self, owner: PlayerId) -> Vec<(Position, Piece)> {
@@ -391,13 +402,13 @@ impl Battle {
             .enumerate()
             .filter_map(|(i, p)| {
                 p.filter(|p| p.owner == owner && p.kind != pieces::CORPSE)
-                    .map(|p| (Position::new(i as i32 % 8, i as i32 / 8), p))
+                    .and_then(|p| self.board.position(i).map(|at| (at, p)))
             })
             .collect()
     }
     fn friendly_empty_cells(&self, rear_only: bool) -> Vec<PieceId> {
         self.board
-            .cells()
+            .base_cells()
             .iter()
             .enumerate()
             .filter(|(i, p)| p.is_none() && *i / 8 >= if rear_only { 6 } else { 4 })
@@ -405,7 +416,7 @@ impl Battle {
             .collect()
     }
     pub(in crate::battle) fn spawn_reserve_pawn(&mut self, at: Position) -> Result<PieceId, Error> {
-        if at.rank < 4 || self.board.piece_at(at)?.is_some() {
+        if at.rank < 4 || !self.board.contains_base(at) || self.board.piece_at(at)?.is_some() {
             return Err(Error::IllegalAction);
         }
         let id = self

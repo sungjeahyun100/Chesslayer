@@ -96,6 +96,9 @@ export function ActMap({
   const column = (node: MapNode) =>
     rows[node.row].findIndex((peer) => peer.id === node.id);
   const edges = useMemo(() => roadEdges(map.nodes), [map.nodes]);
+  const beta = state.mode === "floor_one_beta";
+  const boss = map.nodes.find((node) => node.kind === "boss");
+  const hasShortcut = edges.some(([from, to]) => to.row > from.row + 1);
   const centerOffset = useMemo(() => {
     const positions = map.nodes.filter((node) => node.kind !== "boss")
       .map((node) => nodeX(node) + nodePositionError(state.seed, node.id, 0));
@@ -114,13 +117,13 @@ export function ActMap({
     <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-floor={state.floor} ref={top}>
       <div className="map-heading">
         <div>
-          <p className="eyebrow">{state.mode === "floor_one_beta" ? "1층 리워크 베타" : floorLabel(state.floor, state.final_battle)} / {state.character}</p>
-          <h1>{state.mode === "floor_one_beta" ? "1층 리워크 베타" : state.mode === "endless" ? "무한 원정" : state.final_battle ? "부족의 독재자" : floorNames[state.floor]}</h1>
-          <p>{state.mode === "floor_one_beta" ? "모노피스형 1층 시연 · 킬러 퀸 → 신성 불사조" : state.mode === "endless" ? `누적 ${state.cleared_stages}단계 클리어` : state.final_battle ? "최후의 로얄을 향한 결전." : "하나의 원정, 당신이 고르는 길."} · 금화 {state.gold}</p>
+          <p className="eyebrow">{beta ? "1층 리워크 베타" : floorLabel(state.floor, state.final_battle)} / {state.character}</p>
+          <h1>{beta ? "1층 리워크 베타" : state.mode === "endless" ? "무한 원정" : state.final_battle ? "부족의 독재자" : floorNames[state.floor]}</h1>
+          <p>{beta ? `보스 ${boss?.name ?? "신성 불사조"}` : state.mode === "endless" ? `누적 ${state.cleared_stages}단계 클리어` : state.final_battle ? "최후의 로얄을 향한 결전." : "하나의 원정, 당신이 고르는 길."} · 금화 {state.gold}</p>
         </div>
         <div className="map-progress">
           <strong>{map.nodes.filter((n) => n.visited).length}</strong>
-          <span> / {map.rows}개 지점 완료</span>
+          <span>{beta && hasShortcut ? "개 지점 완료" : ` / ${map.rows}개 지점 완료`}</span>
           {overlay && onClose && (
             <button className="primary" onClick={onClose}>
               {ended ? "원정 결과로 돌아가기" : "진행 중인 노드로 돌아가기"} →

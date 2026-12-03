@@ -144,7 +144,7 @@ impl Battle {
                 from.file + direction.0 * distance,
                 from.rank + direction.1 * distance,
             );
-            if !self.board.contains(at) {
+            if !self.board.contains_base(at) {
                 break;
             }
             cells.push(at);
@@ -275,6 +275,9 @@ impl Battle {
         let Some((target_at, target)) = self.piece_position(id) else {
             return Ok(());
         };
+        if !self.board.contains_base(target_at) {
+            return Ok(());
+        }
         let mut empty = [
             (0, -1),
             (1, -1),
@@ -287,7 +290,7 @@ impl Battle {
         ]
         .into_iter()
         .map(|(dx, dy)| Position::new(boss_at.file + dx, boss_at.rank + dy))
-        .filter(|&p| self.board.contains(p) && self.board.piece_at(p).ok().flatten().is_none())
+        .filter(|&p| self.board.contains_base(p) && self.board.piece_at(p).ok().flatten().is_none())
         .collect::<Vec<_>>();
         empty.sort_by_key(|p| {
             (

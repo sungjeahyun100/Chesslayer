@@ -1,10 +1,22 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { checkExperimentalBuild } from "../src/buildEnv";
 import { combatPresentationSteps } from "../src/game/combatPlan";
 import { statusVisuals } from "../src/game/statusVisuals";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
 
 const BETA_SAVE_KEY = "chesslayer.floor_one_beta.run.v1";
+
+async function legacyBetaStart(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const fresh = WebGame.start_run_with_mode("avenger", 19, 1, "{}", "floor_one_beta");
+    const header = JSON.parse(fresh.save());
+    fresh.free();
+    delete header.floor_one_beta_map;
+    return JSON.stringify(header);
+  });
+}
 
 const makePiece = (id: number, key: string, cell: number, owner = 1): Piece => ({
   id, key, cell, owner, kind: id, name: key, description: "", square: "",
@@ -91,12 +103,11 @@ test("킬러 퀸과 신성 불사조 연출 계획은 몬스터 이름이 아니
   expect(blastSteps[0].plan).toMatchObject({ kind: "form_change", effectId: "divine_egg_blast", toPiece: undefined });
 });
 
-test("1층 리워크 베타 메뉴·시작·이어하기·킬러 퀸 표식 미리보기와 점화 연출이 동작한다", async ({ page }) => {
+test("1층 리워크 베타의 15단계 지도와 신성 불사조 노드가 저장되고 이어진다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await page.evaluate(() => localStorage.setItem("chesslayer.run.v1", "existing-campaign"));
 
-  // Main menu shows beta entry in experimental/dev build while keeping other modes.
   await expect(page.getByRole("region", { name: "일반 원정" })).toBeVisible();
   await expect(page.getByRole("region", { name: "무한 모드" })).toBeVisible();
   const betaSection = page.getByRole("region", { name: "1층 리워크 베타" });
@@ -108,29 +119,49 @@ test("1층 리워크 베타 메뉴·시작·이어하기·킬러 퀸 표식 미�
   await page.getByRole("button", { name: /1층 리워크 베타 시작/ }).click();
 
   await expect(page.locator("h1")).toHaveText("1층 리워크 베타");
-  await page.locator('.map-node[data-node-id="0"]').click();
+  await expect(page.locator('.map-node[data-row="8"][data-kind="treasure"]').first()).toBeAttached();
+  await expect(page.locator('.map-node[data-row="14"][data-kind="rest"]').first()).toBeAttached();
+  const boss = page.getByRole("button", { name: /별도 보스 노드.*신성 불사조/ });
+  await expect(boss).toHaveAttribute("data-row", "15");
+  await expect(boss).toBeDisabled();
+  await expect(page.locator(".map-progress")).toContainText("/ 16개 지점 완료");
+
+  const readPaths = () => page.locator(".map-node").evaluateAll((nodes) => nodes.map((node) => ({
+    id: Number(node.getAttribute("data-node-id")),
+    row: Number(node.getAttribute("data-row")),
+    lane: Number(node.getAttribute("data-lane")),
+    kind: node.getAttribute("data-kind"),
+    next: node.getAttribute("data-next"),
+  })));
+  const paths = await readPaths();
+  expect([...new Set(paths.map((node) => node.row))]).toEqual(Array.from({ length: 16 }, (_, row) => row));
+
+  await page.reload();
+  await page.getByRole("button", { name: /1층 리워크 베타 이어하기/ }).click();
+  await expect(boss).toHaveAttribute("data-row", "15");
+  expect(await readPaths()).toEqual(paths);
+
+  await page.locator('.map-node[data-row="0"][data-kind="combat"]:enabled').first().click();
   await expect(page.locator('main[data-phase="combat"]')).toHaveAttribute("data-mode", "floor_one_beta");
-  await expect(page.locator(".missing-piece")).toHaveCount(0);
+  const encounter = await page.locator(".battle-heading h1").innerText();
+  await expect(page.getByRole("group", { name: "체스 보드" })).toBeVisible();
 
-  // Enemy inspection still works on Killer Queen.
-  const kqCell = await page.locator(".piece.owner-1.royal-piece").getAttribute("data-cell");
-  await page.locator(".board .square").nth(Number(kqCell)).click();
-  await expect(page.locator(".enemy-piece-info")).toBeVisible();
-  await expect(page.locator(".enemy-move-dot").first()).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  // Save isolation & reload resume.
   await page.reload();
   await expect(page.evaluate(() => localStorage.getItem("chesslayer.run.v1"))).resolves.toBe("existing-campaign");
   await page.getByRole("button", { name: /1층 리워크 베타 이어하기/ }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+  await expect(page.locator(".battle-heading h1")).toHaveText(encounter);
   await expect(page.locator(".combat-effects")).toHaveCount(0);
+});
+
+test("이전 베타 이어하기에서 킬러 퀸 표식 미리보기와 점화 연출이 동작한다", async ({ page }) => {
+  await page.goto("/");
 
   // Construct deterministic seed-19 beta save right after Killer Queen plants explosive on d2(51).
-  const planted = await page.evaluate(async () => {
+  const planted = await page.evaluate(async (legacyStart) => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const game = WebGame.start_run_with_mode("avenger", 19, 1, "{}", "floor_one_beta");
+    const game = WebGame.restore(legacyStart);
     const send = (cmd: object) => JSON.parse(game.dispatch(JSON.stringify(cmd)));
     send({ type: "select_node", id: 0 });
     send({ type: "end_turn" });
@@ -142,7 +173,7 @@ test("1층 리워크 베타 메뉴·시작·이어하기·킬러 퀸 표식 미�
     const afterPlantInsp = JSON.parse(game.inspect_enemy(43));
     const ignite = afterPlantInsp.effects?.find((e: { effect_id: string }) => e.effect_id === "ignite_explosives");
     return { saved: game.save(), ignite, markedCell: 51, kqCell: 43 };
-  });
+  }, await legacyBetaStart(page));
   expect(planted.ignite?.area).toEqual([43, 50, 51, 52, 59]);
 
   // Resume from that saved state: persistent explosive mark is shown immediately with no past animation.
@@ -151,6 +182,11 @@ test("1층 리워크 베타 메뉴·시작·이어하기·킬러 퀸 표식 미�
   await page.reload();
   await page.getByRole("button", { name: /1층 리워크 베타 이어하기/ }).click();
   await expect(page.locator(".combat-effects")).toHaveCount(0);
+
+  await page.locator(".board .square").nth(planted.kqCell).click();
+  await expect(page.locator(".enemy-piece-info")).toBeVisible();
+  await expect(page.locator(".enemy-move-dot").first()).toBeVisible();
+  await page.keyboard.press("Escape");
 
   const explosiveBadge = page.locator('.board-status-explosive[data-status="explosive"]');
   await expect(explosiveBadge).toBeVisible();
@@ -196,10 +232,10 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·이어하기·부�
   await page.goto("/");
 
   // Build deterministic seed-19 beta states up to node 1 (Nova Phoenix) matching chesslayer-web contract test.
-  const setup = await page.evaluate(async () => {
+  const setup = await page.evaluate(async (legacyStart) => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const game = WebGame.start_run_with_mode("avenger", 19, 1, "{}", "floor_one_beta");
+    const game = WebGame.restore(legacyStart);
     const send = (cmd: object) => JSON.parse(game.dispatch(JSON.stringify(cmd)));
     const moveEnemy = (from: number, to: number) => {
       send({ type: "end_turn" });
@@ -280,7 +316,7 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·이어하기·부�
       beforeSelfDefSave, eggSave, eggTurns: eggPiece.hatch_turns_remaining, eggHealth: eggPiece.stats.health,
       preBodyKillSave, victorySave,
     };
-  });
+  }, await legacyBetaStart(page));
 
   // 1) Resume in Egg state -> persistent countdown & HP rendered from snapshot, NO replayed transform animation or notice.
   await page.evaluate(([key, run]) => localStorage.setItem(key, JSON.stringify({ run, developerRun: false })), [BETA_SAVE_KEY, setup.eggSave]);

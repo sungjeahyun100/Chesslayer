@@ -113,7 +113,16 @@ impl Battle {
                 } else if !pieces::has_boss_rules(victim.kind) && {
                     let damage = self.stats(captor.id).attack.max(0);
                     let stats = self.stats_mut(victim.id);
+                    let hp_before = stats.health;
                     stats.health = stats.health.saturating_sub(damage);
+                    if stats.health < hp_before {
+                        movement.damage_from_concealed_actor(captor, EffectHit {
+                            at: step.take,
+                            piece_id: victim.id,
+                            hp_before,
+                            hp_after: stats.health.max(0),
+                        });
+                    }
                     stats.health > 0
                 } || !self.boss_hit(victim, Some(captor.id))
                     || self.replace_defeated_phoenix(step.take, victim)?

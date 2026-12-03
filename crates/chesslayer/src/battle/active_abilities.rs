@@ -1,4 +1,5 @@
 //! Piece-defined actions resolved by the Chesslayer battle rules.
+use super::floor_one::FloorOneAbility;
 use super::*;
 use crate::content::cell_effects::{FALLOUT, PLAGUE};
 use crate::{ActionStep, Effect};
@@ -33,6 +34,15 @@ pub enum ActiveAbilityId {
     BossReload,
     PlantExplosive,
     IgniteExplosives,
+    PositionShift,
+    UnequalExchange,
+    Vampirism,
+    Whirlwind,
+    Escort,
+    SpaceExpansion,
+    TimeStop,
+    SpaceErasure,
+    Annihilation,
 }
 
 impl ActiveAbilityId {
@@ -70,8 +80,10 @@ impl BattleAction {
             Self::Move(action) => Some(action.clone()),
             Self::Ability(action) => {
                 let effect = match action.id {
-                    ActiveAbilityId::KingReposition | ActiveAbilityId::PlantExplosive
+                    ActiveAbilityId::KingReposition
+                    | ActiveAbilityId::PlantExplosive
                     | ActiveAbilityId::IgniteExplosives => return None,
+                    id if FloorOneAbility::from_id(id).is_some() => return None,
                     ActiveAbilityId::TyphoonShift => Effect::Shift,
                     _ => Effect::Catch,
                 };
@@ -94,7 +106,10 @@ impl BattleAction {
 
 impl AbilityAction {
     pub(super) fn moves_on_board(&self) -> bool {
-        self.id == ActiveAbilityId::TyphoonShift
+        matches!(
+            self.id,
+            ActiveAbilityId::TyphoonShift | ActiveAbilityId::PositionShift
+        )
     }
 
     /// The old initiative, disarm and hunger checks inspect the chosen square
@@ -106,6 +121,9 @@ impl AbilityAction {
                 | ActiveAbilityId::KingReposition
                 | ActiveAbilityId::PlantExplosive
                 | ActiveAbilityId::IgniteExplosives
+                | ActiveAbilityId::PositionShift
+                | ActiveAbilityId::Escort
+                | ActiveAbilityId::SpaceErasure
         ))
         .then(|| self.targets.first().copied())
         .flatten()
@@ -119,6 +137,8 @@ pub struct AbilityCandidate {
     pub targets: Vec<Position>,
     pub min_targets: usize,
     pub max_targets: usize,
+    /// Complete ordered selections when different cells have different roles.
+    pub ordered_targets: Vec<Vec<Position>>,
     definition: &'static ActiveAbilityDefinition,
 }
 
@@ -135,6 +155,10 @@ impl AbilityCandidate {
         self.definition.effect.id()
     }
 
+    pub(crate) fn is_floor_one(&self) -> bool {
+        matches!(self.definition.effect, ActiveAbilityEffect::FloorOne(_))
+    }
+
     pub fn action(&self, targets: Vec<Position>) -> AbilityAction {
         AbilityAction {
             from: self.from,
@@ -148,6 +172,7 @@ impl AbilityCandidate {
         self.id == action.id
             && self.copied_kind == action.copied_kind
             && (self.min_targets..=self.max_targets).contains(&action.targets.len())
+            && (self.ordered_targets.is_empty() || self.ordered_targets.contains(&action.targets))
             && action
                 .targets
                 .iter()
@@ -175,6 +200,7 @@ enum Targeting {
     NamedTyphoon,
     AdjacentDirection,
     Enemies { min: usize, max: usize },
+    FloorOne,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -198,6 +224,7 @@ pub(super) enum ActiveAbilityEffect {
     Reposition { shuffle: bool },
     BossShot(ShotProfile),
     BossReload,
+    FloorOne(FloorOneAbility),
 }
 
 impl ActiveAbilityEffect {
@@ -220,6 +247,7 @@ impl ActiveAbilityEffect {
             Self::Reposition { .. } => "reposition",
             Self::BossShot(_) => "shotgun",
             Self::BossReload => "reload",
+            Self::FloorOne(ability) => ability.effect_id(),
         }
     }
 }
@@ -251,6 +279,69 @@ pub struct ActiveAbilityDefinition {
 }
 
 impl ActiveAbilityDefinition {
+    pub(crate) const POSITION_SHIFT: Self = Self::floor_one(
+        FloorOneAbility::PositionShift,
+        "위치 쉬프트",
+        "다른 기물 하나와 서로의 위치를 교환합니다.",
+    );
+    pub(crate) const UNEQUAL_EXCHANGE: Self = Self::floor_one(
+        FloorOneAbility::UnequalExchange,
+        "불평등 교환",
+        "모든 시체를 소모해 그 수만큼 무작위 상대 비로얄 기물에 피해 1을 줍니다.",
+    );
+    pub(crate) const VAMPIRISM: Self = Self::floor_one(
+        FloorOneAbility::Vampirism,
+        "흡혈",
+        "행마 범위의 기물에 피해 2를 주고 자신의 체력을 2 높입니다.",
+    );
+    pub(crate) const WHIRLWIND: Self = Self::floor_one(
+        FloorOneAbility::Whirlwind,
+        "소용돌이",
+        "자신과 상대 로얄을 제외한 기물의 위치를 뒤섞습니다.",
+    );
+    pub(crate) const ESCORT: Self = Self::floor_one(
+        FloorOneAbility::Escort,
+        "연행",
+        "상대 비로얄 기물 하나를 인접한 빈 칸으로 끌어옵니다.",
+    );
+    pub(crate) const SPACE_EXPANSION: Self = Self::floor_one(
+        FloorOneAbility::SpaceExpansion,
+        "공간 팽창",
+        "이후 2수 동안 보드 외곽에 아공간을 엽니다.",
+    );
+    pub(crate) const TIME_STOP: Self = Self::floor_one(
+        FloorOneAbility::TimeStop,
+        "시간정지",
+        "플레이어가 3턴 동안 턴 종료만 할 수 있게 합니다.",
+    );
+    pub(crate) const SPACE_ERASURE: Self = Self::floor_one(
+        FloorOneAbility::SpaceErasure,
+        "공간 삭제",
+        "다른 기물 하나를 인접한 빈 칸으로 끌어옵니다.",
+    );
+    pub(crate) const ANNIHILATION: Self = Self::floor_one(
+        FloorOneAbility::Annihilation,
+        "소멸",
+        "인접한 모든 기물을 체력과 무관하게 제거합니다.",
+    );
+
+    const fn floor_one(
+        ability: FloorOneAbility,
+        name: &'static str,
+        description: &'static str,
+    ) -> Self {
+        Self {
+            id: ability.id(),
+            name,
+            description,
+            condition: Condition::Available,
+            targeting: Targeting::FloorOne,
+            cost: Cost::None,
+            effect: ActiveAbilityEffect::FloorOne(ability),
+            action_cost: ActionCost::Standard,
+            turn_rule: TurnRule::EndTurn,
+        }
+    }
     pub(crate) const PLANT_EXPLOSIVE: Self = Self {
         id: ActiveAbilityId::PlantExplosive,
         name: "제1의 폭탄",
@@ -430,6 +521,14 @@ impl ActiveAbilityDefinition {
         turn_rule: TurnRule::ActionBudget,
     };
 
+    pub(crate) const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub(crate) const fn description(&self) -> &'static str {
+        self.description
+    }
+
     pub(crate) const fn shot_profile(&self) -> Option<ShotProfile> {
         match self.effect {
             ActiveAbilityEffect::Shoot(profile) | ActiveAbilityEffect::BossShot(profile) => {
@@ -582,37 +681,47 @@ impl Battle {
         }
     }
 
-    fn raw_ability_candidates(
+    fn raw_ability_actions(
         &self,
         actor: Piece,
         from: Position,
         copied_kind: Option<PieceType>,
-    ) -> Vec<AbilityCandidate> {
+    ) -> Vec<AbilityAction> {
         let kind = copied_kind.unwrap_or(actor.kind);
         let Some(piece) = pieces::definition(kind) else {
             return vec![];
         };
-        if !self.can_act(Piece { kind, ..actor }) {
+        if !timed_effects::base_cell(from) || !self.can_act(Piece { kind, ..actor }) {
             return vec![];
         }
         piece
             .active_abilities
             .iter()
             .filter(|definition| self.ability_enabled(actor, definition))
-            .filter_map(|definition| {
+            .flat_map(|definition| {
                 if matches!(definition.targeting, Targeting::Enemies { .. }) {
-                    return None; // Multi-target reposition has a separate selection pool.
+                    return vec![]; // Multi-target reposition has a separate selection pool.
                 }
-                let targets = self.available_ability_targets(actor, from, definition);
-                (!targets.is_empty()).then_some(AbilityCandidate {
-                    from,
-                    id: definition.id,
-                    copied_kind,
-                    targets,
-                    min_targets: 1,
-                    max_targets: 1,
-                    definition,
-                })
+                let selections = match definition.effect {
+                    ActiveAbilityEffect::FloorOne(ability) => {
+                        self.floor_one_selections(actor, from, ability)
+                    }
+                    _ => self
+                        .available_ability_targets(actor, from, definition)
+                        .into_iter()
+                        .filter(|&at| timed_effects::base_cell(at))
+                        .map(|at| vec![at])
+                        .collect(),
+                };
+                selections
+                    .into_iter()
+                    .map(|targets| AbilityAction {
+                        from,
+                        id: definition.id,
+                        copied_kind,
+                        targets,
+                    })
+                    .collect()
             })
             .collect()
     }
@@ -647,15 +756,9 @@ impl Battle {
         copied_kind: Option<PieceType>,
     ) -> Vec<BattleAction> {
         let mut actions: Vec<_> = self
-            .raw_ability_candidates(actor, from, copied_kind)
+            .raw_ability_actions(actor, from, copied_kind)
             .into_iter()
-            .flat_map(|candidate| {
-                candidate
-                    .targets
-                    .iter()
-                    .map(|&at| BattleAction::Ability(candidate.action(vec![at])))
-                    .collect::<Vec<_>>()
-            })
+            .map(BattleAction::Ability)
             .collect();
         // Dining grants an ordinary capture. It can still spend a move right or promote.
         let kind = copied_kind.unwrap_or(actor.kind);
@@ -705,7 +808,11 @@ impl Battle {
         from: Position,
         enforce_turn: bool,
     ) -> Vec<AbilityCandidate> {
-        if (enforce_turn && (actor.owner != self.turn || self.pending_choice().is_some()))
+        if !timed_effects::base_cell(from)
+            || (enforce_turn
+                && (actor.owner != self.turn
+                    || self.pending_choice().is_some()
+                    || (self.turn == PLAYER && self.time_stop().is_some())))
             || (self.normal_actions_used >= self.side_actions(actor.owner)
                 && self.agility(actor.id) == 0
                 && !self.limiter.contains_key(&actor.id))
@@ -734,7 +841,11 @@ impl Battle {
         let Targeting::Enemies { min, max } = definition.targeting else {
             unreachable!()
         };
-        let targets = self.available_ability_targets(actor, from, definition);
+        let targets: Vec<_> = self
+            .available_ability_targets(actor, from, definition)
+            .into_iter()
+            .filter(|&at| timed_effects::base_cell(at))
+            .collect();
         if targets.len() < min {
             return vec![];
         }
@@ -745,6 +856,7 @@ impl Battle {
             targets,
             min_targets: min,
             max_targets: max,
+            ordered_targets: vec![],
             definition,
         }]
     }
@@ -764,18 +876,33 @@ impl Battle {
             if let Some(candidate) = candidates.iter_mut().find(|candidate| {
                 candidate.id == action.id && candidate.copied_kind == action.copied_kind
             }) {
-                candidate.targets.extend(action.targets);
+                if candidate.max_targets > 1 {
+                    for &at in &action.targets {
+                        if !candidate.targets.contains(&at) {
+                            candidate.targets.push(at);
+                        }
+                    }
+                    candidate.ordered_targets.push(action.targets);
+                } else {
+                    candidate.targets.extend(action.targets);
+                }
             } else {
                 let definition = self
                     .ability_definition(actor, &action)
                     .ok_or(Error::IllegalAction)?;
+                let count = action.targets.len();
                 candidates.push(AbilityCandidate {
                     from,
                     id: action.id,
                     copied_kind: action.copied_kind,
+                    ordered_targets: if count > 1 {
+                        vec![action.targets.clone()]
+                    } else {
+                        vec![]
+                    },
                     targets: action.targets,
-                    min_targets: 1,
-                    max_targets: 1,
+                    min_targets: count,
+                    max_targets: count,
                     definition,
                 });
             }
@@ -833,6 +960,9 @@ impl Battle {
                 | ActiveAbilityId::TyphoonShift
                 | ActiveAbilityId::KingReposition => vec![],
                 _ => {
+                    if let Some(kind) = FloorOneAbility::from_id(ability.id) {
+                        return self.floor_one_target_chances(ability, kind);
+                    }
                     let chance = self.battle_action_hit_chance(action);
                     ability.targets.iter().map(|&at| (at, chance)).collect()
                 }
@@ -844,17 +974,23 @@ impl Battle {
         &self,
         action: &AbilityAction,
     ) -> (Option<u8>, Vec<Position>, Vec<Vec<Position>>) {
-        let Some((definition, &at)) = self
-            .board
-            .piece_at(action.from)
-            .ok()
-            .flatten()
-            .and_then(|actor| self.ability_definition(actor, action))
-            .zip(action.targets.first())
+        let Some((actor, definition)) =
+            self.board
+                .piece_at(action.from)
+                .ok()
+                .flatten()
+                .and_then(|actor| {
+                    self.ability_definition(actor, action)
+                        .map(|def| (actor, def))
+                })
         else {
             return (None, vec![], vec![]);
         };
+        let at = action.targets.first().copied().unwrap_or(action.from);
         match definition.effect {
+            ActiveAbilityEffect::FloorOne(ability) => {
+                (None, self.floor_one_preview(actor, action, ability), vec![])
+            }
             ActiveAbilityEffect::IgniteExplosives => {
                 (None, self.ignition_area(&self.explosive_centers()), vec![])
             }
@@ -886,7 +1022,7 @@ impl Battle {
             .ability_definition(actor, action)
             .ok_or(Error::IllegalAction)?;
         let from = action.from;
-        let at = action.targets[0];
+        let at = action.targets.first().copied().unwrap_or(from);
         let boss_actor = self.is_boss_actor(actor);
         let target_piece = self.board.piece_at(at)?;
         let record = self.record_action_events
@@ -900,7 +1036,7 @@ impl Battle {
         } else {
             vec![]
         };
-        let swapped = if action.id == ActiveAbilityId::TyphoonShift {
+        let swapped = if action.moves_on_board() {
             target_piece
         } else {
             None
@@ -942,6 +1078,9 @@ impl Battle {
                 path,
                 area: impact.area,
                 hits: impact.hits,
+                relocations: impact.relocations,
+                corpse_changes: impact.corpse_changes,
+                removals: impact.removals,
             });
         }
         if boss_actor {
@@ -1054,9 +1193,12 @@ impl Battle {
         effect: ActiveAbilityEffect,
     ) -> Result<ActionImpact, Error> {
         let from = action.from;
-        let at = action.targets[0];
+        let at = action.targets.first().copied().unwrap_or(from);
         let mut impact = ActionImpact::new(ActionResult::None);
         match effect {
+            ActiveAbilityEffect::FloorOne(ability) => {
+                return self.resolve_floor_one_ability(actor, action, ability);
+            }
             ActiveAbilityEffect::PlantExplosive => self.plant_explosive(at)?,
             ActiveAbilityEffect::IgniteExplosives => {
                 let centers = self.explosive_centers();

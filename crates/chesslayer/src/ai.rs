@@ -1,4 +1,7 @@
 //! Enemy behavior policies over the same Battle candidates and transitions as live play.
+mod analysis;
+#[cfg(test)]
+mod attrition_tests;
 mod dictator;
 mod evaluation;
 mod search;
@@ -6,9 +9,11 @@ mod standard;
 #[cfg(test)]
 mod tests;
 
-use crate::{battle::GeneratedBattleAction, Battle, BattleAction, Error, Position};
-use search::Search;
-use standard::Standard;
+use crate::{battle::GeneratedBattleAction, Battle, BattleAction, Error};
+#[cfg(test)]
+use crate::Position;
+use search::{ActionRank, Search};
+use standard::{Classic, Standard};
 const WIN: i32 = 1_000_000;
 
 #[derive(Clone, Copy)]
@@ -74,19 +79,76 @@ impl EnemyPolicy {
 }
 
 impl StandardTier {
+    fn budget(self) -> Budget {
+        match self {
+            Self::Normal => Budget::NORMAL,
+            Self::Elite => Budget::ELITE,
+            Self::Boss => Budget::BOSS,
+        }
+    }
+
     pub(crate) fn choose(
         self,
         battle: &Battle,
         legacy: bool,
+        revive_after_player_win: bool,
     ) -> Result<Option<BattleAction>, Error> {
-        let (budget, policy) = match self {
-            Self::Normal => (Budget::NORMAL, Standard::Guarded),
-            Self::Elite => (Budget::ELITE, Standard::Aggressive),
-            Self::Boss => (Budget::BOSS, Standard::Guarded),
+        let choice = if legacy {
+            // Unselected historical commands must reproduce their original move.
+            let policy = Classic {
+                guarded: self != Self::Elite,
+            };
+            Search::new(self.budget(), policy, true).choose(battle)?
+        } else {
+            let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win);
+            Search::new(self.budget(), Standard::new(&evaluation), false).choose(battle)?
         };
-        Ok(Search::new(budget, policy, legacy)
-            .choose(battle)?
-            .map(GeneratedBattleAction::into_action))
+        Ok(choice.map(GeneratedBattleAction::into_action))
+    }
+
+    pub(crate) fn diagnose(
+        self,
+        battle: &Battle,
+        revive_after_player_win: bool,
+    ) -> Result<serde_json::Value, Error> {
+        let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win);
+        let policy = Standard::new(&evaluation);
+        let mut search = Search::new(self.budget(), policy, false);
+        search.enable_diagnostics();
+        #[cfg(not(target_arch = "wasm32"))]
+        let started = std::time::Instant::now();
+        let selected = search.choose(battle)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let elapsed_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
+        #[cfg(target_arch = "wasm32")]
+        let elapsed_ms = Option::<f64>::None;
+        let position = policy.breakdown(battle, None)?;
+        Ok(serde_json::json!({
+            "policy": "standard",
+            "selected": selected.as_ref().map(|action| diagnostic_action(action.action())),
+            "position": position,
+            "position_score": position.total(),
+            "search": search.diagnostics(),
+            "elapsed_ms": elapsed_ms,
+        }))
+    }
+}
+
+pub(crate) fn diagnostic_action(action: &BattleAction) -> serde_json::Value {
+    let square = crate::battle_cell;
+    match action {
+        BattleAction::Move(movement) => serde_json::json!({
+            "type": "move",
+            "steps": movement.steps().map(|step| serde_json::json!({
+                "from": square(step.from), "to": square(step.move_to), "target": square(step.take),
+                "effect": format!("{:?}", step.effect), "transition": step.transition,
+            })).collect::<Vec<_>>(),
+        }),
+        BattleAction::Ability(ability) => serde_json::json!({
+            "type": "ability", "from": square(ability.from), "ability": ability.id,
+            "targets": ability.targets.iter().copied().map(square).collect::<Vec<_>>(),
+            "copied_kind": ability.copied_kind,
+        }),
     }
 }
 
@@ -94,6 +156,21 @@ pub(crate) use dictator::plan as dictator_plan;
 
 trait Policy: Copy {
     fn evaluate(self, battle: &Battle) -> i32;
+    fn uses_classic_quiescence(self) -> bool {
+        true
+    }
+    fn pass_if_empty(self) -> bool {
+        false
+    }
+    fn stop_after_depth(self, score: i32) -> bool {
+        score >= WIN - 100
+    }
+    fn rank_root(
+        self,
+        _actions: &[GeneratedBattleAction<'_>],
+    ) -> Result<Option<Vec<ActionRank>>, Error> {
+        Ok(None)
+    }
     fn tactical_value(self, battle: &Battle, action: &BattleAction) -> i32 {
         evaluation::tactical_value(battle, action, false, |_| 10_000)
     }
@@ -139,9 +216,8 @@ fn legal(battle: &Battle) -> Result<Vec<GeneratedBattleAction<'_>>, Error> {
     let mut all = Vec::new();
     for (i, piece) in battle.board.cells().iter().enumerate() {
         if piece.is_some_and(|p| p.owner == battle.turn) {
-            all.extend(
-                battle.generated_battle_actions(Position::new((i % 8) as i32, (i / 8) as i32))?,
-            );
+            let from = battle.board.position(i).ok_or(Error::IllegalAction)?;
+            all.extend(battle.generated_battle_actions(from)?);
         }
     }
     Ok(all)

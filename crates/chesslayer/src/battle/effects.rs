@@ -74,6 +74,15 @@ impl Battle {
         if self.phase != Phase::Active {
             return Err(Error::Finished);
         }
+        if self.time_stop().is_some()
+            || action.steps().any(|step| {
+                [step.from, step.take, step.move_to]
+                    .into_iter()
+                    .any(|at| !self.board.contains_base(at))
+            })
+        {
+            return Err(Error::IllegalAction);
+        }
         let mut next = self.clone();
         next.apply_effect(action, ActionSource::ResolvedCardEffect)?;
         *self = next;
@@ -275,7 +284,16 @@ impl Battle {
                                 .attack
                                 .max(0);
                             let stats = self.combat_stats.entry(victim.id).or_default();
+                            let hp_before = stats.health;
                             stats.health = stats.health.saturating_sub(damage);
+                            if stats.health < hp_before {
+                                movement.damage_from_concealed_actor(captor, EffectHit {
+                                    at: step.take,
+                                    piece_id: victim.id,
+                                    hp_before,
+                                    hp_after: stats.health.max(0),
+                                });
+                            }
                             if stats.health > 0 {
                                 break;
                             }
@@ -439,7 +457,7 @@ impl Battle {
             if let Some(piece) = piece {
                 if piece.owner == PLAYER && piece.kind != pieces::CORPSE {
                     if let Some(p) = self.players.iter_mut().find(|p| p.id == piece.id) {
-                        p.position = Some(Position::new(index as i32 % 8, index as i32 / 8));
+                        p.position = self.board.position(index);
                     }
                 }
             }
@@ -477,7 +495,7 @@ impl Battle {
             .any(|p| p.owner == ENEMY && self.is_enemy_royal(p.id));
         let racing_loss = self.enemy_racing_goal.is_some_and(|rank| {
             self.board.cells().iter().enumerate().any(|(i, p)| {
-                i as i32 / 8 == rank
+                self.board.position(i).is_some_and(|at| at.rank == rank)
                     && p.is_some_and(|p| p.owner == ENEMY && self.is_enemy_royal(p.id))
             })
         });

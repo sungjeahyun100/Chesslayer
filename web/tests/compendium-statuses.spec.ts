@@ -7,7 +7,7 @@ test("status catalog covers active battle badges without duplicate entries", () 
   expect(new Set(kinds).size).toBe(kinds.length);
   const active = statusVisuals({ statuses: [
     "ingredient", "blessing", "hunger", "madness", "guilt", "agility", "incapacitated", "pest", "corpse_bags",
-    "spirit_bomb", "death_threshold", "bell", "temporary", "excited", "movement_god",
+    "spirit_bomb", "death_threshold", "bell", "temporary", "excited", "movement_god", "explosive",
   ].map((id) => ({ id, stacks: 1, label: "translated label" })), ward: true });
   for (const badge of active) {
     if (badge.kind === "hunger") continue;
@@ -32,6 +32,9 @@ test("compendium status list opens details and filters by name", async ({ page }
   await page.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: /상태이상/ }).click();
   const list = page.getByRole("navigation", { name: "상태이상 선택" });
   await expect(list.getByRole("button")).toHaveCount(statusCatalog.length);
+  for (const name of ["폭발물", "아공간", "시간정지", "은신"]) {
+    await expect(list.getByRole("button", { name, exact: true })).toBeVisible();
+  }
   for (const stage of hungerStages) {
     await list.getByRole("button", { name: stage.name, exact: true }).click();
     await expect(page.locator(".compendium-status-detail h3")).toHaveText(stage.name);

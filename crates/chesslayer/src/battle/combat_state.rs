@@ -43,6 +43,13 @@ impl Default for CombatStats {
     }
 }
 
+impl CombatStats {
+    pub(crate) fn carried_health(&self) -> (i32, i32) {
+        let max_health = self.max_health.saturating_sub(self.temporary_health).max(1);
+        (self.health.clamp(1, max_health), max_health)
+    }
+}
+
 pub fn classification(kind: PieceType) -> (PieceClass, i32) {
     let definition = pieces::definition(kind);
     if let Some(profile) = definition.and_then(|piece| piece.combat_profile) {
@@ -244,7 +251,19 @@ impl Battle {
     }
     /// Forced removals bypass health, wards and direct-capture reactions; outcome once at the end.
     pub fn force_remove(&mut self, ids: &[PieceId]) -> Result<usize, Error> {
+        self.force_remove_batch(ids, false)
+    }
+
+    pub(super) fn force_remove_with_defeat_reactions(
+        &mut self,
+        ids: &[PieceId],
+    ) -> Result<usize, Error> {
+        self.force_remove_batch(ids, true)
+    }
+
+    fn force_remove_batch(&mut self, ids: &[PieceId], react: bool) -> Result<usize, Error> {
         let mut count = 0;
+        let mut defeated = Vec::new();
         for (index, &id) in ids.iter().enumerate() {
             if let Some((at, piece)) = self.piece_position(id) {
                 // A replaced royal still has the same ID. A single removal batch
@@ -252,8 +271,16 @@ impl Battle {
                 if ids[..index].contains(&id) {
                     continue;
                 }
-                count += usize::from(self.remove_board_piece(at, piece)?);
+                if self.remove_board_piece(at, piece)? {
+                    count += 1;
+                    if react {
+                        defeated.push((piece, at));
+                    }
+                }
             }
+        }
+        for (piece, at) in defeated {
+            self.resolve_defeat_reaction(piece, at)?;
         }
         self.sync_players();
         self.update_result(ResultReason::RoyalCaptured);

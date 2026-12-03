@@ -494,8 +494,8 @@ pub fn definition(kind: CardKind) -> CardDefinition {
             "아-자-자-잣!!!",
             1,
             concat!(
-                "룩-룩-퀸에 전투불능 3을 부여하고 맨 앞 룩 전방 4개 랭크의 모든 ",
-                "기물을 제거합니다. 남은 전투불능은 같은 층의 다음 전투로 이월됩니다.",
+                "룩-룩-퀸에 전투불능 3을 부여하고 맨 앞 룩 전방 5개 랭크의 모든 ",
+                "기물의 체력을 2 줄입니다. 남은 전투불능은 같은 층의 다음 전투로 이월됩니다.",
             ),
             Legendary,
             gun_barrage,
@@ -686,7 +686,7 @@ pub fn definition(kind: CardKind) -> CardDefinition {
 fn piece_targets(battle: &Battle, matches: impl Fn(Piece) -> bool) -> Vec<PieceId> {
     battle
         .board
-        .cells()
+        .base_cells()
         .iter()
         .flatten()
         .filter(|&&piece| matches(piece))
@@ -726,7 +726,7 @@ fn king_adjacent_empty(battle: &Battle) -> Option<Vec<Position>> {
         (-1..=1)
             .flat_map(|dy| (-1..=1).map(move |dx| Position::new(at.file + dx, at.rank + dy)))
             .filter(|&at| {
-                battle.board.contains(at) && battle.board.piece_at(at).ok().flatten().is_none()
+                battle.board.contains_base(at) && battle.board.piece_at(at).ok().flatten().is_none()
             })
             .collect(),
     )
@@ -1034,7 +1034,7 @@ fn remove_ahead_of_gun(
         .ok_or_else(|| engine_error(crate::Error::IllegalAction))?;
     let targets: Vec<_> = battle
         .board
-        .cells()
+        .base_cells()
         .iter()
         .enumerate()
         .filter_map(|(cell, piece)| {
@@ -1068,9 +1068,26 @@ fn gun_barrage(
         .into_iter()
         .find(|formation| formation[0] == id)
         .ok_or_else(|| engine_error(crate::Error::IllegalAction))?;
-    remove_ahead_of_gun(battle, id, |front, at| at.rank >= front.rank - 4)?;
+    if battle.legacy_gun_barrage {
+        remove_ahead_of_gun(battle, id, |front, at| at.rank >= front.rank - 4)?;
+    } else {
+        let (front, _) = battle
+            .piece_position(id)
+            .ok_or_else(|| engine_error(crate::Error::IllegalAction))?;
+        let files = battle.board.width() as i32;
+        let cells: Vec<_> = ((front.rank - 5).max(0)..front.rank)
+            .flat_map(|rank| (0..files).map(move |file| Position::new(file, rank)))
+            .collect();
+        apply(
+            battle,
+            EffectCommand::DamageArea {
+                cells: &cells,
+                damage: 2,
+            },
+        )?;
+    }
     for target in formation {
-        // The formation was selected before casualties from the removal batch.
+        // Defeat reactions can remove members of the selected formation.
         battle
             .execute_effect_follow_up(EffectCommand::ChangeSelectedStatus {
                 target,

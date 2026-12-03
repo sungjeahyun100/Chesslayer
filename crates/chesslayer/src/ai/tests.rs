@@ -78,11 +78,11 @@ fn killer_queen_search_can_plant_and_ignite_a_surviving_royal() {
     let mut battle = scene(pieces::KILLER_QUEEN, from, target);
     battle.enable_card_movement();
     battle.set_health(battle.king_id, 4, 4);
-    let plant = StandardTier::Normal.choose(&battle, false).unwrap().unwrap();
+    let plant = StandardTier::Normal.choose(&battle, false, false).unwrap().unwrap();
     assert!(uses_ability(&plant, ActiveAbilityId::PlantExplosive), "{plant:?}");
     battle.apply_battle_action(&plant).unwrap();
     battle.end_turn().unwrap();
-    let ignite = StandardTier::Normal.choose(&battle, false).unwrap().unwrap();
+    let ignite = StandardTier::Normal.choose(&battle, false, false).unwrap().unwrap();
     assert!(uses_ability(&ignite, ActiveAbilityId::IgniteExplosives), "{ignite:?}");
     battle.apply_battle_action(&ignite).unwrap();
     assert!(matches!(battle.result, GameResult::Win { winner: ENEMY, .. }));
@@ -392,7 +392,7 @@ fn dictator_search_replays_damage_and_hook_before_the_reply() {
 fn fairy_move_comes_from_legal_generator() {
     let battle = scene(UNICORN, Position::new(4, 0), Position::new(7, 7));
     let action = StandardTier::Normal
-        .choose(&battle, false)
+        .choose(&battle, false, false)
         .unwrap()
         .unwrap();
     assert!(battle
@@ -419,7 +419,7 @@ fn likely_shot_at_king_is_preferred() {
             .kind,
         KING
     );
-    let action = StandardTier::Elite.choose(&battle, false).unwrap().unwrap();
+    let action = StandardTier::Elite.choose(&battle, false, false).unwrap().unwrap();
     assert!(uses_ability(&action, ActiveAbilityId::Shoot));
     assert_eq!(action.target(), Position::new(4, 5));
     assert_eq!(battle.hit_chance(action.from(), action.target()), Some(90));
@@ -438,12 +438,13 @@ fn search_playouts_accept_original_elite_and_boss_fights() {
             if battle.phase != Phase::Active {
                 break;
             }
+            let evaluation = evaluation::Evaluation::new(&battle, false);
             let Some(action) = Search::new(
                 Budget {
                     nodes: 50,
                     turns: 2,
                 },
-                Standard::Aggressive,
+                Standard::new(&evaluation),
                 false,
             )
             .choose(&battle)

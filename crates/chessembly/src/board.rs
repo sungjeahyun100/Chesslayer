@@ -29,6 +29,7 @@ pub struct Piece {
 pub enum BoardError {
     InvalidDimensions,
     InvalidMaskLength,
+    InvalidExtraCells,
     OutsidePlayableArea(Position),
     UnknownPieceType(PieceType),
     UnknownPlayer(PlayerId),
@@ -50,6 +51,7 @@ pub struct Board {
     height: usize,
     cells: Vec<Option<Piece>>,
     playable: Option<Vec<bool>>,
+    extra_cells: Vec<Position>,
     piece_names: Vec<String>,
     color_names: Vec<String>,
     color_directions: Vec<i8>,
@@ -73,6 +75,7 @@ impl Board {
             height,
             cells: vec![None; len],
             playable: None,
+            extra_cells: Vec::new(),
             piece_names: vec![String::new()],
             color_names: Vec::new(),
             color_directions: Vec::new(),
@@ -87,6 +90,9 @@ impl Board {
     }
     pub fn cells(&self) -> &[Option<Piece>] {
         &self.cells
+    }
+    pub fn base_cells(&self) -> &[Option<Piece>] {
+        &self.cells[..self.width * self.height]
     }
     pub fn piece_names(&self) -> &[String] {
         &self.piece_names
@@ -118,7 +124,10 @@ impl Board {
     }
 
     pub fn set_playable_mask(&mut self, mask: Option<Vec<bool>>) -> Result<(), BoardError> {
-        if mask.as_ref().is_some_and(|m| m.len() != self.cells.len()) {
+        if mask
+            .as_ref()
+            .is_some_and(|m| m.len() != self.width * self.height)
+        {
             return Err(BoardError::InvalidMaskLength);
         }
         if let Some(mask) = &mask {
@@ -136,20 +145,69 @@ impl Board {
     }
 
     pub fn index(&self, position: Position) -> Option<usize> {
+        if let Some(index) = self.rectangular_index(position) {
+            self.playable
+                .as_ref()
+                .is_none_or(|mask| mask[index])
+                .then_some(index)
+        } else {
+            self.extra_cells
+                .iter()
+                .position(|&at| position == at)
+                .map(|offset| self.width * self.height + offset)
+        }
+    }
+
+    fn rectangular_index(&self, position: Position) -> Option<usize> {
         let file = usize::try_from(position.file).ok()?;
         let rank = usize::try_from(position.rank).ok()?;
-        if file >= self.width || rank >= self.height {
-            return None;
+        (file < self.width && rank < self.height).then(|| rank * self.width + file)
+    }
+
+    /// Stable coordinates for a cell's slot in `cells()`.
+    pub fn position(&self, index: usize) -> Option<Position> {
+        let base = self.width * self.height;
+        if index < base {
+            Some(Position::new(
+                (index % self.width) as i32,
+                (index / self.width) as i32,
+            ))
+        } else {
+            self.extra_cells.get(index - base).copied()
         }
-        let index = rank * self.width + file;
-        if self.playable.as_ref().is_some_and(|mask| !mask[index]) {
-            return None;
+    }
+
+    /// Attach additional cells without changing the dimensions or slots of the rectangle.
+    /// Changing the set requires every previously attached cell to be empty.
+    pub fn set_extra_cells(&mut self, positions: &[Position]) -> Result<(), BoardError> {
+        let base = self.width * self.height;
+        if self.cells[base..].iter().any(Option::is_some)
+            || positions.iter().enumerate().any(|(index, &at)| {
+                self.rectangular_index(at).is_some() || positions[..index].contains(&at)
+            })
+        {
+            return Err(BoardError::InvalidExtraCells);
         }
-        Some(index)
+        self.cells.resize(base + positions.len(), None);
+        self.extra_cells = positions.to_vec();
+        Ok(())
+    }
+
+    /// An independent board containing only the original rectangular area.
+    pub fn without_extra_cells(&self) -> Self {
+        let mut board = self.clone();
+        board.cells.truncate(self.width * self.height);
+        board.extra_cells.clear();
+        board
     }
 
     pub fn contains(&self, position: Position) -> bool {
         self.index(position).is_some()
+    }
+
+    pub fn contains_base(&self, position: Position) -> bool {
+        self.rectangular_index(position)
+            .is_some_and(|index| self.playable.as_ref().is_none_or(|mask| mask[index]))
     }
 
     pub fn piece_at(&self, position: Position) -> Result<Option<Piece>, BoardError> {

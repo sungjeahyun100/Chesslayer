@@ -56,14 +56,14 @@ export function OutcomeScreen({ state, send, onRestart, onHome, outcomeRef, endl
           <p>
             {state.phase === "victory"
               ? beta
-                ? `${state.encounter}의 신성의 알을 파괴하고 1층 리워크 베타 2노드 시연을 완료했습니다.`
+                ? "신성의 알을 파괴하고 1층 원정을 완료했습니다."
                 : state.final_battle ? "부족의 독재자를 쓰러뜨리고 모든 영토를 수복했습니다." : `${state.encounter} 보스를 쓰러뜨렸습니다. 해금된 부대와 새로운 원정을 시작하세요.`
               : beta
-                ? "1층 리워크 베타 시연이 여기서 멈췄습니다. 다시 시작하거나 메인 메뉴로 돌아갈 수 있습니다."
+                ? "1층 원정이 종료되었습니다."
                 : "진형은 여기에서 멈추지만, 다음 원정의 한 수는 달라질 수 있습니다."}
           </p>
           {beta && <div className="beta-result" data-testid="beta-outcome">
-            <p><strong>1층 리워크 베타 (1차 시연 · {state.floor}층)</strong></p>
+            <p><strong>1층 리워크 베타</strong></p>
             <p>사용 부대 {state.character} · 최종 덱 {state.deck_count}장 · 유물 {state.relics.length}개</p>
           </div>}
           {state.mode === "endless" && <div className="endless-result">

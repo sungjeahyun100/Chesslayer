@@ -6,11 +6,13 @@ import { encounterTierNames, type EncounterEntry, type FormationPiece } from "./
 const tierOrder = { normal: 0, elite: 1, boss: 2 };
 
 function floorKey(encounter: EncounterEntry) {
-  return encounter.final ? "final" : String(encounter.floor);
+  if (encounter.final) return "final";
+  return encounter.beta ? "1-beta" : String(encounter.floor);
 }
 
 function floorName(floor: string) {
-  return floor === "final" ? "최종 결전" : `${floor}층`;
+  if (floor === "final") return "최종 결전";
+  return floor === "1-beta" ? "1층 베타" : `${floor}층`;
 }
 
 function victoryGoal(encounter: EncounterEntry, targetCount: number) {
@@ -36,7 +38,7 @@ function EncounterDetail({ encounter }: { encounter: EncounterEntry }) {
     <header>
       <p className="compendium-monster-meta">{floorName(floorKey(encounter))} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
       <h3>{encounter.name}</h3>
-      <p>{encounter.tier === "normal" && <strong>주력 기물 · </strong>}{encounter.description}</p>
+      <p>{encounter.tier === "normal" && !encounter.beta && <strong>주력 기물 · </strong>}{encounter.description}</p>
     </header>
     <dl className="compendium-monster-objective">
       <dt>승리 목표</dt>
@@ -67,7 +69,9 @@ function EncounterDetail({ encounter }: { encounter: EncounterEntry }) {
             </div>;
           }} />
         {targets.length > 0 && <p className="muted">★ 승리 목표</p>}
-        <p className="muted">복수귀 기본 배치 기준입니다. 아군 시작 위치와 무한 모드 증원에 따라 배치가 달라질 수 있습니다.</p>
+        <p className="muted">{encounter.beta
+          ? "1층 리워크 베타는 단독 진형으로 시작합니다."
+          : "복수귀 기본 배치 기준입니다. 아군 시작 위치와 무한 모드 증원에 따라 배치가 달라질 수 있습니다."}</p>
       </div>
       <div>
         <h4>구성 기물 · {formation.pieces.length}기</h4>
@@ -92,7 +96,7 @@ export function EncounterCompendium({ encounters }: { encounters: EncounterEntry
   const [tier, setTier] = useState("all");
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const ordered = useMemo(() => encounters.slice().sort((a, b) =>
-    Number(a.final) - Number(b.final) || a.floor - b.floor || tierOrder[a.tier] - tierOrder[b.tier] || a.id.localeCompare(b.id)), [encounters]);
+    Number(a.final) - Number(b.final) || a.floor - b.floor || Number(Boolean(a.beta)) - Number(Boolean(b.beta)) || tierOrder[a.tier] - tierOrder[b.tier] || a.id.localeCompare(b.id)), [encounters]);
   const floors = [...new Set(ordered.map(floorKey))];
   const search = query.trim().toLowerCase();
   const visible = ordered.filter((encounter) =>

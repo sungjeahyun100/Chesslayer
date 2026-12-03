@@ -31,6 +31,12 @@ pub struct RelicEntry {
 }
 
 #[derive(Serialize)]
+pub struct AbilityEntry {
+    pub name: &'static str,
+    pub description: &'static str,
+}
+
+#[derive(Serialize)]
 pub struct PieceEntry {
     pub kind: PieceType,
     pub key: &'static str,
@@ -43,6 +49,9 @@ pub struct PieceEntry {
     pub upgrades: Vec<UpgradeEntry>,
     pub starting: bool,
     pub monster_only: bool,
+    pub beta: bool,
+    pub starting_stats: Option<(i32, i32)>,
+    pub abilities: Vec<AbilityEntry>,
 }
 
 #[derive(Serialize)]
@@ -199,8 +208,7 @@ pub fn catalog() -> Vec<SquadEntry> {
                 .map(|p| p.kind)
                 .collect();
             // Pieces are shared content, independent of the playable squad.
-            let kinds: BTreeSet<_> = pieces::ALL
-                .iter()
+            let kinds: BTreeSet<_> = pieces::battle_definitions()
                 .map(|definition| definition.kind)
                 .collect();
             let upgrades: Vec<_> = pieces::ALL
@@ -267,6 +275,16 @@ pub fn catalog() -> Vec<SquadEntry> {
                             .collect(),
                         starting: initial.contains(&kind),
                         monster_only: pieces::is_monster_only(kind),
+                        beta: pieces::is_beta_piece(kind),
+                        starting_stats: definition.starting_stats,
+                        abilities: definition
+                            .active_abilities
+                            .iter()
+                            .map(|ability| AbilityEntry {
+                                name: ability.name(),
+                                description: ability.description(),
+                            })
+                            .collect(),
                     })
                 })
                 .collect();

@@ -1,0 +1,792 @@
+/* 1층 모노피스 몬스터 전용 UI, 아공간, 시간정지, 은신 및 전투 연출 */
+
+.board-stage {
+  position: relative;
+  width: 100%;
+  transition: padding 0.28s cubic-bezier(0.22, 0.78, 0.25, 1), background-color 0.28s ease;
+}
+
+.board-timed-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.timed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.timed-badge.subspace {
+  background: #17243b;
+  color: #bce8ff;
+  border: 1px solid #4ca6d8;
+  box-shadow: 0 1px 6px #18365c33;
+}
+
+.timed-badge.time-stop {
+  background: #232128;
+  color: #f4df9a;
+  border: 1px solid #b59445;
+  box-shadow: 0 1px 6px #1e191033;
+}
+
+.selected-piece-info .timed-note {
+  display: block;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #e6eef7;
+  color: #1f476b;
+  font-weight: 700;
+}
+
+.piece.overhealed .piece-stats span:nth-child(2) {
+  color: #ff6b81;
+  background: #3b121c;
+  box-shadow: 0 0 0 1px #ff8fa388;
+}
+
+/* 4차원 게릴라 — 아공간 */
+.board-frame.subspace-active .board-stage {
+  aspect-ratio: 1;
+  padding: 10%;
+  box-sizing: border-box;
+  border-radius: 5px;
+  background: radial-gradient(circle at 50% 50%, #1c2842 0%, #0e1526 100%);
+  box-shadow: inset 0 0 22px #4c9be844, 0 6px 18px #10192b2b;
+}
+
+.board-frame.subspace-active .rank-labels {
+  top: calc(0.1 * (100% - 20px));
+  bottom: calc(20px + 0.1 * (100% - 20px));
+}
+
+.board-frame.subspace-active .file-labels {
+  left: calc(20px + 0.1 * (100% - 20px));
+  right: calc(0.1 * (100% - 20px));
+}
+
+.board.subspace-active {
+  overflow: visible;
+  border-width: 0;
+  border-radius: 0;
+  box-shadow: 0 0 0 3px #4fa4d8, 0 0 18px #3381b866;
+}
+
+.board.subspace-active .combat-effects {
+  overflow: visible;
+}
+
+.subspace-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.subspace-ring.opening {
+  animation: subspace-ring-open 0.36s cubic-bezier(0.2, 0.85, 0.3, 1) both;
+}
+
+.subspace-ring.closing {
+  animation: subspace-ring-close 0.42s ease-in both;
+}
+
+.subspace-cell {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  padding: 0;
+  border: 1px solid #355a8580;
+  border-radius: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  cursor: pointer;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(96, 176, 240, 0.08) 0 4px,
+    rgba(19, 28, 48, 0.16) 4px 8px
+  );
+  transition: box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.subspace-cell.light {
+  background-color: #21304b;
+}
+
+.subspace-cell.dark {
+  background-color: #162138;
+}
+
+.subspace-cell:disabled {
+  cursor: default;
+}
+
+.subspace-cell:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 2px #7fd4ff99;
+}
+
+.subspace-cell.enemy-selected {
+  box-shadow: inset 0 0 0 3px #56c2ff, inset 0 0 0 6px #bdeaff66;
+}
+
+.subspace-cell.subspace-preview {
+  border-color: #7ee3ff;
+  box-shadow: inset 0 0 10px #4ebeff88;
+}
+
+.board.effect-preview-subspace-ready {
+  box-shadow: 0 0 0 4px #4ca8db, 0 0 18px #3c98d166;
+}
+
+/* 더 월드 — 시간정지 */
+.battle-area[data-time-stop="active"] .board-stage {
+  filter: saturate(0.22) contrast(1.06);
+}
+
+.battle-area[data-time-stop="active"] .board {
+  box-shadow: 0 0 0 3px #9c8a5a, 0 5px 18px #1c1a1638;
+}
+
+.battle-area[data-time-stop="active"] .square.legal,
+.battle-area[data-time-stop="active"] .piece.owner-0 {
+  opacity: 0.78;
+}
+
+.hand-area[data-time-stop="active"] .playing-card {
+  filter: grayscale(0.75) contrast(0.95);
+  opacity: 0.72;
+}
+
+.time-stop-hand-note {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #252229;
+  color: #f4df9a;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.battle-heading[data-time-stop="active"] .turn-end-button {
+  box-shadow: 0 0 0 2px #f0d175, 0 4px 12px #26201338;
+}
+
+/* 은신비숍 — 은신 상태 */
+.board-frame[data-concealed-active="true"] .board {
+  box-shadow: 0 0 0 2px #6d95b5aa, 0 5px 18px #1b2f4526;
+}
+
+.concealed-enemy-info > .piece-image {
+  opacity: 0.62;
+  filter: drop-shadow(0 0 5px #7ebce8aa);
+}
+
+/* 적 정보 패널 미리보기 타일 */
+.square.effect-preview-swap {
+  outline: 2.5px dashed #2ba9d9;
+  outline-offset: -4px;
+  background-image: radial-gradient(circle, rgba(61, 198, 240, 0.25) 0%, transparent 72%);
+}
+
+.square.effect-preview-corpse {
+  outline: 2.5px dashed #7f61b8;
+  outline-offset: -4px;
+  background-image: radial-gradient(circle, rgba(130, 96, 194, 0.28) 0%, transparent 72%);
+}
+
+.square.effect-preview-risk {
+  outline: 2px dotted #b4425c;
+  outline-offset: -5px;
+  background-image: repeating-linear-gradient(45deg, rgba(180, 66, 92, 0.16) 0 5px, transparent 5px 10px);
+}
+
+.square.effect-preview-vampirism {
+  outline: 2.5px solid #c6283e;
+  outline-offset: -4px;
+  background-image: radial-gradient(circle, rgba(201, 36, 59, 0.26) 0%, transparent 72%);
+}
+
+.square.effect-preview-whirlwind {
+  outline: 2px dashed #2d9e90;
+  outline-offset: -4px;
+  background-image: radial-gradient(circle, rgba(67, 184, 168, 0.2) 0%, transparent 72%);
+}
+
+.square.effect-preview-pull-target,
+.square.effect-preview-erasure-target {
+  outline: 2.5px dashed #3e7bd4;
+  outline-offset: -4px;
+}
+
+.square.effect-preview-pull-dest {
+  outline: 2px dotted #41b5a5;
+  outline-offset: -4px;
+  background-image: radial-gradient(circle, rgba(65, 181, 165, 0.2) 0%, transparent 72%);
+}
+
+.square.effect-preview-erasure-dest {
+  outline: 2px dotted #7869e0;
+  outline-offset: -4px;
+  background-image: radial-gradient(circle, rgba(120, 105, 224, 0.22) 0%, transparent 72%);
+}
+
+.square.effect-preview-annihilation {
+  outline: 3px solid #6b43cf;
+  outline-offset: -4px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(92, 54, 189, 0.24) 0 5px,
+    rgba(31, 20, 66, 0.12) 5px 10px
+  );
+}
+
+/* 공용 회복 피드백 */
+.combat-heal-aura {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 82%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 3px solid #ff7a8a;
+  background: radial-gradient(circle, #ffccd5b5 0%, #c81e3255 60%, transparent 100%);
+  box-shadow: 0 0 16px #e63950;
+  animation: combat-heal-aura 0.28s ease-out both;
+}
+
+.combat-heal-pop {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translate(-50%, -50%);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #42111ae8;
+  border: 1px solid #ffa3b1;
+  color: #ffe8ec;
+  font: 800 clamp(11px, 1.5vw, 14px)/1.15 system-ui, sans-serif;
+  white-space: nowrap;
+  animation: combat-damage-pop 0.36s ease-out both;
+}
+
+/* 순간이동자 — 위치 쉬프트 */
+.combat-warp-line {
+  stroke: #5be0ff;
+  stroke-width: 0.08;
+  stroke-dasharray: 0.18 0.1;
+  filter: drop-shadow(0 0 5px #8a6eff);
+  animation: combat-warp-line 0.44s ease-out both;
+}
+
+.combat-warp-slot {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  display: grid;
+  place-items: center;
+  z-index: 4;
+}
+
+.combat-warp-piece {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.combat-warp-piece > .piece-image {
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+  filter: drop-shadow(0 0 7px #55d6ff);
+}
+
+.combat-warp-ring {
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  border: 3px solid #5be0ff;
+  box-shadow: 0 0 14px #7b5cff, inset 0 0 10px #7ae7ff88;
+}
+
+.combat-warp-slot.vanish .combat-warp-ring {
+  animation: combat-warp-in 0.23s ease-in both;
+}
+
+.combat-warp-slot.reappear .combat-warp-ring {
+  animation: combat-warp-out 0.23s ease-out both;
+}
+
+/* 유령 임산부 — 시체 생성 & 불평등 교환 */
+.combat-corpse-spawn {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  z-index: 3;
+}
+
+.combat-ghost-afterimage {
+  position: absolute;
+  inset: 6%;
+  opacity: 0.65;
+  filter: blur(0.6px) hue-rotate(195deg);
+  animation: combat-ghost-fade 0.34s ease-out both;
+}
+
+.combat-corpse-mist {
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #c8d8ff99 0%, #63539966 65%, transparent 100%);
+  animation: combat-corpse-mist 0.35s ease-out both;
+}
+
+.combat-corpse-emergent {
+  position: relative;
+  width: 78%;
+  height: 78%;
+  animation: combat-corpse-emerge 0.32s ease-out both;
+}
+
+.combat-corpse-consume {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, #35214d 0%, #7d57b888 55%, transparent 100%);
+  animation: combat-corpse-consume 0.28s ease-in both;
+}
+
+.combat-soul-trail {
+  fill: none;
+  stroke: #492878;
+  stroke-width: 0.085;
+  stroke-dasharray: 0.16 0.08;
+  filter: drop-shadow(0 0 4px #946ee8);
+}
+
+.combat-soul-orb {
+  fill: #e8d6ff;
+  stroke: #472378;
+  stroke-width: 0.05;
+  filter: drop-shadow(0 0 6px #8c5ce6);
+}
+
+/* 혈귀 — 흡혈 */
+.combat-vampire-strand {
+  stroke: #b5172d;
+  stroke-width: 0.095;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px #ff475e);
+}
+
+.combat-vampire-strand.warded {
+  stroke-dasharray: 0.15 0.08;
+}
+
+.combat-blood-particle {
+  fill: #ff475e;
+  stroke: #ffe0e5;
+  stroke-width: 0.035;
+  filter: drop-shadow(0 0 5px #c81e32);
+}
+
+/* 은신비숍 — 무음 이동 & 은신 피격 */
+.combat-concealed-shimmer {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(155, 209, 248, 0.18), transparent 72%);
+  animation: combat-concealed-shimmer 0.26s ease-out both;
+}
+
+.combat-concealed-ripple {
+  position: absolute;
+  width: 14%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px dashed #9dd3fa;
+  box-shadow: 0 0 12px #7cc4fa88;
+  animation: combat-concealed-ripple 0.34s ease-out both;
+}
+
+/* 태풍 — 소용돌이 & 연행 */
+.combat-whirlwind-vortex {
+  position: absolute;
+  inset: -4%;
+  border-radius: 50%;
+  border: 3px dashed #76ead788;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 45deg,
+    rgba(95, 214, 198, 0.2) 70deg 115deg,
+    transparent 140deg 225deg,
+    rgba(95, 214, 198, 0.2) 250deg 295deg,
+    transparent 320deg 360deg
+  );
+  animation: combat-whirlwind-spin 0.56s linear both;
+}
+
+.combat-whirlwind-piece > .piece-image,
+.combat-escort-piece > .piece-image {
+  filter: drop-shadow(0 0 6px #48c7b5);
+}
+
+.combat-wind-stream {
+  fill: none;
+  stroke: #68e0cf;
+  stroke-width: 0.09;
+  stroke-dasharray: 0.22 0.1;
+  filter: drop-shadow(0 0 5px #2ba392);
+}
+
+.combat-wind-collar {
+  position: absolute;
+  inset: 10%;
+  border-radius: 50%;
+  border: 2.5px dashed #89f5e6;
+  animation: combat-whirlwind-spin 0.42s linear infinite;
+}
+
+/* 4차원 게릴라 — 공간 팽창 & 포탈 */
+.combat-subspace-wave {
+  position: absolute;
+  inset: -12.5%;
+  border: 3px solid #63cfff;
+  box-shadow: inset 0 0 28px #4da8f266, 0 0 24px #4da8f288;
+  pointer-events: none;
+}
+
+.combat-subspace-wave.opening {
+  animation: subspace-wave-open 0.4s ease-out both;
+}
+
+.combat-subspace-wave.closing {
+  animation: subspace-wave-close 0.42s ease-in both;
+}
+
+.combat-subspace-flash {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  background: radial-gradient(circle, #9be4ff77 0%, #3d7be633 70%, transparent 100%);
+  animation: combat-blast-cell 0.38s ease-out both;
+}
+
+.combat-subspace-portal {
+  position: absolute;
+  width: 13%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 3px solid #66d9ff;
+  box-shadow: 0 0 14px #7d6bff;
+  animation: combat-plant-lock 0.28s ease-out both;
+}
+
+/* 더 월드 — 시간정지 발동 / 해제 */
+.combat-timestop-screen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.combat-timestop-screen.starting {
+  background: radial-gradient(circle, rgba(255, 240, 180, 0.35), rgba(20, 20, 28, 0.72));
+  mix-blend-mode: difference;
+  animation: combat-timestop-invert 0.5s ease-out both;
+}
+
+.combat-timestop-screen.ending {
+  background: radial-gradient(circle, rgba(255, 224, 130, 0.35), transparent 72%);
+  animation: combat-blast-cell 0.34s ease-out both;
+}
+
+.combat-timestop-clock {
+  position: absolute;
+  width: 34%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+}
+
+.combat-timestop-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid #f5d36c;
+  box-shadow: 0 0 18px #f5d36c, inset 0 0 16px #2a241788;
+  animation: combat-timestop-ring 0.48s ease-out both;
+}
+
+.combat-timestop-hand {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: 3px;
+  border-radius: 2px;
+  background: #fff2b8;
+  transform-origin: bottom center;
+}
+
+.combat-timestop-hand.hour {
+  height: 26%;
+  animation: combat-clock-spin 0.48s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.combat-timestop-hand.minute {
+  height: 38%;
+  width: 2px;
+  animation: combat-clock-spin-fast 0.48s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* 더 핸드 — 공간 삭제 & 소멸 */
+.combat-erasure-void {
+  fill: none;
+  stroke: #4078ff;
+  stroke-width: 0.22;
+  stroke-linecap: round;
+  opacity: 0.7;
+  filter: drop-shadow(0 0 6px #785eff);
+}
+
+.combat-erasure-seam {
+  stroke: #eef6ff;
+  stroke-width: 0.065;
+  stroke-dasharray: 0.14 0.08;
+}
+
+.combat-erasure-slot {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  display: grid;
+  place-items: center;
+  z-index: 4;
+}
+
+.combat-erasure-piece {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.combat-erasure-piece > .piece-image {
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+  filter: drop-shadow(0 0 7px #4c8aff);
+}
+
+.combat-erasure-slash {
+  position: absolute;
+  inset: 8%;
+  border-radius: 6px;
+  border: 2.5px solid #80b3ff;
+  box-shadow: 0 0 14px #5e4eff, inset 0 0 10px #a6d0ff88;
+  transform: rotate(45deg);
+  animation: combat-erasure-slash 0.24s ease-out both;
+}
+
+.combat-annihilation-cell {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  box-sizing: border-box;
+  border: 2px solid #9e8aff;
+  background: radial-gradient(circle, rgba(25, 16, 56, 0.78) 0%, rgba(108, 69, 219, 0.42) 72%, transparent 100%);
+  box-shadow: inset 0 0 14px #b8a8ff88;
+  animation: combat-annihilation-crack 0.48s ease-out both;
+}
+
+.combat-annihilation-cell.detonated {
+  border-color: #e6e0ff;
+}
+
+.combat-annihilation-pulse {
+  position: absolute;
+  width: 16%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 3px solid #b5a6ff;
+  box-shadow: 0 0 18px #6642eb;
+  animation: combat-ignite-ring 0.42s ease-out both;
+}
+
+.combat-annihilation-victim {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  display: grid;
+  place-items: center;
+  z-index: 5;
+  animation: combat-annihilation-implode 0.3s ease-in both;
+}
+
+.combat-annihilation-victim > .piece-image {
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+  filter: saturate(0.2) contrast(1.4) drop-shadow(0 0 8px #7b5cff);
+}
+
+.combat-erasure-badge {
+  position: absolute;
+  top: 12%;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #1b123be8;
+  border: 1px solid #c5b8ff;
+  color: #f3efff;
+  font: 800 11px/1.2 system-ui, sans-serif;
+}
+
+@keyframes subspace-ring-open {
+  from { opacity: 0; transform: scale(0.84); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes subspace-ring-close {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.84); }
+}
+
+@keyframes subspace-wave-open {
+  from { opacity: 0; transform: scale(0.75); }
+  45% { opacity: 1; }
+  to { opacity: 0; transform: scale(1.04); }
+}
+
+@keyframes subspace-wave-close {
+  from { opacity: 0.9; transform: scale(1.02); }
+  to { opacity: 0; transform: scale(0.74); }
+}
+
+@keyframes combat-heal-aura {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.45); }
+  45% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(1.45); }
+}
+
+@keyframes combat-warp-line {
+  from { opacity: 0; }
+  35% { opacity: 0.95; }
+  to { opacity: 0; }
+}
+
+@keyframes combat-warp-in {
+  from { opacity: 0.25; transform: scale(1.4) rotate(0deg); }
+  to { opacity: 1; transform: scale(0.45) rotate(120deg); }
+}
+
+@keyframes combat-warp-out {
+  from { opacity: 1; transform: scale(0.45) rotate(120deg); }
+  to { opacity: 0; transform: scale(1.55) rotate(240deg); }
+}
+
+@keyframes combat-ghost-fade {
+  from { opacity: 0.72; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.14); }
+}
+
+@keyframes combat-corpse-mist {
+  from { opacity: 0; transform: scale(0.4); }
+  45% { opacity: 0.95; transform: scale(1.15); }
+  to { opacity: 0; transform: scale(1.45); }
+}
+
+@keyframes combat-corpse-emerge {
+  from { opacity: 0; transform: scale(0.55); }
+  to { opacity: 0.9; transform: scale(1); }
+}
+
+@keyframes combat-corpse-consume {
+  from { opacity: 0.95; transform: translate(-50%, -50%) scale(1.1); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(0.25); }
+}
+
+@keyframes combat-concealed-shimmer {
+  from { opacity: 0; }
+  40% { opacity: 0.85; }
+  to { opacity: 0; }
+}
+
+@keyframes combat-concealed-ripple {
+  from { opacity: 0.9; transform: translate(-50%, -50%) scale(0.35); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(1.8); }
+}
+
+@keyframes combat-whirlwind-spin {
+  from { transform: rotate(0deg) scale(0.88); opacity: 0.2; }
+  35% { opacity: 0.95; }
+  to { transform: rotate(360deg) scale(1.06); opacity: 0; }
+}
+
+@keyframes combat-timestop-invert {
+  0% { opacity: 0; transform: scale(0.3); }
+  30% { opacity: 1; transform: scale(1.05); }
+  75% { opacity: 0.85; transform: scale(1); }
+  to { opacity: 0; transform: scale(1); }
+}
+
+@keyframes combat-timestop-ring {
+  from { opacity: 0.95; transform: scale(0.3); }
+  40% { opacity: 1; transform: scale(1.15); }
+  to { opacity: 0; transform: scale(1.85); }
+}
+
+@keyframes combat-clock-spin {
+  from { transform: translateX(-50%) rotate(0deg); opacity: 1; }
+  to { transform: translateX(-50%) rotate(90deg); opacity: 0; }
+}
+
+@keyframes combat-clock-spin-fast {
+  from { transform: translateX(-50%) rotate(0deg); opacity: 1; }
+  to { transform: translateX(-50%) rotate(360deg); opacity: 0; }
+}
+
+@keyframes combat-erasure-slash {
+  from { opacity: 0.95; transform: rotate(45deg) scale(1.3); }
+  to { opacity: 0; transform: rotate(45deg) scale(0.5); }
+}
+
+@keyframes combat-annihilation-crack {
+  from { opacity: 0; transform: scale(0.85); }
+  35% { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.04); }
+}
+
+@keyframes combat-annihilation-implode {
+  0% { opacity: 1; transform: scale(1) rotate(0deg); }
+  55% { opacity: 0.85; transform: scale(0.65) rotate(-18deg); }
+  100% { opacity: 0; transform: scale(0.1) rotate(-42deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-stage,
+  .subspace-ring.opening,
+  .subspace-ring.closing {
+    transition: none;
+    animation: none;
+  }
+}

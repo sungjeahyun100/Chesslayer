@@ -5,8 +5,9 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
 }) {
   const turn = state.turn === 0;
   const restView = state.phase === "rest" || rewardUpgradeOpen;
+  const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
   return (
-    <div className="battle-heading">
+    <div className="battle-heading" data-time-stop={timeStopped ? "active" : undefined}>
       <div>
         <p className="eyebrow">
           {state.mode === "floor_one_beta" ? "FLOOR 1 BETA" : "EXPEDITION"} / {state.character}
@@ -33,7 +34,11 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
             <>
               <i />
               {turn ? "나의 턴" : "적의 턴"}
-              <small>{state.squad_id === "avenger" && turn ? `행마권 ${state.pieces.reduce((n,p)=>n+(p.stats?.move_rights ?? 0),0)} · 수동 턴 종료` : `${state.actions_left}회 행동`}</small>
+              <small>{timeStopped && turn
+                ? `시간정지 · 남은 ${state.time_stop!.remaining}수 · 턴 종료만 가능`
+                : state.squad_id === "avenger" && turn
+                  ? `행마권 ${state.pieces.reduce((n, p) => n + (p.stats?.move_rights ?? 0), 0)} · 수동 턴 종료`
+                  : `${state.actions_left}회 행동`}</small>
             </>
           ) : restView ? (
             rewardUpgradeOpen ? "전투 보상 · 기물 강화" : "쉼터 · 행동 1회"

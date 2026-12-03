@@ -114,6 +114,9 @@ impl Battle {
                 path: vec![at],
                 area,
                 hits,
+                relocations: vec![],
+                corpse_changes: vec![],
+                removals: vec![],
             });
         }
     }

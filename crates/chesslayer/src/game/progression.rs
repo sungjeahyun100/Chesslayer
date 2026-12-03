@@ -265,11 +265,12 @@ mod tests {
             RunMode::FloorOneBeta,
         )
         .unwrap();
-        for node in &game.map.nodes {
-            let index = node.encounter.unwrap();
-            // This catalog is also the simulator, debugger, compendium and endless pool.
-            assert!(ENCOUNTERS.get(index).is_none());
-        }
+        assert!(game
+            .map
+            .nodes
+            .iter()
+            .filter_map(|node| node.encounter)
+            .all(|index| content::encounters::floor_one_beta::definition(index).is_some()));
         for mode in [RunMode::Campaign, RunMode::Endless] {
             let other =
                 Game::new_run_with_mode("avenger", 17, 1, Progress::default(), mode).unwrap();
@@ -298,6 +299,136 @@ mod tests {
     }
 
     #[test]
+    fn floor_one_beta_simulator_preserves_each_authored_placement() {
+        use content::encounters::{floor_one_beta, EncounterTier};
+
+        let mut indices = HashSet::new();
+        let mut ids = HashSet::new();
+        let mut tiers = [0; 3];
+        for definition in floor_one_beta::definitions() {
+            assert!(indices.insert(definition.index));
+            assert!(ids.insert(definition.id));
+            assert!(ENCOUNTERS.get(definition.index).is_none());
+            assert_eq!(definition.placements.len(), 1);
+
+            let game = Game::new_simulator(&SimulatorConfig {
+                squad: "avenger".into(),
+                encounter: definition.index,
+                seed: 17,
+                deck: vec![],
+                relics: vec![],
+                upgrades: vec![],
+            })
+            .unwrap();
+            let expected = definition.encounter();
+            let (at, piece) = game.battle.piece_position(expected.royal_id).unwrap();
+            assert_eq!(at, expected.enemies[0].position);
+            assert_eq!(piece.kind, expected.enemies[0].kind);
+            assert_eq!(
+                game.battle
+                    .board
+                    .cells()
+                    .iter()
+                    .flatten()
+                    .filter(|p| p.owner == ENEMY)
+                    .count(),
+                1,
+            );
+            assert!(pieces::is_monster_only(piece.kind));
+            tiers[match definition.tier {
+                EncounterTier::Normal => 0,
+                EncounterTier::Elite => 1,
+                EncounterTier::Boss => 2,
+            }] += 1;
+        }
+        assert_eq!(tiers, [5, 4, 1]);
+    }
+
+    #[test]
+    fn floor_one_beta_generated_route_reaches_the_boss_through_regular_nodes() {
+        let mut game = Game::new_run_with_mode(
+            "avenger",
+            17,
+            1,
+            Progress::default(),
+            RunMode::FloorOneBeta,
+        )
+        .unwrap();
+        use NodeKind::*;
+        // A connected seed-17 route visits every kind of room in the normal graph.
+        let route = [
+            (0, Combat), (4, Event), (9, Elite), (14, Combat), (19, Combat),
+            (23, Combat), (28, Rest), (33, Shop), (37, Treasure), (41, Elite),
+            (47, Combat), (51, Combat), (55, Combat), (58, Combat), (63, Rest), (68, Boss),
+        ];
+        for (id, kind) in route {
+            assert_eq!(game.map.nodes[id].kind, kind);
+            assert!(game.available_nodes().contains(&id));
+            game.dispatch(Command::SelectNode { id }).unwrap();
+            match kind {
+                Combat | Elite => {
+                    let index = game.map.nodes[id].encounter.unwrap();
+                    let encounter = content::encounters::floor_one_beta::definition(index).unwrap();
+                    assert_eq!(
+                        game.battle.piece_position(100).unwrap().1.kind,
+                        encounter.placements[0].kind
+                    );
+                    game.battle.force_remove(&[100]).unwrap();
+                    game.check_finish().unwrap();
+                    assert_eq!(game.phase, RunPhase::Reward);
+                    assert!(!game.rewards.is_empty());
+                    game.dispatch(Command::ContinueReward).unwrap();
+                }
+                Event => {
+                    let event = game.event_state.active.as_ref().unwrap();
+                    let choice = event
+                        .choices
+                        .iter()
+                        .find(|choice| !choice.disabled)
+                        .unwrap()
+                        .id
+                        .clone();
+                    game.dispatch(Command::EventChoice { choice }).unwrap();
+                    if game.phase == RunPhase::Combat {
+                        game.battle.force_remove(&[100]).unwrap();
+                        game.check_finish().unwrap();
+                        game.dispatch(Command::ContinueReward).unwrap();
+                    } else if game.phase == RunPhase::Event {
+                        game.dispatch(Command::EventChoice {
+                            choice: "continue".into(),
+                        }).unwrap();
+                    }
+                    assert_eq!(game.phase, RunPhase::Map);
+                }
+                Rest => game.dispatch(Command::RestSkip).unwrap(),
+                Shop => {
+                    assert!(!game.shop_offers.is_empty());
+                    game.dispatch(Command::ShopLeave).unwrap();
+                }
+                Treasure => {
+                    let relic = game.map.nodes[id].relic.unwrap();
+                    game.dispatch(Command::ClaimTreasure).unwrap();
+                    assert!(game.relics.contains(&relic));
+                    if let Some(option) = game.snapshot().ppongtta_options.first() {
+                        game.dispatch(Command::ChoosePpongttaPiece { id: option.id }).unwrap();
+                    }
+                }
+                Boss => {
+                    assert_eq!(game.battle.piece_position(100).unwrap().1.kind, pieces::NOVA_PHOENIX);
+                    game.battle.force_remove(&[100]).unwrap();
+                    game.check_finish().unwrap();
+                    assert_eq!(game.battle.piece_position(100).unwrap().1.kind, pieces::DIVINE_EGG);
+                    game.battle.force_remove(&[100]).unwrap();
+                    game.check_finish().unwrap();
+                }
+            }
+        }
+        assert_eq!((game.phase, game.floor, game.bosses_defeated), (RunPhase::Victory, 1, 1));
+        assert_eq!(game.path.len(), game.map.rows);
+        assert_eq!(game.cleared_stages, game.map.rows as u64);
+    }
+
+    #[test]
     fn floor_one_beta_ends_when_the_egg_is_destroyed() {
         let campaign_progress = Progress {
             final_defeated: true,
@@ -306,8 +437,9 @@ mod tests {
         let mut game =
             Game::new_run_with_mode("avenger", 17, 1, campaign_progress, RunMode::FloorOneBeta)
                 .unwrap();
+        game.use_legacy_floor_one_beta_map().unwrap();
         assert!(!game.progress.final_defeated);
-        assert_eq!(game.available_nodes(), [0]);
+        assert_eq!(game.available_nodes(), [0, 2, 3, 4, 5]);
         game.dispatch(Command::SelectNode { id: 0 }).unwrap();
         let enemies = game
             .snapshot()

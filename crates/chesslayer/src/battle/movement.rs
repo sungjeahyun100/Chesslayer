@@ -315,7 +315,11 @@ impl Battle {
         {
             return Err(Error::WrongTurn);
         }
-        if (enforce_turn && self.pending_choice().is_some()) || !self.can_act(piece) {
+        if (enforce_turn
+            && (self.pending_choice().is_some()
+                || (self.turn == PLAYER && self.time_stop().is_some())))
+            || !self.can_act(piece)
+        {
             return Ok(vec![]);
         }
         if enforce_turn
@@ -389,7 +393,7 @@ impl Battle {
                         return None;
                     }
                     let to = Position::new(one.file + dx, one.rank + dy);
-                    if !self.board.contains(to)
+                    if !self.board.contains_base(to)
                         || self.board.piece_at(to).ok().flatten().is_some()
                         || self.board.piece_at(one).ok().flatten().is_some()
                     {
@@ -570,15 +574,34 @@ impl Battle {
         from: Position,
     ) -> Result<Vec<DefaultAction>, Error> {
         let definition = pieces::definition(kind).ok_or(Error::InvalidSetup)?;
+        let subspace = self.subspace();
+        let collapsing = subspace.is_some_and(|space| space.remaining == 0);
+        let core_board = subspace.and_then(|space| {
+            let is_caster = self
+                .board
+                .piece_at(from)
+                .ok()
+                .flatten()
+                .is_some_and(|piece| piece.id == space.actor_id);
+            (!is_caster).then(|| self.board.without_extra_cells())
+        });
+        let board = core_board.as_ref().unwrap_or(&self.board);
         let mut actions = if let Some(calculate) = definition.native_movement {
-            calculate(&self.board, from)?
+            calculate(board, from)?
         } else {
             self.programs
                 .get(&kind)
                 .ok_or(Error::InvalidSetup)?
-                .execute(&self.board, from)?
+                .execute(board, from)?
         };
         actions.extend(self.follower_jump_actions(kind, from)?);
+        if collapsing || core_board.is_some() {
+            actions.retain(|action| {
+                action.steps().all(|step| {
+                    self.board.contains_base(step.take) && self.board.contains_base(step.move_to)
+                })
+            });
+        }
         Ok(actions)
     }
 

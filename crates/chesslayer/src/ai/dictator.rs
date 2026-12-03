@@ -33,7 +33,7 @@ impl Policy for Dictator {
         }
     }
     fn evaluate(self, battle: &Battle) -> i32 {
-        evaluation::evaluate(battle, true, |player_royal_cells| {
+        evaluation::evaluate_classic(battle, true, |player_royal_cells| {
             let mut score = 0;
             if let Some(boss) = battle.boss() {
                 // Damage and adjacent-death healing leave the same piece on the

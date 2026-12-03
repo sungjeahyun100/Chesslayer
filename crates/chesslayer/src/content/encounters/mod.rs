@@ -9,7 +9,7 @@ mod floor1;
 mod floor2;
 mod floor3;
 mod floor4;
-pub(crate) mod floor_one_beta;
+pub mod floor_one_beta;
 pub use definition::{EncounterDefinition, EncounterTier, Placement, RoyalSelection, StartRule};
 
 pub const MAHARAJA: usize = 4;
@@ -127,7 +127,7 @@ pub fn choose_random_royal(index: usize, encounter: &mut Encounter, rng: &mut Rn
 }
 
 impl EncounterDefinition {
-    pub(crate) fn encounter(&self) -> Encounter {
+    pub fn encounter(&self) -> Encounter {
         Encounter {
             enemies: self
                 .placements

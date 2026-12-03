@@ -54,11 +54,7 @@ impl CardCombat {
         state
     }
     pub fn begin_turn(&mut self, rng: &mut Rng, accumulate_mana: bool) {
-        self.mana = if accumulate_mana {
-            self.mana.saturating_add(BASE_MANA)
-        } else {
-            BASE_MANA
-        };
+        self.refresh_mana(accumulate_mana);
         self.draw_cards(
             match self.turn_rule {
                 CardTurnRule::Standard => DRAW_PER_TURN,
@@ -66,6 +62,13 @@ impl CardCombat {
             },
             rng,
         );
+    }
+    pub(crate) fn refresh_mana(&mut self, accumulate_mana: bool) {
+        self.mana = if accumulate_mana {
+            self.mana.saturating_add(BASE_MANA)
+        } else {
+            BASE_MANA
+        };
     }
     pub fn draw_cards(&mut self, count: usize, rng: &mut Rng) {
         if self.draw_locked {
@@ -187,6 +190,9 @@ fn check_requirement(
     resources: CardResourceView,
     definition: &CardDefinition,
 ) -> Result<(), &'static str> {
+    if battle.time_stop().is_some() {
+        return Err("시간정지 중에는 턴 종료만 할 수 있습니다.");
+    }
     if !resources.expedition {
         if let Some(reason) = definition.expedition_only {
             return Err(reason);

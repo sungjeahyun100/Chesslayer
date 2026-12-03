@@ -38,7 +38,7 @@ export function useCardMotion(root: RefObject<HTMLElement | null>, state: Snapsh
     if (!movement || movement.sequence === seen.current || movement.next !== state) return;
     seen.current = movement.sequence;
     const { before, next } = movement;
-    if (next.phase !== "combat" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (next.phase !== "combat" || (before.time_stop && next.time_stop) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const oldHand = new Set(before.hand.map((card) => card.id));
     const newHand = new Set(next.hand.map((card) => card.id));
     const entering = next.hand.filter((card) => !oldHand.has(card.id));

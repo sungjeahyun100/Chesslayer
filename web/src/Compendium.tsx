@@ -26,7 +26,18 @@ export interface CompendiumPiece {
   shots: { cell: number; chance: number }[];
   starting: boolean;
   monster_only: boolean;
+  beta?: boolean;
+  starting_stats?: [number, number] | null;
+  abilities?: { name: string; description: string }[];
   upgrades: { from: number; from_key: string; from_name: string; to: number; to_key: string; to_name: string; effect: string; requirement: string; required_pieces: { kind: number; name: string }[] }[];
+}
+
+function pieceRoleLabel(piece: CompendiumPiece): string {
+  if (piece.key === "corpse") return "중립 기물";
+  if (piece.beta) return "1층 베타 · 몬스터 전용";
+  if (piece.monster_only) return "몬스터 전용";
+  if (piece.starting) return "복수귀 시작 기물";
+  return "기물 정의";
 }
 
 const categoryNames = { cards: "카드", relics: "유물", pieces: "기물", monsters: "몬스터", statuses: "상태이상" } as const;
@@ -145,11 +156,19 @@ export function Compendium({ choices, entries, encounters, onBack }: {
       <nav className="compendium-piece-list" aria-label="기물 선택">
         {visiblePieces.map((piece) => <button key={piece.kind} type="button" className={selectedPiece?.kind === piece.kind ? "selected" : ""}
           aria-pressed={selectedPiece?.kind === piece.kind} onClick={() => setPieceKind(piece.kind)}>
-          <PieceImage pieceKey={piece.key} name={piece.name} /><span><strong>{piece.name}</strong><small>{piece.key === "corpse" ? "중립 기물" : piece.monster_only ? "몬스터 전용" : piece.starting ? "복수귀 시작 기물" : "기물 정의"}</small></span>
+          <PieceImage pieceKey={piece.key} name={piece.name} /><span><strong>{piece.name}</strong><small>{pieceRoleLabel(piece)}</small></span>
         </button>)}
       </nav>{!visiblePieces.length && <p className="muted">검색 결과가 없습니다.</p>}</div>
       {selectedPiece && restPiece && <article className="compendium-piece-detail" key={selectedPiece.kind}>
-        <div className="compendium-piece-intro"><PieceImage pieceKey={selectedPiece.key} name={selectedPiece.name} /><div><p className="eyebrow">{selectedPiece.key === "corpse" ? "중립 기물" : selectedPiece.monster_only ? "몬스터 전용" : selectedPiece.starting ? "복수귀 시작 기물" : "기물 정의"}</p><h3>{selectedPiece.name}</h3><p>{selectedPiece.description}</p></div></div>
+        <div className="compendium-piece-intro"><PieceImage pieceKey={selectedPiece.key} name={selectedPiece.name} /><div><p className="eyebrow">{pieceRoleLabel(selectedPiece)}</p><h3>{selectedPiece.name}</h3><p>{selectedPiece.description}</p>
+          {selectedPiece.starting_stats && <p className="compendium-piece-stats">기본 능력치 · 체력 {selectedPiece.starting_stats[0]} / 공격력 {selectedPiece.starting_stats[1]}</p>}
+        </div></div>
+        {selectedPiece.abilities && selectedPiece.abilities.length > 0 && <>
+          <h4>특수 능력</h4>
+          <ul className="compendium-piece-abilities">
+            {selectedPiece.abilities.map((ability) => <li key={ability.name}><strong>{ability.name}</strong><span>{ability.description}</span></li>)}
+          </ul>
+        </>}
         <h4>이동과 포획</h4><MovementBoard piece={selectedPiece} />
         {selectedPiece.shots.length > 0 && <><h4>사격 범위</h4><ShootingBoard piece={selectedPiece} /></>}
         {allPaths.some((path) => path.from === selectedPiece.kind || path.to === selectedPiece.kind) ?

@@ -1,4 +1,18 @@
-import type { CombatEvent, EffectHit, ImpactResult, Piece, Snapshot } from "../types";
+import {
+  cellSquareName,
+  isSubspaceCell,
+  SUBSPACE_RING,
+  type SubspaceCellCoord,
+} from "../board/boardCoords";
+import type {
+  CombatEvent,
+  CorpseChange,
+  EffectHit,
+  ImpactResult,
+  Piece,
+  PieceRemoval,
+  Snapshot,
+} from "../types";
 
 export const combatTiming = {
   move: 110,
@@ -21,15 +35,45 @@ export const combatTiming = {
   igniteBlast: 360,
   formChangeMid: 210,
   formChangeTotal: 500,
+  positionShiftMid: 230,
+  positionShiftTotal: 460,
+  corpseSpawnHold: 240,
+  unequalExchangeGather: 280,
+  unequalExchangeTotal: 560,
+  vampirismDrain: 300,
+  vampirismTotal: 580,
+  vampirismWard: 180,
+  concealedImpact: 160,
+  concealedTotal: 380,
+  concealedShift: 260,
+  whirlwindSwirl: 460,
+  whirlwindTotal: 560,
+  escortPull: 340,
+  escortTotal: 460,
+  spaceExpansionOpenImpact: 160,
+  spaceExpansionOpenTotal: 420,
+  spaceExpansionCloseImpact: 320,
+  spaceExpansionCloseTotal: 440,
+  timeStopStartImpact: 220,
+  timeStopStartTotal: 520,
+  timeStopEndImpact: 140,
+  timeStopEndTotal: 340,
+  spaceErasureTear: 220,
+  spaceErasureTotal: 460,
+  annihilationCrack: 200,
+  annihilationTotal: 520,
 } as const;
 
 export type CombatPlan = {
   dragged?: boolean;
   sequence?: number;
   kind: "move" | "return" | "tracer" | "mortar" | "blast" | "nuke" | "shotgun" | "chain"
-    | "plant_explosive" | "ignite_explosives" | "form_change";
+    | "plant_explosive" | "ignite_explosives" | "form_change"
+    | "position_shift" | "unequal_exchange" | "vampirism" | "concealed_impact" | "concealed_shift"
+    | "whirlwind" | "escort" | "space_expansion_open" | "space_expansion_close"
+    | "time_stop_start" | "time_stop_end" | "space_erasure" | "annihilation";
   effectId?: string;
-  actor: Piece;
+  actor?: Piece;
   victim?: Piece;
   origin: number;
   target: number;
@@ -47,16 +91,73 @@ export type CombatPlan = {
   shotgun?: Extract<CombatEvent, { kind: "shotgun" }>;
   victims?: Piece[];
   chain?: { piece: Piece; from: number; to: number };
+  relocations?: { piece: Piece; from: number; to: number }[];
+  corpseChanges?: CorpseChange[];
+  removals?: PieceRemoval[];
+  path?: number[];
+  subspaceTransition?: "enter" | "exit";
+  subspaceRemaining?: number;
+  timeStopRemaining?: number;
+  subspaceCells?: SubspaceCellCoord[];
 };
 
 export type CombatPresentationStep = { plan: CombatPlan; before: Snapshot; after: Snapshot };
 
 type ActionEvent = Extract<CombatEvent, { kind: "action_resolved" }>;
 type ShotgunEvent = Extract<CombatEvent, { kind: "shotgun" }>;
+type ConcealedImpactEvent = Extract<CombatEvent, { kind: "concealed_impact" }>;
+type SpaceExpansionEvent = Extract<CombatEvent, { kind: "space_expansion" }>;
+type TimeStopEvent = Extract<CombatEvent, { kind: "time_stop" }>;
+
+function pieceAtCell(piece: Piece, cell: number, subspaceCells?: SubspaceCellCoord[]): Piece {
+  return { ...piece, cell, square: cellSquareName(cell, subspaceCells) };
+}
+
+function findPiece(before: Snapshot, next: Snapshot, id: number): Piece | undefined {
+  return before.pieces.find((piece) => piece.id === id)
+    ?? next.pieces.find((piece) => piece.id === id);
+}
+
+function mapRelocations(
+  before: Snapshot,
+  next: Snapshot,
+  relocations: { piece_id: number; from: number; to: number }[],
+  subspaceCells?: SubspaceCellCoord[],
+): { piece: Piece; from: number; to: number }[] {
+  return relocations.flatMap((entry) => {
+    const piece = findPiece(before, next, entry.piece_id);
+    return piece ? [{ piece: pieceAtCell(piece, entry.from, subspaceCells), from: entry.from, to: entry.to }] : [];
+  });
+}
+
+function victimsFromHits(before: Snapshot, hits: EffectHit[], subspaceCells?: SubspaceCellCoord[]): Piece[] {
+  return hits.flatMap((hit) => {
+    if (hit.hp_after > 0) return [];
+    const victim = before.pieces.find((piece) => piece.id === hit.piece_id);
+    return victim ? [pieceAtCell(victim, hit.cell, subspaceCells)] : [];
+  });
+}
+
+function victimsFromRemovals(
+  before: Snapshot,
+  hits: EffectHit[],
+  removals: PieceRemoval[],
+  subspaceCells?: SubspaceCellCoord[],
+): Piece[] {
+  const map = new Map<number, Piece>();
+  for (const victim of victimsFromHits(before, hits, subspaceCells)) {
+    map.set(victim.id, victim);
+  }
+  for (const removal of removals) {
+    if (map.has(removal.piece_id)) continue;
+    const victim = before.pieces.find((piece) => piece.id === removal.piece_id);
+    if (victim) map.set(victim.id, pieceAtCell(victim, removal.cell, subspaceCells));
+  }
+  return [...map.values()];
+}
 
 function shotgunPlan(before: Snapshot, next: Snapshot, shotgun: ShotgunEvent): CombatPlan | null {
-  const actor = before.pieces.find((piece) => piece.id === shotgun.actor_id)
-    ?? next.pieces.find((piece) => piece.id === shotgun.actor_id);
+  const actor = findPiece(before, next, shotgun.actor_id);
   if (!actor) return null;
   const impact = combatTiming.shotgunReady + combatTiming.shotgunFlight;
   return { kind: "shotgun", actor, origin: shotgun.from, target: shotgun.toward,
@@ -69,27 +170,249 @@ function shotgunPlan(before: Snapshot, next: Snapshot, shotgun: ShotgunEvent): C
     impact, duration: impact + combatTiming.impactFlash, impactDone: false };
 }
 
-function victimsFromHits(before: Snapshot, hits: EffectHit[]): Piece[] {
-  return hits.flatMap((hit) => {
-    if (hit.hp_after > 0) return [];
-    const victim = before.pieces.find((piece) => piece.id === hit.piece_id);
-    return victim ? [pieceAtCell(victim, hit.cell)] : [];
-  });
+function spaceExpansionOpenPlan(
+  before: Snapshot,
+  next: Snapshot,
+  actorId: number,
+  remaining: number,
+  area: number[],
+): CombatPlan | null {
+  const actor = findPiece(before, next, actorId);
+  const subspaceCells = next.subspace?.cells ?? before.subspace?.cells ?? SUBSPACE_RING;
+  const origin = actor?.cell ?? 4;
+  return {
+    kind: "space_expansion_open",
+    effectId: "space_expansion",
+    actor,
+    origin,
+    target: origin,
+    result: "none",
+    blast: area.length ? area : subspaceCells.map((entry) => entry.cell),
+    subspaceRemaining: remaining,
+    subspaceCells,
+    count: 0,
+    interval: 0,
+    impact: combatTiming.spaceExpansionOpenImpact,
+    duration: combatTiming.spaceExpansionOpenTotal,
+    impactDone: false,
+  };
+}
+
+function spaceExpansionClosePlan(before: Snapshot, next: Snapshot, event: SpaceExpansionEvent): CombatPlan {
+  const subspaceCells = before.subspace?.cells ?? SUBSPACE_RING;
+  const relocations = mapRelocations(before, next, event.relocations ?? [], subspaceCells);
+  const actor = findPiece(before, next, event.actor_id);
+  const origin = relocations[0]?.from ?? actor?.cell ?? subspaceCells[0].cell;
+  const target = relocations[0]?.to ?? origin;
+  return {
+    kind: "space_expansion_close",
+    effectId: "space_expansion",
+    actor,
+    origin,
+    target,
+    result: "none",
+    blast: subspaceCells.map((entry) => entry.cell),
+    relocations,
+    subspaceRemaining: event.remaining,
+    subspaceCells,
+    count: 0,
+    interval: 0,
+    impact: combatTiming.spaceExpansionCloseImpact,
+    duration: combatTiming.spaceExpansionCloseTotal,
+    impactDone: false,
+  };
+}
+
+function timeStopStartPlan(before: Snapshot, next: Snapshot, actorId: number, remaining: number): CombatPlan {
+  const actor = findPiece(before, next, actorId);
+  const origin = actor?.cell ?? 4;
+  return {
+    kind: "time_stop_start",
+    effectId: "time_stop",
+    actor,
+    origin,
+    target: origin,
+    result: "none",
+    blast: [],
+    timeStopRemaining: remaining,
+    count: 0,
+    interval: 0,
+    impact: combatTiming.timeStopStartImpact,
+    duration: combatTiming.timeStopStartTotal,
+    impactDone: false,
+  };
+}
+
+function timeStopEndPlan(before: Snapshot, next: Snapshot, event: TimeStopEvent): CombatPlan {
+  const actor = findPiece(before, next, event.actor_id);
+  const origin = actor?.cell ?? 4;
+  return {
+    kind: "time_stop_end",
+    effectId: "time_stop",
+    actor,
+    origin,
+    target: origin,
+    result: "none",
+    blast: [],
+    timeStopRemaining: event.remaining,
+    count: 0,
+    interval: 0,
+    impact: combatTiming.timeStopEndImpact,
+    duration: combatTiming.timeStopEndTotal,
+    impactDone: false,
+  };
+}
+
+function concealedImpactPlan(before: Snapshot, event: ConcealedImpactEvent): CombatPlan {
+  const firstTarget = event.targets[0];
+  const target = firstTarget?.cell ?? event.hits?.[0]?.cell ?? event.removals?.[0]?.cell ?? 0;
+  const hits = event.hits ?? [];
+  const removals = event.removals ?? [];
+  const victims = victimsFromRemovals(before, hits, removals);
+  const victim = firstTarget?.piece_id
+    ? before.pieces.find((piece) => piece.id === firstTarget.piece_id)
+    : victims[0];
+  return {
+    kind: "concealed_impact",
+    effectId: "conceal_position",
+    victim: victim ? pieceAtCell(victim, target) : undefined,
+    origin: target,
+    target,
+    impactCell: target,
+    result: event.result,
+    blast: [],
+    hits,
+    removals,
+    victims,
+    count: 0,
+    interval: 0,
+    impact: combatTiming.concealedImpact,
+    duration: combatTiming.concealedTotal,
+    impactDone: false,
+  };
 }
 
 function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): CombatPlan | null {
   const actor = before.pieces.find((piece) => piece.id === event.actor_id);
   if (!actor) return null;
+  const subspaceCells = before.subspace?.cells ?? next.subspace?.cells;
   const { from, destination, result } = event;
-  const { cell: target, piece_id: targetId } = event.targets[0];
+  const firstTarget = event.targets[0];
+  const target = firstTarget?.cell ?? destination ?? from;
+  const targetId = firstTarget?.piece_id ?? null;
+  const base = { actor, origin: from, target, result, blast: event.area,
+    count: 0, interval: 0, impactDone: false, subspaceCells };
+
+  if (event.effect_id === "position_shift") {
+    const relocations = mapRelocations(before, next, event.relocations ?? [], subspaceCells);
+    if (!relocations.length) return null;
+    return {
+      ...base,
+      kind: "position_shift",
+      effectId: event.effect_id,
+      relocations,
+      impact: combatTiming.positionShiftMid,
+      duration: combatTiming.positionShiftTotal,
+    };
+  }
+  if (event.effect_id === "unequal_exchange") {
+    const hits = event.hits ?? [];
+    const removals = event.removals ?? [];
+    return {
+      ...base,
+      kind: "unequal_exchange",
+      effectId: event.effect_id,
+      hits,
+      removals,
+      corpseChanges: event.corpse_changes ?? [],
+      victims: victimsFromRemovals(before, hits, removals, subspaceCells),
+      impact: combatTiming.unequalExchangeGather,
+      duration: combatTiming.unequalExchangeTotal,
+    };
+  }
+  if (event.effect_id === "vampirism") {
+    const hits = event.hits ?? [];
+    const removals = event.removals ?? [];
+    return {
+      ...base,
+      kind: "vampirism",
+      effectId: event.effect_id,
+      hits,
+      removals,
+      victims: victimsFromRemovals(before, hits, removals, subspaceCells),
+      impact: result === "ward" ? combatTiming.vampirismWard : combatTiming.vampirismDrain,
+      duration: result === "ward"
+        ? combatTiming.vampirismWard + combatTiming.impactFlash
+        : combatTiming.vampirismTotal,
+    };
+  }
+  if (event.effect_id === "whirlwind") {
+    const relocations = mapRelocations(before, next, event.relocations ?? [], subspaceCells);
+    return {
+      ...base,
+      kind: "whirlwind",
+      effectId: event.effect_id,
+      relocations,
+      impact: combatTiming.whirlwindSwirl,
+      duration: combatTiming.whirlwindTotal,
+    };
+  }
+  if (event.effect_id === "escort") {
+    const relocations = mapRelocations(before, next, event.relocations ?? [], subspaceCells);
+    const pulled = relocations[0];
+    return {
+      ...base,
+      kind: "escort",
+      effectId: event.effect_id,
+      target: pulled?.to ?? target,
+      relocations,
+      impact: combatTiming.escortPull,
+      duration: combatTiming.escortTotal,
+    };
+  }
+  if (event.effect_id === "space_erasure") {
+    const relocations = mapRelocations(before, next, event.relocations ?? [], subspaceCells);
+    const pulled = relocations[0];
+    return {
+      ...base,
+      kind: "space_erasure",
+      effectId: event.effect_id,
+      target: pulled?.to ?? target,
+      relocations,
+      impact: combatTiming.spaceErasureTear,
+      duration: combatTiming.spaceErasureTotal,
+    };
+  }
+  if (event.effect_id === "annihilation") {
+    const hits = event.hits ?? [];
+    const removals = event.removals ?? [];
+    return {
+      ...base,
+      kind: "annihilation",
+      effectId: event.effect_id,
+      hits,
+      removals,
+      victims: victimsFromRemovals(before, hits, removals, subspaceCells),
+      impact: combatTiming.annihilationCrack,
+      duration: combatTiming.annihilationTotal,
+    };
+  }
+  if (event.effect_id === "space_expansion") {
+    return spaceExpansionOpenPlan(before, next, event.actor_id, next.subspace?.remaining ?? 2, event.area);
+  }
+  if (event.effect_id === "time_stop") {
+    return timeStopStartPlan(before, next, event.actor_id, next.time_stop?.remaining ?? 3);
+  }
+
+  if (event.relocations?.length) return null;
+
   const victim = result === "hit" && targetId !== actor.id && !next.pieces.some((piece) => piece.id === targetId)
     ? before.pieces.find((piece) => piece.id === targetId) : undefined;
-  const base = { actor, victim, origin: from, target, result, blast: event.area,
-    count: 0, interval: 0, impactDone: false };
+  const moveBase = { ...base, victim };
 
   if (event.effect_id === "plant_explosive") {
     return {
-      ...base,
+      ...moveBase,
       kind: "plant_explosive",
       effectId: event.effect_id,
       centers: event.targets.map((entry) => entry.cell),
@@ -100,12 +423,12 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
   if (event.effect_id === "ignite_explosives") {
     const hits = event.hits ?? [];
     return {
-      ...base,
+      ...moveBase,
       kind: "ignite_explosives",
       effectId: event.effect_id,
       centers: event.targets.map((entry) => entry.cell),
       hits,
-      victims: victimsFromHits(before, hits),
+      victims: victimsFromHits(before, hits, subspaceCells),
       impact: combatTiming.igniteWindup,
       duration: combatTiming.igniteWindup + combatTiming.igniteBlast,
     };
@@ -116,15 +439,15 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
       ? undefined
       : next.pieces.find((piece) => piece.id === event.actor_id);
     return {
-      ...base,
-      actor: pieceAtCell(actor, from),
+      ...moveBase,
+      actor: pieceAtCell(actor, from, subspaceCells),
       victim: undefined,
       origin: from,
       target: from,
       kind: "form_change",
       effectId: event.effect_id,
       hits,
-      victims: victimsFromHits(before, hits),
+      victims: victimsFromHits(before, hits, subspaceCells),
       toPiece,
       impact: combatTiming.formChangeMid,
       duration: combatTiming.formChangeTotal,
@@ -132,7 +455,7 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
   }
   if (event.action_id === "self_destruct") {
     const nuke = actor.key === "tactical_nuke_drone";
-    return { ...base, kind: nuke ? "nuke" : "blast", impact: 0,
+    return { ...moveBase, kind: nuke ? "nuke" : "blast", impact: 0,
       duration: nuke ? combatTiming.nuke : combatTiming.blast };
   }
   if (event.action_id === "shoot") {
@@ -140,35 +463,44 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
     const count = actor.key === "machine_gun_drone" ? 10 : ["pistol_infantry", "tribal_dictator"].includes(actor.key) ? 1 : 3;
     const interval = actor.key === "machine_gun_drone" ? combatTiming.machineGun : combatTiming.burst;
     const impact = kind === "mortar" ? combatTiming.mortar : (count - 1) * interval + combatTiming.projectile;
-    return { ...base, kind, count, interval, impact, duration: impact + combatTiming.impactFlash };
+    return { ...moveBase, kind, count, interval, impact, duration: impact + combatTiming.impactFlash };
   }
   if (event.effect_id === "shift" || event.action_id === "king_reposition" || from === target) return null;
   if (destination !== null && destination !== from) {
-    return { ...base, kind: "move", target: destination, impactCell: target, impact: combatTiming.move,
-      duration: combatTiming.move + (result === "none" ? 0 : combatTiming.impactFlash) };
+    const corpseChanges = event.corpse_changes;
+    const hasCreatedCorpse = corpseChanges?.some((change) => change.change === "created");
+    const subspaceTransition = isSubspaceCell(from) !== isSubspaceCell(destination)
+      ? (isSubspaceCell(destination) ? "enter" : "exit")
+      : undefined;
+    return {
+      ...moveBase,
+      kind: "move",
+      target: destination,
+      impactCell: target,
+      corpseChanges,
+      path: event.path.length > 1 ? event.path : undefined,
+      subspaceTransition,
+      impact: combatTiming.move,
+      duration: combatTiming.move + (result === "none" ? 0 : combatTiming.impactFlash) + (hasCreatedCorpse ? combatTiming.corpseSpawnHold : 0),
+    };
   }
   if (destination === from && targetId !== null && actor.key !== "tribal_dictator") {
-    return { ...base, kind: "return", impact: combatTiming.move, duration: combatTiming.move + combatTiming.return };
+    return { ...moveBase, kind: "return", impact: combatTiming.move, duration: combatTiming.move + combatTiming.return };
   }
   return null;
-}
-
-function pieceAtCell(piece: Piece, cell: number): Piece {
-  return { ...piece, cell, square: `${"abcdefgh"[cell % 8]}${8 - Math.floor(cell / 8)}` };
 }
 
 function movePresentedPiece(state: Snapshot, fallback: Snapshot, id: number, cell: number): Snapshot {
   const piece = state.pieces.find((entry) => entry.id === id) ?? fallback.pieces.find((entry) => entry.id === id);
   if (!piece) return state;
-  return { ...state, pieces: [...state.pieces.filter((entry) => entry.id !== id), pieceAtCell(piece, cell)] };
+  const subspaceCells = state.subspace?.cells ?? fallback.subspace?.cells;
+  return { ...state, pieces: [...state.pieces.filter((entry) => entry.id !== id), pieceAtCell(piece, cell, subspaceCells)] };
 }
 
 function chainPlan(before: Snapshot, next: Snapshot,
   event: Extract<CombatEvent, { kind: "chain_pull" }>): CombatPlan | null {
-  const actor = before.pieces.find((piece) => piece.id === event.boss_id)
-    ?? next.pieces.find((piece) => piece.id === event.boss_id);
-  const piece = before.pieces.find((piece) => piece.id === event.piece_id)
-    ?? next.pieces.find((piece) => piece.id === event.piece_id);
+  const actor = findPiece(before, next, event.boss_id);
+  const piece = findPiece(before, next, event.piece_id);
   if (!actor || !piece) return null;
   const impact = combatTiming.chainExtend + combatTiming.chainCatch + combatTiming.chainPull;
   return { kind: "chain", actor: pieceAtCell(actor, event.boss_cell),
@@ -177,9 +509,23 @@ function chainPlan(before: Snapshot, next: Snapshot,
     impact, duration: impact + combatTiming.chainFade, impactDone: false };
 }
 
-function undoLaterPulls(events: CombatEvent[], current: Snapshot, next: Snapshot): Snapshot {
-  return events.reduceRight((state, later) =>
-    later.kind === "chain_pull" ? movePresentedPiece(state, current, later.piece_id, later.from) : state, next);
+function undoLaterEvents(events: CombatEvent[], current: Snapshot, next: Snapshot): Snapshot {
+  return events.reduceRight((state, later) => {
+    if (later.kind === "chain_pull") {
+      return movePresentedPiece(state, current, later.piece_id, later.from);
+    }
+    if (later.kind === "space_expansion" && later.phase === "ended") {
+      let restored: Snapshot = { ...state, subspace: current.subspace };
+      for (const rel of later.relocations ?? []) {
+        restored = movePresentedPiece(restored, current, rel.piece_id, rel.from);
+      }
+      return restored;
+    }
+    if (later.kind === "time_stop" && later.phase === "ended") {
+      return { ...state, time_stop: current.time_stop };
+    }
+    return state;
+  }, next);
 }
 
 function withPreTransformPiece(state: Snapshot, prior: Snapshot, id: number, cell: number): Snapshot {
@@ -193,11 +539,27 @@ function isTransformBeforeCause(first: CombatEvent, second: CombatEvent | undefi
   return second.kind === "shotgun" || (second.kind === "action_resolved" && second.action_id !== "reaction");
 }
 
+function isPairedSpaceExpansionStart(first: CombatEvent, second: CombatEvent | undefined): second is ActionEvent {
+  return first.kind === "space_expansion" && first.phase === "started"
+    && second?.kind === "action_resolved" && second.effect_id === "space_expansion";
+}
+
+function isPairedTimeStopStart(first: CombatEvent, second: CombatEvent | undefined): second is ActionEvent {
+  return first.kind === "time_stop" && first.phase === "started"
+    && second?.kind === "action_resolved" && second.effect_id === "time_stop";
+}
+
 // A command can resolve a piece action and an automatic hook. Stage the piece
 // positions in engine event order so each impact reveals the matching board.
 export function combatPresentationSteps(before: Snapshot, next: Snapshot): CombatPresentationStep[] {
   if (before.phase !== "combat") return [];
-  const events = next.combat_events.filter((event) => event.kind !== "status_triggered");
+  const events = next.combat_events.filter((event) =>
+    event.kind === "action_resolved"
+    || event.kind === "shotgun"
+    || event.kind === "chain_pull"
+    || event.kind === "concealed_impact"
+    || event.kind === "space_expansion"
+    || event.kind === "time_stop");
   const steps: CombatPresentationStep[] = [];
   let current = before;
   for (let index = 0; index < events.length;) {
@@ -207,7 +569,7 @@ export function combatPresentationSteps(before: Snapshot, next: Snapshot): Comba
       // before the outer move/shot finishes. Stage the causing blow first, then
       // reveal the same-square transformation.
       const cause = events[index + 1];
-      const afterPair = undoLaterPulls(events.slice(index + 2), current, next);
+      const afterPair = undoLaterEvents(events.slice(index + 2), current, next);
       const mid = withPreTransformPiece(afterPair, current, event.actor_id, event.from);
       const causePlan = cause.kind === "shotgun"
         ? shotgunPlan(current, mid, cause)
@@ -221,20 +583,70 @@ export function combatPresentationSteps(before: Snapshot, next: Snapshot): Comba
       index += 2;
       continue;
     }
+    if (event.kind === "space_expansion" && isPairedSpaceExpansionStart(event, events[index + 1])) {
+      const action = events[index + 1] as ActionEvent;
+      const after = undoLaterEvents(events.slice(index + 2), current, next);
+      const plan = spaceExpansionOpenPlan(current, after, event.actor_id, event.remaining, action.area);
+      if (plan) steps.push({ plan, before: current, after });
+      current = after;
+      index += 2;
+      continue;
+    }
+    if (event.kind === "time_stop" && isPairedTimeStopStart(event, events[index + 1])) {
+      const after = undoLaterEvents(events.slice(index + 2), current, next);
+      const plan = timeStopStartPlan(current, after, event.actor_id, event.remaining);
+      steps.push({ plan, before: current, after });
+      current = after;
+      index += 2;
+      continue;
+    }
     let after: Snapshot;
     let plan: CombatPlan | null;
     if (event.kind === "chain_pull") {
       after = movePresentedPiece(current, next, event.piece_id, event.to);
       plan = chainPlan(current, next, event);
+    } else if (event.kind === "space_expansion") {
+      after = undoLaterEvents(events.slice(index + 1), current, next);
+      plan = event.phase === "started"
+        ? spaceExpansionOpenPlan(current, after, event.actor_id, event.remaining, [])
+        : spaceExpansionClosePlan(current, after, event);
+    } else if (event.kind === "time_stop") {
+      after = undoLaterEvents(events.slice(index + 1), current, next);
+      plan = event.phase === "started"
+        ? timeStopStartPlan(current, after, event.actor_id, event.remaining)
+        : timeStopEndPlan(current, after, event);
+    } else if (event.kind === "concealed_impact") {
+      after = undoLaterEvents(events.slice(index + 1), current, next);
+      plan = concealedImpactPlan(current, event);
     } else {
-      // The committed snapshot already includes later pulls. Undo their board
-      // positions only while displaying this action's impact.
-      after = undoLaterPulls(events.slice(index + 1), current, next);
+      // The committed snapshot already includes later hooks/collapses. Undo their
+      // board positions only while displaying this action's impact.
+      after = undoLaterEvents(events.slice(index + 1), current, next);
       plan = event.kind === "shotgun" ? shotgunPlan(current, after, event) : actionPlan(current, after, event);
     }
     if (plan) steps.push({ plan, before: current, after });
     current = after;
     index += 1;
+  }
+  if (!steps.length && before.turn === 1 && next.turn === 0 && next.phase === "combat"
+    && (next.concealed_enemies?.length ?? 0) > 0) {
+    steps.push({
+      before,
+      after: next,
+      plan: {
+        kind: "concealed_shift",
+        effectId: "conceal_position",
+        origin: 0,
+        target: 0,
+        result: "none",
+        blast: [],
+        count: 0,
+        interval: 0,
+        impact: 0,
+        duration: combatTiming.concealedShift,
+        impactDone: false,
+      },
+    });
   }
   if (steps.length) steps[steps.length - 1].after = next;
   return steps;

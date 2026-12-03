@@ -20,6 +20,81 @@ fn assert_snapshot_board_sync(game: &Game) {
 }
 
 #[test]
+fn stealth_bishop_hides_motion_but_resolves_both_sides_attacks() {
+    use chesslayer::content::cards::CardKind;
+    use chesslayer::content::encounters::floor_one_beta;
+    use chesslayer::game::Command;
+    use chesslayer::{battle_position, BattleAction};
+
+    fn enemy_move(game: &mut Game, from: usize, to: usize) {
+        game.dispatch(Command::EndTurn).unwrap();
+        let index = game
+            .battle
+            .battle_actions(battle_position(from).unwrap())
+            .unwrap()
+            .into_iter()
+            .filter(|action| action.legacy_action().is_some())
+            .position(|action| {
+                matches!(action, BattleAction::Move(_))
+                    && action.destination() == battle_position(to).unwrap()
+            })
+            .unwrap();
+        game.dispatch(Command::EnemyStepSelected { from: Some(from), index: Some(index) }).unwrap();
+    }
+
+    let encounter = floor_one_beta::definitions()
+        .find(|encounter| encounter.id == "beta-1F-N05")
+        .unwrap();
+    let mut config = setup("avenger", encounter.index);
+    config.deck = vec![CardKind::PawnOrder];
+    config.relics.clear();
+    let mut game = Game::new_simulator(&config).unwrap();
+    let enemy = encounter.royal_id;
+
+    let mut worker_game = game.clone();
+    worker_game.dispatch(Command::EndTurn).unwrap();
+    let recommendation = worker_game.enemy_battle_recommendation().unwrap().unwrap();
+    let worker_payload = serde_json::to_value(&recommendation).unwrap();
+    assert_eq!(worker_payload["type"], "enemy_piece_step_selected");
+    assert_eq!(worker_payload["piece_id"], enemy);
+    assert!(worker_payload.get("from").is_none());
+    worker_game.dispatch(recommendation).unwrap();
+
+    enemy_move(&mut game, 4, 25); // e8 to b5
+    let quiet = serde_json::to_value(game.snapshot()).unwrap();
+    assert_eq!(quiet["concealed_enemies"][0]["key"], "stealth_bishop");
+    assert!(quiet["concealed_enemies"][0].get("cell").is_none());
+    assert!(quiet["pieces"].as_array().unwrap().iter().all(|piece| piece["id"] != enemy));
+    assert!(quiet["combat_events"].as_array().unwrap().is_empty());
+    assert_eq!(game.inspect_enemy(25).err(), game.inspect_enemy(0).err());
+    assert_eq!(game.battle.piece_position(enemy).unwrap().0, battle_position(25).unwrap());
+    assert!(!quiet["log"].as_array().unwrap().last().unwrap().as_str().unwrap().contains("b5"));
+
+    enemy_move(&mut game, 25, 43); // b5 to d3
+    let victim = game.battle.board.piece_at(battle_position(52).unwrap()).unwrap().unwrap().id;
+    let mut captured = game.clone();
+    enemy_move(&mut captured, 43, 52); // d3 to e2
+    let impact = serde_json::to_value(captured.snapshot()).unwrap();
+    let impact = impact["combat_events"].as_array().unwrap().iter()
+        .find(|event| event["kind"] == "concealed_impact").unwrap();
+    assert_eq!(impact["hits"][0]["piece_id"], victim);
+    assert_eq!(impact["hits"][0]["hp_after"], 0);
+    assert_eq!(impact["removals"][0]["cell"], 52);
+    for hidden in ["actor_id", "from", "destination", "path"] {
+        assert!(impact.get(hidden).is_none());
+    }
+
+    let card = game.cards.hand.iter().find(|card| card.kind == CardKind::PawnOrder).unwrap().id;
+    game.dispatch(Command::PlayCard { id: card, target: Some(victim) }).unwrap();
+    game.dispatch(Command::Move { from: 52, to: 43, promotion: None }).unwrap();
+    let direct = serde_json::to_value(game.snapshot()).unwrap();
+    assert!(direct.get("concealed_enemies").is_none());
+    assert!(direct["combat_events"].as_array().unwrap().iter().any(|event|
+        event["kind"] == "action_resolved" && event["targets"][0]["piece_id"] == enemy
+            && event["result"] == "hit"));
+}
+
+#[test]
 fn summoned_rank_stays_registered_through_cards_and_turns() {
     use chesslayer::content::{cards::CardKind, relics::Relic};
     use chesslayer::game::Command;

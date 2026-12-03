@@ -4,6 +4,15 @@ use super::*;
 /// Resolved presentation data. These records never participate in battle rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CombatEvent {
+    SpaceExpansion {
+        actor_id: PieceId,
+        remaining: u8,
+        return_move: Option<(Position, Position)>,
+    },
+    TimeStop {
+        actor_id: PieceId,
+        remaining: u8,
+    },
     /// A primary action after its effects resolve, before automatic turn-end effects.
     ActionResolved {
         action_id: ActionId,
@@ -22,6 +31,15 @@ pub enum CombatEvent {
         area: Vec<Position>,
         /// Health changes observed while this effect was applied, in resolution order.
         hits: Vec<EffectHit>,
+        relocations: Vec<PieceRelocation>,
+        corpse_changes: Vec<CorpseChange>,
+        removals: Vec<PieceRemoval>,
+    },
+    ConcealedImpact {
+        targets: Vec<(Position, Option<PieceId>)>,
+        result: ActionResult,
+        hits: Vec<EffectHit>,
+        removals: Vec<PieceRemoval>,
     },
     Shotgun {
         actor_id: PieceId,
@@ -60,6 +78,38 @@ pub struct EffectHit {
     pub hp_after: i32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PieceRelocation {
+    pub piece_id: PieceId,
+    pub from: Position,
+    pub to: Position,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorpseChange {
+    pub piece_id: PieceId,
+    pub at: Position,
+    pub change: CorpseChangeKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CorpseChangeKind {
+    Created,
+    Consumed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PieceRemoval {
+    pub piece_id: PieceId,
+    pub at: Position,
+}
+
+pub(crate) fn conceals_enemy_position(piece: Piece) -> bool {
+    piece.owner == ENEMY
+        && pieces::definition(piece.kind).is_some_and(|definition| definition.conceals_position)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionResult {
@@ -76,6 +126,9 @@ pub(super) struct ActionImpact {
     pub(super) area: Vec<Position>,
     pub(super) targets: Option<Vec<(Position, Option<PieceId>)>>,
     pub(super) hits: Vec<EffectHit>,
+    pub(super) relocations: Vec<PieceRelocation>,
+    pub(super) corpse_changes: Vec<CorpseChange>,
+    pub(super) removals: Vec<PieceRemoval>,
 }
 
 impl ActionImpact {
@@ -85,6 +138,9 @@ impl ActionImpact {
             area: vec![],
             targets: None,
             hits: vec![],
+            relocations: vec![],
+            corpse_changes: vec![],
+            removals: vec![],
         }
     }
 }
@@ -118,6 +174,9 @@ pub(super) struct MoveResolution {
     targets: Vec<(Position, Option<PieceId>)>,
     landings: Vec<Position>,
     result: Option<ActionResult>,
+    pub(super) last_landing: Option<Position>,
+    pub(super) corpse_changes: Vec<CorpseChange>,
+    hits: Vec<EffectHit>,
 }
 
 impl MoveResolution {
@@ -136,13 +195,35 @@ impl MoveResolution {
     }
 
     pub(super) fn landed(&mut self, at: Position) {
+        self.last_landing = Some(at);
         if self.record {
             self.landings.push(at);
         }
     }
 
+    pub(super) fn damage_from_concealed_actor(&mut self, actor: Piece, hit: EffectHit) {
+        if self.record && conceals_enemy_position(actor) {
+            self.hits.push(hit);
+        }
+    }
+
     pub(super) fn record(mut self, battle: &mut Battle, action: &DefaultAction, actor: Piece) {
         if !self.record {
+            return;
+        }
+        if conceals_enemy_position(actor) {
+            if !self.targets.is_empty() {
+                let removals = self.targets.iter().filter_map(|&(at, id)| {
+                    let piece_id = id?;
+                    battle.piece_position(piece_id).is_none().then_some(PieceRemoval { at, piece_id })
+                }).collect();
+                battle.combat_events.push(CombatEvent::ConcealedImpact {
+                    targets: self.targets,
+                    result: self.result.unwrap_or(ActionResult::None),
+                    hits: self.hits,
+                    removals,
+                });
+            }
             return;
         }
         let from = action.first.from;
@@ -178,6 +259,9 @@ impl MoveResolution {
             path,
             area: vec![],
             hits: vec![],
+            relocations: vec![],
+            corpse_changes: self.corpse_changes,
+            removals: vec![],
         });
     }
 }

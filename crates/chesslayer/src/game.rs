@@ -145,6 +145,10 @@ pub enum Command {
         from: Option<usize>,
         index: Option<usize>,
     },
+    EnemyPieceStepSelected {
+        piece_id: PieceId,
+        index: usize,
+    },
     EnemyAbilitySelected {
         from: usize,
         ability: ActiveAbilityId,
@@ -281,7 +285,10 @@ fn pos(index: usize) -> Result<Position, String> {
     Ok(Position::new((index % 8) as i32, (index / 8) as i32))
 }
 fn cell(p: Position) -> usize {
-    (p.rank * 8 + p.file) as usize
+    crate::battle_cell(p)
+}
+fn enemy_pos(index: usize) -> Result<Position, String> {
+    crate::battle_position(index).ok_or_else(|| "보드 밖의 칸입니다.".into())
 }
 impl Game {
     /// Retain legacy command decoding while retiring cards from the live run.
@@ -381,6 +388,7 @@ impl Game {
     pub fn new_simulator(config: &SimulatorConfig) -> Result<Self, String> {
         let definition = content::ENCOUNTERS
             .get(config.encounter)
+            .or_else(|| content::encounters::floor_one_beta::definition(config.encounter))
             .ok_or("등록되지 않은 전투 상대입니다.")?;
         let squad =
             content::characters::definition(&config.squad).ok_or("등록되지 않은 부대입니다.")?;
@@ -464,7 +472,7 @@ impl Game {
         game.final_battle = floor == 0;
         game.floor = u32::from(if floor == 0 { 4 } else { floor });
         game.map = if mode == RunMode::FloorOneBeta {
-            content::encounters::floor_one_beta::map()
+            content::encounters::floor_one_beta::map(seed)
         } else if mode == RunMode::Endless {
             ActMap::generate_endless(seed, game.floor)
         } else if game.final_battle {
@@ -486,6 +494,19 @@ impl Game {
         game.assign_map_relics();
         Ok(game)
     }
+
+    /// Reconstruct the map for a beta save recorded before seeded routes.
+    pub fn use_legacy_floor_one_beta_map(&mut self) -> Result<(), String> {
+        if self.mode != RunMode::FloorOneBeta
+            || self.phase != RunPhase::Map
+            || self.current_node.is_some()
+        {
+            return Err("베타 원정의 진행을 복원하기 전에 지도를 설정해야 합니다.".into());
+        }
+        self.map = content::encounters::floor_one_beta::legacy_map();
+        Ok(())
+    }
+
     fn ammo_capacity(&self) -> Option<u32> {
         self.ammo.map(|_| {
             10 + self
@@ -499,7 +520,9 @@ impl Game {
     }
     fn resource_effects(&mut self) {
         let (draw, mana, ammo) = self.battle.take_resource_effects();
-        self.cards.draw_cards(draw as usize, &mut self.rng);
+        if self.battle.time_stop().is_none() {
+            self.cards.draw_cards(draw as usize, &mut self.rng);
+        }
         self.cards.mana = self.cards.mana.saturating_add_signed(mana);
         if let Some(current) = &mut self.ammo {
             *current = current.saturating_add_signed(ammo);
@@ -602,6 +625,13 @@ impl Game {
     }
 
     pub fn dispatch(&mut self, command: Command) -> Result<(), String> {
+        if self.phase == RunPhase::Combat
+            && self.battle.time_stop().is_some()
+            && (matches!(command, Command::ResolveEffect { .. })
+                || (self.battle.turn == PLAYER && !matches!(command, Command::EndTurn)))
+        {
+            return Err("시간정지 중에는 턴 종료만 할 수 있습니다.".into());
+        }
         if self.ppongtta_choice_pending() && !matches!(command, Command::ChoosePpongttaPiece { .. })
         {
             return Err("뽕따맛 아이스크림을 적용할 기물을 선택하세요.".into());
@@ -833,16 +863,22 @@ impl Game {
             }
             Command::EndTurn => {
                 self.require_player()?;
+                let frozen = self.battle.time_stop().is_some();
                 self.battle.end_turn().map_err(engine_error)?;
                 self.events();
                 self.check_finish()?;
                 if self.phase == RunPhase::Combat {
-                    self.cards.end_turn();
+                    if !frozen {
+                        self.cards.end_turn();
+                    }
                     self.log("플레이어가 턴을 마쳤습니다.");
                 }
             }
             Command::EnemyStep => self.enemy_step()?,
             Command::EnemyStepSelected { from, index } => self.enemy_step_selected(from, index)?,
+            Command::EnemyPieceStepSelected { piece_id, index } => {
+                self.enemy_piece_step_selected(piece_id, index)?;
+            }
             Command::EnemyAbilitySelected {
                 from,
                 ability,
@@ -850,9 +886,9 @@ impl Game {
                 copied_kind,
             } => {
                 self.enemy_battle_step_selected(Some(BattleAction::Ability(AbilityAction {
-                    from: pos(from)?,
+                    from: enemy_pos(from)?,
                     id: ability,
-                    targets: targets.into_iter().map(pos).collect::<Result<_, _>>()?,
+                    targets: targets.into_iter().map(enemy_pos).collect::<Result<_, _>>()?,
                     copied_kind,
                 })))?;
             }

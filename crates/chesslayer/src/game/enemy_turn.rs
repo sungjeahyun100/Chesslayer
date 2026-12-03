@@ -87,9 +87,14 @@ impl Game {
         let command = match action {
             BattleAction::Move(_) => {
                 let (from, index) = self.indexed_enemy_choice(&action)?;
-                Command::EnemyStepSelected {
-                    from: Some(from),
-                    index: Some(index),
+                match self.battle.board.piece_at(action.from()).ok().flatten() {
+                    Some(piece) if conceals_enemy_position(piece) => {
+                        Command::EnemyPieceStepSelected { piece_id: piece.id, index }
+                    }
+                    _ => Command::EnemyStepSelected {
+                        from: Some(from),
+                        index: Some(index),
+                    },
                 }
             }
             BattleAction::Ability(ability) => Command::EnemyAbilitySelected {
@@ -100,6 +105,25 @@ impl Game {
             },
         };
         Ok(Some(command))
+    }
+
+    /// Inspect the current recommendation without applying it or changing replay history.
+    pub fn debug_enemy_search(&self) -> Result<serde_json::Value, String> {
+        if self.phase != RunPhase::Combat
+            || self.battle.turn != ENEMY
+            || self.battle.pending_choice().is_some()
+        {
+            return Err("적 AI가 행동을 선택할 수 있는 턴이 아닙니다.".into());
+        }
+        match self.enemy_policy {
+            EnemyPolicy::Standard(tier) => tier
+                .diagnose(&self.battle, self.victory_revives_roster())
+                .map_err(engine_error),
+            EnemyPolicy::TribalDictator => Ok(serde_json::json!({
+                "policy": "tribal_dictator",
+                "selected": self.committed_recommendation(false).as_ref().map(ai::diagnostic_action),
+            })),
+        }
     }
     fn indexed_enemy_choice(&self, action: &BattleAction) -> Result<(usize, usize), String> {
         let from = action.from();
@@ -118,9 +142,20 @@ impl Game {
             return Err("적의 턴이 아닙니다.".into());
         }
         match self.enemy_policy {
-            EnemyPolicy::Standard(tier) => tier.choose(&self.battle, legacy).map_err(engine_error),
+            EnemyPolicy::Standard(tier) => tier
+                .choose(&self.battle, legacy, self.victory_revives_roster())
+                .map_err(engine_error),
             EnemyPolicy::TribalDictator => Ok(self.committed_recommendation(legacy)),
         }
+    }
+
+    fn victory_revives_roster(&self) -> bool {
+        // Campaign/endless boss rewards lead to finish_boss, which revives the roster.
+        !self.simulator
+            && self.mode != RunMode::FloorOneBeta
+            && self
+                .current_node
+                .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Boss)
     }
     pub(super) fn enemy_step(&mut self) -> Result<(), String> {
         // Historical commands without a recorded selection used the indexed action list.
@@ -139,7 +174,7 @@ impl Game {
     ) -> Result<(), String> {
         let selected = match (from, index) {
             (Some(from), Some(index)) => Some(EnemySelection::Indexed {
-                from: pos(from)?,
+                from: enemy_pos(from)?,
                 index,
             }),
             (None, None) => None,
@@ -152,6 +187,16 @@ impl Game {
         action: Option<BattleAction>,
     ) -> Result<(), String> {
         self.perform_enemy_selection(action.map(EnemySelection::Typed))
+    }
+    pub(super) fn enemy_piece_step_selected(
+        &mut self,
+        piece_id: PieceId,
+        index: usize,
+    ) -> Result<(), String> {
+        let (from, _) = self.battle.piece_position(piece_id)
+            .filter(|&(_, piece)| conceals_enemy_position(piece))
+            .ok_or("요청한 적 기물이 없습니다.")?;
+        self.perform_enemy_selection(Some(EnemySelection::Indexed { from, index }))
     }
     fn perform_enemy_selection(&mut self, selected: Option<EnemySelection>) -> Result<(), String> {
         if self.phase != RunPhase::Combat
@@ -170,7 +215,7 @@ impl Game {
                     if !piece.is_some_and(|p| p.owner == ENEMY) {
                         continue;
                     }
-                    let from = pos(i).map_err(|_| Error::IllegalAction)?;
+                    let from = enemy_pos(i).map_err(|_| Error::IllegalAction)?;
                     let has_actions = if replaying {
                         !battle.legal_actions(from)?.is_empty()
                     } else {

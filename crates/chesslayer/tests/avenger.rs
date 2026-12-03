@@ -399,6 +399,65 @@ fn gun_removes_friendly_pawn_and_high_health_enemies_ignoring_gaps() {
     assert!(b.piece_position(100).is_none());
     assert!(b.piece_position(101).is_some());
 }
+
+#[test]
+fn gun_barrage_damages_both_sides_through_the_fifth_rank() {
+    let mut players = Battle::standard_roster();
+    players.retain(|piece| [1, 4, 5, 8, 9].contains(&piece.id));
+    for piece in &mut players {
+        piece.position = Some(match piece.id {
+            1 => Position::new(3, 5),
+            8 => Position::new(3, 6),
+            9 => Position::new(0, 4),
+            _ => piece.origin,
+        });
+    }
+    let mut battle = Battle::new(BattleStart {
+        players,
+        encounter: Encounter {
+            enemies: vec![
+                EnemyPiece {
+                    id: 100,
+                    kind: KING,
+                    position: Position::new(0, 0),
+                },
+                EnemyPiece {
+                    id: 101,
+                    kind: ROOK,
+                    position: Position::new(7, 0),
+                },
+                EnemyPiece {
+                    id: 102,
+                    kind: PAWN,
+                    position: Position::new(0, 5),
+                },
+            ],
+            royal_id: 100,
+            additional_royal_ids: vec![],
+        },
+    })
+    .unwrap();
+    for (id, health) in [(1, 3), (4, 3), (8, 3), (9, 3), (100, 2), (101, 5), (102, 4)] {
+        battle.set_health(id, health, health);
+    }
+
+    play_on_board(&mut battle, CardKind::GunBarrage, Some(1)).unwrap();
+
+    assert_eq!(battle.stats(9).health, 1);
+    assert_eq!(battle.stats(9).max_health, 3);
+    assert!(battle.piece_position(100).is_none());
+    assert_eq!(battle.stats(101).health, 3);
+    assert_eq!(battle.stats(102).health, 4);
+    for id in [1, 8, 4] {
+        assert_eq!(battle.stats(id).health, 3);
+        assert_eq!(battle.status(id).incapacitated, 3);
+    }
+    assert!(matches!(
+        battle.result,
+        GameResult::Win { winner: PLAYER, .. }
+    ));
+}
+
 #[test]
 fn spawning_requires_real_pattern_and_rejects_occupied_or_last_rank() {
     let mut g = Game::new("avenger", 8).unwrap();

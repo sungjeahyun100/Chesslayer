@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="더 월드">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="32" cy="31" r="22" fill="#1e1b13" fill-opacity=".65" stroke="#f0c857" stroke-width="2.4"/>
+    <circle cx="32" cy="31" r="16" fill="none" stroke="#d4a63a" stroke-width="1.5" stroke-dasharray="3 3"/>
+    <path d="M32 9v4M32 49v4M10 31h4M50 31h4" stroke="#ffe18c" stroke-width="2.2"/>
+    <path d="M17 51h30l2 5H15z" fill="#231f16" stroke="#f5d97e" stroke-width="2"/>
+    <path d="M21 20h22l-8 11 8 13H21l8-13z" fill="#2b2517" stroke="#f5d97e" stroke-width="2.1"/>
+    <path d="M32 31v-7m0 7l5 4" stroke="#ffe89c" stroke-width="2.2"/>
+  </g>
+</svg>

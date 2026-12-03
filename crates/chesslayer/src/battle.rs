@@ -14,6 +14,7 @@ pub use abilities::{
     AbilityTrigger, AutomaticTargetOrder, BattleEvent,
 };
 mod active_abilities;
+mod floor_one;
 pub use active_abilities::{
     AbilityAction, AbilityCandidate, ActiveAbilityDefinition, ActiveAbilityId, BattleAction,
 };
@@ -34,13 +35,20 @@ mod movement;
 mod phoenix;
 mod presentation;
 use presentation::{ActionImpact, MoveResolution};
-pub use presentation::{ActionId, ActionResult, CombatEvent, EffectHit, ShotgunHit, ShotgunRay, ShotgunResult};
+pub(crate) use presentation::conceals_enemy_position;
+pub use presentation::{
+    ActionId, ActionResult, CombatEvent, CorpseChange, CorpseChangeKind, EffectHit, PieceRelocation,
+    PieceRemoval, ShotgunHit, ShotgunRay, ShotgunResult,
+};
 pub use boss::BossState;
 pub(crate) mod shooting_profile;
 pub use crate::content::statuses::StatusId;
 pub(crate) use mechanics::StatusChange;
 pub use mechanics::{EffectChoice, PieceStatus, VisibleStatus, VisibleStatusId};
 pub use shooting_profile::{BlastShape, ShotImpact, ShotObstacles, ShotPath, ShotProfile};
+mod timed_effects;
+pub use timed_effects::{battle_cell, battle_position, SubspaceView, TimeStopView, SUBSPACE_CELLS};
+use timed_effects::TimedEffects;
 pub const PLAYER: PlayerId = 0;
 pub const ENEMY: PlayerId = 1;
 // Keep the existing crate-root API through battle's re-exports.
@@ -198,6 +206,7 @@ impl From<ActionError> for Error {
 pub struct Battle {
     pub board: Board,
     combat_stats: BTreeMap<PieceId, CombatStats>,
+    timed_effects: TimedEffects,
     card_movement: bool,
     movement_god_this_turn: bool,
     limited_cards_played_this_turn: BTreeSet<CardKind>,
@@ -205,6 +214,8 @@ pub struct Battle {
     pub legacy_card_balance: bool,
     /// Enabled only while replaying actions recorded before save version 28.
     pub legacy_cell_effects: bool,
+    /// Enabled only while replaying card plays recorded before save version 29.
+    pub legacy_gun_barrage: bool,
     ppongtta_piece: Option<PieceId>,
     en_passant: Option<(PieceId, Position)>,
     pub enemy_racing_goal: Option<i32>,
@@ -320,6 +331,7 @@ impl Battle {
     pub(crate) fn search_hash(&self) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.board.cells().hash(&mut h);
+        self.timed_effects.hash(&mut h);
         self.combat_stats.hash(&mut h);
         self.card_movement.hash(&mut h);
         self.legacy_cell_effects.hash(&mut h);
@@ -513,6 +525,7 @@ impl Battle {
         let initial_double_step = Program::parse(pieces::movement::INITIAL_DOUBLE_STEP)?;
         let moved_ids = players.iter().filter(|p| p.moved).map(|p| p.id).collect();
         let mut battle = Self {
+            timed_effects: TimedEffects::default(),
             combat_stats: board
                 .cells()
                 .iter()
@@ -532,6 +545,7 @@ impl Battle {
             limited_cards_played_this_turn: BTreeSet::new(),
             legacy_card_balance: false,
             legacy_cell_effects: false,
+            legacy_gun_barrage: false,
             ppongtta_piece: None,
             en_passant: None,
             enemy_racing_goal: options.enemy_racing_goal,
@@ -733,6 +747,9 @@ impl Battle {
             return Err(Error::IllegalAction);
         }
         let actor = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
+        if self.time_stop().is_some() && actor.owner == PLAYER {
+            return Ok((vec![], vec![]));
+        }
         if self.sandbox_uses_move_right(actor) {
             let mut next = self.clone();
             next.enable_card_movement();
@@ -830,6 +847,11 @@ impl Battle {
     }
     /// Recount currently spendable actions without starting a turn or paying pending bonuses.
     fn refresh_remaining_turn_budget(&mut self) {
+        if self.turn == PLAYER && self.time_stop().is_some() {
+            self.actions_left = 0;
+            self.limiter_turn = false;
+            return;
+        }
         let used = if self.card_movement && self.turn == PLAYER {
             // In card movement mode this counter limits stationary actions only.
             0
@@ -874,7 +896,7 @@ impl Battle {
         if self.phase != Phase::Finished {
             return Err(Error::IllegalAction);
         }
-        let mut next = self.board.clone();
+        let mut next = self.board.without_extra_cells();
         for rank in 0..8 {
             for file in 0..8 {
                 next.set_piece(Position::new(file, rank), None)?;
@@ -896,6 +918,8 @@ impl Battle {
             }
         }
         self.combat_stats.clear();
+        self.timed_effects = TimedEffects::default();
+        self.clear_time_stop_choices();
         self.movement_god_this_turn = false;
         self.ppongtta_piece = None;
         self.wards.clear();
@@ -1118,6 +1142,9 @@ impl Battle {
         if self.phase != Phase::Active {
             return Err(Error::Finished);
         }
+        if self.turn == PLAYER && self.time_stop().is_some() {
+            return Err(Error::IllegalAction);
+        }
         let piece = self
             .board
             .piece_at(action.from())?
@@ -1183,7 +1210,16 @@ impl Battle {
 
     fn apply_movement_with_cell_effects(&mut self, action: &DefaultAction) -> Result<MoveResolution, Error> {
         self.resolve_action_cell_effects(|battle| {
-            battle.apply_effect(action, ActionSource::PieceMove)
+            let from = action.first.from;
+            let leaves_corpse = battle.board.piece_at(from)?.and_then(|piece| pieces::definition(piece.kind))
+                .is_some_and(|definition| definition.leaves_corpse_on_move);
+            let mut movement = battle.apply_effect(action, ActionSource::PieceMove)?;
+            if leaves_corpse && movement.last_landing.is_some_and(|landing| landing != from) {
+                if let Some(change) = battle.leave_movement_corpse(from)? {
+                    movement.corpse_changes.push(change);
+                }
+            }
+            Ok(movement)
         })
     }
 
@@ -1328,9 +1364,14 @@ impl Battle {
         if self.phase != Phase::Active {
             return Ok(());
         }
+        self.finish_timed_turn()?;
+        if self.phase != Phase::Active {
+            return Ok(());
+        }
         self.turn = if self.turn == PLAYER { ENEMY } else { PLAYER };
         self.start_stats_turn()?;
         self.start_mechanics_turn()?;
+        self.restore_choices_after_time_stop();
         if self.phase != Phase::Active {
             return Ok(());
         }
@@ -1398,7 +1439,11 @@ fn valid_kind(k: PieceType) -> bool {
     pieces::definition(k).is_some()
 }
 pub fn square(p: Position) -> String {
-    format!("{}{}", (b'a' + p.file as u8) as char, 8 - p.rank)
+    if (0..8).contains(&p.file) && (0..8).contains(&p.rank) {
+        format!("{}{}", (b'a' + p.file as u8) as char, 8 - p.rank)
+    } else {
+        format!("({}, {})", p.file, p.rank)
+    }
 }
 
 #[cfg(test)]

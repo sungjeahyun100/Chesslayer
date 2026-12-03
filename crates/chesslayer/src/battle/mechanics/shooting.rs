@@ -47,7 +47,7 @@ impl Battle {
         offsets
             .into_iter()
             .map(|(dx, dy)| Position::new(at.file + dx, at.rank + dy))
-            .filter(|&pos| self.board.contains(pos))
+            .filter(|&pos| self.board.contains_base(pos))
             .collect()
     }
     pub fn blast_preview(&self, kind: PieceType, center: Position) -> Vec<Position> {
@@ -90,7 +90,7 @@ impl Battle {
                     .map(|(dx, dy)| {
                         (1..)
                             .map(|step| Position::new(to.file + dx * step, to.rank + dy * step))
-                            .take_while(|&pos| self.board.contains(pos))
+                            .take_while(|&pos| self.board.contains_base(pos))
                             .collect()
                     })
                     .collect();
@@ -166,7 +166,7 @@ impl Battle {
         loop {
             at = Position::new(at.file + direction.0, at.rank + direction.1);
             let chance = penetration_chance(initial, decay, successes);
-            if !self.board.contains(at) || chance == 0 {
+            if !self.board.contains_base(at) || chance == 0 {
                 break;
             }
             cells.push(at);
@@ -217,6 +217,9 @@ impl Battle {
         to: Position,
         profile: ShotProfile,
     ) -> Option<u8> {
+        if !self.board.contains_base(from) || !self.board.contains_base(to) {
+            return None;
+        }
         let p = self.board.piece_at(from).ok().flatten()?;
         let entrenched = self.mechanics.entrenched_ready.contains(&p.id);
         let base_chance = profile.base_chance(

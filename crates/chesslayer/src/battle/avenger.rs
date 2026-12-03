@@ -129,7 +129,7 @@ impl Battle {
         )))
     }
     pub fn spawn_pawn(&mut self, at: Position) -> Result<PieceId, Error> {
-        if !self.board.contains(at) || at.rank == 0 || self.board.piece_at(at)?.is_some() {
+        if !self.board.contains_base(at) || at.rank == 0 || self.board.piece_at(at)?.is_some() {
             return Err(Error::IllegalAction);
         }
         // A created pawn is a permanent ally. Give it a distinct home before

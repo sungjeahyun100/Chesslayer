@@ -39,6 +39,14 @@ const simpleMovement: Record<string, string> = {
   ecstatic_dancer: "나이트", glutton_follower: "폰", inviting_follower: "폰",
   eternal_guest: "킹",
   killer_queen: "퀸", nova_phoenix: "비숍 + 킹", divine_egg: "이동 불가",
+  teleporter: "킹",
+  pregnant_ghost: "한 행동으로 킹 이동 최대 2단계",
+  vampire: "킹 + 나이트",
+  stealth_bishop: "킹 + 비숍",
+  typhoon: "태풍 룩 (템페스트 룩 + 룩)",
+  dimensional_guerrilla: "킹 + 나이트",
+  the_world: "룩 + 킹",
+  the_hand: "킹",
 };
 const specialMovement: Record<string, string> = {
   tempest_king: "적 기물 2기의 위치 교환", typhoon_king: "적 기물 2~6기의 위치 뒤섞기",
@@ -96,7 +104,9 @@ export function movementInfo(piece: Piece): { movement: string; special?: string
     "butcher_cart", "funeral_cart", "slaughter_cart", "feast_cart",
     "masked_lady", "red_lady", "banquet_lady", "inviting_lady",
     "smiling_king", "toast_lord", "ecstatic_lord", "eternal_guest",
-    "killer_queen", "nova_phoenix", "divine_egg"]);
+    "killer_queen", "nova_phoenix", "divine_egg",
+    "teleporter", "pregnant_ghost", "vampire", "stealth_bishop",
+    "typhoon", "dimensional_guerrilla", "the_world", "the_hand"]);
   const special = revised.has(piece.key) ? piece.description : specialMovement[piece.key];
   return { movement, special };
 }

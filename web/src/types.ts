@@ -51,6 +51,7 @@ export interface Ability {
   description: string;
   min_targets: number;
   max_targets: number;
+  ordered_targets?: number[][];
   targets: { cell: number; chance: number | null; blast: number[]; paths: number[][] }[];
 }
 export interface CellEffect {
@@ -65,9 +66,14 @@ export interface EnemyInspection {
   cell: number;
   moves: { to: number; captures: number[]; route: number[] | null }[];
   effects?: {
-    effect_id: "plant_explosive" | "ignite_explosives" | "divine_egg_hatch";
+    effect_id: string;
+    ability_id?: string;
+    min_targets?: number;
+    max_targets?: number;
     targets: number[];
     area: number[];
+    ordered_targets?: number[][];
+    possible_hits?: number[];
   }[];
 }
 export interface BossActionPlan {
@@ -91,10 +97,19 @@ export interface BossState {
 export type ImpactResult = "none" | "hit" | "miss" | "ward" | "corpse";
 export type ActionTarget = { cell: number; piece_id: number | null };
 export type EffectHit = { cell: number; piece_id: number; hp_before: number; hp_after: number };
+export type PieceRelocation = { piece_id: number; from: number; to: number };
+export type CorpseChange = { piece_id: number; cell: number; change: "created" | "consumed" };
+export type PieceRemoval = { piece_id: number; cell: number };
 export type CombatEvent =
   | { kind: "action_resolved"; action_id: string; effect_id: string; actor_id: number;
-      from: number; targets: [ActionTarget, ...ActionTarget[]]; destination: number | null;
-      result: ImpactResult; path: number[]; area: number[]; hits?: EffectHit[] }
+      from: number; targets: ActionTarget[]; destination: number | null;
+      result: ImpactResult; path: number[]; area: number[]; hits?: EffectHit[];
+      relocations?: PieceRelocation[]; corpse_changes?: CorpseChange[]; removals?: PieceRemoval[] }
+  | { kind: "concealed_impact"; targets: ActionTarget[]; result: ImpactResult;
+      hits?: EffectHit[]; removals?: PieceRemoval[] }
+  | { kind: "space_expansion"; actor_id: number; remaining: number; phase: "started" | "ended";
+      relocations?: PieceRelocation[] }
+  | { kind: "time_stop"; actor_id: number; remaining: number; phase: "started" | "ended" }
   | { kind: "shotgun"; actor_id: number; from: number; toward: number; area: number[];
       rays: { direction: [number, number]; cells: number[] }[];
       hits: { cell: number; piece_id: number; result: "hit" | "miss" | "ward" | "corpse" }[] }
@@ -146,6 +161,10 @@ export interface Snapshot {
   event?: { kind: string; title: string; description: string; grade: string; result: string | null; choices: { id: string; label: string; disabled: boolean; card: CardDefinition | null }[] } | null;
   boss: BossState | null;
   combat_events: CombatEvent[];
+  subspace?: { actor_id: number; remaining: number; cells: { cell: number; file: number; rank: number }[] };
+  time_stop?: { actor_id: number; remaining: number };
+  concealed_enemies?: { id: number; kind: number; key: string; name: string; description: string;
+    royal: boolean; effect_id: "conceal_position" }[];
   phase: Phase;
   map: {
     rows: number;
@@ -216,6 +235,7 @@ export type Command =
   | { type: "play_card_selection"; id: number; targets?: number[]; upgrades?: { id: number; target: number }[] }
   | { type: "end_turn" | "enemy_step" | "claim_treasure" | "skip_treasure" | "rest_skip" }
   | { type: "enemy_step_selected"; from: number | null; index: number | null }
+  | { type: "enemy_piece_step_selected"; piece_id: number; index: number }
   | { type: "enemy_ability_selected"; from: number; ability: Ability["id"]; targets: number[]; copied_kind?: number | null }
   | { type: "choose_reward"; index: number }
   | { type: "claim_reward"; index: number }
@@ -235,7 +255,7 @@ export type Command =
   | { type: "choose_ppongtta_piece"; id: number }
   | { type: "resolve_effect"; target: number };
 
-export type EnemyCommand = Extract<Command, { type: "enemy_step_selected" | "enemy_ability_selected" }>;
+export type EnemyCommand = Extract<Command, { type: "enemy_step_selected" | "enemy_piece_step_selected" | "enemy_ability_selected" }>;
 
 export type NodeKind = "combat" | "elite" | "rest" | "treasure" | "boss" | "event" | "shop";
 export interface MapNode {
