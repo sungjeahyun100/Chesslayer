@@ -542,7 +542,7 @@ pub fn definition(kind: CardKind) -> CardDefinition {
                 Legendary,
                 |b, s, _| b.change_enemy_royal(target(s)?).map_err(engine_error),
             )
-            .with_targets(|b| piece_targets(b, |p| p.owner == ENEMY && !b.is_enemy_royal(p.id)));
+            .with_targets(Battle::enemy_royal_candidates);
             definition.expedition_only =
                 Some("지정된 상대 로얄이 있는 원정 전투에서만 사용할 수 있습니다.");
             definition

@@ -47,9 +47,15 @@ impl Game {
             })
             .ok_or("전투 노드가 아닙니다.")?;
         self.debug_event("battle_start_before", None, None, "전투 시작 전 상태");
-        let mut encounter = encounter(index);
-        content::encounters::choose_random_royal(index, &mut encounter, &mut self.rng);
-        self.log(format!("{} · 전투 시작", ENCOUNTERS[index].name));
+        let definition = if self.mode == RunMode::FloorOneBeta {
+            content::encounters::floor_one_beta::definition(index)
+        } else {
+            ENCOUNTERS.get(index)
+        }
+        .ok_or("이 모드에 등록되지 않은 전투 상대입니다.")?;
+        let mut encounter = definition.encounter();
+        definition.choose_random_royal(&mut encounter, &mut self.rng);
+        self.log(format!("{} · 전투 시작", definition.name));
         let players = self.starting_roster()?;
         self.debug_event("formation", None, None, "생존 로스터를 시작 진형에 배치");
         if let Some(relic) = self.latest_formation() {
@@ -58,15 +64,18 @@ impl Game {
         let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
         self.endless_scaling = (self.mode == RunMode::Endless)
             .then(|| content::endless::Scaling::for_node(self.seed, self.cleared_stages + 1, kind));
-        content::encounters::deploy(
-            &mut encounter,
-            kind,
-            &occupied,
-            self.endless_scaling.as_ref(),
-        );
+        // Trial encounters use only their authored single-piece placement.
+        if self.mode != RunMode::FloorOneBeta {
+            content::encounters::deploy(
+                &mut encounter,
+                kind,
+                &occupied,
+                self.endless_scaling.as_ref(),
+            );
+        }
         let opening = RelicOpening::from_relics(&self.relics);
         let options = BattleOptions {
-            enemy_initiative: ENCOUNTERS[index]
+            enemy_initiative: definition
                 .has_start_rule(content::encounters::StartRule::EnemyInitiative),
             ..opening.options
         };

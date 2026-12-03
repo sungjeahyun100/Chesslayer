@@ -103,10 +103,15 @@ impl WebGame {
         let mode = match mode {
             "campaign" => RunMode::Campaign,
             "endless" => RunMode::Endless,
+            "floor_one_beta" => RunMode::FloorOneBeta,
             _ => return Err(JsValue::from_str("존재하지 않는 원정 모드입니다.")),
         };
-        let progress: Progress = serde_json::from_str(progress)
-            .map_err(|_| JsValue::from_str("해금 정보를 읽을 수 없습니다."))?;
+        let progress: Progress = if mode == RunMode::FloorOneBeta {
+            Progress::default()
+        } else {
+            serde_json::from_str(progress)
+                .map_err(|_| JsValue::from_str("해금 정보를 읽을 수 없습니다."))?
+        };
         let game = Game::new_run_with_mode(character, seed, floor, progress.clone(), mode)
             .map_err(|e| JsValue::from_str(&e))?;
         Ok(Self {
@@ -272,6 +277,9 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     }
     let mut save: SavedRun =
         serde_json::from_str(saved).map_err(|_| "저장된 원정을 읽을 수 없습니다.")?;
+    if save.mode == RunMode::FloorOneBeta && (save.simulator.is_some() || save.expedition_debugger.is_some()) {
+        return Err("베타 저장에 다른 실행 모드의 설정이 들어 있습니다.".into());
+    }
     if save.simulator.is_none() && save.expedition_debugger.is_none() && save.character != "avenger" {
         return Err("이 저장 데이터의 부대는 v1.0.0에서 플레이할 수 없습니다. 새 복수귀 원정을 시작하세요. 기존 저장 데이터는 보존됩니다.".into());
     }
@@ -592,6 +600,71 @@ fn parse_ability_id(id: &str) -> Result<ActiveAbilityId, JsValue> {
 mod save_tests {
     use super::*;
     use chesslayer::content::Relic;
+
+    #[test]
+    fn floor_one_beta_replays_marked_pieces_and_hatching_in_the_normal_save() {
+        use serde_json::{json, Value};
+        let mut web = WebGame::start_run_with_mode(
+            "avenger", 19, 1, r#"{"final_defeated":true}"#, "floor_one_beta",
+        ).unwrap();
+        let send = |web: &mut WebGame, command: Value| -> Value {
+            serde_json::from_str(&web.dispatch(&command.to_string()).unwrap()).unwrap()
+        };
+        let restored = |web: &WebGame, expected: &Value| {
+            let resumed = WebGame::restore(&web.save()).unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&resumed.snapshot()).unwrap(), *expected);
+        };
+        let move_enemy = |web: &mut WebGame, from: usize, to: usize| {
+            send(web, json!({"type":"end_turn"}));
+            let inspection: Value = serde_json::from_str(&web.inspect_enemy(from).unwrap()).unwrap();
+            let index = inspection["moves"].as_array().unwrap().iter()
+                .position(|m| m["to"] == to).unwrap();
+            send(web, json!({"type":"enemy_step_selected","from":from,"index":index}))
+        };
+
+        send(&mut web, json!({"type":"select_node","id":0}));
+        move_enemy(&mut web, 3, 43);
+        send(&mut web, json!({"type":"end_turn"}));
+        let marked = send(&mut web, json!({
+            "type":"enemy_ability_selected","from":43,"ability":"plant_explosive","targets":[51]
+        }));
+        let inspection: Value = serde_json::from_str(&web.inspect_enemy(43).unwrap()).unwrap();
+        let preview = inspection["effects"].as_array().unwrap().iter()
+            .find(|effect| effect["effect_id"] == "ignite_explosives").unwrap();
+        assert_eq!(preview["targets"], json!([51]));
+        assert_eq!(marked["progress"]["final_defeated"], false);
+        restored(&web, &marked);
+        send(&mut web, json!({"type":"end_turn"}));
+        let ignited = send(&mut web, json!({
+            "type":"enemy_ability_selected","from":43,"ability":"ignite_explosives","targets":[43]
+        }));
+        let ignition = &ignited["combat_events"][0];
+        assert_eq!(ignition["targets"], json!([{"cell":51,"piece_id":12}]));
+        assert_eq!(ignition["area"], preview["area"]);
+        assert_eq!(ignition["hits"][0], json!({"cell":43,"piece_id":100,"hp_before":3,"hp_after":0}));
+
+        send(&mut web, json!({"type":"continue_reward"}));
+        send(&mut web, json!({"type":"select_node","id":1}));
+        // Approach and capture the rook protected by Self Defense in this seed.
+        for (from, to) in [(3, 24), (24, 32), (32, 40), (40, 48)] {
+            move_enemy(&mut web, from, to);
+        }
+        let egg = move_enemy(&mut web, 48, 56);
+        let royal = egg["pieces"].as_array().unwrap().iter().find(|p| p["id"] == 100).unwrap();
+        assert_eq!(royal["key"], "divine_egg");
+        assert_eq!(royal["hatch_turns_remaining"], 1);
+        assert_eq!(egg["combat_events"][0]["effect_id"], "nova_phoenix_to_egg");
+        restored(&web, &egg);
+        send(&mut web, json!({"type":"end_turn"}));
+        assert_eq!(web.recommend_enemy_battle().unwrap(), "null");
+        let hatched = send(&mut web, json!({"type":"enemy_step_selected","from":null,"index":null}));
+        assert_eq!(hatched["combat_events"][0]["effect_id"], "divine_egg_hatch");
+        restored(&web, &hatched);
+
+        let mut mixed: Value = serde_json::from_str(&web.save()).unwrap();
+        mixed["simulator"] = json!({"squad":"avenger","seed":19,"encounter":0,"relics":[],"upgrades":[],"deck":[]});
+        assert!(restore_saved_run(&mixed.to_string()).err().unwrap().contains("베타 저장"));
+    }
 
     #[test]
     fn current_avenger_save_replays_and_removed_squad_is_rejected() {

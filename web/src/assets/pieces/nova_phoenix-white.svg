@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="신성 불사조">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M16 53h32l3 5H13z" fill="#efe6d5" stroke="#3a231c" stroke-width="2"/>
+    <path d="M32 39c-9-2-19-8-24-21 8 2 14 5 18 9-5-8-7-15-5-20 5 4 9 9 11 15 2-6 6-11 11-15 2 5 0 12-5 20 4-4 10-7 18-9-5 13-15 19-24 21z" fill="#fbf5e8" stroke="#3a231c" stroke-width="2.2"/>
+    <path d="M32 14c-3 5-5 10-5 16 0 7 2 14 5 22 3-8 5-15 5-22 0-6-2-11-5-16z" fill="#d95226" stroke="#3a231c" stroke-width="1.8"/>
+    <path d="M32 8l3 7-3 3-3-3z" fill="#f3b63a" stroke="#3a231c" stroke-width="1.3"/>
+    <path d="M23 43l9 10 9-10c-3 2-6 3-9 3s-6-1-9-3z" fill="#f09738" stroke="#3a231c" stroke-width="1.6"/>
+    <circle cx="32" cy="28" r="2.6" fill="#fff6d1"/>
+  </g>
+</svg>

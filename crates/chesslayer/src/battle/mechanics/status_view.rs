@@ -58,6 +58,7 @@ impl Battle {
             }
         }
         for (id, active, label) in [
+            (Status(StatusId::Explosive), s.explosive, "폭발물"),
             (Status(StatusId::SpiritBomb), s.spirit_bomb, "원기옥"),
             (Status(StatusId::Excited), s.excited, "흥분"),
             (

@@ -153,6 +153,13 @@ impl Battle {
             } => {
                 self.require_effect_target(target)?;
                 self.set_health(target, health, max_health);
+                if health <= 0
+                    && self.piece_position(target).is_some_and(|(_, piece)| {
+                        matches!(piece.kind, pieces::NOVA_PHOENIX | pieces::DIVINE_EGG)
+                    })
+                {
+                    self.force_remove(&[target])?;
+                }
             }
             EffectCommand::AddScore { target, amount } => {
                 self.require_effect_target(target)?;

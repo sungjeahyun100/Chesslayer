@@ -43,6 +43,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     ..PieceDefinition::new(QUEEN, "queen", "퀸", movement)
 };
 
-fn movement() -> String {
+pub(super) fn movement() -> String {
     movement::slides(&movement::all_directions())
 }

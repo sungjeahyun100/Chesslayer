@@ -13,8 +13,11 @@ export function useGamePresentation(onEnterGame: () => void) {
   const [boardRevision, setBoardRevision] = useState(0);
   const [animation, setAnimation] = useState<CombatPlan | null>(null);
   const [statusEffects, setStatusEffects] = useState<StatusChange[]>([]);
+  const [battleNotice, setBattleNotice] = useState<string | null>(null);
   const timers = useRef<number[]>([]);
   const statusTimers = useRef<number[]>([]);
+  const finalStateRef = useRef<Snapshot | null>(null);
+  const eggNoticeShown = useRef(false);
   const animationSequence = useRef(0);
   const statusSequence = useRef(0);
   const clearAnimation = useCallback(() => {
@@ -22,6 +25,7 @@ export function useGamePresentation(onEnterGame: () => void) {
     timers.current = [];
     statusTimers.current.forEach(window.clearTimeout);
     statusTimers.current = [];
+    finalStateRef.current = null;
     setAnimation(null);
     setStatusEffects([]);
   }, []);
@@ -36,7 +40,22 @@ export function useGamePresentation(onEnterGame: () => void) {
     if (newRun || (before?.phase !== "combat" && next.phase === "combat")) {
       setLastEnemyMove(null);
       setBoardRevision((revision) => revision + 1);
-    } else if (before && before.turn === 1 && next.phase === "combat") {
+      eggNoticeShown.current = false;
+      setBattleNotice(null);
+    } else if (next.phase !== "combat") {
+      setBattleNotice(null);
+    } else {
+      const firstEggTransform = next.combat_events.some(
+        (event) => event.kind === "action_resolved" && event.effect_id === "nova_phoenix_to_egg",
+      );
+      if (firstEggTransform && !eggNoticeShown.current) {
+        eggNoticeShown.current = true;
+        setBattleNotice("부화 전에 알을 파괴하면 승리");
+      } else if (!next.pieces.some((piece) => typeof piece.hatch_turns_remaining === "number" && piece.hatch_turns_remaining > 0)) {
+        setBattleNotice(null);
+      }
+    }
+    if (!newRun && before && before.turn === 1 && next.phase === "combat" && !(before.phase !== "combat")) {
       // Reactions and swaps can move another enemy after the acting piece has
       // resolved. Highlight a surviving enemy's committed move in those cases.
       const action = next.combat_events.find((event) => event.kind === "action_resolved");
@@ -67,6 +86,7 @@ export function useGamePresentation(onEnterGame: () => void) {
       }, 480));
     };
     if (steps.length) {
+      finalStateRef.current = next;
       const playStep = (index: number) => {
         const step = steps[index];
         const plan = { ...step.plan, sequence: ++animationSequence.current };
@@ -83,6 +103,7 @@ export function useGamePresentation(onEnterGame: () => void) {
         timers.current.push(window.setTimeout(() => {
           if (index + 1 < steps.length) playStep(index + 1);
           else {
+            finalStateRef.current = null;
             setDisplayState(next);
             setAnimation(null);
             timers.current = [];
@@ -127,6 +148,19 @@ export function useGamePresentation(onEnterGame: () => void) {
     return () => window.removeEventListener("keydown", escape);
   }, [floorTransition, skipFloorTransition]);
 
-  return { displayState, floorTransition, lastEnemyMove, boardRevision, animation, statusEffects,
-    presentationBusy: !!floorTransition || !!animation, present, skipFloorTransition };
+  const skipAnimation = useCallback(() => {
+    const settled = finalStateRef.current;
+    if (!settled) return;
+    clearAnimation();
+    setDisplayState(settled);
+  }, [clearAnimation]);
+  useEffect(() => {
+    if (!animation) return;
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") skipAnimation(); };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [animation, skipAnimation]);
+
+  return { displayState, floorTransition, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice,
+    presentationBusy: !!floorTransition || !!animation, present, skipFloorTransition, skipAnimation };
 }

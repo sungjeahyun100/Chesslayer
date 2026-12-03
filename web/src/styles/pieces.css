@@ -125,5 +125,30 @@
 .piece-stats span { background: #1e2634ed; border-radius: 3px; padding: 0 1px; text-align: center; }
 .piece-stats span:nth-child(2) { color: #ffb6b6; }
 .piece-stats span:nth-child(3) { color: #a4e9ff; position: absolute; right: 0; bottom: calc(100% + 1px); font-size: 9px; min-width: 16px; }
+.hatch-badge {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 96%;
+  padding: 2px 3px;
+  border-radius: 4px;
+  border: 1px solid #f5cb6c;
+  background: rgba(34, 22, 14, 0.92);
+  color: #fff6dc;
+  font: 700 clamp(7.5px, 0.95vw, 9.5px)/1.15 system-ui, sans-serif;
+  text-align: center;
+  z-index: 8;
+  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+.selected-piece-info .hatch-note {
+  display: block;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #f8ecd0;
+  color: #7c4212;
+  font-weight: 700;
+}
 .disarmed-mark { position: absolute; top: 4%; left: 2%; background: #622a37; color: #fff; font-size: 9px; border-radius: 3px; padding: 1px; }
 .tags [data-rarity=rare] { color: #93c5fd; } .tags [data-rarity=epic] { color: #d8b4fe; } .tags [data-rarity=legendary] { color: #fcd34d; }

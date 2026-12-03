@@ -134,9 +134,10 @@ impl Battle {
                         if !self.boss_hit(piece, None) {
                             continue;
                         }
-                        self.remove_board_piece(pos, piece)?;
-                        self.limiter.remove(&piece.id);
-                        removed += 1;
+                        if self.remove_board_piece(pos, piece)? {
+                            self.limiter.remove(&piece.id);
+                            removed += 1;
+                        }
                     }
                 }
             }
@@ -149,14 +150,17 @@ impl Battle {
     }
     /// Cleanup shared by removal effects after their own protection checks.
     /// Each caller settles the roster and victory once the whole batch is gone.
-    pub(super) fn remove_board_piece(&mut self, at: Position, piece: Piece) -> Result<(), Error> {
+    pub(super) fn remove_board_piece(&mut self, at: Position, piece: Piece) -> Result<bool, Error> {
+        if self.replace_defeated_phoenix(at, piece)? {
+            return Ok(false);
+        }
         self.board.set_piece(at, None)?;
         self.boss_on_death(piece, at);
         if piece.id == self.boss_id {
             self.boss = None;
         }
         self.wards.remove(&piece.id);
-        Ok(())
+        Ok(true)
     }
     pub(in crate::battle) fn apply_effect(
         &mut self,
@@ -514,6 +518,9 @@ impl Battle {
             .and_then(|definition| definition.movement_goal)
             .and_then(|goal| goal(actor, at));
         if let Some(reason) = reason {
+            if actor.owner == PLAYER && self.living_phoenix_royal() {
+                return;
+            }
             self.result = GameResult::Win {
                 winner: actor.owner,
                 reason,

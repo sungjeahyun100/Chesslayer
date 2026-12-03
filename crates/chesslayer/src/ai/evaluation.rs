@@ -104,6 +104,13 @@ pub(super) fn evaluate(
                 .count() as i32
         };
         let stats = battle.stats(p.id);
+        // A planted mark threatens the bearer even after it moves. Discount its
+        // potential HP loss until the Queen actually spends a turn igniting it.
+        let ignition_risk = if status.explosive {
+            stats.health.clamp(0, pieces::killer_queen::IGNITION_DAMAGE) * 30
+        } else {
+            0
+        };
         let value = base
             + (stats.health.clamp(1, 10_000) - 1) * 60
             + (stats.attack.clamp(1, 10_000) - 1) * 40
@@ -114,7 +121,8 @@ pub(super) fn evaluate(
             + i32::from(status.blessing) * 30
             - i32::from(status.incapacitated) * 60
             - i32::from(status.weakness) * 15
-            + i32::from(battle.has_ward(p.id)) * 25;
+            + i32::from(battle.has_ward(p.id)) * 25
+            - ignition_risk;
         if p.owner == ENEMY {
             enemy += value;
             if battle.is_enemy_royal(p.id) {

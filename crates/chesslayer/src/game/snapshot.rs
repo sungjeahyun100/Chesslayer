@@ -100,6 +100,8 @@ impl Game {
                             .limiter_status(p.id)
                             .map(|(active, moves_left)| LimiterView { active, moves_left }),
                         statuses: self.battle.visible_statuses(p.id),
+                        hatch_turns_remaining: (p.kind == pieces::DIVINE_EGG)
+                            .then(|| self.battle.status(p.id).hatch_turns_remaining),
                         dice_roll: self.battle.gambler_die(p.id),
                         absorbed_moves: self
                             .battle
@@ -204,6 +206,7 @@ impl Game {
                                     limiter: None,
                                     absorbed_moves: vec![],
                                     statuses: self.battle.visible_statuses(p.id),
+                                    hatch_turns_remaining: None,
                                     dice_roll: None,
                                 }
                             })
@@ -581,9 +584,9 @@ impl Game {
             .board
             .piece_at(from)
             .map_err(|e| engine_error(e.into()))?;
-        if !piece.is_some_and(|p| p.owner == ENEMY) {
+        let Some(piece) = piece.filter(|p| p.owner == ENEMY) else {
             return Err("해당 칸에 적 기물이 없습니다.".into());
-        }
+        };
         let moves = self
             .battle
             .preview_actions(from)
@@ -617,10 +620,38 @@ impl Game {
                 }
             })
             .collect();
+        let mut effects = Vec::new();
+        if piece.kind == pieces::KILLER_QUEEN {
+            let candidates = self.battle
+                .ability_candidates_for_turn(from, false)
+                .map_err(engine_error)?;
+            for candidate in candidates {
+                match candidate.id {
+                    ActiveAbilityId::PlantExplosive => effects.push(EffectPreviewView::new(
+                        candidate.effect_id(), candidate.targets, vec![],
+                    )),
+                    ActiveAbilityId::IgniteExplosives => {
+                        let centers = self.battle.explosive_centers();
+                        let area = self.battle.ignition_area(&centers);
+                        effects.push(EffectPreviewView::new(
+                            candidate.effect_id(),
+                            centers.into_iter().map(|(at, _)| at).collect(),
+                            area,
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+        } else if piece.kind == pieces::DIVINE_EGG {
+            effects.push(EffectPreviewView::new(
+                "divine_egg_hatch", vec![from], self.battle.hatch_area(from),
+            ));
+        }
         Ok(EnemyInspectionView {
-            piece_id: piece.unwrap().id,
+            piece_id: piece.id,
             cell: index,
             moves,
+            effects,
         })
     }
 }
@@ -719,6 +750,23 @@ pub struct EnemyInspectionView {
     pub piece_id: PieceId,
     pub cell: usize,
     pub moves: Vec<EnemyMoveView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<EffectPreviewView>,
+}
+#[derive(Serialize)]
+pub struct EffectPreviewView {
+    pub effect_id: &'static str,
+    pub targets: Vec<usize>,
+    pub area: Vec<usize>,
+}
+impl EffectPreviewView {
+    fn new(effect_id: &'static str, targets: Vec<Position>, area: Vec<Position>) -> Self {
+        Self {
+            effect_id,
+            targets: targets.into_iter().map(cell).collect(),
+            area: area.into_iter().map(cell).collect(),
+        }
+    }
 }
 #[derive(Serialize)]
 pub struct EnemyMoveView {
@@ -781,6 +829,8 @@ pub enum CombatEventView {
         result: ActionResult,
         path: Vec<usize>,
         area: Vec<usize>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        hits: Vec<EffectHitView>,
     },
     Shotgun {
         actor_id: PieceId,
@@ -809,6 +859,13 @@ pub struct ActionTargetView {
     pub piece_id: Option<PieceId>,
 }
 #[derive(Serialize)]
+pub struct EffectHitView {
+    pub cell: usize,
+    pub piece_id: PieceId,
+    pub hp_before: i32,
+    pub hp_after: i32,
+}
+#[derive(Serialize)]
 pub struct ShotgunRayView {
     pub direction: (i32, i32),
     pub cells: Vec<usize>,
@@ -832,6 +889,7 @@ impl From<&CombatEvent> for CombatEventView {
                 result,
                 path,
                 area,
+                hits,
             } => Self::ActionResolved {
                 action_id: *action_id,
                 effect_id,
@@ -845,6 +903,12 @@ impl From<&CombatEvent> for CombatEventView {
                 result: *result,
                 path: path.iter().copied().map(cell).collect(),
                 area: area.iter().copied().map(cell).collect(),
+                hits: hits.iter().map(|hit| EffectHitView {
+                    cell: cell(hit.at),
+                    piece_id: hit.piece_id,
+                    hp_before: hit.hp_before,
+                    hp_after: hit.hp_after,
+                }).collect(),
             },
             CombatEvent::StatusTriggered {
                 piece_id,
@@ -977,6 +1041,8 @@ pub struct PieceView {
     pub class: crate::battle::PieceClass,
     pub score: i32,
     pub statuses: Vec<crate::VisibleStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hatch_turns_remaining: Option<u8>,
     pub dice_roll: Option<u8>,
     pub id: u32,
     pub kind: u16,

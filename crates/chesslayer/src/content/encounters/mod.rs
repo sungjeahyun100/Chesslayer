@@ -9,6 +9,7 @@ mod floor1;
 mod floor2;
 mod floor3;
 mod floor4;
+pub(crate) mod floor_one_beta;
 pub use definition::{EncounterDefinition, EncounterTier, Placement, RoyalSelection, StartRule};
 
 pub const MAHARAJA: usize = 4;
@@ -117,27 +118,36 @@ pub const ENCOUNTERS: [EncounterDefinition; 37] = [
 
 /// Build a fresh roster without consuming RNG. The first placement retains enemy ID 100.
 pub fn encounter(index: usize) -> Encounter {
-    let definition = &ENCOUNTERS[index];
-    Encounter {
-        enemies: definition
-            .placements
-            .iter()
-            .enumerate()
-            .map(|(offset, p)| EnemyPiece {
-                id: 100 + offset as u32,
-                kind: p.kind,
-                position: Position::new(p.file, p.rank),
-            })
-            .collect(),
-        royal_id: definition.royal_id,
-        additional_royal_ids: definition.additional_royal_ids.to_vec(),
-    }
+    ENCOUNTERS[index].encounter()
 }
 
 /// Royal lottery remains at battle entry and consumes one draw only for lottery encounters.
 pub fn choose_random_royal(index: usize, encounter: &mut Encounter, rng: &mut Rng) {
-    if ENCOUNTERS[index].royal_selection == RoyalSelection::UniformDeployed {
-        encounter.royal_id = encounter.enemies[rng.index(encounter.enemies.len())].id;
+    ENCOUNTERS[index].choose_random_royal(encounter, rng);
+}
+
+impl EncounterDefinition {
+    pub(crate) fn encounter(&self) -> Encounter {
+        Encounter {
+            enemies: self
+                .placements
+                .iter()
+                .enumerate()
+                .map(|(offset, p)| EnemyPiece {
+                    id: 100 + offset as u32,
+                    kind: p.kind,
+                    position: Position::new(p.file, p.rank),
+                })
+                .collect(),
+            royal_id: self.royal_id,
+            additional_royal_ids: self.additional_royal_ids.to_vec(),
+        }
+    }
+
+    pub(crate) fn choose_random_royal(&self, encounter: &mut Encounter, rng: &mut Rng) {
+        if self.royal_selection == RoyalSelection::UniformDeployed {
+            encounter.royal_id = encounter.enemies[rng.index(encounter.enemies.len())].id;
+        }
     }
 }
 

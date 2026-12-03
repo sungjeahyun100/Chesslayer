@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="신성의 알">
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M15 52h34l3 6H12z" fill="#efe6d5" stroke="#3a231c" stroke-width="2"/>
+    <path d="M19 46h26l4 6H15z" fill="#e5d4b7" stroke="#3a231c" stroke-width="1.8"/>
+    <path d="M32 10c10 0 17 13 17 24 0 9-7 14-17 14s-17-5-17-14c0-11 7-24 17-24z" fill="#fcf5e3" stroke="#3a231c" stroke-width="2.4"/>
+    <path d="M22 25l7 5-4 6 8 4 5-7 5 3" fill="none" stroke="#d95724" stroke-width="2.4"/>
+    <ellipse cx="32" cy="20" rx="5.5" ry="2.2" fill="none" stroke="#c88c28" stroke-width="1.5"/>
+  </g>
+</svg>

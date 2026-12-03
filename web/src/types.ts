@@ -1,6 +1,6 @@
 export type Phase =
   "map" | "combat" | "reward" | "treasure" | "rest" | "event" | "shop" | "victory" | "defeat";
-export type RunMode = "campaign" | "endless";
+export type RunMode = "campaign" | "endless" | "floor_one_beta";
 export interface Progress {
   // Kept to read earlier browser saves; ordinary floor progression ignores both.
   highest_floor: number;
@@ -40,6 +40,7 @@ export interface Piece {
   limiter: { active: boolean; moves_left: number } | null;
   absorbed_moves: string[];
   statuses: PieceStatus[];
+  hatch_turns_remaining?: number;
   dice_roll: number | null;
 }
 export interface Ability {
@@ -63,6 +64,11 @@ export interface EnemyInspection {
   piece_id: number;
   cell: number;
   moves: { to: number; captures: number[]; route: number[] | null }[];
+  effects?: {
+    effect_id: "plant_explosive" | "ignite_explosives" | "divine_egg_hatch";
+    targets: number[];
+    area: number[];
+  }[];
 }
 export interface BossActionPlan {
   name: string;
@@ -84,10 +90,11 @@ export interface BossState {
 }
 export type ImpactResult = "none" | "hit" | "miss" | "ward" | "corpse";
 export type ActionTarget = { cell: number; piece_id: number | null };
+export type EffectHit = { cell: number; piece_id: number; hp_before: number; hp_after: number };
 export type CombatEvent =
   | { kind: "action_resolved"; action_id: string; effect_id: string; actor_id: number;
       from: number; targets: [ActionTarget, ...ActionTarget[]]; destination: number | null;
-      result: ImpactResult; path: number[]; area: number[] }
+      result: ImpactResult; path: number[]; area: number[]; hits?: EffectHit[] }
   | { kind: "shotgun"; actor_id: number; from: number; toward: number; area: number[];
       rays: { direction: [number, number]; cells: number[] }[];
       hits: { cell: number; piece_id: number; result: "hit" | "miss" | "ward" | "corpse" }[] }

@@ -65,6 +65,36 @@ pub fn classification(kind: PieceType) -> (PieceClass, i32) {
 }
 
 impl Battle {
+    /// Apply direct HP loss and defeat reactions in the caller's cell order.
+    /// The enclosing effect settles victory after the complete batch.
+    pub(crate) fn damage_area(
+        &mut self,
+        cells: &[Position],
+        damage: i32,
+    ) -> Result<Vec<EffectHit>, Error> {
+        let mut hits = Vec::new();
+        for &at in cells {
+            let Some(victim) = self.board.piece_at(at)? else {
+                continue;
+            };
+            let stats = self.stats(victim.id);
+            let health = stats.health.saturating_sub(damage).max(0);
+            self.set_health(victim.id, health, stats.max_health);
+            if health == 0 {
+                self.kill_at(at, false)?;
+            }
+            if self.record_action_events {
+                hits.push(EffectHit {
+                    at,
+                    piece_id: victim.id,
+                    hp_before: stats.health,
+                    hp_after: health,
+                });
+            }
+        }
+        Ok(hits)
+    }
+
     pub fn stats(&self, id: PieceId) -> CombatStats {
         let mut stats = self.combat_stats.get(&id).cloned().unwrap_or_default();
         if id == self.boss_id {
@@ -215,10 +245,14 @@ impl Battle {
     /// Forced removals bypass health, wards and direct-capture reactions; outcome once at the end.
     pub fn force_remove(&mut self, ids: &[PieceId]) -> Result<usize, Error> {
         let mut count = 0;
-        for &id in ids {
+        for (index, &id) in ids.iter().enumerate() {
             if let Some((at, piece)) = self.piece_position(id) {
-                self.remove_board_piece(at, piece)?;
-                count += 1;
+                // A replaced royal still has the same ID. A single removal batch
+                // must not target its replacement a second time.
+                if ids[..index].contains(&id) {
+                    continue;
+                }
+                count += usize::from(self.remove_board_piece(at, piece)?);
             }
         }
         self.sync_players();
@@ -272,10 +306,19 @@ impl Battle {
         }
         Ok(())
     }
+    pub(crate) fn enemy_royal_candidates(&self) -> Vec<PieceId> {
+        if self.living_phoenix_royal() {
+            return vec![];
+        }
+        self.board.cells().iter().flatten()
+            .filter(|piece| piece.owner == ENEMY && !self.is_enemy_royal(piece.id))
+            .map(|piece| piece.id)
+            .collect()
+    }
     pub fn change_enemy_royal(&mut self, id: PieceId) -> Result<(), Error> {
-        self.piece_position(id)
-            .filter(|(_, p)| p.owner == ENEMY && !self.is_enemy_royal(id))
-            .ok_or(Error::IllegalAction)?;
+        if !self.enemy_royal_candidates().contains(&id) {
+            return Err(Error::IllegalAction);
+        }
         self.royal_id = id;
         self.additional_royal_ids.clear();
         self.update_result(ResultReason::RoyalCaptured);

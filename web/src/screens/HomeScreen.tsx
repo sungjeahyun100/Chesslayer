@@ -2,9 +2,10 @@ import { PieceImage } from "../PieceImage";
 import { version } from "../../package.json";
 import type { RunMode } from "../types";
 import { formatEndlessRecord, type EndlessRecord } from "../endless";
+import { isExperimentalBuild } from "../buildEnv";
 
-export function HomeScreen({ ready, hasSave, hasEndlessSave, endlessBest, resume, onStart, onNavigate }: {
-  ready: boolean; hasSave: boolean; hasEndlessSave: boolean; endlessBest: EndlessRecord;
+export function HomeScreen({ ready, hasSave, hasEndlessSave, hasBetaSave = false, experimental = isExperimentalBuild, endlessBest, resume, onStart, onNavigate }: {
+  ready: boolean; hasSave: boolean; hasEndlessSave: boolean; hasBetaSave?: boolean; experimental?: boolean; endlessBest: EndlessRecord;
   resume: (mode: RunMode) => void; onStart: (mode: RunMode) => void;
   onNavigate: (screen: "compendium" | "sandbox") => void;
 }) {
@@ -36,6 +37,12 @@ export function HomeScreen({ ready, hasSave, hasEndlessSave, endlessBest, resume
             <button className="primary large" disabled={!ready} onClick={() => onStart("endless")}>무한 원정 시작 <span>↗</span></button>
             {ready && hasEndlessSave && <button className="resume-button" onClick={() => resume("endless")}>무한 원정 이어하기 →</button>}
           </section>
+          {experimental && <section className="expedition-mode expedition-mode-beta" aria-label="1층 리워크 베타">
+            <h2>1층 리워크 베타 <span className="beta-tag">실험</span></h2>
+            <p>모노피스형 1층 시연 · 킬러 퀸과 신성 불사조로 이어지는 2노드 경로.</p>
+            <button className="primary large" disabled={!ready} onClick={() => onStart("floor_one_beta")}>1층 리워크 베타 시작 <span>↗</span></button>
+            {ready && hasBetaSave && <button className="resume-button" onClick={() => resume("floor_one_beta")}>1층 리워크 베타 이어하기 →</button>}
+          </section>}
         </div>
         <button className="resume-button" disabled={!ready} onClick={() => onNavigate("compendium")}>도감 보기 →</button>
         <button className="resume-button" disabled={!ready} onClick={() => onNavigate("sandbox")}>기물 테스트장 →</button>

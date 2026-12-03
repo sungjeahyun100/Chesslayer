@@ -47,6 +47,7 @@ interface Props {
   inspectEnemy: (cell: number) => EnemyInspection | null;
   setError: (message: string) => void;
   onRestart: () => void;
+  onHome?: () => void;
   developerMode: boolean;
   upgradeHistory: { id: number; target: number }[];
   rewardUpgradeHistory: { id: number; target: number }[];
@@ -55,12 +56,13 @@ interface Props {
   boardRevision: number;
   animation: CombatPlan | null;
   statusEffects: StatusChange[];
+  battleNotice?: string | null;
   endlessBest: EndlessRecord;
   endlessRunBest: EndlessRecord;
 }
 
-export function GameScreen({ snapshot, cardMovement, displayState: state, send: dispatchCommand, inspectEnemy, setError, onRestart,
-  developerMode, upgradeHistory, rewardUpgradeHistory, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, endlessBest, endlessRunBest, simulator = false, debuggerMode = false }: Props) {
+export function GameScreen({ snapshot, cardMovement, displayState: state, send: dispatchCommand, inspectEnemy, setError, onRestart, onHome,
+  developerMode, upgradeHistory, rewardUpgradeHistory, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, endlessBest, endlessRunBest, simulator = false, debuggerMode = false }: Props) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [rewardUpgradeOpen, setRewardUpgradeOpen] = useState(false);
   const closeStatus = useCallback(() => setStatusOpen(false), []);
@@ -99,16 +101,17 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
   const restPiece = state.rest_options.find((piece) => piece.id === input.restChoice?.id);
   const upgradeOpen = restView && !!restPiece && !restPiece.dead;
   const board = <RunBoard state={state} input={input} drag={drag} rewardUpgradeOpen={rewardUpgradeOpen}
-    lastEnemyMove={lastEnemyMove} boardRevision={boardRevision} boardRef={boardRef} animation={animation} statusEffects={statusEffects} />;
+    lastEnemyMove={lastEnemyMove} boardRevision={boardRevision} boardRef={boardRef} animation={animation} statusEffects={statusEffects}
+    inspectEnemy={inspectEnemy} presentationBusy={presentationBusy} />;
   return <>
     {!simulator && createPortal(<div className="expedition-toolbar">
       <span className="expedition-gold" aria-label={`보유 금화 ${snapshot.gold}`}><span aria-hidden="true">🪙</span>{snapshot.gold}</span>
       {!presentationBusy && <button className="primary expedition-status-trigger" onClick={() => setStatusOpen(true)} aria-haspopup="dialog" aria-expanded={statusOpen}>원정 현황</button>}
     </div>, document.body)}
     {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} /> : (
-      <main className="game-layout" data-phase={state.phase} data-upgrade-open={upgradeOpen || undefined}>
+      <main className="game-layout" data-phase={state.phase} data-mode={state.mode} data-upgrade-open={upgradeOpen || undefined}>
         <nav className="node-navigation" aria-label="원정 위치">
-          <span>{simulator ? `전투 시뮬레이터 · ${state.encounter}` : <>{floorLabel(state.floor, state.final_battle)} / {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
+          <span>{simulator ? `전투 시뮬레이터 · ${state.encounter}` : <>{state.mode === "floor_one_beta" ? "1층 리워크 베타" : floorLabel(state.floor, state.final_battle)} / {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
             · {state.node_kind && nodeTypes[state.node_kind].label}
             {state.mode === "endless" && ` · 무한 원정 · 누적 ${state.cleared_stages}단계 클리어`}</>}</span>
         </nav>
@@ -116,10 +119,12 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
           ? <RestScreen state={state} input={input} board={board} reward={rewardUpgradeOpen}
               history={rewardUpgradeOpen ? rewardUpgradeHistory : upgradeHistory}
               onClose={() => { input.chooseRest(null); if (rewardUpgradeOpen) closeRewardUpgrade(); }} />
-          : <BattleScreen state={state} cardState={snapshot.phase === "combat" ? snapshot : state} cardMovement={cardMovement} input={input} drag={drag} board={board} />)}
+          : <BattleScreen state={state} cardState={snapshot.phase === "combat" ? snapshot : state} cardMovement={cardMovement} input={input} drag={drag} board={board} battleNotice={battleNotice} />)}
         {!simulator && !["combat", "rest", "reward"].includes(state.phase) && <OutcomeScreen state={state} send={send}
           endlessBest={endlessBest} endlessRunBest={endlessRunBest}
-          onRestart={() => { if (!statusOpen && !presentationBusy) onRestart(); }} outcomeRef={outcomeRef} />}
+          onRestart={() => { if (!statusOpen && !presentationBusy) onRestart(); }}
+          onHome={onHome ? () => { if (!statusOpen && !presentationBusy) onHome(); } : undefined}
+          outcomeRef={outcomeRef} />}
       </main>
     )}
     {statusOpen && <ExpeditionStatus state={state} onClose={closeStatus} developerMode={developerMode}

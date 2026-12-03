@@ -9,11 +9,16 @@ export function SquadSelection({ choices, character, onCharacter, floor, onFloor
   onToggleDeveloperMode: () => void; ready: boolean;
 }) {
   const selected = choices.find((choice) => choice.id === character);
-  return <main className="selection-page">
+  const beta = mode === "floor_one_beta";
+  return <main className="selection-page" data-mode={mode}>
     <button className="text-button" onClick={onBack}>← 처음으로</button>
-    <p className="eyebrow">CHOOSE YOUR EXPEDITION</p>
-    <h1>원정에 나설 부대</h1>
-    <p className="muted">{mode === "endless" ? "무한 모드 · 패배할 때까지 원정이 이어집니다." : "복수귀 부대를 선택하고 원정을 시작하세요."}</p>
+    <p className="eyebrow">{beta ? "EXPERIMENTAL · FLOOR 1 REWORK BETA" : "CHOOSE YOUR EXPEDITION"}</p>
+    <h1>{beta ? "1층 리워크 베타" : "원정에 나설 부대"}</h1>
+    <p className="muted">{beta
+      ? "실험 빌드 전용 1층 시연 · 킬러 퀸과 신성 불사조 2노드 경로를 기존 원정과 분리해 진행합니다."
+      : mode === "endless"
+        ? "무한 모드 · 패배할 때까지 원정이 이어집니다."
+        : "복수귀 부대를 선택하고 원정을 시작하세요."}</p>
     <div className="characters">
       {choices.filter((choice) => choice.id === "avenger").map((choice) => <button key={choice.id}
         type="button" className={`character ${character === choice.id ? "chosen" : ""}`}
@@ -36,8 +41,8 @@ export function SquadSelection({ choices, character, onCharacter, floor, onFloor
       {progress.final_unlocked && <button type="button" className={`final-destination ${floor === 0 ? "selected" : ""}`}
         aria-pressed={floor === 0} onClick={() => onFloor(0)}><strong>최종 결전 · 부족의 독재자</strong></button>}
     </div>}
-    <div className="launch"><span className="muted">{selected?.name ?? "부대를 선택하세요"} · {mode === "endless" ? "무한 원정 · 1층 출발" : floor === 0 ? "최종 결전" : `${floor}층 원정`}</span>
-      <button className="primary large" onClick={onStart} disabled={!ready || character !== "avenger"}>런 시작 <span>→</span></button>
+    <div className="launch"><span className="muted">{selected?.name ?? "부대를 선택하세요"} · {beta ? "1층 리워크 베타 · 2노드 시연" : mode === "endless" ? "무한 원정 · 1층 출발" : floor === 0 ? "최종 결전" : `${floor}층 원정`}</span>
+      <button className="primary large" onClick={onStart} disabled={!ready || character !== "avenger"}>{beta ? "1층 리워크 베타 시작" : "런 시작"} <span>→</span></button>
     </div>
   </main>;
 }

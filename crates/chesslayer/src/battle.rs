@@ -31,9 +31,10 @@ pub(crate) use effect_command::{EffectCommand, EffectOutcome};
 mod effects;
 mod mechanics;
 mod movement;
+mod phoenix;
 mod presentation;
 use presentation::{ActionImpact, MoveResolution};
-pub use presentation::{ActionId, ActionResult, CombatEvent, ShotgunHit, ShotgunRay, ShotgunResult};
+pub use presentation::{ActionId, ActionResult, CombatEvent, EffectHit, ShotgunHit, ShotgunRay, ShotgunResult};
 pub use boss::BossState;
 pub(crate) mod shooting_profile;
 pub use crate::content::statuses::StatusId;
@@ -506,14 +507,26 @@ impl Battle {
         if !sandbox && found_royals.len() != required_royals.len() {
             return Err(Error::InvalidSetup);
         }
-        let programs = pieces::ALL
-            .iter()
+        let programs = pieces::battle_definitions()
             .map(|d| Program::parse(&(d.movement)()).map(|program| (d.kind, program)))
             .collect::<Result<_, _>>()?;
         let initial_double_step = Program::parse(pieces::movement::INITIAL_DOUBLE_STEP)?;
         let moved_ids = players.iter().filter(|p| p.moved).map(|p| p.id).collect();
         let mut battle = Self {
-            combat_stats: BTreeMap::new(),
+            combat_stats: board
+                .cells()
+                .iter()
+                .flatten()
+                .filter_map(|p| {
+                    let (health, attack) = pieces::definition(p.kind)?.starting_stats?;
+                    Some((p.id, CombatStats {
+                        health,
+                        max_health: health,
+                        attack,
+                        ..CombatStats::default()
+                    }))
+                })
+                .collect(),
             card_movement: false,
             movement_god_this_turn: false,
             limited_cards_played_this_turn: BTreeSet::new(),
@@ -631,6 +644,7 @@ impl Battle {
         if !self.sandbox
             || owner > ENEMY
             || !valid_kind(kind)
+            || pieces::is_beta_piece(kind)
             || self.board.piece_at(at)?.is_some()
             || self.board.cells().iter().flatten().any(|p| p.id == id)
         {
@@ -676,7 +690,7 @@ impl Battle {
         Ok(())
     }
     pub fn sandbox_change_kind(&mut self, at: Position, kind: PieceType) -> Result<(), Error> {
-        if !self.sandbox || !valid_kind(kind) {
+        if !self.sandbox || !valid_kind(kind) || pieces::is_beta_piece(kind) {
             return Err(Error::IllegalAction);
         }
         let mut piece = self.board.piece_at(at)?.ok_or(Error::IllegalAction)?;

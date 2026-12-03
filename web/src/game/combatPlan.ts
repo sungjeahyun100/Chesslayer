@@ -1,4 +1,4 @@
-import type { CombatEvent, ImpactResult, Piece, Snapshot } from "../types";
+import type { CombatEvent, EffectHit, ImpactResult, Piece, Snapshot } from "../types";
 
 export const combatTiming = {
   move: 110,
@@ -16,12 +16,19 @@ export const combatTiming = {
   chainCatch: 90,
   chainPull: 300,
   chainFade: 90,
+  plantExplosive: 170,
+  igniteWindup: 130,
+  igniteBlast: 360,
+  formChangeMid: 210,
+  formChangeTotal: 500,
 } as const;
 
 export type CombatPlan = {
   dragged?: boolean;
   sequence?: number;
-  kind: "move" | "return" | "tracer" | "mortar" | "blast" | "nuke" | "shotgun" | "chain";
+  kind: "move" | "return" | "tracer" | "mortar" | "blast" | "nuke" | "shotgun" | "chain"
+    | "plant_explosive" | "ignite_explosives" | "form_change";
+  effectId?: string;
   actor: Piece;
   victim?: Piece;
   origin: number;
@@ -29,6 +36,9 @@ export type CombatPlan = {
   result: ImpactResult;
   impactCell?: number;
   blast: number[];
+  centers?: number[];
+  hits?: EffectHit[];
+  toPiece?: Piece;
   count: number;
   interval: number;
   impact: number;
@@ -59,6 +69,14 @@ function shotgunPlan(before: Snapshot, next: Snapshot, shotgun: ShotgunEvent): C
     impact, duration: impact + combatTiming.impactFlash, impactDone: false };
 }
 
+function victimsFromHits(before: Snapshot, hits: EffectHit[]): Piece[] {
+  return hits.flatMap((hit) => {
+    if (hit.hp_after > 0) return [];
+    const victim = before.pieces.find((piece) => piece.id === hit.piece_id);
+    return victim ? [pieceAtCell(victim, hit.cell)] : [];
+  });
+}
+
 function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): CombatPlan | null {
   const actor = before.pieces.find((piece) => piece.id === event.actor_id);
   if (!actor) return null;
@@ -69,6 +87,49 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
   const base = { actor, victim, origin: from, target, result, blast: event.area,
     count: 0, interval: 0, impactDone: false };
 
+  if (event.effect_id === "plant_explosive") {
+    return {
+      ...base,
+      kind: "plant_explosive",
+      effectId: event.effect_id,
+      centers: event.targets.map((entry) => entry.cell),
+      impact: combatTiming.plantExplosive,
+      duration: combatTiming.plantExplosive + combatTiming.impactFlash,
+    };
+  }
+  if (event.effect_id === "ignite_explosives") {
+    const hits = event.hits ?? [];
+    return {
+      ...base,
+      kind: "ignite_explosives",
+      effectId: event.effect_id,
+      centers: event.targets.map((entry) => entry.cell),
+      hits,
+      victims: victimsFromHits(before, hits),
+      impact: combatTiming.igniteWindup,
+      duration: combatTiming.igniteWindup + combatTiming.igniteBlast,
+    };
+  }
+  if (event.effect_id === "nova_phoenix_to_egg" || event.effect_id === "divine_egg_hatch" || event.effect_id === "divine_egg_blast") {
+    const hits = event.hits ?? [];
+    const toPiece = destination === null
+      ? undefined
+      : next.pieces.find((piece) => piece.id === event.actor_id);
+    return {
+      ...base,
+      actor: pieceAtCell(actor, from),
+      victim: undefined,
+      origin: from,
+      target: from,
+      kind: "form_change",
+      effectId: event.effect_id,
+      hits,
+      victims: victimsFromHits(before, hits),
+      toPiece,
+      impact: combatTiming.formChangeMid,
+      duration: combatTiming.formChangeTotal,
+    };
+  }
   if (event.action_id === "self_destruct") {
     const nuke = actor.key === "tactical_nuke_drone";
     return { ...base, kind: nuke ? "nuke" : "blast", impact: 0,
@@ -116,6 +177,22 @@ function chainPlan(before: Snapshot, next: Snapshot,
     impact, duration: impact + combatTiming.chainFade, impactDone: false };
 }
 
+function undoLaterPulls(events: CombatEvent[], current: Snapshot, next: Snapshot): Snapshot {
+  return events.reduceRight((state, later) =>
+    later.kind === "chain_pull" ? movePresentedPiece(state, current, later.piece_id, later.from) : state, next);
+}
+
+function withPreTransformPiece(state: Snapshot, prior: Snapshot, id: number, cell: number): Snapshot {
+  const piece = prior.pieces.find((entry) => entry.id === id);
+  if (!piece) return state;
+  return { ...state, pieces: [...state.pieces.filter((entry) => entry.id !== id), pieceAtCell(piece, cell)] };
+}
+
+function isTransformBeforeCause(first: CombatEvent, second: CombatEvent | undefined): first is ActionEvent {
+  if (first.kind !== "action_resolved" || first.effect_id !== "nova_phoenix_to_egg" || !second) return false;
+  return second.kind === "shotgun" || (second.kind === "action_resolved" && second.action_id !== "reaction");
+}
+
 // A command can resolve a piece action and an automatic hook. Stage the piece
 // positions in engine event order so each impact reveals the matching board.
 export function combatPresentationSteps(before: Snapshot, next: Snapshot): CombatPresentationStep[] {
@@ -123,7 +200,27 @@ export function combatPresentationSteps(before: Snapshot, next: Snapshot): Comba
   const events = next.combat_events.filter((event) => event.kind !== "status_triggered");
   const steps: CombatPresentationStep[] = [];
   let current = before;
-  for (const [index, event] of events.entries()) {
+  for (let index = 0; index < events.length;) {
+    const event = events[index];
+    if (isTransformBeforeCause(event, events[index + 1])) {
+      // Defeat-triggered form replacement is recorded during damage resolution,
+      // before the outer move/shot finishes. Stage the causing blow first, then
+      // reveal the same-square transformation.
+      const cause = events[index + 1];
+      const afterPair = undoLaterPulls(events.slice(index + 2), current, next);
+      const mid = withPreTransformPiece(afterPair, current, event.actor_id, event.from);
+      const causePlan = cause.kind === "shotgun"
+        ? shotgunPlan(current, mid, cause)
+        : cause.kind === "action_resolved"
+          ? actionPlan(current, mid, cause)
+          : null;
+      if (causePlan) steps.push({ plan: causePlan, before: current, after: mid });
+      const transformPlan = actionPlan(mid, afterPair, event);
+      if (transformPlan) steps.push({ plan: transformPlan, before: mid, after: afterPair });
+      current = afterPair;
+      index += 2;
+      continue;
+    }
     let after: Snapshot;
     let plan: CombatPlan | null;
     if (event.kind === "chain_pull") {
@@ -132,12 +229,12 @@ export function combatPresentationSteps(before: Snapshot, next: Snapshot): Comba
     } else {
       // The committed snapshot already includes later pulls. Undo their board
       // positions only while displaying this action's impact.
-      after = events.slice(index + 1).reduceRight((state, later) =>
-        later.kind === "chain_pull" ? movePresentedPiece(state, current, later.piece_id, later.from) : state, next);
+      after = undoLaterPulls(events.slice(index + 1), current, next);
       plan = event.kind === "shotgun" ? shotgunPlan(current, after, event) : actionPlan(current, after, event);
     }
     if (plan) steps.push({ plan, before: current, after });
     current = after;
+    index += 1;
   }
   if (steps.length) steps[steps.length - 1].after = next;
   return steps;

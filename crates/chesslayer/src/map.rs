@@ -47,10 +47,23 @@ impl MapNode {
             NodeKind::Treasure => "남겨진 보물",
             NodeKind::Event => "미지의 사건",
             NodeKind::Shop => "원정 상점",
-            _ => ENCOUNTERS[self.encounter.expect("combat node has encounter")].name,
+            _ => {
+                let index = self.encounter.expect("combat node has encounter");
+                ENCOUNTERS
+                    .get(index)
+                    .or_else(|| encounters::floor_one_beta::definition(index))
+                    .expect("registered encounter")
+                    .name
+            }
         }
     }
     pub fn description(&self) -> String {
+        if let Some(definition) = self
+            .encounter
+            .and_then(encounters::floor_one_beta::definition)
+        {
+            return definition.description.into();
+        }
         match self.kind {
             NodeKind::Combat => {
                 "적 로얄을 쓰러뜨리고 카드·유물 보상 3개 중 하나를 선택합니다.".into()

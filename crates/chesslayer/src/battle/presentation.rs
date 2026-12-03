@@ -20,6 +20,8 @@ pub enum CombatEvent {
         path: Vec<Position>,
         /// Resolved effect cells. A blocked or missed shot has no secondary area.
         area: Vec<Position>,
+        /// Health changes observed while this effect was applied, in resolution order.
+        hits: Vec<EffectHit>,
     },
     Shotgun {
         actor_id: PieceId,
@@ -45,8 +47,17 @@ pub enum CombatEvent {
 #[serde(rename_all = "snake_case")]
 pub enum ActionId {
     Move,
+    Reaction,
     #[serde(untagged)]
     Ability(ActiveAbilityId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectHit {
+    pub at: Position,
+    pub piece_id: PieceId,
+    pub hp_before: i32,
+    pub hp_after: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -63,6 +74,8 @@ pub enum ActionResult {
 pub(super) struct ActionImpact {
     pub(super) result: ActionResult,
     pub(super) area: Vec<Position>,
+    pub(super) targets: Option<Vec<(Position, Option<PieceId>)>>,
+    pub(super) hits: Vec<EffectHit>,
 }
 
 impl ActionImpact {
@@ -70,6 +83,8 @@ impl ActionImpact {
         Self {
             result,
             area: vec![],
+            targets: None,
+            hits: vec![],
         }
     }
 }
@@ -162,6 +177,7 @@ impl MoveResolution {
             result: self.result.unwrap_or(ActionResult::None),
             path,
             area: vec![],
+            hits: vec![],
         });
     }
 }

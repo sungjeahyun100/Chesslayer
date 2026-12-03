@@ -1,7 +1,7 @@
 import type { PieceStatus } from "./types";
 import { statusVisuals } from "./game/statusVisuals";
 
-const harmful = new Set(["guilt", "madness", "incapacitated", "weakness", "bell", "death_threshold"]);
+const harmful = new Set(["guilt", "madness", "incapacitated", "weakness", "bell", "death_threshold", "explosive"]);
 
 export function PieceStatuses({ statuses = [], compact = false, details = false }: { statuses?: PieceStatus[]; compact?: boolean; details?: boolean }) {
   if (!statuses.length) return null;

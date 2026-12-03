@@ -32,6 +32,7 @@ pub enum RunMode {
     #[default]
     Campaign,
     Endless,
+    FloorOneBeta,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -452,12 +453,19 @@ impl Game {
         if mode == RunMode::Endless && floor != 1 {
             return Err("무한 원정은 1층에서 시작합니다.".into());
         }
+        if mode == RunMode::FloorOneBeta && floor != 1 {
+            return Err("1층 리워크 베타는 1층에서만 플레이할 수 있습니다.".into());
+        }
         let mut game = Self::new(character, seed)?;
         game.mode = mode;
-        game.progress = progress;
+        if mode != RunMode::FloorOneBeta {
+            game.progress = progress;
+        }
         game.final_battle = floor == 0;
         game.floor = u32::from(if floor == 0 { 4 } else { floor });
-        game.map = if mode == RunMode::Endless {
+        game.map = if mode == RunMode::FloorOneBeta {
+            content::encounters::floor_one_beta::map()
+        } else if mode == RunMode::Endless {
             ActMap::generate_endless(seed, game.floor)
         } else if game.final_battle {
             ActMap {

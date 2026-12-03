@@ -151,7 +151,7 @@ impl Game {
         Ok(())
     }
     pub(super) fn unlock_boss(&mut self) {
-        if self.mode == RunMode::Endless {
+        if self.mode != RunMode::Campaign {
             return;
         }
         if self.final_battle {
@@ -176,6 +176,18 @@ impl Game {
                 } else {
                     format!("시뮬레이터 패배 · {reason:?}")
                 });
+                return Ok(());
+            }
+            if self.mode == RunMode::FloorOneBeta
+                && winner == PLAYER
+                && self
+                    .current_node
+                    .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Boss)
+            {
+                self.complete_node();
+                self.bosses_defeated += 1;
+                self.phase = RunPhase::Victory;
+                self.log("신성의 알을 파괴했습니다. 1층 리워크 베타를 클리어했습니다.");
                 return Ok(());
             }
             self.save_carried_stats();
@@ -242,6 +254,102 @@ impl Game {
 mod tests {
     use super::*;
     use content::pieces::RIFLEMAN;
+
+    #[test]
+    fn floor_one_beta_encounters_stay_out_of_regular_pools() {
+        let game = Game::new_run_with_mode(
+            "avenger",
+            17,
+            1,
+            Progress::default(),
+            RunMode::FloorOneBeta,
+        )
+        .unwrap();
+        for node in &game.map.nodes {
+            let index = node.encounter.unwrap();
+            // This catalog is also the simulator, debugger, compendium and endless pool.
+            assert!(ENCOUNTERS.get(index).is_none());
+        }
+        for mode in [RunMode::Campaign, RunMode::Endless] {
+            let other =
+                Game::new_run_with_mode("avenger", 17, 1, Progress::default(), mode).unwrap();
+            assert!(other
+                .map
+                .nodes
+                .iter()
+                .filter_map(|n| n.encounter)
+                .all(|id| ENCOUNTERS.get(id).is_some()));
+        }
+        let mut sandbox = crate::sandbox::Sandbox::new().unwrap();
+        sandbox.place(PAWN, PLAYER, 0).unwrap();
+        for kind in [pieces::KILLER_QUEEN, pieces::NOVA_PHOENIX, pieces::DIVINE_EGG] {
+            assert!(pieces::ALL.iter().all(|p| p.kind != kind));
+            assert!(sandbox.place(kind, ENEMY, 1).is_err());
+            assert!(sandbox.change_kind(0, kind).is_err());
+        }
+        assert!(Game::new_run_with_mode(
+            "avenger",
+            17,
+            2,
+            Progress::default(),
+            RunMode::FloorOneBeta,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn floor_one_beta_ends_when_the_egg_is_destroyed() {
+        let campaign_progress = Progress {
+            final_defeated: true,
+            ..Progress::default()
+        };
+        let mut game =
+            Game::new_run_with_mode("avenger", 17, 1, campaign_progress, RunMode::FloorOneBeta)
+                .unwrap();
+        assert!(!game.progress.final_defeated);
+        assert_eq!(game.available_nodes(), [0]);
+        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+        let enemies = game
+            .snapshot()
+            .pieces
+            .into_iter()
+            .filter(|p| p.owner == ENEMY)
+            .map(|p| p.kind)
+            .collect::<Vec<_>>();
+        assert_eq!(enemies, [content::pieces::KILLER_QUEEN]);
+        game.battle.force_remove(&[100]).unwrap();
+        game.check_finish().unwrap();
+        assert_eq!(game.phase, RunPhase::Reward);
+        game.dispatch(Command::ContinueReward).unwrap();
+        game.dispatch(Command::SelectNode { id: 1 }).unwrap();
+        assert_eq!(
+            game.battle.piece_position(100).unwrap().1.kind,
+            content::pieces::NOVA_PHOENIX
+        );
+
+        // Open the d-file for two lethal attacks by the player's queen.
+        game.battle.force_remove(&[12]).unwrap();
+        game.battle.set_attack(4, 3);
+        game.battle.grant_move_rights(4, 2).unwrap();
+        let attack = Command::Move {
+            from: 59,
+            to: 3,
+            promotion: None,
+        };
+        game.dispatch(attack.clone()).unwrap();
+        assert_eq!(game.phase, RunPhase::Combat);
+        assert_eq!(
+            game.battle.piece_position(100).unwrap().1.kind,
+            content::pieces::DIVINE_EGG
+        );
+        game.dispatch(attack).unwrap();
+        assert_eq!((game.phase, game.floor), (RunPhase::Victory, 1));
+        assert_eq!(game.cleared_stages, 2);
+        assert_eq!(game.bosses_defeated, 1);
+        assert_eq!(game.completed, [0, 1]);
+        assert!(!game.progress.final_defeated);
+        assert!(game.dispatch(Command::AdvanceFloor).is_err());
+    }
 
     #[test]
     fn ammunition_persists_through_combat_and_refills_on_floor_transition() {

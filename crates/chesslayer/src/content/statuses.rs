@@ -71,6 +71,7 @@ pub(crate) enum Trigger {
     AbilityRestriction,
     IncomingHit,
     CaptureRestriction,
+    Ignition,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -126,6 +127,7 @@ statuses! {
     Ward: Unique, UntilConsumed, IncomingHit, BattleOnly, false;
     Disarmed: Unique, OwnerCombatStatsEnd, CaptureRestriction, BattleOnly, true;
     DiesNextTurn: Unique, UntilTriggered, Phase(StatusPhase::PlayerTurnStart, Battle::resolve_next_turn_deaths), BattleOnly, true;
+    Explosive: Unique, UntilConsumed, Ignition, BattleOnly, true;
 }
 
 pub(crate) fn resolve_phase(battle: &mut Battle, phase: StatusPhase) -> Result<(), Error> {

@@ -32,6 +32,7 @@ export function App() {
     {error && <div className="error" role="alert">{error}<button className="text-button" onClick={() => setError("")}>닫기</button></div>}
     {saveNotice && <p className="save-notice" role="status">{saveNotice}</p>}
     {screen === "home" && <HomeScreen ready={ready} hasSave={hasSave} hasEndlessSave={storage.hasEndlessSave}
+      hasBetaSave={storage.hasBetaSave}
       endlessBest={storage.endlessBest} resume={session.resume} onNavigate={setScreen}
       onStart={choose} />}
     {screen === "choose" && <SquadSelection choices={choices} character={character} onCharacter={setCharacter}
@@ -49,6 +50,8 @@ export function App() {
       presentationBusy={presentation.presentationBusy} lastEnemyMove={presentation.lastEnemyMove} boardRevision={presentation.boardRevision}
       animation={presentation.animation}
       statusEffects={presentation.statusEffects}
+      battleNotice={presentation.battleNotice}
+      onHome={() => { setError(""); setScreen("home"); }}
       onRestart={() => { setError(""); choose(snapshot.mode); }} />}
     <footer>CHESSLAYER <span>원정 진행은 이 브라우저에 저장됩니다.</span></footer>
   </>;

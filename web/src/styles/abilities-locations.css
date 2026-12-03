@@ -14,6 +14,47 @@
 .square.fallout-cell { box-shadow: inset 0 0 0 4px #b5e230, inset 0 0 18px 8px #adcc3380; }
 .fallout-badge { position: absolute; top: 1px; right: 2px; z-index: 6; min-width: 17px; border-radius: 50%; background: #3c571b; color: #efffbc; font-size: 11px; font-weight: 800; pointer-events: none; }
 .square.blast-preview { box-shadow: inset 0 0 0 4px #ff673b, inset 0 0 20px #ff8a5588; }
+.square.effect-preview-area {
+  outline: 2.5px dashed #d97724;
+  outline-offset: -4px;
+  background-image: repeating-linear-gradient(135deg, rgba(235, 132, 46, 0.22) 0 6px, rgba(255, 224, 160, 0.08) 6px 12px);
+}
+.square.effect-preview-center {
+  outline: 3px dashed #c83b22;
+  outline-offset: -4px;
+  background-image: radial-gradient(circle, rgba(217, 74, 38, 0.28) 0%, rgba(235, 132, 46, 0.14) 70%);
+}
+.square.effect-preview-plant {
+  outline: 2px dotted #cc6b29;
+  outline-offset: -4px;
+}
+.effect-preview-center-mark {
+  position: absolute;
+  inset: 12%;
+  border: 2px dashed #c83b22;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 3;
+}
+.effect-preview-plant-mark {
+  position: absolute;
+  inset: 18%;
+  border: 2px dotted #d97724;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 3;
+}
+.battle-inline-notice {
+  margin: 0 0 10px 20px;
+  padding: 7px 12px;
+  border-left: 3px solid #d4892a;
+  border-radius: 3px;
+  background: #f8efd8;
+  color: #6b3b10;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
 .square.pierce-path { box-shadow: inset 0 0 0 3px #49bdff; }
 .square.pierce-path.path-1 { box-shadow: inset 0 0 0 3px #e69bff; }
 .square.pierce-path.path-2 { box-shadow: inset 0 0 0 3px #ffe06b; }

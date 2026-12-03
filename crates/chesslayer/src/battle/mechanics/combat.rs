@@ -85,6 +85,10 @@ impl Battle {
             s.effect == Effect::Catch
                 || q.is_some_and(|p| {
                     p.kind == pieces::CORPSE
+                        || p.kind == pieces::NOVA_PHOENIX
+                        || (self.self_defense_target == Some(p.id)
+                            && self.board.piece_at(s.from).ok().flatten()
+                                .is_some_and(|actor| actor.kind == pieces::NOVA_PHOENIX))
                         || pieces::definition(p.kind).is_some_and(|d| d.on_defeat.is_some())
                         || self.status(p.id).ingredient
                 })
@@ -112,6 +116,7 @@ impl Battle {
                     stats.health = stats.health.saturating_sub(damage);
                     stats.health > 0
                 } || !self.boss_hit(victim, Some(captor.id))
+                    || self.replace_defeated_phoenix(step.take, victim)?
                 {
                     movement.contact(step.take, victim, ActionResult::Hit);
                     break;
@@ -249,7 +254,7 @@ impl Battle {
         let Some(p) = self.board.piece_at(at)? else {
             return Ok(false);
         };
-        if !self.boss_hit(p, attacker) {
+        if !self.boss_hit(p, attacker) || self.replace_defeated_phoenix(at, p)? {
             return Ok(false);
         }
         if !(ingredient

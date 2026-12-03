@@ -1,11 +1,25 @@
-import type { Ability, BossState, Piece } from "../types";
+import type { Ability, BossState, EnemyInspection, Piece } from "../types";
 import { PieceImage } from "../PieceImage";
 import { PieceStatuses } from "../PieceStatuses";
 import { movementInfo } from "./pieceInfo";
 
-export function PieceInspector({ piece: selectedPiece, enemy: inspectedEnemy, abilities, activeAbility, canUseAbility, inputEnabled, onAbility, boss, initiativeRemaining }: {
+function enemyEffectNote(effect: NonNullable<EnemyInspection["effects"]>[number]): string | null {
+  if (effect.effect_id === "ignite_explosives") {
+    return `점화 가능 · 표시된 점선 범위(${effect.area.length}칸)가 점화 시 영향 받음`;
+  }
+  if (effect.effect_id === "plant_explosive") {
+    return `폭발물 설치 가능 · 인접 대상 ${effect.targets.length}기`;
+  }
+  if (effect.effect_id === "divine_egg_hatch") {
+    return `부화 폭발 예정 범위 표시됨 (${effect.area.length}칸)`;
+  }
+  return null;
+}
+
+export function PieceInspector({ piece: selectedPiece, enemy: inspectedEnemy, abilities, activeAbility, canUseAbility, inputEnabled, onAbility, boss, initiativeRemaining, enemyEffects }: {
   piece: Piece; enemy: boolean; abilities: Ability[]; activeAbility: Ability | null; canUseAbility: boolean;
   inputEnabled: boolean; onAbility: (ability: Ability) => void; boss: BossState | null; initiativeRemaining: number;
+  enemyEffects?: EnemyInspection["effects"];
 }) {
   const selectedMovement = movementInfo(selectedPiece);
   return (
@@ -31,6 +45,15 @@ export function PieceInspector({ piece: selectedPiece, enemy: inspectedEnemy, ab
           title={ability.description} onClick={() => onAbility(ability)}
           disabled={!inputEnabled || ability.targets.length === 0}>{ability.name} <span>{ability.targets.length ? "대상 선택 →" : "대상 없음"}</span></button>)}
         <PieceStatuses statuses={selectedPiece.statuses} compact details />
+        {typeof selectedPiece.hatch_turns_remaining === "number" && (
+          <small className="effect-note hatch-note">
+            부화까지 적 턴 종료 {selectedPiece.hatch_turns_remaining}회 · 부화 전에 알을 파괴하면 승리
+          </small>
+        )}
+        {inspectedEnemy && enemyEffects?.map((effect) => {
+          const note = enemyEffectNote(effect);
+          return note ? <small className="effect-note" key={effect.effect_id}>{note}</small> : null;
+        })}
         {initiativeRemaining > 0 && <small className="effect-note">선공권 보호 · 상대의 포획 제한 · 남은 상대 턴 {initiativeRemaining}회</small>}
         {selectedPiece.temporary_upgrade && <small className="effect-note">일시 강화 · 현재 전투에서만 유지</small>}
         {selectedPiece.ward && <small className="effect-note">가호 · 다음 포획 시 공격 무효</small>}

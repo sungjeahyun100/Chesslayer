@@ -26,7 +26,7 @@ macro_rules! piece_status_fields {
 }
 piece_status_fields! {
     flags { Ingredient => ingredient, Blessing => blessing, SpiritBomb => spirit_bomb,
-        Excited => excited, Dining => dining, DeathThreshold => death_threshold }
+        Excited => excited, Dining => dining, DeathThreshold => death_threshold, Explosive => explosive }
     counts { Hunger => hunger, Madness => madness, Guilt => guilt, Incapacitated => incapacitated,
         Pest => pest, CorpseBags => corpse_bags, Agility => agility, Weakness => weakness }
 }
@@ -361,6 +361,7 @@ impl Battle {
             self.mechanics.rounds += 1;
             self.expire_cell_effects();
             self.resolve_banquet_bells()?;
+            self.advance_divine_egg()?;
         }
         Ok(())
     }
@@ -623,7 +624,7 @@ impl Battle {
                 .consume_trigger(StatusId::Guilt, runtime.guilt);
             self.apply_status_change(id, StatusChange::Grant(StatusId::Incapacitated, 1))?;
         }
-        if switched {
+        if switched && !(id == self.royal_id && self.living_phoenix_royal()) {
             if let Some((pos, p)) = self.piece_position(id) {
                 self.board.set_piece(
                     pos,

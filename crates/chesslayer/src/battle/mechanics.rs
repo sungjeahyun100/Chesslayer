@@ -52,6 +52,7 @@ pub(crate) enum StatusChange {
 
 #[derive(Clone, Default, Debug, Hash, Serialize)]
 pub struct PieceStatus {
+    pub hatch_turns_remaining: u8,
     pub ingredient: bool,
     pub blessing: bool,
     pub hunger: u8,
@@ -67,6 +68,7 @@ pub struct PieceStatus {
     pub weakness: u8,
     pub dining: bool,
     pub death_threshold: bool,
+    pub explosive: bool,
 }
 #[derive(Clone)]
 pub(super) struct Mechanics {
@@ -452,6 +454,7 @@ impl Battle {
     pub(super) fn can_act(&self, p: Piece) -> bool {
         p.kind != pieces::CORPSE
             && p.kind != pieces::WAREHOUSE
+            && p.kind != pieces::DIVINE_EGG
             && self.status(p.id).incapacitated == 0
     }
     /// Compatibility projection for callers using the original movement protocol.

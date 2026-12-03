@@ -26,7 +26,7 @@ impl Battle {
             .take()
             .unwrap_or(roll < usize::from(chance))
     }
-    pub(in crate::battle) fn blast_cells(&self, at: Position, shape: BlastShape) -> Vec<Position> {
+    pub(crate) fn blast_cells(&self, at: Position, shape: BlastShape) -> Vec<Position> {
         let mut offsets = vec![(0, 0)];
         offsets.extend([(1, 0), (-1, 0), (0, 1), (0, -1)]);
         if matches!(shape, BlastShape::King | BlastShape::Nuclear) {
@@ -339,7 +339,7 @@ impl Battle {
                 return Ok(ActionImpact::new(ActionResult::Hit));
             }
         }
-        if !self.boss_hit(victim, Some(actor.id)) {
+        if !self.boss_hit(victim, Some(actor.id)) || self.replace_defeated_phoenix(to, victim)? {
             return Ok(ActionImpact::new(ActionResult::Hit));
         }
         if impact == ShotImpact::Direct
@@ -380,8 +380,8 @@ impl Battle {
             }
         }
         Ok(ActionImpact {
-            result: ActionResult::Hit,
             area,
+            ..ActionImpact::new(ActionResult::Hit)
         })
     }
 }

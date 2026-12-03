@@ -1,5 +1,5 @@
-import { useState, type RefObject } from "react";
-import type { Snapshot } from "../types";
+import { useCallback, useEffect, useState, type RefObject } from "react";
+import type { EnemyInspection, Piece, Snapshot } from "../types";
 import type { GameInput } from "../game/useGameInput";
 import type { BoardDrag } from "../game/useBoardDrag";
 import type { BoardMove } from "../game/useGamePresentation";
@@ -18,9 +18,13 @@ import { statusVisuals } from "../game/statusVisuals";
 import { movementInfo } from "../components/pieceInfo";
 import { PieceStatuses } from "../PieceStatuses";
 
-export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove, boardRevision, boardRef, animation, statusEffects }: {
+type EnemyEffectPreview = NonNullable<EnemyInspection["effects"]>[number];
+const hasExplosiveStatus = (piece: Piece | undefined) => Boolean(piece?.statuses.some((status) => status.id === "explosive"));
+
+export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove, boardRevision, boardRef, animation, statusEffects, inspectEnemy, presentationBusy = false }: {
   state: Snapshot; input: GameInput; drag: BoardDrag; rewardUpgradeOpen: boolean; lastEnemyMove: BoardMove | null;
   boardRevision: number; boardRef: RefObject<HTMLDivElement | null>; animation: CombatPlan | null; statusEffects: StatusChange[];
+  inspectEnemy?: (cell: number) => EnemyInspection | null; presentationBusy?: boolean;
 }) {
   const { selected, enemyInspection, activeAbility, abilityTargets, hoveredAbilityTarget, restChoice, promotion, targetCard, cardTargets, cardUpgrades } = input;
   const draggedPiece = drag.drag?.kind === "piece" && !drag.drag.returning ? drag.drag.piece : null;
@@ -29,10 +33,43 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
   const restView = state.phase === "rest" || rewardUpgradeOpen;
   const boardPieces = rewardUpgradeOpen ? state.next_battle_pieces : state.pieces;
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [hoveredExplosiveSquare, setHoveredExplosiveSquare] = useState<number | null>(null);
+  const [hoveredExplosiveBadge, setHoveredExplosiveBadge] = useState<number | null>(null);
+  const [cachedIgnite, setCachedIgnite] = useState<{ state: Snapshot; effect: EnemyEffectPreview | null } | null>(null);
   const detailPiece = boardPieces.find((piece) => piece.id === detailId);
   const restPiece = state.rest_options.find((piece) => piece.id === restChoice?.id);
   const previewKey = state.upgrade_paths.find((path) => path.from === restPiece?.kind && path.to === restChoice?.target)?.to_key;
   const inspectedEnemy = state.phase === "combat" ? state.pieces.find((piece) => piece.id === enemyInspection?.piece_id && piece.cell === enemyInspection?.cell) : undefined;
+  const selectedPiece = state.phase === "combat" && selected !== null ? state.pieces.find((piece) => piece.cell === selected) : undefined;
+  const inspectedEffects = inspectedEnemy && !presentationBusy ? (enemyInspection?.effects ?? []) : [];
+  const inspectedIgnite = inspectedEffects.find((effect) => effect.effect_id === "ignite_explosives") ?? null;
+  const inspectedPlant = inspectedEffects.find((effect) => effect.effect_id === "plant_explosive") ?? null;
+  const inspectedHatch = inspectedEffects.find((effect) => effect.effect_id === "divine_egg_hatch") ?? null;
+  const explosiveFocused = state.phase === "combat" && !presentationBusy && (
+    hoveredExplosiveSquare !== null || hoveredExplosiveBadge !== null || hasExplosiveStatus(selectedPiece) || hasExplosiveStatus(inspectedEnemy)
+  );
+  const queryIgnitePreview = useCallback(() => {
+    if (!inspectEnemy || presentationBusy || state.phase !== "combat" || cachedIgnite?.state === state) return;
+    let found: EnemyEffectPreview | null = null;
+    for (const enemy of state.pieces) {
+      if (enemy.owner !== 1) continue;
+      const inspection = inspectEnemy(enemy.cell);
+      const ignite = inspection?.effects?.find((effect) => effect.effect_id === "ignite_explosives");
+      if (ignite) { found = ignite; break; }
+    }
+    setCachedIgnite({ state, effect: found });
+  }, [inspectEnemy, presentationBusy, state, cachedIgnite]);
+  useEffect(() => {
+    setHoveredExplosiveSquare(null);
+    setHoveredExplosiveBadge(null);
+  }, [state, presentationBusy]);
+  useEffect(() => {
+    if (explosiveFocused && !inspectedIgnite) queryIgnitePreview();
+  }, [explosiveFocused, inspectedIgnite, queryIgnitePreview]);
+  const activeIgnite = inspectedIgnite ?? (explosiveFocused && cachedIgnite?.state === state ? cachedIgnite.effect : null);
+  const effectPreviewArea = new Set<number>([...(activeIgnite?.area ?? []), ...(inspectedHatch?.area ?? [])]);
+  const effectPreviewCenters = new Set<number>(activeIgnite?.targets ?? []);
+  const effectPreviewPlant = new Set<number>(inspectedPlant?.targets ?? []);
   const bossPlans = state.boss?.plans ?? (state.boss?.plan ? [state.boss.plan] : []);
   const bossRisk = new Set(bossPlans.flatMap((plan) => plan.area));
   const bossTargets = new Set(bossPlans.flatMap((plan) => plan.targets.map((target) => target.cell)));
@@ -84,6 +121,10 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
           const dropValid = dropCandidate && !!drag.drag?.valid;
           const staged = cardTargets.includes(targetId) || abilityTargets.includes(i) || (piece && cardUpgrades.some((u) => u.id === piece.id));
           const square = `${"abcdefgh"[i % 8]}${8 - Math.floor(i / 8)}`;
+          const pieceHasExplosive = state.phase === "combat" && hasExplosiveStatus(piece);
+          const previewArea = effectPreviewArea.has(i);
+          const previewCenter = effectPreviewCenters.has(i);
+          const previewPlant = effectPreviewPlant.has(i);
           return (
             <BoardSquare cell={i}
               key={i}
@@ -92,11 +133,31 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
               data-drop={dropCandidate ? (dropValid ? "valid" : "invalid") : undefined}
               data-enemy-move={enemyMove || undefined}
               data-enemy-capture={enemyCapture || undefined}
+              data-effect-preview={previewArea ? "area" : previewPlant ? "plant" : undefined}
+              data-effect-preview-center={previewCenter || undefined}
               data-last-enemy-move={state.phase === "combat" && (lastEnemyMove?.from === i || lastEnemyMove?.to === i) || undefined}
-              className={`${state.phase === "combat" && (lastEnemyMove?.from === i || lastEnemyMove?.to === i) ? "last-enemy-move" : ""} ${(restView ? restChoice?.cell : selected) === i ? "selected" : ""} ${inspectedEnemy?.cell === i ? "enemy-selected" : ""} ${restView && restChoice?.cell === i ? "rest-selected" : ""} ${legal ? "legal" : ""} ${target ? "targetable" : ""} ${staged ? "card-staged" : ""} ${dropCandidate ? dropValid ? "drop-valid" : "drop-invalid" : ""} ${fallout ? "fallout-cell" : ""} ${plague ? "plague-cell" : ""} ${preview?.blast.includes(i) ? "blast-preview" : ""} ${pathIndex >= 0 ? `pierce-path path-${pathIndex}` : ""} ${bossRisk.has(i) ? "boss-risk" : ""} ${bossTargets.has(i) ? "boss-target" : ""} ${state.boss?.hook_target === i ? "boss-hook-target" : ""}`}
-              title={abilityTarget ? `${activeAbility?.name}${abilityTarget.chance !== null ? ` · 명중률 ${abilityTarget.chance}%` : ""}` : plague ? `역병 · 남은 ${plague.remaining}라운드 · 진입 시 식재료와 페스트 3` : fallout ? `방사성 낙진 · 남은 ${fallout.remaining}라운드 · 턴 종료 시 제거` : piece ? statusVisuals(piece).map((status) => `${status.label}: ${status.description}`).join("\n") || (piece.self_defense ? "호신용품: 적에게 직접 포획되어 사망하면 포획한 적도 사망합니다." : undefined) : undefined}
-              onMouseEnter={() => { if (abilityTarget) input.hoverAbility(i); }}
-              onMouseLeave={() => { if (hoveredAbilityTarget === i) input.hoverAbility(null); }}
+              className={`${state.phase === "combat" && (lastEnemyMove?.from === i || lastEnemyMove?.to === i) ? "last-enemy-move" : ""} ${(restView ? restChoice?.cell : selected) === i ? "selected" : ""} ${inspectedEnemy?.cell === i ? "enemy-selected" : ""} ${restView && restChoice?.cell === i ? "rest-selected" : ""} ${legal ? "legal" : ""} ${target ? "targetable" : ""} ${staged ? "card-staged" : ""} ${dropCandidate ? dropValid ? "drop-valid" : "drop-invalid" : ""} ${fallout ? "fallout-cell" : ""} ${plague ? "plague-cell" : ""} ${preview?.blast.includes(i) ? "blast-preview" : ""} ${previewArea ? "effect-preview-area" : ""} ${previewCenter ? "effect-preview-center" : ""} ${previewPlant ? "effect-preview-plant" : ""} ${pathIndex >= 0 ? `pierce-path path-${pathIndex}` : ""} ${bossRisk.has(i) ? "boss-risk" : ""} ${bossTargets.has(i) ? "boss-target" : ""} ${state.boss?.hook_target === i ? "boss-hook-target" : ""}`}
+              title={abilityTarget ? `${activeAbility?.name}${abilityTarget.chance !== null ? ` · 명중률 ${abilityTarget.chance}%` : ""}` : plague ? `역병 · 남은 ${plague.remaining}라운드 · 진입 시 식재료와 페스트 3` : fallout ? `방사성 낙진 · 남은 ${fallout.remaining}라운드 · 턴 종료 시 제거` : piece ? [typeof piece.hatch_turns_remaining === "number" ? `부화까지 적 턴 종료 ${piece.hatch_turns_remaining}회` : "", ...statusVisuals(piece).map((status) => `${status.label}: ${status.description}`), piece.self_defense ? "호신용품: 적에게 직접 포획되어 사망하면 포획한 적도 사망합니다." : ""].filter(Boolean).join("\n") || undefined : undefined}
+              onMouseEnter={() => {
+                if (abilityTarget) input.hoverAbility(i);
+                if (pieceHasExplosive && !presentationBusy) {
+                  setHoveredExplosiveSquare(i);
+                  if (!inspectedIgnite) queryIgnitePreview();
+                }
+              }}
+              onMouseLeave={() => {
+                if (hoveredAbilityTarget === i) input.hoverAbility(null);
+                if (hoveredExplosiveSquare === i) setHoveredExplosiveSquare(null);
+              }}
+              onFocus={() => {
+                if (pieceHasExplosive && !presentationBusy) {
+                  setHoveredExplosiveSquare(i);
+                  if (!inspectedIgnite) queryIgnitePreview();
+                }
+              }}
+              onBlur={() => {
+                if (hoveredExplosiveSquare === i) setHoveredExplosiveSquare(null);
+              }}
               onPointerDown={(event) => { if (piece) drag.startPiece(event, piece); }}
               onDragStart={(event) => event.preventDefault()}
               onClick={() => input.clickSquare(i)}
@@ -104,7 +165,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                 !input.policy.board || (!restView &&
                 (state.phase !== "combat" || !!promotion || (!!state.effect_choice && !effectTarget) || (!state.effect_choice && !turn && piece?.owner !== 1 && !(!piece && inspectedEnemy))))
               }
-              aria-label={`${square}${piece ? ` ${piece.owner === 0 ? "백" : piece.owner === 1 ? "흑" : "중립"} ${piece.name}${piece.stats ? ` 체력 ${piece.stats.health} 공격력 ${piece.stats.attack} 행마권 ${piece.stats.move_rights}` : ""}${piece.royal ? " 로얄" : ""}${piece.dice_roll ? ` 주사위 ${piece.dice_roll}` : ""}${piece.ward ? " 가호" : ""}${piece.self_defense ? " 호신용품 보호 대상" : ""}${piece.limiter ? ` 리미터 해제 남은 이동 ${piece.limiter.moves_left}회 0회가 되면 사망하고 턴 종료` : ""}` : " 빈 칸"}${fallout ? ` 방사성 낙진 ${fallout.remaining}라운드` : ""}${bossRisk.has(i) ? " 보스 예고 위험 범위" : ""}${state.boss?.hook_target === i ? " 갈고리 반격 대상" : ""}${legal ? " 이동 가능" : ""}${enemyMove ? " 적 이동 가능" : ""}${enemyCapture ? " 적 포획 가능" : ""}${abilityTargets.includes(i) ? " 능력 선택됨" : cardTargets.includes(targetId) ? " 카드 선택됨" : ""}`}
+              aria-label={`${square}${piece ? ` ${piece.owner === 0 ? "백" : piece.owner === 1 ? "흑" : "중립"} ${piece.name}${piece.stats ? ` 체력 ${piece.stats.health} 공격력 ${piece.stats.attack} 행마권 ${piece.stats.move_rights}` : ""}${piece.royal ? " 로얄" : ""}${typeof piece.hatch_turns_remaining === "number" ? ` 부화까지 적 턴 종료 ${piece.hatch_turns_remaining}회` : ""}${pieceHasExplosive ? " 폭발물" : ""}${piece.dice_roll ? ` 주사위 ${piece.dice_roll}` : ""}${piece.ward ? " 가호" : ""}${piece.self_defense ? " 호신용품 보호 대상" : ""}${piece.limiter ? ` 리미터 해제 남은 이동 ${piece.limiter.moves_left}회 0회가 되면 사망하고 턴 종료` : ""}` : " 빈 칸"}${fallout ? ` 방사성 낙진 ${fallout.remaining}라운드` : ""}${previewArea ? " 효과 예정 범위" : ""}${bossRisk.has(i) ? " 보스 예고 위험 범위" : ""}${state.boss?.hook_target === i ? " 갈고리 반격 대상" : ""}${legal ? " 이동 가능" : ""}${enemyMove ? " 적 이동 가능" : ""}${enemyCapture ? " 적 포획 가능" : ""}${abilityTargets.includes(i) ? " 능력 선택됨" : cardTargets.includes(targetId) ? " 카드 선택됨" : ""}`}
               aria-pressed={abilityTargets.includes(i) || (restView
                 ? restChoice?.cell
                 : inspectedEnemy?.cell ?? selected) === i}
@@ -112,6 +173,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
               <TargetPreview legal={legal} occupied={!!piece} enemyMove={enemyMove} enemyCapture={enemyCapture}
                 bossTarget={bossTargets.has(i)} hookTarget={state.boss?.hook_target === i}
                 abilityTarget={abilityTarget} fallout={fallout} staged={!!staged}
+                effectPreviewCenter={previewCenter} effectPreviewPlant={previewPlant}
                 selectionNumber={abilityTargets.includes(i) ? abilityTargets.indexOf(i) + 1 : cardTargets.indexOf(targetId) + 1 || "✓"} />
             </BoardSquare>
           );
@@ -123,7 +185,9 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
         </>}
         pieces={<div className="piece-layer">
           {boardPieces.filter((p) => !(animation?.actor.id === p.id &&
-            (animation.kind === "return" || (animation.kind === "move" && !animation.impactDone))) &&
+            (animation.kind === "return"
+              || (animation.kind === "move" && !animation.impactDone)
+              || (animation.kind === "form_change" && !animation.impactDone))) &&
             !(animation?.kind === "chain" && !animation.impactDone && animation.chain?.piece.id === p.id)).map((p) => (
             <BoardPiece
               key={p.id}
@@ -131,6 +195,14 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
               dragGhost={drag.drag?.kind === "piece" && drag.drag.piece.id === p.id}
               noTransition={animation?.dragged && animation.actor.id === p.id}
               onSelect={() => input.clickSquare(p.cell)}
+              onHoverStatus={(kind) => {
+                if (kind === "explosive" && !presentationBusy) {
+                  setHoveredExplosiveBadge(p.cell);
+                  if (!inspectedIgnite) queryIgnitePreview();
+                } else {
+                  setHoveredExplosiveBadge((current) => current === p.cell ? null : current);
+                }
+              }}
               focused={
                 restView && restChoice?.id === p.id
               }

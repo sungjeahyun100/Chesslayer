@@ -53,6 +53,24 @@
   font-family: "Noto Serif KR", serif;
   font-size: 19px;
   margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.beta-tag {
+  font-family: system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f2e2c4;
+  color: #7c4916;
+  border: 1px solid #d7b278;
+}
+.expedition-mode-beta {
+  padding-left: 12px;
+  border-left: 3px solid #c9863a;
 }
 .expedition-mode p {
   color: #7a8276;

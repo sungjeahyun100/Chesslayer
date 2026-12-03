@@ -31,6 +31,8 @@ pub enum ActiveAbilityId {
     KingReposition,
     BossShot,
     BossReload,
+    PlantExplosive,
+    IgniteExplosives,
 }
 
 impl ActiveAbilityId {
@@ -68,7 +70,8 @@ impl BattleAction {
             Self::Move(action) => Some(action.clone()),
             Self::Ability(action) => {
                 let effect = match action.id {
-                    ActiveAbilityId::KingReposition => return None,
+                    ActiveAbilityId::KingReposition | ActiveAbilityId::PlantExplosive
+                    | ActiveAbilityId::IgniteExplosives => return None,
                     ActiveAbilityId::TyphoonShift => Effect::Shift,
                     _ => Effect::Catch,
                 };
@@ -99,7 +102,10 @@ impl AbilityAction {
     pub(super) fn affected_square(&self) -> Option<Position> {
         (!matches!(
             self.id,
-            ActiveAbilityId::TyphoonShift | ActiveAbilityId::KingReposition
+            ActiveAbilityId::TyphoonShift
+                | ActiveAbilityId::KingReposition
+                | ActiveAbilityId::PlantExplosive
+                | ActiveAbilityId::IgniteExplosives
         ))
         .then(|| self.targets.first().copied())
         .flatten()
@@ -123,6 +129,10 @@ impl AbilityCandidate {
 
     pub fn description(&self) -> &'static str {
         self.definition.description
+    }
+
+    pub(crate) fn effect_id(&self) -> &'static str {
+        self.definition.effect.id()
     }
 
     pub fn action(&self, targets: Vec<Position>) -> AbilityAction {
@@ -157,6 +167,8 @@ enum Condition {
 #[derive(Debug, Clone, Copy)]
 enum Targeting {
     Origin,
+    AdjacentUnmarked,
+    Ignition,
     Shot,
     OrthogonalThroughCorpses,
     AdjacentNonRoyal { pawn_only: bool },
@@ -175,6 +187,8 @@ enum Cost {
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ActiveAbilityEffect {
+    PlantExplosive,
+    IgniteExplosives,
     Shoot(ShotProfile),
     SelfDestruct { shape: BlastShape, fallout: bool },
     CorpseThrow,
@@ -189,6 +203,8 @@ pub(super) enum ActiveAbilityEffect {
 impl ActiveAbilityEffect {
     fn id(self) -> &'static str {
         match self {
+            Self::PlantExplosive => "plant_explosive",
+            Self::IgniteExplosives => "ignite_explosives",
             Self::Shoot(profile) => match profile.impact {
                 ShotImpact::Direct => "direct_shot",
                 ShotImpact::Blast(_) => "blast_shot",
@@ -218,6 +234,7 @@ enum ActionCost {
 enum TurnRule {
     ActionBudget,
     EndAfterShot,
+    EndTurn,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -234,6 +251,30 @@ pub struct ActiveAbilityDefinition {
 }
 
 impl ActiveAbilityDefinition {
+    pub(crate) const PLANT_EXPLOSIVE: Self = Self {
+        id: ActiveAbilityId::PlantExplosive,
+        name: "제1의 폭탄",
+        description: "인접한 기물 하나에 폭발물을 설치하고 턴을 마칩니다.",
+        condition: Condition::Available,
+        targeting: Targeting::AdjacentUnmarked,
+        cost: Cost::None,
+        effect: ActiveAbilityEffect::PlantExplosive,
+        action_cost: ActionCost::Standard,
+        turn_rule: TurnRule::EndTurn,
+    };
+
+    pub(crate) const IGNITE_EXPLOSIVES: Self = Self {
+        id: ActiveAbilityId::IgniteExplosives,
+        name: "점화",
+        description: "폭발물이 붙은 기물과 그 상하좌우 칸에 피해를 주고 턴을 마칩니다.",
+        condition: Condition::Available,
+        targeting: Targeting::Ignition,
+        cost: Cost::None,
+        effect: ActiveAbilityEffect::IgniteExplosives,
+        action_cost: ActionCost::Standard,
+        turn_rule: TurnRule::EndTurn,
+    };
+
     pub(crate) const fn shot(profile: ShotProfile) -> Self {
         Self::named_shot(
             profile,
@@ -465,6 +506,14 @@ impl Battle {
         let offset = |dx, dy| Position::new(from.file + dx, from.rank + dy);
         match definition.targeting {
             Targeting::Origin => vec![from],
+            Targeting::AdjacentUnmarked => self.explosive_plant_targets(from),
+            Targeting::Ignition => {
+                if self.explosive_centers().is_empty() {
+                    vec![]
+                } else {
+                    vec![from]
+                }
+            }
             Targeting::AdjacentDirection => CLOCKWISE
                 .into_iter()
                 .map(|(dx, dy)| offset(dx, dy))
@@ -736,7 +785,15 @@ impl Battle {
     }
 
     pub fn ability_candidates(&self, from: Position) -> Result<Vec<AbilityCandidate>, Error> {
-        let (actions, groups) = self.battle_candidates(from, true)?;
+        self.ability_candidates_for_turn(from, true)
+    }
+
+    pub(crate) fn ability_candidates_for_turn(
+        &self,
+        from: Position,
+        enforce_turn: bool,
+    ) -> Result<Vec<AbilityCandidate>, Error> {
+        let (actions, groups) = self.battle_candidates(from, enforce_turn)?;
         self.ability_candidates_from(from, actions, groups)
     }
 
@@ -761,6 +818,11 @@ impl Battle {
                 .map(|at| (at, None))
                 .collect(),
             BattleAction::Ability(ability) => match ability.id {
+                ActiveAbilityId::IgniteExplosives => self
+                    .ignition_area(&self.explosive_centers())
+                    .into_iter()
+                    .map(|at| (at, None))
+                    .collect(),
                 ActiveAbilityId::BossShot => self
                     .boss_battle_shot_area(action)
                     .1
@@ -793,6 +855,9 @@ impl Battle {
             return (None, vec![], vec![]);
         };
         match definition.effect {
+            ActiveAbilityEffect::IgniteExplosives => {
+                (None, self.ignition_area(&self.explosive_centers()), vec![])
+            }
             ActiveAbilityEffect::SelfDestruct { shape, .. } => {
                 (None, self.blast_cells(at, shape), vec![])
             }
@@ -871,11 +936,12 @@ impl Battle {
                 effect_id: definition.effect.id(),
                 actor_id: actor.id,
                 from,
-                targets,
+                targets: impact.targets.unwrap_or(targets),
                 destination: self.piece_position(actor.id).map(|(at, _)| at),
                 result: impact.result,
                 path,
                 area: impact.area,
+                hits: impact.hits,
             });
         }
         if boss_actor {
@@ -886,9 +952,11 @@ impl Battle {
         {
             self.en_passant = None;
         }
-        self.forced_turn_end |= matches!(definition.turn_rule, TurnRule::EndAfterShot)
-            && !boss_actor
-            && !self.card_movement;
+        self.forced_turn_end |= match definition.turn_rule {
+            TurnRule::ActionBudget => false,
+            TurnRule::EndAfterShot => !boss_actor && !self.card_movement,
+            TurnRule::EndTurn => true,
+        };
         let spend_as_movement = matches!(definition.action_cost, ActionCost::Standard)
             && !(self.card_movement && self.turn == PLAYER);
         self.complete_action(actor, spend_as_movement, spend_as_movement)
@@ -989,6 +1057,16 @@ impl Battle {
         let at = action.targets[0];
         let mut impact = ActionImpact::new(ActionResult::None);
         match effect {
+            ActiveAbilityEffect::PlantExplosive => self.plant_explosive(at)?,
+            ActiveAbilityEffect::IgniteExplosives => {
+                let centers = self.explosive_centers();
+                impact.area = self.ignition_area(&centers);
+                impact.hits = self.ignite_explosives(&centers, &impact.area)?;
+                impact.targets = Some(centers.into_iter().map(|(at, id)| (at, Some(id))).collect());
+                impact.result = ActionResult::Hit;
+                self.sync_players();
+                self.update_result(ResultReason::RoyalCaptured);
+            }
             ActiveAbilityEffect::Shoot(profile) => {
                 return self.execute_shot(actor, from, at, profile)
             }

@@ -71,6 +71,23 @@ fn scene(enemy_kind: u16, enemy_at: Position, king_at: Position) -> Battle {
     battle
 }
 
+#[test]
+fn killer_queen_search_can_plant_and_ignite_a_surviving_royal() {
+    let from = Position::new(3, 3);
+    let target = Position::new(4, 4);
+    let mut battle = scene(pieces::KILLER_QUEEN, from, target);
+    battle.enable_card_movement();
+    battle.set_health(battle.king_id, 4, 4);
+    let plant = StandardTier::Normal.choose(&battle, false).unwrap().unwrap();
+    assert!(uses_ability(&plant, ActiveAbilityId::PlantExplosive), "{plant:?}");
+    battle.apply_battle_action(&plant).unwrap();
+    battle.end_turn().unwrap();
+    let ignite = StandardTier::Normal.choose(&battle, false).unwrap().unwrap();
+    assert!(uses_ability(&ignite, ActiveAbilityId::IgniteExplosives), "{ignite:?}");
+    battle.apply_battle_action(&ignite).unwrap();
+    assert!(matches!(battle.result, GameResult::Win { winner: ENEMY, .. }));
+}
+
 fn dictator_scene(king: Position, targets: &[(u16, Position)], allies: Vec<EnemyPiece>) -> Battle {
     let mut players = Battle::standard_roster();
     for player in &mut players {

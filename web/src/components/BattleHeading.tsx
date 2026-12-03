@@ -9,7 +9,7 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
     <div className="battle-heading">
       <div>
         <p className="eyebrow">
-          EXPEDITION / {state.character}
+          {state.mode === "floor_one_beta" ? "FLOOR 1 BETA" : "EXPEDITION"} / {state.character}
         </p>
         <h1>{state.encounter}</h1>
         {state.phase === "combat" && state.boss && <div className="boss-status" role="status" aria-label="부족의 독재자 상태와 행동 예고">

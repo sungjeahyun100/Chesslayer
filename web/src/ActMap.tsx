@@ -114,9 +114,9 @@ export function ActMap({
     <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-floor={state.floor} ref={top}>
       <div className="map-heading">
         <div>
-          <p className="eyebrow">{floorLabel(state.floor, state.final_battle)} / {state.character}</p>
-          <h1>{state.mode === "endless" ? "무한 원정" : state.final_battle ? "부족의 독재자" : floorNames[state.floor]}</h1>
-          <p>{state.mode === "endless" ? `누적 ${state.cleared_stages}단계 클리어` : state.final_battle ? "최후의 로얄을 향한 결전." : "하나의 원정, 당신이 고르는 길."} · 금화 {state.gold}</p>
+          <p className="eyebrow">{state.mode === "floor_one_beta" ? "1층 리워크 베타" : floorLabel(state.floor, state.final_battle)} / {state.character}</p>
+          <h1>{state.mode === "floor_one_beta" ? "1층 리워크 베타" : state.mode === "endless" ? "무한 원정" : state.final_battle ? "부족의 독재자" : floorNames[state.floor]}</h1>
+          <p>{state.mode === "floor_one_beta" ? "모노피스형 1층 시연 · 킬러 퀸 → 신성 불사조" : state.mode === "endless" ? `누적 ${state.cleared_stages}단계 클리어` : state.final_battle ? "최후의 로얄을 향한 결전." : "하나의 원정, 당신이 고르는 길."} · 금화 {state.gold}</p>
         </div>
         <div className="map-progress">
           <strong>{map.nodes.filter((n) => n.visited).length}</strong>

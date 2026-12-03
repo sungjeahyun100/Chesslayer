@@ -1,4 +1,4 @@
-//! Stable piece IDs and their definitions. List each new definition once in ALL.
+//! Stable piece IDs and definitions for the standard catalog and isolated beta.
 
 pub(crate) fn expansion_upgrade_allowed(target: crate::PieceType, legacy_expansion: bool) -> bool {
     !legacy_expansion || !matches!(target, TYPHOON_PAWN | ELASTIC_BODY)
@@ -16,6 +16,7 @@ mod bouncing_tempest_queen;
 mod bouncing_tempest_rook;
 mod cardinal;
 mod centaur;
+pub(crate) mod divine_egg;
 mod double_king;
 mod elastic_body;
 mod emperor;
@@ -23,12 +24,14 @@ mod gambler;
 mod hill_king;
 mod hook;
 mod jockey;
+pub(crate) mod killer_queen;
 mod king;
 mod knight;
 mod knightrider;
 mod lobster;
 pub mod movement;
 mod movement_god;
+pub(crate) mod nova_phoenix;
 mod pawn;
 mod queen;
 mod racing_king;
@@ -162,6 +165,7 @@ pub use bouncing_tempest_queen::BOUNCING_TEMPEST_QUEEN;
 pub use bouncing_tempest_rook::BOUNCING_TEMPEST_ROOK;
 pub use cardinal::CARDINAL;
 pub use centaur::CENTAUR;
+pub use divine_egg::DIVINE_EGG;
 pub use double_king::DOUBLE_KING;
 pub use elastic_body::ELASTIC_BODY;
 pub use emperor::EMPEROR;
@@ -169,11 +173,13 @@ pub use gambler::GAMBLER;
 pub use hill_king::HILL_KING;
 pub use hook::HOOK;
 pub use jockey::JOCKEY;
+pub use killer_queen::KILLER_QUEEN;
 pub use king::KING;
 pub use knight::KNIGHT;
 pub use knightrider::KNIGHTRIDER;
 pub use lobster::LOBSTER;
 pub use movement_god::MOVEMENT_GOD;
+pub use nova_phoenix::NOVA_PHOENIX;
 pub use pawn::PAWN;
 pub use queen::QUEEN;
 pub use racing_king::RACING_KING;
@@ -248,6 +254,8 @@ pub struct RolledMovement {
 }
 
 pub struct PieceDefinition {
+    /// Explicit HP and attack for pieces that do not start with ordinary combat stats.
+    pub(crate) starting_stats: Option<(i32, i32)>,
     pub on_defeat: Option<DefeatReaction>,
     pub movement_goal: Option<MovementGoal>,
     pub rolled_movement: Option<RolledMovement>,
@@ -302,7 +310,7 @@ pub fn owned_matches_kind(piece: &crate::battle::PlayerPiece, kind: PieceType) -
 }
 /// Pieces outside the player roster stay available to encounters and the compendium.
 pub fn is_monster_only(kind: PieceType) -> bool {
-    matches!(
+    is_beta_piece(kind) || matches!(
         kind,
         VANGUARD_COMMANDER
             | MOUNTED_COMMANDER
@@ -327,6 +335,7 @@ impl PieceDefinition {
         movement: fn() -> String,
     ) -> Self {
         Self {
+            starting_stats: None,
             passive_abilities: &[],
             follower_jump: None,
             starting_bonuses: crate::battle::KindPassive::NONE,
@@ -467,13 +476,31 @@ pub(crate) fn shot_profile(kind: PieceType) -> Option<crate::ShotProfile> {
     definition(kind)?.active_abilities.iter().find_map(crate::ActiveAbilityDefinition::shot_profile)
 }
 
+// Keep experimental definitions available to the engine and out of standard content pools.
+const FLOOR_ONE_BETA: &[PieceDefinition] = &[
+    killer_queen::DEFINITION,
+    nova_phoenix::DEFINITION,
+    divine_egg::DEFINITION,
+];
+
+pub(crate) fn battle_definitions() -> impl Iterator<Item = &'static PieceDefinition> {
+    ALL.iter().chain(FLOOR_ONE_BETA)
+}
+
+pub(crate) fn is_beta_piece(kind: PieceType) -> bool {
+    FLOOR_ONE_BETA.iter().any(|piece| piece.kind == kind)
+}
+
 // Combat and AI inspect living pieces' rules at every checkpoint. Keep registration
 // order in ALL, and address the same definitions by their stable numeric IDs on the hot path.
 static BY_KIND: std::sync::LazyLock<Vec<Option<&'static PieceDefinition>>> =
     std::sync::LazyLock::new(|| {
-        let max = ALL.iter().map(|piece| piece.kind).max().unwrap_or(0);
+        let max = battle_definitions()
+            .map(|piece| piece.kind)
+            .max()
+            .unwrap_or(0);
         let mut by_kind = vec![None; usize::from(max) + 1];
-        for definition in ALL {
+        for definition in battle_definitions() {
             by_kind[usize::from(definition.kind)] = Some(definition);
         }
         by_kind
