@@ -213,7 +213,7 @@ fn stealth_bishop_abilities_and_blind_impacts_do_not_show_its_cell() {
 }
 
 #[test]
-fn summoned_rank_stays_registered_through_cards_and_turns() {
+fn summoned_rank_stays_on_the_battle_board_through_cards_and_turns() {
     use chesslayer::content::{cards::CardKind, relics::Relic};
     use chesslayer::game::Command;
     let mut config = setup("avenger", 0);
@@ -247,7 +247,7 @@ fn summoned_rank_stays_registered_through_cards_and_turns() {
     assert_eq!(summoned.len(), 8);
     assert_snapshot_board_sync(&game);
     for id in &summoned {
-        assert!(game.battle.player_pieces().iter().any(|p| p.id == *id));
+        assert!(!game.battle.player_pieces().iter().any(|p| p.id == *id));
         assert!(game.battle.piece_position(*id).is_some());
     }
     game.dispatch(Command::EndTurn).unwrap();

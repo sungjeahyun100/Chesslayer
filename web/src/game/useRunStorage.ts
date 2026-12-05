@@ -10,7 +10,7 @@ function playableSave(value: string | null, mode: RunMode): boolean {
   try {
     const save: { character?: unknown; version?: unknown; mode?: unknown } = JSON.parse(value);
     return save.character === "avenger" && (save.mode ?? "campaign") === mode
-      && [23, 24, 25, 26, 27, 28, 29, 30].some(version => save.version === version);
+      && [23, 24, 25, 26, 27, 28, 29, 30, 31].some(version => save.version === version);
   } catch { return false; }
 }
 

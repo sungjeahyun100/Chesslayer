@@ -244,7 +244,9 @@ pub struct Battle {
     /// First board kind before a battle-only upgrade, including for allies without a roster slot.
     temporary_upgrades: BTreeMap<PieceId, PieceType>,
     /// Undo only Divinity's roster writes after replaying pre-v27 commands.
-    pub(crate) legacy_divinity: Option<BTreeMap<PieceId, (PieceType, usize)>>,
+    pub(crate) legacy_divinity: Option<BTreeMap<PieceId, LegacyDivinityUpgrade>>,
+    /// Historical card summons keyed by ID, with `true` for the current battle.
+    pub(crate) legacy_summons: Option<BTreeMap<PieceId, bool>>,
     limiter: HashMap<PieceId, LimiterState>,
     self_defense_target: Option<PieceId>,
     initiative_turns_left: u8,
@@ -258,6 +260,12 @@ pub struct Battle {
     moved_ids: HashSet<PieceId>,
     mechanics: mechanics::Mechanics,
     sandbox: bool,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct LegacyDivinityUpgrade {
+    kind: PieceType,
+    path_len: usize,
+    in_current_battle: bool,
 }
 #[derive(Clone, Copy)]
 struct LimiterState {
@@ -564,6 +572,7 @@ impl Battle {
             gambler_dice: HashMap::new(),
             temporary_upgrades: BTreeMap::new(),
             legacy_divinity: None,
+            legacy_summons: None,
             limiter: HashMap::new(),
             self_defense_target: None,
             initiative_turns_left: if options.initiative && !options.enemy_initiative {
@@ -911,7 +920,18 @@ impl Battle {
             p.position = p.position.map(|_| p.origin);
             p.moved = false;
         }
-        self.replace_roster_at_rest(roster)
+        self.replace_roster_at_rest(roster)?;
+        if let Some(upgrades) = &mut self.legacy_divinity {
+            for upgrade in upgrades.values_mut() {
+                upgrade.in_current_battle = false;
+            }
+        }
+        if let Some(summons) = &mut self.legacy_summons {
+            for in_current_battle in summons.values_mut() {
+                *in_current_battle = false;
+            }
+        }
+        Ok(())
     }
     pub(crate) fn replace_roster_at_rest(&mut self, roster: Vec<PlayerPiece>) -> Result<(), Error> {
         if self.phase != Phase::Finished {
@@ -949,6 +969,7 @@ impl Battle {
         self.temporary_upgrades.clear();
         self.mechanics.used.clear();
         self.mechanics.turn_used.clear();
+        self.mechanics.temporary_pieces.clear();
         self.limiter.clear();
         self.forced_turn_end = false;
         self.self_defense_target = None;

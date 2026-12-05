@@ -479,7 +479,7 @@ fn spawning_requires_real_pattern_and_rejects_occupied_or_last_rank() {
         .find(|piece| piece.id >= 1_000_000)
         .unwrap()
         .id;
-    assert!(g.battle.outcome().iter().any(|piece| piece.id == summoned));
+    assert!(!g.battle.outcome().iter().any(|piece| piece.id == summoned));
     assert!(!(CardKind::MakeBaby.definition().target_candidates)(&g.battle).contains(&target));
     assert!(!g.battle.family_formations(PLAYER).is_empty());
 }

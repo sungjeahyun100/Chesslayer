@@ -214,79 +214,7 @@ fn ppongtta_requires_a_living_target_and_keeps_its_rights_on_each_battle() {
 }
 
 #[test]
-fn summoned_rank_survives_normal_run_battle_boundary() {
-    let mut game = Game::new("avenger", 8).unwrap();
-    game.relics.push(Relic::PalaceFamily);
-    game.dispatch(Command::SelectNode {
-        id: game.available_nodes()[0],
-    })
-    .unwrap();
-    game.cards.hand = vec![Card {
-        id: 999,
-        kind: CardKind::BabyRank,
-    }];
-    game.cards.mana = 3;
-    let before = game.snapshot();
-    assert_eq!(
-        before.pieces.iter().filter(|p| p.id >= 1_000_000).count(),
-        0
-    );
-    let target = (CardKind::BabyRank.definition().target_candidates)(&game.battle)[0];
-    let mut staged = game.clone();
-    staged
-        .dispatch(Command::PlayCard {
-            id: 999,
-            target: Some(target),
-        })
-        .unwrap();
-    assert_eq!(
-        staged
-            .snapshot()
-            .pieces
-            .iter()
-            .filter(|p| p.id >= 1_000_000)
-            .count(),
-        8
-    );
-    assert_eq!(
-        game.snapshot()
-            .pieces
-            .iter()
-            .filter(|p| p.id >= 1_000_000)
-            .count(),
-        0
-    );
-    game.dispatch(Command::PlayCard {
-        id: 999,
-        target: Some(target),
-    })
-    .unwrap();
-    let ids: Vec<_> = game
-        .snapshot()
-        .pieces
-        .iter()
-        .filter(|p| p.id >= 1_000_000)
-        .map(|p| p.id)
-        .collect();
-    assert_eq!(ids.len(), 8);
-    assert!(ids
-        .iter()
-        .all(|id| game.battle.outcome().iter().any(|p| p.id == *id)));
-
-    game.battle.force_remove(&[game.battle.royal_id]).unwrap();
-    game.check_finish().unwrap();
-    assert_eq!(game.phase, RunPhase::Reward);
-    assert!(ids
-        .iter()
-        .all(|id| game.snapshot().pieces.iter().any(|p| p.id == *id)));
-    game.start_battle().unwrap();
-    assert!(ids
-        .iter()
-        .all(|id| game.snapshot().pieces.iter().any(|p| p.id == *id)));
-}
-
-#[test]
-fn a_rank_summon_that_runs_out_of_homes_rolls_back_the_entire_card() {
+fn a_rank_summon_does_not_require_permanent_homes() {
     let mut game = Game::new("avenger", 8).unwrap();
     game.relics.push(Relic::PalaceFamily);
     game.dispatch(Command::SelectNode {
@@ -300,7 +228,7 @@ fn a_rank_summon_that_runs_out_of_homes_rolls_back_the_entire_card() {
     roster.extend(
         vacancies
             .filter(|origin| !occupied_homes.contains(origin))
-            .take(63 - roster.len())
+            .take(64 - roster.len())
             .enumerate()
             .map(|(index, origin)| PlayerPiece {
                 id: 1_000 + index as u32,
@@ -323,17 +251,23 @@ fn a_rank_summon_that_runs_out_of_homes_rolls_back_the_entire_card() {
     }];
     game.cards.mana = 3;
     let target = game.snapshot().hand[0].targets[0];
-    let before = serde_json::to_value(game.snapshot()).unwrap();
-    assert!(game
-        .dispatch(Command::PlayCard {
-            id: 999,
-            target: Some(target),
-        })
-        .is_err());
-    assert_eq!(game.battle.player_pieces().len(), 63);
-    assert!(game.cards.discard.is_empty());
-    assert_eq!(serde_json::to_value(game.snapshot()).unwrap(), before);
+    game.dispatch(Command::PlayCard {
+        id: 999,
+        target: Some(target),
+    })
+    .unwrap();
+    assert_eq!(game.battle.player_pieces().len(), 64);
+    assert_eq!(game.cards.discard[0].id, 999);
+    assert_eq!(
+        game.snapshot()
+            .pieces
+            .iter()
+            .filter(|p| p.id >= 1_000_000)
+            .count(),
+        8
+    );
 }
+
 fn event_game(seed: u32) -> Game {
     let mut g = Game::new("avenger", seed).unwrap();
     g.battle.phase = Phase::Finished;

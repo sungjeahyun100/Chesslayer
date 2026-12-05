@@ -35,6 +35,9 @@ struct SavedRun {
     /// Prefix recorded while Divinity granted permanent roster upgrades.
     #[serde(default)]
     legacy_divinity_steps: usize,
+    /// Prefix recorded while summoned card pawns had permanent roster slots.
+    #[serde(default)]
+    legacy_summon_steps: usize,
     /// Prefix recorded before relocations shared the corrected cell-effect rules.
     #[serde(default)]
     legacy_cell_effect_steps: usize,
@@ -89,7 +92,7 @@ impl DebugOp {
     }
 }
 
-const SAVE_VERSION: u32 = 30;
+const SAVE_VERSION: u32 = 31;
 const RETIRED_BETA_SAVE: &str = "floor_one_beta_retired";
 
 /// The only browser state owner. JavaScript sends intentions and renders snapshots.
@@ -151,6 +154,7 @@ impl WebGame {
                 legacy_expansion_steps: 0,
                 legacy_card_balance_steps: 0,
                 legacy_divinity_steps: 0,
+                legacy_summon_steps: 0,
                 legacy_cell_effect_steps: 0,
                 legacy_gun_barrage_steps: 0,
                 legacy_enemy_intent_steps: 0,
@@ -184,6 +188,7 @@ impl WebGame {
                 legacy_expansion_steps: 0,
                 legacy_card_balance_steps: 0,
                 legacy_divinity_steps: 0,
+                legacy_summon_steps: 0,
                 legacy_cell_effect_steps: 0,
                 legacy_gun_barrage_steps: 0,
                 legacy_enemy_intent_steps: 0,
@@ -217,6 +222,7 @@ impl WebGame {
                 legacy_expansion_steps: 0,
                 legacy_card_balance_steps: 0,
                 legacy_divinity_steps: 0,
+                legacy_summon_steps: 0,
                 legacy_cell_effect_steps: 0,
                 legacy_gun_barrage_steps: 0,
                 legacy_enemy_intent_steps: 0,
@@ -357,6 +363,9 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     if save.version < 30 {
         save.legacy_enemy_intent_steps = steps;
     }
+    if save.version < 31 {
+        save.legacy_summon_steps = steps;
+    }
     let legacy_arbiter_steps = if save.campaign_route == Some(CampaignRoute::ThreeFloors)
         || save.simulator.is_some()
         || save.expedition_debugger.is_some()
@@ -376,6 +385,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         || save.legacy_expansion_steps > steps
         || save.legacy_card_balance_steps > steps
         || save.legacy_divinity_steps > steps
+        || save.legacy_summon_steps > steps
         || save.legacy_cell_effect_steps > steps
         || save.legacy_gun_barrage_steps > steps
         || legacy_arbiter_steps > steps
@@ -421,6 +431,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
             game.battle.legacy_cell_effects = index < save.legacy_cell_effect_steps;
             game.battle.legacy_gun_barrage = index < save.legacy_gun_barrage_steps;
             game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
+            game.set_legacy_summon_replay(index < save.legacy_summon_steps)?;
             if index > 0 && index == save.legacy_enemy_intent_steps {
                 game.finish_legacy_enemy_intent_replay();
             }
@@ -453,6 +464,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         game.battle.legacy_cell_effects = index < save.legacy_cell_effect_steps;
         game.battle.legacy_gun_barrage = index < save.legacy_gun_barrage_steps;
         game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
+        game.set_legacy_summon_replay(index < save.legacy_summon_steps)?;
         if index > 0 && index == save.legacy_enemy_intent_steps {
             game.finish_legacy_enemy_intent_replay();
         }
@@ -481,6 +493,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     game.battle.legacy_cell_effects = false;
     game.battle.legacy_gun_barrage = false;
     game.set_legacy_divinity_replay(false)?;
+    game.set_legacy_summon_replay(false)?;
     game.set_legacy_arbiter_replay(false)?;
     if steps > 0 && steps == save.legacy_enemy_intent_steps {
         game.finish_legacy_enemy_intent_replay();
@@ -1147,6 +1160,7 @@ mod save_tests {
             legacy_expansion_steps: 0,
             legacy_card_balance_steps: 0,
             legacy_divinity_steps: 0,
+            legacy_summon_steps: 0,
             legacy_cell_effect_steps: 0,
             legacy_gun_barrage_steps: 0,
             legacy_enemy_intent_steps: 0,
@@ -1475,6 +1489,170 @@ mod save_tests {
         let (after, _) = restore_saved_run(&history.to_string()).unwrap();
         assert_eq!(after.battle.piece_position(9).unwrap().1.kind, AXE_INFANTRY);
         assert_eq!(after.battle.piece_position(10).unwrap().1.kind, SWORD_INFANTRY);
+
+        history["debug_ops"].as_array_mut().unwrap().pop();
+        let (in_next_battle, _) = restore_saved_run(&history.to_string()).unwrap();
+        assert_eq!(
+            in_next_battle.battle.piece_position(9).unwrap().1.kind,
+            AXE_INFANTRY
+        );
+        assert!(!in_next_battle.battle.has_temporary_upgrade(9));
+        assert_eq!(
+            in_next_battle.battle.piece_position(10).unwrap().1.kind,
+            SWORD_INFANTRY
+        );
+    }
+
+    #[test]
+    fn divinity_round_trips_during_combat_then_restores_the_permanent_upgrade() {
+        use chesslayer::content::pieces::{AXE_INFANTRY, SPEAR_INFANTRY};
+        use serde_json::json;
+
+        let config = json!({
+            "squad": "avenger", "seed": 8, "floor": 1, "gold": 0,
+            "deck": ["divinity"], "relics": [], "upgrades": [{"id": 9, "target": AXE_INFANTRY}]
+        });
+        let mut web = WebGame::start_expedition_debugger(&config.to_string()).unwrap();
+        let (id, permanent) = (9, AXE_INFANTRY);
+        let assert_upgrade = |web: &WebGame, kind| {
+            let ally = web
+                .game
+                .battle
+                .player_pieces()
+                .iter()
+                .find(|p| p.id == id)
+                .unwrap();
+            assert_eq!(ally.kind, permanent);
+            assert_eq!(ally.upgrades, ["axe_infantry"]);
+            assert_eq!(web.game.battle.piece_position(id).unwrap().1.kind, kind);
+            assert_eq!(web.game.battle.has_temporary_upgrade(id), kind != permanent);
+        };
+        web.debug_enter_node("combat", Some(0)).unwrap();
+        web.dispatch(r#"{"type":"play_card","id":1,"target":null}"#)
+            .unwrap();
+        let mut resumed = WebGame::restore(&web.save()).unwrap();
+        assert_eq!(resumed.snapshot(), web.snapshot());
+        assert_upgrade(&resumed, SPEAR_INFANTRY);
+
+        resumed.debug_finish_battle(true).unwrap();
+        let mut resumed = WebGame::restore(&resumed.save()).unwrap();
+        assert_upgrade(&resumed, permanent);
+        resumed.dispatch(r#"{"type":"continue_reward"}"#).unwrap();
+        resumed.debug_enter_node("combat", Some(0)).unwrap();
+        assert_upgrade(&WebGame::restore(&resumed.save()).unwrap(), permanent);
+    }
+
+    #[test]
+    fn battle_card_summons_round_trip_only_during_the_battle() {
+        use chesslayer::game::RunPhase;
+        use serde_json::json;
+
+        for (card, count) in [("make_baby", 1), ("baby_rank", 8)] {
+            let config = json!({
+                "squad": "avenger", "seed": 8, "floor": 1, "gold": 0,
+                "deck": [card], "relics": [Relic::PalaceFamily], "upgrades": []
+            });
+            let mut web = WebGame::start_expedition_debugger(&config.to_string()).unwrap();
+            let original = web.game.battle.outcome();
+            web.debug_enter_node("combat", Some(0)).unwrap();
+            let target = web.game.snapshot().hand[0].targets[0];
+            web.dispatch(&json!({"type": "play_card", "id": 1, "target": target}).to_string())
+                .unwrap();
+            let summoned: Vec<_> = web
+                .game
+                .snapshot()
+                .pieces
+                .into_iter()
+                .filter(|p| {
+                    p.owner == chesslayer::PLAYER && !original.iter().any(|ally| ally.id == p.id)
+                })
+                .map(|p| p.id)
+                .collect();
+            assert_eq!(summoned.len(), count);
+            let mut resumed = WebGame::restore(&web.save()).unwrap();
+            assert_eq!(resumed.snapshot(), web.snapshot());
+            assert!(summoned
+                .iter()
+                .all(|&id| resumed.game.battle.piece_position(id).is_some()));
+
+            resumed.debug_finish_battle(true).unwrap();
+            assert_eq!(resumed.game.phase, RunPhase::Reward);
+            assert_eq!(resumed.game.battle.outcome(), original);
+            let mut web = WebGame::restore(&resumed.save()).unwrap();
+            assert_eq!(web.game.battle.outcome(), original);
+            web.dispatch(r#"{"type":"continue_reward"}"#).unwrap();
+            web.debug_enter_node("combat", Some(0)).unwrap();
+            assert!(summoned
+                .iter()
+                .all(|&id| web.game.battle.piece_position(id).is_none()));
+            assert_eq!(
+                WebGame::restore(&web.save()).unwrap().snapshot(),
+                web.snapshot()
+            );
+        }
+    }
+
+    #[test]
+    fn migrated_summons_keep_only_current_battle_pawns_and_the_adopted_royal() {
+        use serde_json::{json, Value};
+
+        let config = json!({
+            "squad": "avenger", "seed": 8, "floor": 1, "gold": 0,
+            "deck": ["make_baby", "royal_revolution"], "relics": [Relic::PalaceFamily],
+            "upgrades": []
+        });
+        let mut web = WebGame::start_expedition_debugger(&config.to_string()).unwrap();
+        web.debug_enter_node("combat", Some(0)).unwrap();
+        let target = web
+            .game
+            .snapshot()
+            .hand
+            .into_iter()
+            .find(|c| c.id == 1)
+            .unwrap()
+            .targets[0];
+        let summon =
+            json!({"type": "command", "command": {"type": "play_card", "id": 1, "target": target}});
+        let mut history: Value = serde_json::from_str(&web.save()).unwrap();
+        history["version"] = 30.into();
+        history["debug_ops"].as_array_mut().unwrap().extend([
+            summon.clone(),
+            json!({"type": "finish_battle", "winner": 0}),
+            json!({"type": "command", "command": {"type": "continue_reward"}}),
+            json!({"type": "enter_node", "kind": "combat", "encounter": 0}),
+            summon,
+        ]);
+        let (game, migrated) = restore_saved_run(&history.to_string()).unwrap();
+        let (old, current) = (1_000_000, 1_000_001);
+        assert_eq!(migrated.legacy_summon_steps, migrated.debug_ops.len());
+        assert!(game.battle.piece_position(old).is_none());
+        assert!(game.battle.piece_position(current).is_some());
+        assert!(game
+            .battle
+            .player_pieces()
+            .iter()
+            .all(|p| p.id != old && p.id != current));
+
+        let mut resumed = WebGame::restore(&serde_json::to_string(&migrated).unwrap()).unwrap();
+        resumed.debug_finish_battle(true).unwrap();
+        let resumed = WebGame::restore(&resumed.save()).unwrap();
+        assert!(resumed.game.battle.piece_position(current).is_none());
+
+        // A recorded permanent adoption could legally target the old pawn in battle two.
+        history["debug_ops"].as_array_mut().unwrap().push(json!({
+            "type": "command", "command": {"type": "play_card", "id": 2, "target": old}
+        }));
+        let mut adopted = WebGame::restore(&history.to_string()).unwrap();
+        adopted.debug_finish_battle(true).unwrap();
+        let adopted = WebGame::restore(&adopted.save()).unwrap();
+        assert_eq!(adopted.game.battle.king_id, old);
+        assert!(adopted
+            .game
+            .battle
+            .player_pieces()
+            .iter()
+            .any(|p| p.id == old));
+        assert!(adopted.game.battle.piece_position(current).is_none());
     }
 
     #[test]

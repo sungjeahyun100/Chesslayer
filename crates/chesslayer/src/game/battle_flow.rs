@@ -102,6 +102,7 @@ impl Game {
             .set_legacy_arbiter_replay(self.battle.legacy_enemy_only_arbiter)
             .map_err(engine_error)?;
         battle.legacy_divinity = self.battle.legacy_divinity.take();
+        battle.legacy_summons = self.battle.legacy_summons.take();
         battle.legacy_cell_effects = self.battle.legacy_cell_effects;
         self.battle = battle;
         if options.initiative && options.enemy_initiative {

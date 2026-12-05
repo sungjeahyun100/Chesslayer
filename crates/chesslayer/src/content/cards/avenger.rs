@@ -324,7 +324,7 @@ pub fn definition(kind: CardKind) -> CardDefinition {
             1,
             concat!(
                 "룩-킹-퀸 앞에 폰 3개가 있으면 마지막 랭크 이외 빈칸에 ",
-                "폰 하나를 생성합니다. 이 폰은 원정 부대에 합류합니다.",
+                "이번 전투 동안 폰 하나를 생성합니다.",
             ),
             Rare,
             |b, s, _| {
@@ -484,7 +484,7 @@ pub fn definition(kind: CardKind) -> CardDefinition {
             3,
             concat!(
                 "아기 만들기 진형이면 마지막 랭크 이외의 빈 랭크를 ",
-                "폰으로 채웁니다. 이 폰들은 원정 부대에 합류합니다.",
+                "이번 전투 동안 폰으로 채웁니다.",
             ),
             Legendary,
             summon_pawn_rank,

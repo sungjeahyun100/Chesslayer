@@ -2,6 +2,24 @@
 use super::*;
 
 impl Battle {
+    pub(in crate::battle) fn prune_expired_summon_choices(
+        &mut self,
+        summons: &BTreeMap<PieceId, bool>,
+    ) {
+        for queue in [
+            &mut self.mechanics.choices,
+            &mut self.mechanics.time_stop_choices,
+        ] {
+            queue.retain_mut(|choice| {
+                choice
+                    .view
+                    .targets
+                    .retain(|id| summons.get(id) != Some(&false));
+                !choice.view.targets.is_empty()
+            });
+        }
+    }
+
     pub fn pending_choice(&self) -> Option<EffectChoice> {
         self.mechanics.choices.front().map(|c| c.view.clone())
     }

@@ -1,6 +1,28 @@
 use super::*;
 
 impl Game {
+    pub fn set_legacy_summon_replay(&mut self, enabled: bool) -> Result<(), String> {
+        if enabled {
+            self.battle
+                .legacy_summons
+                .get_or_insert_with(Default::default);
+        } else {
+            let at_rest = self.phase != RunPhase::Combat && !self.simulator;
+            for id in self
+                .battle
+                .finish_legacy_summon_replay(at_rest)
+                .map_err(engine_error)?
+            {
+                self.carried_health.remove(&id);
+                self.carried_attack.remove(&id);
+                if self.ppongtta_piece == Some(id) {
+                    self.ppongtta_piece = None;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Replay moves and rewards against their historical roster. At the boundary,
     /// restore permanent kinds while leaving any battle already in progress playable.
     pub fn set_legacy_divinity_replay(&mut self, enabled: bool) -> Result<(), String> {

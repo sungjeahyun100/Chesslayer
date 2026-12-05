@@ -103,7 +103,7 @@ pub(super) struct Mechanics {
     search_boss_shot_chance: Option<u8>,
     search_random_index: Option<usize>,
     search_random_arity: Option<usize>,
-    temporary_pieces: HashSet<PieceId>,
+    pub(super) temporary_pieces: HashSet<PieceId>,
     mobilization_left: u8,
     revenge_ready: bool,
     relief_ready: bool,

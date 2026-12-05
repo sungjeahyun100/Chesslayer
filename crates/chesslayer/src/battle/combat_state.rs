@@ -305,7 +305,14 @@ impl Battle {
             let base_kind = self.temporary_upgrades.get(&id).copied().unwrap_or(p.kind);
             let kind = if let Some(originals) = &mut self.legacy_divinity {
                 if base_kind != p.kind {
-                    originals.insert(id, (base_kind, 0));
+                    originals.insert(
+                        id,
+                        LegacyDivinityUpgrade {
+                            kind: base_kind,
+                            path_len: 0,
+                            in_current_battle: true,
+                        },
+                    );
                 }
                 p.kind
             } else {
@@ -328,6 +335,10 @@ impl Battle {
         self.force_remove(&[old])?;
         self.players.retain(|p| p.id != old);
         self.temporary_upgrades.remove(&old);
+        if let Some(summons) = &mut self.legacy_summons {
+            summons.remove(&id);
+            summons.remove(&old);
+        }
         if let Some(originals) = &mut self.legacy_divinity {
             originals.remove(&old);
         }

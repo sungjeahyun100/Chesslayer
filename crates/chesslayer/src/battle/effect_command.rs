@@ -51,7 +51,7 @@ pub(crate) enum EffectCommand<'a> {
         at: Position,
         id: CellEffectId,
     },
-    /// Creates the permanent allied pawn used by the family formation cards.
+    /// Creates a battle-only allied pawn without assigning a roster slot.
     SummonPawn {
         at: Position,
     },
@@ -158,7 +158,7 @@ impl Battle {
                 return self.remove_cell_effect(at, id).map(EffectOutcome::Removed);
             }
             EffectCommand::SummonPawn { at } => {
-                return self.spawn_pawn(at).map(EffectOutcome::Summoned)
+                return self.summon_pawn(at).map(EffectOutcome::Summoned)
             }
             EffectCommand::SummonReservePawn { at } => {
                 return self.spawn_reserve_pawn(at).map(EffectOutcome::Summoned)

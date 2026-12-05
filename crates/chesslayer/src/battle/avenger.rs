@@ -2,6 +2,51 @@ use super::*;
 use crate::{ActionStep, Effect};
 
 impl Battle {
+    pub(crate) fn finish_legacy_summon_replay(
+        &mut self,
+        at_rest: bool,
+    ) -> Result<Vec<PieceId>, Error> {
+        let Some(summons) = self
+            .legacy_summons
+            .take()
+            .filter(|summons| !summons.is_empty())
+        else {
+            return Ok(Vec::new());
+        };
+        self.players
+            .retain(|piece| !summons.contains_key(&piece.id));
+        if at_rest {
+            self.replace_roster_at_rest(self.outcome())?;
+        } else {
+            let mut removed_from_board = false;
+            for (&id, &in_current_battle) in &summons {
+                // Reserve the ID until this battle ends, even for an expired pawn.
+                self.mechanics.temporary_pieces.insert(id);
+                if !in_current_battle {
+                    if let Some((at, piece)) = self.piece_position(id) {
+                        self.remove_board_piece(at, piece)?;
+                        removed_from_board = true;
+                    }
+                    self.refresh_upgrade_effects(id, None, false);
+                    self.limiter.remove(&id);
+                    self.temporary_upgrades.remove(&id);
+                }
+            }
+            if removed_from_board {
+                self.sync_players();
+                self.refresh_remaining_turn_budget();
+            }
+            self.prune_expired_summon_choices(&summons);
+        }
+        if self
+            .ppongtta_piece
+            .is_some_and(|id| summons.contains_key(&id))
+        {
+            self.ppongtta_piece = None;
+        }
+        Ok(summons.into_keys().collect())
+    }
+
     pub(crate) fn finish_legacy_divinity_replay(&mut self, at_rest: bool) -> Result<(), Error> {
         let Some(originals) = self
             .legacy_divinity
@@ -10,17 +55,38 @@ impl Battle {
         else {
             return Ok(());
         };
+        let mut expired = Vec::new();
         for player in &mut self.players {
-            if let Some(&(kind, path_len)) = originals.get(&player.id) {
+            if let Some(&LegacyDivinityUpgrade {
+                kind,
+                path_len,
+                in_current_battle,
+            }) = originals.get(&player.id)
+            {
+                let upgraded_kind = player.kind;
                 player.kind = kind;
                 player.upgrades.truncate(path_len);
                 if !at_rest {
-                    self.temporary_upgrades.insert(player.id, kind);
+                    if in_current_battle {
+                        self.temporary_upgrades.insert(player.id, kind);
+                    } else {
+                        expired.push((player.id, upgraded_kind, kind));
+                    }
                 }
             }
         }
         if at_rest {
             self.replace_roster_at_rest(self.outcome())?;
+        }
+        for (id, upgraded_kind, kind) in expired {
+            if let Some((at, piece)) = self
+                .piece_position(id)
+                .filter(|(_, p)| p.kind == upgraded_kind)
+            {
+                let restored = Piece { kind, ..piece };
+                self.board.set_piece(at, Some(restored))?;
+                self.refresh_upgrade_effects(id, Some(restored), self.phase == Phase::Active);
+            }
         }
         Ok(())
     }
@@ -40,7 +106,12 @@ impl Battle {
             if let Some(player) = self.players.iter().find(|p| p.id == id) {
                 originals
                     .entry(id)
-                    .or_insert((player.kind, player.upgrades.len()));
+                    .and_modify(|upgrade| upgrade.in_current_battle = true)
+                    .or_insert(LegacyDivinityUpgrade {
+                        kind: player.kind,
+                        path_len: player.upgrades.len(),
+                        in_current_battle: true,
+                    });
                 let mut path = player.upgrades.clone();
                 if let Some(edge) = pieces::definition(player.kind)
                     .and_then(|d| d.upgrades.iter().find(|u| u.target == target))
@@ -129,31 +200,46 @@ impl Battle {
         )))
     }
     pub fn spawn_pawn(&mut self, at: Position) -> Result<PieceId, Error> {
+        self.spawn_allied_pawn(at, true)
+    }
+
+    pub(super) fn summon_pawn(&mut self, at: Position) -> Result<PieceId, Error> {
+        let id = self.spawn_allied_pawn(at, self.legacy_summons.is_some())?;
+        if let Some(summons) = &mut self.legacy_summons {
+            summons.insert(id, true);
+        }
+        Ok(id)
+    }
+
+    fn spawn_allied_pawn(&mut self, at: Position, permanent: bool) -> Result<PieceId, Error> {
         if !self.board.contains_base(at) || at.rank == 0 || self.board.piece_at(at)?.is_some() {
             return Err(Error::IllegalAction);
         }
-        // A created pawn is a permanent ally. Give it a distinct home before
-        // changing the board so run-boundary roster rebuilding keeps it.
-        let origin = (0..8)
-            .rev()
-            .flat_map(|rank| (0..8).map(move |file| Position::new(file, rank)))
-            .find(|pos| !self.players.iter().any(|p| p.origin == *pos))
-            .ok_or(Error::InvalidSetup)?;
         let id = (1_000_000..=1_000_064)
             .find(|id| {
                 !self.board.cells().iter().flatten().any(|p| p.id == *id)
                     && !self.players.iter().any(|p| p.id == *id)
+                    && !self.mechanics.temporary_pieces.contains(id)
             })
             .ok_or(Error::InvalidSetup)?;
-        self.players.push(PlayerPiece {
-            id,
-            kind: PAWN,
-            origin,
-            position: Some(at),
-            moved: false,
-            upgrades: vec![],
-            persistent: BTreeMap::new(),
-        });
+        if permanent {
+            let origin = (0..8)
+                .rev()
+                .flat_map(|rank| (0..8).map(move |file| Position::new(file, rank)))
+                .find(|pos| !self.players.iter().any(|p| p.origin == *pos))
+                .ok_or(Error::InvalidSetup)?;
+            self.players.push(PlayerPiece {
+                id,
+                kind: PAWN,
+                origin,
+                position: Some(at),
+                moved: false,
+                upgrades: vec![],
+                persistent: BTreeMap::new(),
+            });
+        } else {
+            self.mechanics.temporary_pieces.insert(id);
+        }
         let ingredient = self.has_ingredient_lord();
         self.mechanics.statuses.insert(
             id,
