@@ -1,9 +1,9 @@
 .hand .playing-card { user-select: none; transition: transform .16s ease, box-shadow .16s ease, opacity .16s ease; }
-.hand .playing-card:hover:not(:disabled):not(.drag-targeted):not(.drag-untargeted):not(.drag-returning) { transform: translateY(-8px); }
-.hand .playing-card[data-unavailable] { background: #eeeee6; color: #7b8572; }
-.hand .playing-card.drag-targeted { transform: translateY(-10px) scale(1.03); box-shadow: 0 12px 20px #17271d33; z-index: 3; }
-.hand .playing-card.drag-untargeted { box-shadow: 0 10px 16px #17271d2b; z-index: 3; }
-.hand .playing-card.drag-returning { transform: none; }
+.hand .playing-card:hover:not(.drag-targeted):not(.drag-untargeted):not(.drag-returning) { transform: translateY(var(--hand-hover-lift, -34px)) rotate(0deg) scale(1.06); z-index: 40; box-shadow: 0 18px 34px rgba(0, 0, 0, 0.48); }
+.hand .playing-card[data-unavailable] { background: #dedfd6; color: #6f7968; }
+.hand .playing-card.drag-targeted { transform: translateY(-28px) rotate(0deg) scale(1.04); box-shadow: 0 14px 26px rgba(0, 0, 0, 0.45); z-index: 45; }
+.hand .playing-card.drag-untargeted { box-shadow: 0 14px 24px rgba(0, 0, 0, 0.42); z-index: 45; }
+.hand .playing-card.drag-returning { transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg)); }
 .card-drag-arrow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 119; overflow: visible; pointer-events: none; color: #ddae42; filter: drop-shadow(0 2px 3px #24322388); }
 .card-drag-arrow.valid { color: #80bd71; }
 .card-drag-arrow.invalid { color: #d96b5f; }

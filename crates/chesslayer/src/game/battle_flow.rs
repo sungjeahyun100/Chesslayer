@@ -126,8 +126,10 @@ impl Game {
         );
         self.debug_event("combat_cards", None, None, "전투 카드 상태와 마나 초기화");
         if self.event_state.next_battle_penalty {
-            if let Some(card) = self.cards.hand.pop() {
-                self.cards.draw.push(card);
+            for _ in 0..NEXT_BATTLE_HAND_PENALTY {
+                if let Some(card) = self.cards.hand.pop() {
+                    self.cards.draw.push(card);
+                }
             }
         }
         self.battle.configure_v030(&self.relics);
@@ -138,7 +140,7 @@ impl Game {
             scaling.apply(&mut self.battle);
         }
         if self.event_state.next_battle_penalty {
-            self.cards.mana = self.cards.mana.saturating_sub(1);
+            self.cards.mana = self.cards.mana.saturating_sub(NEXT_BATTLE_MANA_PENALTY);
             self.event_state.next_battle_penalty = false;
         }
         self.resource_effects();

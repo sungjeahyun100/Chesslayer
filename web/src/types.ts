@@ -158,11 +158,97 @@ export interface Relic {
 export type Reward =
   | { type: "card"; definition: CardDefinition }
   | { type: "relic"; definition: Relic };
+
+export type EventKind = "ambush" | "roulette" | "lucky_day" | "unlucky_day" | "hidden"
+  | "supplies" | "disposal" | "random_burn" | "double_burn" | "restaurant";
+export type HiddenSubtype = "hidden_warehouse" | "suspicious_contract" | "secret_weapon" | "twist_of_fate";
+export type EventStage = "choosing" | "resolved" | "completed";
+export type RouletteOutcome = "success" | "failure";
+export type EventEntryDraw =
+  | { kind: "cards"; candidates: CardDefinition[]; selected: CardDefinition[] }
+  | { kind: "hidden_subtype"; candidates: HiddenSubtype[]; selected: HiddenSubtype }
+  | { kind: "card_burn"; candidates: PileCard[]; selected: PileCard | null };
+export interface EventPieceKind {
+  kind: number;
+  key: string;
+  name: string;
+}
+export interface EventPiece extends EventPieceKind {
+  id: number;
+  cell: number | null;
+}
+export interface EventBattleView {
+  id: string;
+  index: number;
+  name: string;
+  description: string;
+  floor: number;
+  tier: "normal" | "elite" | "boss";
+  victory_gold: number;
+  card_min_rarity: Rarity;
+  max_card_offers: number;
+}
+export interface EventBurnProgress {
+  selected: PileCard[];
+  remaining: number;
+}
+export type EventOffer = { conditional: boolean } & (
+  | { kind: "battle" }
+  | { kind: "gold"; delta: number }
+  | { kind: "card_gain"; cards: CardDefinition[] }
+  | { kind: "card_burn"; cards: PileCard[] }
+  | { kind: "relic_gain"; relics: Relic[] }
+  | { kind: "piece_loss"; pieces: EventPiece[] }
+  | { kind: "hunger_clear"; pieces: EventPiece[] }
+  | { kind: "piece_upgrade"; pieces: { piece: EventPiece; upgrades: EventPieceKind[] }[] }
+  | { kind: "piece_status"; status: "death_threshold"; pieces: EventPiece[]; stacks: number }
+  | { kind: "next_battle_penalty"; mana_delta: number; hand_delta: number }
+);
+export type EventEffect =
+  | { kind: "battle_started"; encounter_id: string }
+  | { kind: "gold"; before: number; after: number; requested_delta: number }
+  | { kind: "card_gain"; card: PileCard }
+  | { kind: "card_burn"; card: PileCard }
+  | { kind: "relic_gain"; relic: Relic }
+  | { kind: "piece_loss"; before: EventPiece; after: EventPiece }
+  | { kind: "piece_upgrade"; before: EventPiece; after: EventPiece }
+  | { kind: "piece_status"; status: "death_threshold" | "hunger"; piece: EventPiece; before: number; after: number }
+  | { kind: "next_battle_penalty"; before: boolean; after: boolean; mana_delta: number; hand_delta: number };
+export interface EventChoiceView {
+  id: string;
+  label: string;
+  disabled: boolean;
+  card: CardDefinition | null;
+  card_id: number | null;
+  offers: EventOffer[];
+}
+export interface EventResult {
+  choice_id: string | null;
+  message: string;
+  roulette: RouletteOutcome | null;
+  offers: EventOffer[];
+  effects: EventEffect[];
+}
+export interface EventView {
+  instance_id: number;
+  kind: EventKind;
+  subtype: HiddenSubtype | null;
+  stage: EventStage;
+  title: string;
+  description: string;
+  grade: "common" | "danger" | "rare";
+  choices: EventChoiceView[];
+  entry_draw: EventEntryDraw | null;
+  burn: EventBurnProgress | null;
+  battle: EventBattleView | null;
+  result: EventResult | null;
+}
+
 export interface Snapshot {
   relic_exchange_available?: boolean;
   bosses_defeated?: number;
   endless_scaling?: { stage: number; extra_pieces: number; health: number; attack: number; modifiers: string[]; special: string } | null;
-  event?: { kind: string; title: string; description: string; grade: string; result: string | null; choices: { id: string; label: string; disabled: boolean; card: CardDefinition | null }[] } | null;
+  event: EventView | null;
   boss: BossState | null;
   enemy_intents: EnemyIntent[];
   combat_events: CombatEvent[];
@@ -249,7 +335,7 @@ export type Command =
   | { type: "rest_upgrade"; id: number; target: number }
   | { type: "developer_set_upgrade"; id: number; target: number }
   | { type: "rest_revive" | "rest_confess" | "rest_supply" | "reinforce"; id: number }
-  | { type: "event_choice"; choice: string }
+  | { type: "event_choice"; instance_id: number; choice: string }
   | { type: "shop_buy"; index: number }
   | { type: "shop_burn"; id: number }
   | { type: "shop_leave" }

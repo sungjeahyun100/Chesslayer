@@ -121,6 +121,7 @@ impl Game {
         self.reward_node = None;
         self.reward_choice = None;
         self.upgrade_claimed = false;
+        self.clear_event();
         self.phase = RunPhase::Map;
         if row > 0 {
             let id = self.map.nodes.iter().find(|n| n.row == row - 1)
@@ -159,6 +160,10 @@ impl Game {
         node.relic = if kind == NodeKind::Treasure {
             content::relics::reward_pool(&self.squad_id).first().copied()
         } else { None };
+        if kind == NodeKind::Event {
+            // A forced first node has no preceding battle to close the setup board.
+            self.battle.phase = Phase::Finished;
+        }
         self.assign_map_relics();
         self.log(format!("디버거 강제 노드: {:?}", kind));
         match self.dispatch(Command::SelectNode { id }) {
@@ -182,6 +187,7 @@ impl Game {
 
     pub fn debug_end_run(&mut self) -> Result<(), String> {
         if self.phase == RunPhase::Combat { return Err("전투 중에는 강제 승패로 종료하세요.".into()); }
+        self.clear_event();
         self.phase = RunPhase::Defeat;
         self.log("디버거: 원정 종료");
         Ok(())
@@ -205,12 +211,10 @@ impl Game {
             "ice_cream": ice_cream,
             "reinforcement_used": self.reinforcement_used,
             "hunger_protection_used": self.hunger_protection_used,
-            "event": {"active": self.event_state.active, "last": self.event_state.last,
+            "event": {"active": self.event_view(), "last": self.event_state.last,
                 "ambushed": self.event_state.ambushed,
                 "ambush_combat": self.event_state.ambush_combat,
-                "next_battle_penalty": self.event_state.next_battle_penalty,
-                "hidden_outcome": self.event_state.hidden_outcome,
-                "selected_burns": self.event_state.selected_burns},
+                "next_battle_penalty": self.event_state.next_battle_penalty},
             "reward_choice": self.reward_choice, "upgrade_claimed": self.upgrade_claimed,
             "shop_offers": self.shop_offers, "shop_bought": self.shop_bought,
             "next_card_id": self.next_card_id, "enemy_intent_step": self.enemy_intent_step,

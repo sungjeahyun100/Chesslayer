@@ -1,13 +1,41 @@
 import { floorLabel } from "../progress";
 import type { Snapshot } from "../types";
 
-export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, endTurnDisabled = false }: {
-  state: Snapshot; rewardUpgradeOpen?: boolean; onEndTurn?: () => void; endTurnDisabled?: boolean;
+export function TurnPill({ state, rewardUpgradeOpen = false }: {
+  state: Snapshot; rewardUpgradeOpen?: boolean;
 }) {
   const turn = state.turn === 0;
   const restView = state.phase === "rest" || rewardUpgradeOpen;
   const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
   const arbiter = state.pieces.some((piece) => piece.owner === 0 && piece.statuses.some((status) => status.id === "arbiter"));
+  return (
+    <div
+      className={`turn-pill ${turn ? "your-turn" : ""}`}
+      data-testid="turn"
+    >
+      {state.phase === "combat" ? (
+        <>
+          <i />
+          {turn ? "나의 턴" : "적의 턴"}
+          <small>{timeStopped && turn
+            ? `시간정지 · 남은 ${state.time_stop!.remaining}수 · 턴 종료만 가능`
+            : state.squad_id === "avenger" && turn
+              ? `행마권 ${state.pieces.reduce((n, p) => n + (p.stats?.move_rights ?? 0), 0)}${arbiter ? " · 행마 후 턴 종료" : " · 수동 턴 종료"}`
+              : `${state.actions_left}회 행동`}</small>
+        </>
+      ) : restView ? (
+        rewardUpgradeOpen ? "전투 보상 · 기물 강화" : "쉼터 · 행동 1회"
+      ) : (
+        "진형 계승"
+      )}
+    </div>
+  );
+}
+
+export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, endTurnDisabled = false, compactCombat = false }: {
+  state: Snapshot; rewardUpgradeOpen?: boolean; onEndTurn?: () => void; endTurnDisabled?: boolean; compactCombat?: boolean;
+}) {
+  const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
   return (
     <div className="battle-heading" data-time-stop={timeStopped ? "active" : undefined}>
       <div>
@@ -27,27 +55,8 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
             <strong key={state.boss.hp} className="boss-hp-value">HP {state.boss.hp}</strong>
           </div>
         </div>}
-        <div
-          className={`turn-pill ${turn ? "your-turn" : ""}`}
-          data-testid="turn"
-        >
-          {state.phase === "combat" ? (
-            <>
-              <i />
-              {turn ? "나의 턴" : "적의 턴"}
-              <small>{timeStopped && turn
-                ? `시간정지 · 남은 ${state.time_stop!.remaining}수 · 턴 종료만 가능`
-                : state.squad_id === "avenger" && turn
-                  ? `행마권 ${state.pieces.reduce((n, p) => n + (p.stats?.move_rights ?? 0), 0)}${arbiter ? " · 행마 후 턴 종료" : " · 수동 턴 종료"}`
-                  : `${state.actions_left}회 행동`}</small>
-            </>
-          ) : restView ? (
-            rewardUpgradeOpen ? "전투 보상 · 기물 강화" : "쉼터 · 행동 1회"
-          ) : (
-            "진형 계승"
-          )}
-        </div>
-        {state.phase === "combat" && state.squad_id === "avenger" && onEndTurn && <button className="primary turn-end-button" disabled={endTurnDisabled} onClick={onEndTurn}>턴 종료</button>}
+        {!compactCombat && <TurnPill state={state} rewardUpgradeOpen={rewardUpgradeOpen} />}
+        {!compactCombat && state.phase === "combat" && state.squad_id === "avenger" && onEndTurn && <button className="primary turn-end-button" disabled={endTurnDisabled} onClick={onEndTurn}>턴 종료</button>}
       </div>
     </div>
   );

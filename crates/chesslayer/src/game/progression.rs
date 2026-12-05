@@ -34,6 +34,7 @@ impl Game {
         }
         self.last_cleared_node = Some(id);
         self.phase = RunPhase::Map;
+        self.complete_event();
     }
     pub(super) fn record_node_clear(&mut self) {
         let Some(id) = self.current_node else {
@@ -178,7 +179,7 @@ impl Game {
                 self.record_node_clear();
                 self.phase = RunPhase::Reward;
                 self.gold += if self.event_state.ambush_combat {
-                    45
+                    AMBUSH_GOLD
                 } else if self
                     .current_node
                     .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Combat)

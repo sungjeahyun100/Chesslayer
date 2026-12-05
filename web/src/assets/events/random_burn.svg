@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="무작위 카드 소각 일러스트">
+  <defs>
+    <radialGradient id="random-burn-glow" cx="50%" cy="50%" r="56%">
+      <stop offset="0%" stop-color="#e86e33" stop-opacity="0.36"/>
+      <stop offset="55%" stop-color="#4e231c" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#141415" stop-opacity="1"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="420" fill="#141415"/>
+  <rect width="640" height="420" fill="url(#random-burn-glow)"/>
+  <g transform="translate(320 212)">
+    <rect x="-126" y="-68" width="76" height="114" rx="6" transform="rotate(-14)" fill="#242726" stroke="#859482" stroke-width="2"/>
+    <rect x="52" y="-68" width="76" height="114" rx="6" transform="rotate(14)" fill="#242726" stroke="#859482" stroke-width="2"/>
+    <rect x="-46" y="-84" width="92" height="136" rx="7" fill="#2b211e" stroke="#f29a4b" stroke-width="2.5"/>
+    <path d="M-38 50 C-42 -8 -8 -30 0 -72 C14 -30 42 -6 36 50 Z" fill="#e86e33" opacity="0.88"/>
+    <path d="M-18 50 C-18 14 -4 -2 0 -32 C8 -2 20 16 18 50 Z" fill="#f7da84" opacity="0.92"/>
+    <circle cx="-12" cy="-98" r="3" fill="#f7da84"/>
+    <circle cx="16" cy="-108" r="2.5" fill="#e86e33"/>
+  </g>
+  <rect x="20" y="20" width="600" height="380" fill="none" stroke="#e86e33" stroke-opacity="0.24" stroke-width="1"/>
+</svg>

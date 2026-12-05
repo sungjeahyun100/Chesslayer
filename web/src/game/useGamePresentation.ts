@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Command, Snapshot } from "../types";
 import { combatPresentationSteps, combatTiming, disclosedEnemyMove, type CombatPlan } from "./combatPlan";
 import { statusChanges, type StatusChange } from "./statusVisuals";
+import {
+  buildEventPresentationPlan,
+  pendingEventDisplaySnapshot,
+  type ActiveEventPresentation,
+} from "../events/eventPresentation";
 
 export type FloorTransition = { next: Snapshot; stage: "out" | "in" };
 export type BoardMove = { from: number; to: number };
@@ -12,6 +17,7 @@ export function useGamePresentation(onEnterGame: () => void) {
   const [lastEnemyMove, setLastEnemyMove] = useState<BoardMove | null>(null);
   const [boardRevision, setBoardRevision] = useState(0);
   const [animation, setAnimation] = useState<CombatPlan | null>(null);
+  const [eventPresentation, setEventPresentation] = useState<ActiveEventPresentation | null>(null);
   const [statusEffects, setStatusEffects] = useState<StatusChange[]>([]);
   const [battleNotice, setBattleNotice] = useState<string | null>(null);
   const timers = useRef<number[]>([]);
@@ -19,6 +25,7 @@ export function useGamePresentation(onEnterGame: () => void) {
   const finalStateRef = useRef<Snapshot | null>(null);
   const eggNoticeShown = useRef(false);
   const animationSequence = useRef(0);
+  const eventSequence = useRef(0);
   const statusSequence = useRef(0);
   const clearAnimation = useCallback(() => {
     timers.current.forEach(window.clearTimeout);
@@ -27,6 +34,7 @@ export function useGamePresentation(onEnterGame: () => void) {
     statusTimers.current = [];
     finalStateRef.current = null;
     setAnimation(null);
+    setEventPresentation(null);
     setStatusEffects([]);
   }, []);
   useEffect(() => clearAnimation, [clearAnimation]);
@@ -62,9 +70,10 @@ export function useGamePresentation(onEnterGame: () => void) {
         setLastEnemyMove(disclosedEnemyMove(before, next));
       }
     }
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const changesFloor = typeof source !== "string" && ["choose_reward", "continue_reward", "advance_floor"].includes(source.type)
       && (before?.floor !== next.floor || before?.final_battle !== next.final_battle) && next.phase === "map";
-    const steps = before && typeof source !== "string" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const steps = before && typeof source !== "string" && !reducedMotion
       ? combatPresentationSteps(before, next) : [];
     if (directDrag && steps[0] && ["move", "return"].includes(steps[0].plan.kind)) {
       const plan = steps[0].plan;
@@ -75,7 +84,7 @@ export function useGamePresentation(onEnterGame: () => void) {
     }
     const showStatusChanges = (oldState: Snapshot, newState: Snapshot) => {
       const changes = statusChanges(oldState, newState);
-      if (!changes.length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (!changes.length || reducedMotion) return;
       const effects = changes.map((change) => ({ ...change, id: ++statusSequence.current }));
       setStatusEffects((current) => [...current, ...effects]);
       statusTimers.current.push(window.setTimeout(() => {
@@ -84,6 +93,7 @@ export function useGamePresentation(onEnterGame: () => void) {
       }, 480));
     };
     if (steps.length) {
+      setFloorTransition(null);
       finalStateRef.current = next;
       const playStep = (index: number) => {
         const step = steps[index];
@@ -111,7 +121,29 @@ export function useGamePresentation(onEnterGame: () => void) {
       playStep(0);
       return;
     }
-    if ((source === "start" || changesFloor) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const eventPlan = buildEventPresentationPlan(before, next, ++eventSequence.current, reducedMotion);
+    if (eventPlan && before) {
+      setFloorTransition(null);
+      finalStateRef.current = next;
+      setDisplayState(pendingEventDisplaySnapshot(before, next, eventPlan.mode));
+      const playEventStep = (stepIndex: number) => {
+        const step = eventPlan.steps[stepIndex];
+        setEventPresentation({ plan: eventPlan, stepIndex });
+        timers.current.push(window.setTimeout(() => {
+          if (stepIndex + 1 < eventPlan.steps.length) {
+            playEventStep(stepIndex + 1);
+          } else {
+            finalStateRef.current = null;
+            setDisplayState(next);
+            setEventPresentation(null);
+            timers.current = [];
+          }
+        }, step.durationMs));
+      };
+      playEventStep(0);
+      return;
+    }
+    if ((source === "start" || changesFloor) && !reducedMotion) {
       setFloorTransition({ next, stage: "out" });
     } else {
       setDisplayState(next);
@@ -153,12 +185,12 @@ export function useGamePresentation(onEnterGame: () => void) {
     setDisplayState(settled);
   }, [clearAnimation]);
   useEffect(() => {
-    if (!animation) return;
+    if (!animation && !eventPresentation) return;
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") skipAnimation(); };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [animation, skipAnimation]);
+  }, [animation, eventPresentation, skipAnimation]);
 
-  return { displayState, floorTransition, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice,
-    presentationBusy: !!floorTransition || !!animation, present, skipFloorTransition, skipAnimation };
+  return { displayState, floorTransition, lastEnemyMove, boardRevision, animation, eventPresentation, statusEffects, battleNotice,
+    presentationBusy: !!floorTransition || !!animation || !!eventPresentation, present, skipFloorTransition, skipAnimation };
 }

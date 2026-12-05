@@ -12,6 +12,7 @@ export function BoardPiece({
   onHoverStatus,
   dragGhost = false,
   noTransition = false,
+  inspectHidden = false,
   subspaceCells,
 }: {
   piece: Piece;
@@ -21,13 +22,14 @@ export function BoardPiece({
   onHoverStatus?: (kind: StatusKind | null) => void;
   dragGhost?: boolean;
   noTransition?: boolean;
+  inspectHidden?: boolean;
   subspaceCells?: SubspaceCellCoord[];
 }) {
   const overhealed = Boolean(piece.stats && piece.stats.health > piece.stats.max_health);
   const inSubspace = isSubspaceCell(piece.cell);
   return (
     <span
-      className={`piece owner-${piece.owner} ${piece.royal ? "royal-piece" : ""} ${piece.ward ? "warded" : ""} ${focused ? "rest-focused" : ""} ${dragGhost ? "drag-ghost" : ""} ${noTransition ? "no-transition" : ""} ${overhealed ? "overhealed" : ""}`}
+      className={`piece owner-${piece.owner} ${piece.royal ? "royal-piece" : ""} ${piece.ward ? "warded" : ""} ${focused ? "rest-focused" : ""} ${dragGhost ? "drag-ghost" : ""} ${noTransition ? "no-transition" : ""} ${inspectHidden ? "inspect-hidden" : ""} ${overhealed ? "overhealed" : ""}`}
       style={cellTopLeftPercent(piece.cell, subspaceCells)}
       data-piece-id={piece.id}
       data-cell={piece.cell}

@@ -497,7 +497,11 @@ fn rewards_and_shops_offer_distinct_registered_cards() {
 
 #[test]
 fn event_burns_remove_instances_without_changing_shop_price() {
-    for kind in [EventKind::RandomBurn, EventKind::DoubleBurn] {
+    for kind in [
+        EventKind::Disposal,
+        EventKind::RandomBurn,
+        EventKind::DoubleBurn,
+    ] {
         let mut game = (0..200)
             .map(event_game)
             .find(|candidate| {
@@ -528,16 +532,53 @@ fn event_burns_remove_instances_without_changing_shop_price() {
                 .take(2)
                 .map(|c| c.id.clone())
                 .collect();
-            game.choose_event(&ids[0]).unwrap();
-            assert!(game.choose_event(&ids[0]).is_err());
-            game.choose_event(&ids[1]).unwrap();
+            game.choose_event(&ids[0], None).unwrap();
+            let partial = game.snapshot().event.unwrap();
+            assert_eq!(partial.stage, EventStage::Choosing);
+            let progress = partial.burn.unwrap();
+            assert_eq!(progress.remaining, 1);
+            assert_eq!(progress.selected[0].id.to_string(), ids[0]);
+            assert_eq!(game.deck.len(), count);
+            assert!(game.choose_event(&ids[0], None).is_err());
+            game.choose_event(&ids[1], None).unwrap();
             assert_eq!(game.deck.len(), count - 2);
         } else {
+            if kind == EventKind::Disposal {
+                game.choose_event("999", None).unwrap();
+            } else {
+                let event = game.snapshot().event.unwrap();
+                let Some(EventEntryDraw::CardBurn {
+                    candidates,
+                    selected: Some(card),
+                }) = event.entry_draw
+                else {
+                    panic!("the random burn should retain its candidates and selected instance");
+                };
+                assert_eq!(
+                    candidates
+                        .iter()
+                        .map(|card| card.id)
+                        .collect::<HashSet<_>>(),
+                    before
+                );
+                assert!(
+                    matches!(event.result.unwrap().effects.as_slice(), [EventEffect::CardBurn { card: burned }] if burned.id == card.id)
+                );
+            }
             assert_eq!(game.deck.len(), count - 1);
         }
         assert_eq!(game.next_burn_cost(), price);
-        assert!(game.event_state.active.as_ref().unwrap().result.is_some());
+        let event = game.snapshot().event.unwrap();
+        assert_eq!(event.stage, EventStage::Resolved);
         let after: HashSet<_> = game.deck.iter().map(|card| card.id).collect();
+        let effects = event.result.unwrap().effects;
+        assert_eq!(effects.len(), before.difference(&after).count());
+        assert!(effects.iter().all(|effect| matches!(
+            effect, EventEffect::CardBurn { card } if before.contains(&card.id) && !after.contains(&card.id)
+        )));
+        if kind == EventKind::Disposal {
+            assert!(!after.contains(&999));
+        }
         for id in before.difference(&after) {
             for pile in [
                 &game.cards.hand,
@@ -568,7 +609,7 @@ fn double_burn_accepts_a_single_remaining_card() {
         game.event_state.active.as_ref().unwrap().kind,
         EventKind::DoubleBurn
     );
-    game.choose_event(&id).unwrap();
+    game.choose_event(&id, None).unwrap();
     assert!(game.deck.is_empty());
     assert_eq!(game.next_burn_cost(), 100);
 }
@@ -587,13 +628,13 @@ fn events_present_results_and_grant_only_one_selected_card() {
             .as_ref()
             .unwrap()
             .kind;
-        g.choose_event("7").unwrap();
+        g.choose_event("7", None).unwrap();
         assert_eq!(g.deck.len(), before + 1);
         assert_eq!(g.deck.last().unwrap().kind, selected);
         assert!(g.event_state.active.as_ref().unwrap().result.is_some());
         assert_eq!(g.phase, RunPhase::Event);
-        assert!(g.choose_event("7").is_err());
-        g.choose_event("continue").unwrap();
+        assert!(g.choose_event("7", None).is_err());
+        g.choose_event("continue", None).unwrap();
         assert_eq!(g.phase, RunPhase::Map);
         count += 1;
     }
@@ -609,10 +650,10 @@ fn event_losses_are_persistent_and_next_battle_penalty_is_once() {
             continue;
         }
         let before = g.cards.mana;
-        assert!(g.choose_event("gold").is_err());
+        assert!(g.choose_event("gold", None).is_err());
         assert_eq!(before, g.cards.mana);
-        g.choose_event("penalty").unwrap();
-        g.choose_event("continue").unwrap();
+        g.choose_event("penalty", None).unwrap();
+        g.choose_event("continue", None).unwrap();
         g.map.nodes[0].encounter = Some(0);
         g.relics.push(Relic::Sugar);
         g.start_battle().unwrap();
@@ -642,8 +683,35 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
                     .then_some(candidate)
             })
             .expect("ambush not sampled");
-        g.choose_event("fight").unwrap();
+        let preview = g.snapshot().event.unwrap();
+        let battle = preview.battle.unwrap();
+        assert_eq!(preview.stage, EventStage::Choosing);
+        assert!(preview
+            .choices
+            .iter()
+            .any(|c| c.id == "bypass" && !c.disabled));
+        let mut bypass = g.clone();
+        bypass
+            .choose_event("bypass", Some(preview.instance_id))
+            .unwrap();
+        assert_eq!(bypass.phase, RunPhase::Map);
+        assert_eq!(bypass.completed, [0]);
+        assert_eq!(bypass.gold, 0);
+        assert!(bypass.rewards.is_empty());
+        assert!(bypass.event_state.ambushed);
+        assert!(!bypass.event_state.ambush_combat);
+        assert_eq!(bypass.map.nodes[0].encounter, g.map.nodes[0].encounter);
+        let bypassed = bypass.snapshot().event.unwrap();
+        assert_eq!(bypassed.stage, EventStage::Completed);
+        assert!(bypassed.result.unwrap().effects.is_empty());
+        assert!(bypass
+            .choose_event("fight", Some(preview.instance_id))
+            .is_err());
+
+        g.choose_event("fight", Some(preview.instance_id)).unwrap();
         let index = g.map.nodes[0].encounter.unwrap();
+        assert_eq!(index, battle.index);
+        assert_eq!(g.snapshot().event.unwrap().stage, EventStage::Resolved);
         match content::encounters::revised_floor(floor)
             .filter(|_| route == CampaignRoute::ThreeFloors)
         {
@@ -664,6 +732,7 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
             .all(|&id| g.battle.status(id).arbiter == (floor == 2)));
         g.battle.force_remove(&enemies).unwrap();
         g.check_finish().unwrap();
+        assert_eq!(g.gold, battle.victory_gold);
         assert_eq!(g.gold, 45);
         assert_eq!(g.bosses_defeated, 0);
         assert!(g
@@ -671,6 +740,7 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
             .iter()
             .all(|r| matches!(r,Reward::Card(k) if k.definition().rarity>=Rarity::Epic)));
         g.dispatch(Command::ContinueReward).unwrap();
+        assert_eq!(g.snapshot().event.unwrap().stage, EventStage::Completed);
         assert_eq!(g.floor, floor);
         assert_eq!(g.phase, RunPhase::Map);
     }

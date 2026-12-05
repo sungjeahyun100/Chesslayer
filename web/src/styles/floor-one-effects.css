@@ -178,7 +178,8 @@
   font-weight: 700;
 }
 
-.battle-heading[data-time-stop="active"] .turn-end-button {
+.battle-heading[data-time-stop="active"] .turn-end-button,
+.battle-hud-right-actions[data-time-stop="active"] .turn-end-button {
   box-shadow: 0 0 0 2px #f0d175, 0 4px 12px #26201338;
 }
 

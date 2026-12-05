@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { CardFace } from "./CardFace";
 import { RelicIcon } from "./ContentArt";
 import { EncounterCompendium } from "./EncounterCompendium";
+import { MovementMiniBoard } from "./components/MovementVisualizer";
 import { PieceImage } from "./PieceImage";
 import { UpgradeTree } from "./UpgradeTree";
 import type { EncounterEntry } from "./encounters";
@@ -44,35 +45,11 @@ const rarityOrder: Record<Rarity, number> = { common: 0, rare: 1, epic: 2, legen
 type Category = keyof typeof categoryNames;
 
 function MovementBoard({ piece }: { piece: CompendiumPiece }) {
-  const moves = new Set(piece.moves);
-  const captures = new Set(piece.captures);
-  return <div className="compendium-board-wrap">
-    <div className="board compendium-board" role="img" aria-label={`${piece.name} 이동과 포획 예시. 녹색 점은 빈 칸 이동, 주황색 고리는 적이 있을 때 포획 가능한 칸입니다.`}>
-      {Array.from({ length: 64 }, (_, cell) => <div key={cell}
-        className={`square ${(cell + Math.floor(cell / 8)) % 2 ? "dark" : "light"} ${cell === 35 ? "selected" : ""}`}>
-        {moves.has(cell) && <span className="move-dot" />}
-        {captures.has(cell) && <span className="capture-dot" />}
-        {cell === 35 && <PieceImage pieceKey={piece.key} name={piece.name} />}
-      </div>)}
-    </div>
-    <p className="muted">● 빈 칸 이동 · ◯ 적이 있을 때 포획 · 중앙 기물 기준</p>
-    <p className="muted">보드 가장자리, 아군·적군 배치, 첫 이동 조건과 특수 능력에 따라 실제 가능한 수가 달라집니다.</p>
-  </div>;
+  return <MovementMiniBoard piece={piece} mode="movement" variant="compendium" />;
 }
 
 function ShootingBoard({ piece }: { piece: CompendiumPiece }) {
-  const shots = new Map(piece.shots.map(({ cell, chance }) => [cell, chance]));
-  return <div className="compendium-board-wrap">
-    <div className="board compendium-board compendium-shooting-board" role="img" aria-label={`${piece.name} 사격 범위 예시. 붉은 칸은 사격 가능한 위치이며 숫자는 기본 명중률입니다.`}>
-      {Array.from({ length: 64 }, (_, cell) => <div key={cell}
-        className={`square ${(cell + Math.floor(cell / 8)) % 2 ? "dark" : "light"} ${cell === 35 ? "selected" : ""} ${shots.has(cell) ? "shot-range" : ""}`}>
-        {shots.has(cell) && <span className="shot-chance">{shots.get(cell)}%</span>}
-        {cell === 35 && <PieceImage pieceKey={piece.key} name={piece.name} />}
-      </div>)}
-    </div>
-    <p className="muted">붉은 칸은 빈 보드에서의 사격 범위이며, 숫자는 기본 명중률입니다.</p>
-    <p className="muted">기물에 막히는 사격과 유물 보너스는 실제 전투에서 적용됩니다.</p>
-  </div>;
+  return <MovementMiniBoard piece={piece} mode="shots" variant="compendium" />;
 }
 
 export function Compendium({ choices, entries, encounters, encounterStatuses = [], onBack }: {

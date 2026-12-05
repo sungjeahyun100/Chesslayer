@@ -17,16 +17,16 @@ import { CombatEffects } from "./CombatEffects";
 import { StatusEffects } from "./StatusEffects";
 import type { StatusChange } from "../game/statusVisuals";
 import { statusVisuals } from "../game/statusVisuals";
-import { movementInfo } from "../components/pieceInfo";
-import { PieceStatuses } from "../PieceStatuses";
 
 type EnemyEffectPreview = NonNullable<EnemyInspection["effects"]>[number];
 const hasExplosiveStatus = (piece: Piece | undefined) => Boolean(piece?.statuses.some((status) => status.id === "explosive"));
 
-export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove, boardRevision, boardRef, animation, statusEffects, inspectEnemy, presentationBusy = false }: {
+export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove, boardRevision, boardRef, animation, statusEffects, inspectEnemy, presentationBusy = false, inspectingPieceId = null, onInspectPiece }: {
   state: Snapshot; input: GameInput; drag: BoardDrag; rewardUpgradeOpen: boolean; lastEnemyMove: BoardMove | null;
   boardRevision: number; boardRef: RefObject<HTMLDivElement | null>; animation: CombatPlan | null; statusEffects: StatusChange[];
   inspectEnemy?: (cell: number) => EnemyInspection | null; presentationBusy?: boolean;
+  inspectingPieceId?: number | null;
+  onInspectPiece?: (target: { pieceId: number; sourceRect: DOMRect | null }) => void;
 }) {
   const { selected, enemyInspection, activeAbility, abilityTargets, hoveredAbilityTarget, restChoice, promotion, targetCard, cardTargets, cardUpgrades } = input;
   const draggedPiece = drag.drag?.kind === "piece" && !drag.drag.returning ? drag.drag.piece : null;
@@ -40,11 +40,9 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
   const subspaceCells = state.subspace?.cells ?? animation?.subspaceCells;
   const concealedActive = state.phase === "combat" && (state.concealed_enemies?.length ?? 0) > 0;
   const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
-  const [detailId, setDetailId] = useState<number | null>(null);
   const [hoveredExplosiveSquare, setHoveredExplosiveSquare] = useState<number | null>(null);
   const [hoveredExplosiveBadge, setHoveredExplosiveBadge] = useState<number | null>(null);
   const [cachedIgnite, setCachedIgnite] = useState<{ state: Snapshot; effect: EnemyEffectPreview | null } | null>(null);
-  const detailPiece = boardPieces.find((piece) => piece.id === detailId);
   const restPiece = state.rest_options.find((piece) => piece.id === restChoice?.id);
   const previewKey = state.upgrade_paths.find((path) => path.from === restPiece?.kind && path.to === restChoice?.target)?.to_key;
   const inspectedEnemy = state.phase === "combat" ? state.pieces.find((piece) => piece.id === enemyInspection?.piece_id && piece.cell === enemyInspection?.cell) : undefined;
@@ -75,11 +73,6 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
     }
     setCachedIgnite({ state, effect: found });
   }, [inspectEnemy, presentationBusy, state, cachedIgnite]);
-  useEffect(() => {
-    if (detailId !== null && !boardPieces.some((piece) => piece.id === detailId)) {
-      setDetailId(null);
-    }
-  }, [detailId, boardPieces]);
   useEffect(() => {
     setHoveredExplosiveSquare(null);
     setHoveredExplosiveBadge(null);
@@ -179,7 +172,13 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
               targetCell = (subspaceCells ?? SUBSPACE_RING).find((entry) => entry.file === file && entry.rank === rank)?.cell ?? null;
             }
             const piece = targetCell !== null ? boardPieces.find((candidate) => candidate.cell === targetCell) : undefined;
-            if (piece) { event.preventDefault(); setDetailId(piece.id); }
+            if (piece) {
+              event.preventDefault();
+              const pieceImg =
+                boardRef.current?.querySelector<HTMLElement>(`.piece[data-piece-id="${piece.id}"] .piece-image`) ??
+                boardRef.current?.querySelector<HTMLElement>(`.piece[data-piece-id="${piece.id}"]`);
+              onInspectPiece?.({ pieceId: piece.id, sourceRect: pieceImg?.getBoundingClientRect() ?? null });
+            }
           }}
           renderSquare={(i) => {
             const piece = boardPieces.find((p) => p.cell === i);
@@ -303,6 +302,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                 piece={p}
                 subspaceCells={subspaceCells}
                 dragGhost={drag.drag?.kind === "piece" && drag.drag.piece.id === p.id}
+                inspectHidden={inspectingPieceId === p.id}
                 noTransition={Boolean(
                   (animation?.dragged && animation.actor?.id === p.id)
                   || (animation?.impactDone && (
@@ -354,17 +354,6 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
           effects={<><CombatEffects key={animation?.sequence ?? "idle"} plan={animation} /><StatusEffects effects={statusEffects} subspaceCells={subspaceCells} /></>}
         />
       </div>
-      {detailPiece && <div className="piece-detail-backdrop" role="presentation" onClick={() => setDetailId(null)}>
-        <section className="piece-detail-popup" role="dialog" aria-modal="true" aria-label={`${detailPiece.name} 상세정보`} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape") setDetailId(null); }}>
-          <button type="button" className="text-button piece-detail-close" autoFocus onClick={() => setDetailId(null)}>닫기 ×</button>
-          <header><PieceImage pieceKey={detailPiece.key} owner={detailPiece.owner} /><div><h2>{detailPiece.name}</h2><p>{detailPiece.royal ? "★ 로얄 · " : ""}{detailPiece.owner === 0 ? "아군" : detailPiece.owner === 1 ? "적군" : "중립"}</p></div></header>
-          <h3>행마법</h3><p>{movementInfo(detailPiece).movement}</p>
-          <h3>특수능력</h3><p>{movementInfo(detailPiece).special || detailPiece.description || "없음"}</p>
-          {detailPiece.description && <p>{detailPiece.description}</p>}
-          {state.abilities?.filter((ability) => ability.piece_id === detailPiece.id).map((ability) => <p key={ability.id}><b>{ability.name}</b> · {ability.description}</p>)}
-          <h3>상태이상</h3><PieceStatuses statuses={detailPiece.statuses} details />
-        </section>
-      </div>}
       {promotion && (
         <PromotionPicker
           options={promotion.options}

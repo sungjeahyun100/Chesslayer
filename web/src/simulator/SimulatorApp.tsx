@@ -231,7 +231,8 @@ export function SimulatorApp() {
         send={send} inspectEnemy={inspectEnemy} setError={setError} onRestart={() => config.current && start(config.current)}
         developerMode={false} upgradeHistory={[]} rewardUpgradeHistory={[]} presentationBusy={presentation.presentationBusy}
         lastEnemyMove={presentation.lastEnemyMove} boardRevision={presentation.boardRevision} animation={presentation.animation}
-        statusEffects={presentation.statusEffects} endlessBest={emptyEndlessRecord} endlessRunBest={emptyEndlessRecord} />
+        statusEffects={presentation.statusEffects} endlessBest={emptyEndlessRecord} endlessRunBest={emptyEndlessRecord}
+        compendiumPieces={entry?.pieces ?? entries[0]?.pieces} />
       {snapshot.phase !== "combat" && <div className="sim-result" role="status"><h2>{snapshot.phase === "victory" ? "승리" : "패배"}</h2>
         <p>{snapshot.log.at(-1)}</p><button className="primary" onClick={() => config.current && start(config.current)}>같은 설정으로 재시작</button></div>}
     </>}

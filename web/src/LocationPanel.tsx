@@ -3,17 +3,6 @@ import { CardFace } from "./CardFace";
 import type { Command, Snapshot } from "./types";
 
 export function LocationPanel({ state, send }: { state: Snapshot; send: (command: Command) => void }) {
-  if (state.phase === "event" && state.event) return <>
-    <p className="eyebrow">UNKNOWN ENCOUNTER · {{common:"일반", danger:"위험", rare:"희귀"}[state.event.grade]}</p><h2>{state.event.title}</h2>
-    <p>{state.event.description}</p>
-    {state.event.result && <p className="event-result" role="status">{state.event.result}</p>}
-    <div className={state.event.choices.some(c => c.card) ? "event-card-grid" : "location-actions"}>
-      {state.event.choices.map(c => <button key={c.id} disabled={c.disabled}
-        className={c.card ? "playing-card" : "primary large"} data-rarity={c.card ? c.card.rarity ?? "common" : undefined} onClick={() => send({type:"event_choice",choice:c.id})}>
-        {c.card ? <><CardFace card={c.card} /><span className="reward-select">{c.label}</span></> : c.label}
-      </button>)}
-    </div>
-  </>;
   if (state.phase === "shop") return <ShopPanel state={state} send={send} />;
   return null;
 }

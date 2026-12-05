@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { Snapshot } from "../types";
 
 type Movement = { sequence: number; before: Snapshot; next: Snapshot } | null;
-type CardPosition = { rect: DOMRect; face: HTMLElement };
+type CardPosition = { rect: DOMRect; face: HTMLElement; angle: number; fanY: number };
 type Pile = "draw" | "discard" | "exhausted";
 
 function pileOf(state: Snapshot, id: number): Pile | null {
@@ -12,11 +12,24 @@ function pileOf(state: Snapshot, id: number): Pile | null {
   return null;
 }
 
+function unrotatedBox(element: HTMLElement): DOMRect {
+  const box = element.getBoundingClientRect();
+  const width = element.offsetWidth || box.width;
+  const height = element.offsetHeight || box.height;
+  const cx = box.left + box.width / 2;
+  const cy = box.top + box.height / 2;
+  return new DOMRect(cx - width / 2, cy - height / 2, width, height);
+}
+
 function rects(root: HTMLElement): Map<number, CardPosition> {
   return new Map([...root.querySelectorAll<HTMLElement>(".hand [data-card-id]")].map((element) => {
     const face = element.cloneNode(true) as HTMLElement;
     face.style.visibility = "visible";
-    return [Number(element.dataset.cardId), { rect: element.getBoundingClientRect(), face }];
+    face.style.transform = "none";
+    face.style.margin = "0";
+    const angle = Number(element.dataset.fanAngle ?? "0") || 0;
+    const fanY = Number(element.dataset.fanY ?? "0") || 0;
+    return [Number(element.dataset.cardId), { rect: unrotatedBox(element), face, angle, fanY }];
   }));
 }
 
@@ -65,8 +78,8 @@ export function useCardMotion(root: RefObject<HTMLElement | null>, state: Snapsh
       active--;
       if (active === 0) cleanup();
     };
-    const fly = (face: HTMLElement, from: DOMRect, target: () => DOMRect | undefined,
-      options: { delay?: number; duration?: number; draw?: boolean; appear?: boolean; reveal?: HTMLElement; vanish?: boolean } = {}) => {
+    const fly = (face: HTMLElement, from: DOMRect, target: () => { rect: DOMRect; angle: number } | undefined,
+      options: { delay?: number; duration?: number; draw?: boolean; appear?: boolean; reveal?: HTMLElement; vanish?: boolean; fromAngle?: number } = {}) => {
       const ghost = document.createElement("div");
       ghost.className = "card-flight";
       ghost.style.left = `${from.left}px`;
@@ -89,27 +102,36 @@ export function useCardMotion(root: RefObject<HTMLElement | null>, state: Snapsh
       active++;
       const start = performance.now();
       let animation: Animation | null = null;
+      const fromAngle = options.fromAngle ?? 0;
       const route = () => {
         if (stopped || !ghost.isConnected) return;
-        const destination = target();
-        if (!destination) { finish(ghost, options.reveal); return; }
-        const currentRect = ghost.getBoundingClientRect();
+        const resolved = target();
+        if (!resolved) { finish(ghost, options.reveal); return; }
+        const { rect: destination, angle: toAngle } = resolved;
+        const cRect = ghost.getBoundingClientRect();
+        const curW = parseFloat(ghost.style.width) || cRect.width;
+        const curH = parseFloat(ghost.style.height) || cRect.height;
+        const curLeft = cRect.left + cRect.width / 2 - curW / 2;
+        const curTop = cRect.top + cRect.height / 2 - curH / 2;
         animation?.cancel();
-        ghost.style.left = `${currentRect.left}px`;
-        ghost.style.top = `${currentRect.top}px`;
-        ghost.style.width = `${currentRect.width}px`;
-        ghost.style.height = `${currentRect.height}px`;
+        ghost.style.left = `${curLeft}px`;
+        ghost.style.top = `${curTop}px`;
+        ghost.style.width = `${curW}px`;
+        ghost.style.height = `${curH}px`;
         const elapsed = performance.now() - start;
         const remaining = Math.max(80, (options.duration ?? 430) - Math.max(0, elapsed - (options.delay ?? 0)));
-        const dx = destination.left - currentRect.left;
-        const dy = destination.top - currentRect.top;
-        const sx = destination.width / Math.max(1, currentRect.width);
-        const sy = destination.height / Math.max(1, currentRect.height);
+        const dx = destination.left - curLeft;
+        const dy = destination.top - curTop;
+        const sx = destination.width / Math.max(1, curW);
+        const sy = destination.height / Math.max(1, curH);
+        const midAngle = fromAngle + (toAngle - fromAngle) * 0.35;
         animation = ghost.animate([
-          { transform: options.appear ? "translate(0, 0) scale(.6)" : "translate(0, 0) scale(1)",
+          { transform: options.appear
+              ? `translate(0, 0) rotate(${fromAngle}deg) scale(.6)`
+              : `translate(0, 0) rotate(${fromAngle}deg) scale(1)`,
             opacity: options.appear ? 0 : 1, offset: 0 },
-          { transform: `translate(${dx * .26}px, ${dy * .18 - (options.draw ? 18 : 24)}px) scale(${1 + (sx - 1) * .26}, ${1 + (sy - 1) * .26})`, opacity: 1, offset: .25 },
-          { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: options.vanish ? 0 : 1, offset: 1 },
+          { transform: `translate(${dx * .26}px, ${dy * .18 - (options.draw ? 18 : 24)}px) rotate(${midAngle}deg) scale(${1 + (sx - 1) * .26}, ${1 + (sy - 1) * .26})`, opacity: 1, offset: .25 },
+          { transform: `translate(${dx}px, ${dy}px) rotate(${toAngle}deg) scale(${sx}, ${sy})`, opacity: options.vanish ? 0 : 1, offset: 1 },
         ], { duration: remaining, delay: Math.max(0, (options.delay ?? 0) - elapsed), easing: "cubic-bezier(.2,.7,.24,1)", fill: "forwards" });
         animations.push(animation);
         animation.onfinish = () => finish(ghost, options.reveal);
@@ -128,10 +150,12 @@ export function useCardMotion(root: RefObject<HTMLElement | null>, state: Snapsh
       const node = area.querySelector<HTMLElement>(`.hand [data-card-id="${id}"]`);
       if (!old || !node || entering.some((card) => card.id === id)) continue;
       const dx = old.rect.left - position.rect.left;
-      const dy = old.rect.top - position.rect.top;
-      if (Math.abs(dx) + Math.abs(dy) < 2) continue;
-      animations.push(node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
-        { duration: 300, easing: "cubic-bezier(.2,.7,.24,1)" }));
+      const dy = old.rect.top - position.rect.top + position.fanY;
+      if (Math.abs(old.rect.left - position.rect.left) + Math.abs(old.rect.top - position.rect.top) < 2 && Math.abs(old.angle - position.angle) < 0.5) continue;
+      animations.push(node.animate([
+        { transform: `translate(${dx}px, ${dy}px) rotate(${old.angle}deg)` },
+        { transform: `translate(0px, ${position.fanY}px) rotate(${position.angle}deg)` },
+      ], { duration: 300, easing: "cubic-bezier(.2,.7,.24,1)" }));
     }
 
     if (reshuffled) {
@@ -139,7 +163,10 @@ export function useCardMotion(root: RefObject<HTMLElement | null>, state: Snapsh
       if (from) {
         const back = document.createElement("div");
         back.className = "card-flight-back pile-transfer-back";
-        fly(back, from, () => anchor("draw")?.getBoundingClientRect(), { duration: 340 });
+        fly(back, from, () => {
+          const rect = anchor("draw")?.getBoundingClientRect();
+          return rect ? { rect, angle: 0 } : undefined;
+        }, { duration: 340 });
       }
     }
 
@@ -148,11 +175,16 @@ export function useCardMotion(root: RefObject<HTMLElement | null>, state: Snapsh
       if (!destination) return;
       const sourcePile = before.phase !== "combat" || (reshuffled && pileOf(before, card.id) === "discard")
         ? "draw" : pileOf(before, card.id);
-      const source = sourcePile ? anchor(sourcePile)?.getBoundingClientRect() : destination.getBoundingClientRect();
+      const source = sourcePile ? anchor(sourcePile)?.getBoundingClientRect() : unrotatedBox(destination);
       if (!source) return;
       const face = destination.cloneNode(true) as HTMLElement;
       face.style.visibility = "visible";
-      fly(face, source, () => destination.getBoundingClientRect(), {
+      face.style.transform = "none";
+      face.style.margin = "0";
+      fly(face, source, () => ({
+        rect: unrotatedBox(destination),
+        angle: Number(destination.dataset.fanAngle ?? "0") || 0,
+      }), {
         delay: index * 90 + (reshuffled && pileOf(before, card.id) === "discard" ? 340 : 0),
         duration: 480, draw: !!sourcePile, appear: !sourcePile, reveal: destination,
       });
@@ -161,8 +193,10 @@ export function useCardMotion(root: RefObject<HTMLElement | null>, state: Snapsh
       const old = beforePositions.get(card.id);
       if (!old) return;
       const destinationPile = pileOf(next, card.id);
-      fly(old.face, old.rect, () => destinationPile ? anchor(destinationPile)?.getBoundingClientRect() : old.rect,
-        { delay: index * 80, duration: 420, vanish: !destinationPile });
+      fly(old.face, old.rect, () => {
+        const rect = destinationPile ? anchor(destinationPile)?.getBoundingClientRect() : old.rect;
+        return rect ? { rect, angle: 0 } : undefined;
+      }, { delay: index * 80, duration: 420, vanish: !destinationPile, fromAngle: old.angle });
     });
 
     const onGeometry = () => reroutes.forEach((route) => route());

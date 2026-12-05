@@ -1,228 +1,941 @@
-.game-layout[data-phase="combat"] {
-  max-width: 1540px;
-  grid-template-columns: minmax(156px, 188px) minmax(0, 1fr) minmax(190px, 220px);
-  gap: 10px 18px;
-  padding: 12px 20px 20px;
-  align-items: start;
+/* Combat stage layout: dark neutral canvas, top-center square board, independent HUD wings, bottom card dock. */
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) {
+  background: radial-gradient(ellipse at 50% 34%, #3d3e41 0%, #333436 58%, #28292b 100%);
+  color: #e6e8e3;
+  overflow: hidden;
+  min-height: 100dvh;
 }
-.game-layout[data-phase="combat"] .enemy-intent-rail {
-  grid-column: 1;
-  grid-row: 2;
-  min-width: 0;
-  padding-top: 6px;
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 38px;
+  padding: 0 16px;
+  background: transparent;
+  border-bottom: 0;
+  color: #d6dad3;
+  pointer-events: none;
+  z-index: 84;
 }
-.game-layout[data-phase="combat"] .battle-column {
-  grid-column: 2;
-  grid-row: 2;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
-  align-items: start;
-  gap: 14px;
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .topbar .brand,
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .topbar .top-right {
+  pointer-events: auto;
 }
-.enemy-intent-panel { min-width: 0; }
-.enemy-intent-heading {
-  margin: 0 0 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line);
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .topbar .brand {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  opacity: 0.82;
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .topbar .brand > .piece-image {
+  width: 21px;
+  height: 23px;
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .topbar .edition {
+  display: none;
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .topbar .text-button {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(24, 25, 28, 0.72);
+  color: #dce0d8;
+  font-size: 10.5px;
+  backdrop-filter: blur(6px);
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)):has(.expedition-toolbar) .top-right {
+  padding-right: 142px;
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .topbar .text-button:hover {
+  border-color: #d0aa5a;
+  color: #f6e4b4;
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .build-info-bar,
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) footer {
+  display: none;
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .guide {
+  position: fixed;
+  top: 44px;
+  right: 16px;
+  z-index: 140;
+  margin: 0;
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  border-radius: 8px;
+  background: rgba(28, 30, 33, 0.96);
+  color: #e4e7e0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 3px solid #c9a252;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .error,
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .save-notice {
+  position: fixed;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 145;
+  max-width: min(560px, calc(100vw - 32px));
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .expedition-toolbar {
+  top: 7px;
+  right: 14px;
+}
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .expedition-gold {
+  padding: 4px 8px;
   font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: #52674d;
+  background: rgba(28, 29, 32, 0.86);
+  border-color: rgba(212, 174, 96, 0.45);
+  color: #f3dc9f;
 }
+
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .expedition-status-trigger {
+  padding: 5px 10px;
+  font-size: 11px;
+  background: rgba(38, 59, 49, 0.9);
+  border-color: rgba(154, 188, 165, 0.32);
+}
+
+/* Main combat stage container */
+.game-layout[data-phase="combat"] {
+  --combat-top-offset: 0px;
+  --stage-h: calc(100dvh - var(--combat-top-offset));
+  --pile-w: clamp(74px, 6.8vw, 102px);
+  --pile-h: calc(var(--pile-w) * 1.44);
+  --hand-zone-h: clamp(164px, 23.5dvh, 224px);
+  --board-size: clamp(290px, min(calc(var(--stage-h) - var(--hand-zone-h) - 34px), calc(100vw - 380px)), 780px);
+  --wing-w: max(164px, calc((100vw - var(--board-size)) / 2 - 22px));
+  position: relative;
+  display: block;
+  max-width: none;
+  width: 100%;
+  height: var(--stage-h);
+  min-height: 0;
+  margin: 0;
+  padding: 10px 16px 0;
+  overflow: hidden;
+  color: #e6e8e3;
+}
+
+.game-layout[data-phase="combat"] .node-navigation {
+  position: fixed;
+  top: calc(var(--combat-top-offset) + 38px);
+  left: 16px;
+  z-index: 20;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 10px;
+  color: #9ba199;
+  pointer-events: none;
+}
+
+body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
+  top: calc(var(--combat-top-offset) + 10px);
+}
+
+/* Center chessboard stage */
+.game-layout[data-phase="combat"] .battle-area {
+  position: relative;
+  width: var(--board-size);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 6;
+}
+
+.game-layout[data-phase="combat"] .board-frame {
+  width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+  padding-left: 14px;
+  padding-bottom: 14px;
+}
+
+.game-layout[data-phase="combat"] .board {
+  border: 3px solid #f0ede2;
+  border-radius: 2px;
+  box-shadow: 0 16px 46px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+
+.game-layout[data-phase="combat"] .rank-labels,
+.game-layout[data-phase="combat"] .file-labels {
+  color: #969b93;
+  font-size: 9px;
+}
+
+.game-layout[data-phase="combat"] .rank-labels {
+  top: 3px;
+  bottom: 17px;
+  width: 11px;
+}
+
+.game-layout[data-phase="combat"] .file-labels {
+  left: 17px;
+  right: 3px;
+  bottom: 0;
+}
+
+.game-layout[data-phase="combat"] .board-frame.subspace-active .rank-labels {
+  top: calc(0.1 * (100% - 14px));
+  bottom: calc(14px + 0.1 * (100% - 14px));
+}
+
+.game-layout[data-phase="combat"] .board-frame.subspace-active .file-labels {
+  left: calc(14px + 0.1 * (100% - 14px));
+  right: calc(0.1 * (100% - 14px));
+}
+
+.game-layout[data-phase="combat"] .board-timed-badges {
+  position: absolute;
+  top: 6px;
+  left: 20px;
+  right: 6px;
+  z-index: 15;
+  margin: 0;
+  pointer-events: none;
+}
+
+.game-layout[data-phase="combat"] .battle-inline-notice {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid rgba(226, 168, 72, 0.5);
+  border-left: 3px solid #e2a848;
+  border-radius: 6px;
+  background: rgba(24, 22, 18, 0.92);
+  color: #f9dfb0;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.game-layout[data-phase="combat"] .action-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--hand-zone-h) + 6px);
+  transform: translateX(-50%);
+  z-index: 36;
+  margin: 0;
+  max-width: min(640px, calc(100vw - 2 * var(--pile-w) - 48px));
+  min-height: 30px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(24, 26, 29, 0.94);
+  color: #dce2da;
+  font-size: 11px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+
+.game-layout[data-phase="combat"] .action-hint.target-hint {
+  border-color: rgba(219, 174, 83, 0.65);
+  background: rgba(34, 29, 20, 0.95);
+  color: #f6e1b2;
+}
+
+.game-layout[data-phase="combat"] .action-hint strong {
+  color: #fff;
+}
+
+.game-layout[data-phase="combat"] .action-hint .primary {
+  padding: 5px 11px;
+  font-size: 11px;
+  gap: 8px;
+}
+
+.game-layout[data-phase="combat"] .action-hint .text-button {
+  color: #c5cbbd;
+  font-size: 11px;
+}
+
+.game-layout[data-phase="combat"] .action-hint input {
+  background: #1d1f22;
+  color: #f0f2ed;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+
+/* Left & Right independent HUD wings */
+.battle-hud-left,
+.battle-hud-right {
+  position: fixed;
+  top: calc(var(--combat-top-offset) + 54px);
+  bottom: calc(var(--pile-h) + 46px);
+  width: min(236px, var(--wing-w));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 14;
+  pointer-events: none;
+}
+
+.battle-hud-left {
+  left: 16px;
+}
+
+.battle-hud-right {
+  right: 16px;
+  align-items: flex-end;
+}
+
+.battle-hud-left-top,
+.battle-hud-left-resources,
+.battle-hud-right-top,
+.battle-hud-right-context,
+.battle-hud-right-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.battle-hud-left-top,
+.battle-hud-right-top,
+.battle-hud-right-context,
+.battle-hud-right-actions,
+.battle-hud-left-resources {
+  pointer-events: auto;
+}
+
+.battle-hud-left-top {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.battle-hud-left-resources {
+  align-items: center;
+  width: var(--pile-w);
+  flex-shrink: 0;
+}
+
+.battle-hud-right-top {
+  align-items: flex-end;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.battle-hud-right-context {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.battle-hud-right-actions {
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+/* Left HUD typography & enemy intent */
+.game-layout[data-phase="combat"] .battle-heading {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+}
+
+.game-layout[data-phase="combat"] .battle-heading .eyebrow {
+  color: #9ba49b;
+  font-size: 9px;
+}
+
+.game-layout[data-phase="combat"] .battle-heading h1 {
+  margin-top: 2px;
+  font-size: clamp(16px, 1.55vw, 20px);
+  line-height: 1.25;
+  color: #f1f2ec;
+}
+
+.game-layout[data-phase="combat"] .battle-heading-indicators {
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.game-layout[data-phase="combat"] .boss-status {
+  color: #c8cec3;
+  font-size: 11px;
+}
+
+.game-layout[data-phase="combat"] .boss-health {
+  padding: 2px 0;
+  color: #f3d6ce;
+}
+
+.game-layout[data-phase="combat"] .boss-health small {
+  color: #b7aca8;
+  font-size: 10px;
+}
+
+.game-layout[data-phase="combat"] .boss-hp-value {
+  font-size: 20px;
+}
+
+.game-layout[data-phase="combat"] .endless-modifiers,
+.game-layout[data-phase="combat"] .battle-rule-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #c3c8be;
+}
+
+.enemy-intent-rail {
+  min-width: 0;
+}
+
+.enemy-intent-panel {
+  min-width: 0;
+}
+
+.enemy-intent-heading {
+  margin: 2px 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #9ea59d;
+}
+
 .enemy-intent-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
+
 .enemy-intent-item {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
-  padding: 7px 10px;
-  border: 1px solid var(--line);
+  padding: 6px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.3;
+  background: rgba(24, 26, 29, 0.72);
+  color: #e4e8df;
+  backdrop-filter: blur(4px);
 }
+
 .enemy-intent-item.intent-move {
-  background: #e9efe4;
-  border-color: #c9d8be;
-  color: #2d5336;
+  border-color: rgba(134, 186, 146, 0.35);
+  color: #bfe4c7;
 }
+
 .enemy-intent-item.intent-ability {
-  background: #f8eed9;
-  border-color: #d9be83;
-  color: #754a16;
+  border-color: rgba(226, 174, 88, 0.45);
+  color: #f5d69b;
 }
+
 .enemy-intent-item.intent-wait {
-  background: #ecece4;
-  border-color: #d3d6ca;
-  color: #677061;
+  border-color: rgba(180, 186, 176, 0.25);
+  color: #b4bab0;
 }
+
 .enemy-intent-order {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
-  background: color-mix(in srgb, currentColor 14%, transparent);
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
+
 .enemy-intent-icon {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
   display: grid;
   place-items: center;
 }
+
 .enemy-intent-name {
   min-width: 0;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-.game-layout[data-phase="combat"] .battle-heading { margin: 0 0 8px 20px; }
-.game-layout[data-phase="combat"] .battle-heading h1 { font-size: 21px; }
-.game-layout[data-phase="combat"] .turn-end-button {
-  align-self: stretch;
-  justify-content: center;
-  padding: 9px 13px;
-  font-size: 12px;
-}
-.game-layout[data-phase="combat"] .board-frame {
-  width: min(100%, calc(100dvh - 155px));
-  min-width: 0;
-  margin-inline: auto;
-}
-.game-layout[data-phase="combat"] .sidebar {
-  grid-column: 3;
-  grid-row: 2;
-  gap: 10px;
-  padding-top: 0;
-}
-.game-layout[data-phase="combat"] .hand-area {
-  margin: 0;
-  padding: 0;
-  border: 0;
+
+/* Mana Gems & Combat Resources (left bottom above Draw Pile) */
+.combat-resources {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-}
-.game-layout[data-phase="combat"] .hand-heading {
-  display: block;
-  margin: 0 0 8px;
-}
-.game-layout[data-phase="combat"] .hand-heading h2 { font-size: 15px; }
-.game-layout[data-phase="combat"] .piles { flex-wrap: wrap; gap: 3px 10px; margin-top: 4px; font-size: 9px; }
-.game-layout[data-phase="combat"] .piles b { font-size: 10px; }
-.game-layout[data-phase="combat"] .hand {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: 7px;
-  max-height: min(69dvh, 620px);
-  overflow: auto;
-  padding: 2px 4px 8px 2px;
-}
-.game-layout[data-phase="combat"] .hand .playing-card {
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  min-width: 0;
-  min-height: 140px;
-  padding: 8px;
+  max-height: calc(100dvh - var(--pile-h) - 240px);
+}
+
+.mana-orb-stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.mana-overflow-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(21, 95, 198, 0.9);
+  border: 1px solid #d4af64;
+  color: #eef8ff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.mana-orb-column {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 5px;
+}
+
+.mana-gem {
+  position: relative;
+  width: clamp(32px, 3vw, 42px);
+  height: clamp(32px, 3vw, 42px);
+  border-radius: 50%;
+  transition: transform 0.18s ease, box-shadow 0.22s ease, filter 0.22s ease, opacity 0.22s ease;
+}
+
+.combat-resources[data-compact="true"] .mana-orb-column {
   gap: 4px;
 }
-.game-layout[data-phase="combat"] .hand .playing-card.active-card { padding: 7px; }
-.game-layout[data-phase="combat"] .hand .card-symbol {
-  flex: none;
-  height: clamp(52px, 7.5dvh, 76px);
-  margin: 0;
+
+.combat-resources[data-compact="true"] .mana-gem {
+  width: clamp(22px, 2.1vw, 30px);
+  height: clamp(22px, 2.1vw, 30px);
 }
-.game-layout[data-phase="combat"] .hand .playing-card h3 { margin: 0; font-size: 12px; line-height: 1.3; }
-.game-layout[data-phase="combat"] .hand .playing-card p { margin: 0; font-size: 11px; line-height: 1.4; }
-.game-layout[data-phase="combat"] .hand .tags { margin-top: auto; }
-.game-layout[data-phase="combat"] .selected-piece-info {
-  padding: 10px;
-  gap: 7px;
+
+.mana-gem.available {
+  border: 2px solid #d8b566;
+  background:
+    radial-gradient(circle at 34% 30%, #dcf7ff 0%, #56cbff 22%, #137ef2 60%, #09357e 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.55),
+    inset 0 -3px 6px rgba(4, 24, 72, 0.75),
+    0 0 12px rgba(43, 166, 255, 0.65),
+    0 3px 8px rgba(0, 0, 0, 0.5);
 }
-.game-layout[data-phase="combat"] .selected-piece-info > .piece-image { width: 34px; height: 42px; }
-.game-layout[data-phase="combat"] .selected-piece-info p { margin-top: 4px; line-height: 1.4; font-size: 11px; }
-.game-layout[data-phase="combat"] .selected-piece-info .royal-info {
-  display: inline;
-  margin: 0 0 0 3px;
-  padding: 0;
-  background: none;
+
+.mana-gem.available::before {
+  content: "";
+  position: absolute;
+  top: 15%;
+  left: 22%;
+  width: 30%;
+  height: 20%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.78);
+  transform: rotate(-24deg);
+}
+
+.mana-gem.spent {
+  border: 2px solid #595b5d;
+  background: radial-gradient(circle at 35% 32%, #3a3f47 0%, #23262c 68%, #16181c 100%);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.7),
+    0 2px 5px rgba(0, 0, 0, 0.4);
+  opacity: 0.58;
+}
+
+.mana-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(20, 22, 25, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cfe7ff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.mana-readout strong {
+  color: #6bd3ff;
+  font-weight: 800;
+}
+
+.mana-readout small {
+  color: #939ba4;
   font-size: 10px;
 }
-.game-layout[data-phase="combat"] .selected-piece-info.enemy-piece-info { max-height: min(48dvh, 420px); }
-.combat-resources { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.combat-resource { display: flex; align-items: center; gap: 8px; color: #52674d; font-size: 11px; white-space: nowrap; }
-.combat-resource .mana-orb { width: 39px; height: 39px; font-size: 22px; }
-.game-layout[data-phase="combat"] .relic-panel { border-top: 1px solid var(--line); }
+
+.ammo-resource {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(24, 24, 22, 0.82);
+  border: 1px solid rgba(214, 173, 94, 0.42);
+  color: #efd498;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.ammo-icon {
+  color: #e4b55c;
+  flex-shrink: 0;
+}
+
+.ammo-count b {
+  color: #fff2cf;
+  font-weight: 800;
+}
+
+/* Right HUD: Turn pill, Relics, Piece inspector, Turn End */
+.game-layout[data-phase="combat"] .turn-pill {
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 11px;
+  background: rgba(24, 26, 29, 0.82);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #c2c7bd;
+}
+
+.game-layout[data-phase="combat"] .turn-pill small {
+  border-left-color: rgba(255, 255, 255, 0.18);
+  color: #a9b1a5;
+}
+
+.game-layout[data-phase="combat"] .turn-pill.your-turn {
+  background: rgba(31, 56, 43, 0.88);
+  border-color: rgba(124, 186, 142, 0.42);
+  color: #d7f0dc;
+}
+
+.game-layout[data-phase="combat"] .relic-panel {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  color: #dde2d9;
+}
+
+.game-layout[data-phase="combat"] .relic-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(24, 25, 28, 0.72);
+  font-size: 11px;
+  color: #dfe4db;
+}
+
+.game-layout[data-phase="combat"] .relic-summary-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.game-layout[data-phase="combat"] .relic-summary-title > span {
+  color: #cfb06b;
+  font-weight: 700;
+}
+
+.relic-summary-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.relic-summary-icons .relic-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.relic-summary-icons small {
+  font-size: 9px;
+  color: #b7beb3;
+}
+
+.game-layout[data-phase="combat"] .relic-panel > summary::after {
+  margin-left: 4px;
+  color: #9da699;
+}
+
+.game-layout[data-phase="combat"] .relic-list-body {
+  margin-top: 6px;
+  padding: 8px;
+  max-height: min(36dvh, 280px);
+  overflow-y: auto;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(24, 25, 28, 0.92);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.game-layout[data-phase="combat"] .relic {
+  margin-top: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--rarity-color);
+  color: #e3e7df;
+}
+
+.game-layout[data-phase="combat"] .relic:first-child {
+  margin-top: 0;
+}
+
+.game-layout[data-phase="combat"] .relic p {
+  color: #b5bdb2;
+  line-height: 1.5;
+}
+
+.game-layout[data-phase="combat"] .relic-status {
+  color: #8fd2ae;
+}
+
+.game-layout[data-phase="combat"] .selected-piece-info {
+  padding: 10px 11px;
+  gap: 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(26, 28, 31, 0.9);
+  color: #e6eae2;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+}
+
+.game-layout[data-phase="combat"] .selected-piece-info.enemy-piece-info {
+  border-color: rgba(110, 174, 208, 0.42);
+  background: rgba(22, 31, 38, 0.92);
+  max-height: min(44dvh, 360px);
+}
+
+.game-layout[data-phase="combat"] .selected-piece-info > .piece-image {
+  width: 34px;
+  height: 40px;
+}
+
+.game-layout[data-phase="combat"] .selected-piece-info p {
+  margin-top: 4px;
+  line-height: 1.45;
+  font-size: 11px;
+  color: #bcc3b9;
+}
+
+.game-layout[data-phase="combat"] .selected-piece-info .royal-info {
+  display: inline;
+  margin: 0 0 0 4px;
+  padding: 1px 5px;
+  background: rgba(212, 169, 76, 0.2);
+  color: #f3d58e;
+  font-size: 10px;
+}
+
+.game-layout[data-phase="combat"] .selected-piece-info .effect-note {
+  color: #93d6c4;
+}
+
+.game-layout[data-phase="combat"] .selected-piece-info .effect-note.danger {
+  color: #f09585;
+}
+
+.game-layout[data-phase="combat"] .selected-piece-info .timed-note {
+  background: rgba(42, 74, 108, 0.48);
+  color: #bfe2ff;
+}
+
+.game-layout[data-phase="combat"] .selected-piece-info .hatch-note {
+  background: rgba(114, 72, 26, 0.55);
+  color: #f9dfb0;
+}
+
+.game-layout[data-phase="combat"] .piece-statuses span {
+  background: rgba(74, 108, 72, 0.35);
+  color: #d6eccf;
+}
+
+.game-layout[data-phase="combat"] .piece-statuses .harmful {
+  background: rgba(140, 68, 52, 0.4);
+  color: #f6c9b8;
+}
+
+.game-layout[data-phase="combat"] .ability-button {
+  background: rgba(44, 66, 52, 0.72);
+  border-color: rgba(140, 180, 146, 0.42);
+  color: #ebf2e8;
+}
+
+.game-layout[data-phase="combat"] .ability-button.selected {
+  background: rgba(116, 91, 38, 0.72);
+  border-color: #dfba64;
+  color: #fff3d2;
+}
+
+.game-layout[data-phase="combat"] .turn-end-button {
+  min-width: clamp(92px, 8vw, 128px);
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  font-size: 13px;
+  border-radius: 6px;
+  background: #2f5e4b;
+  border: 1px solid #6ba084;
+  color: #f4f7f2;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+}
+
+.game-layout[data-phase="combat"] .turn-end-button:hover:not(:disabled) {
+  background: #39715a;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.52);
+}
+
 .plague-cell { box-shadow: inset 0 0 0 3px #758c42, inset 0 0 18px #91a64299; }
-.piece-detail-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #102016aa; padding: 20px; }
-.piece-detail-popup { position: relative; width: min(480px, 100%); max-height: min(80dvh, 700px); overflow: auto; padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--green); box-shadow: 0 18px 55px #0005; }
-.piece-detail-popup header { display: flex; align-items: center; gap: 15px; }
-.piece-detail-popup header .piece-image { width: 70px; height: 70px; }
-.piece-detail-popup h2 { margin: 0; }
-.piece-detail-popup h3 { margin: 18px 0 5px; font-size: 15px; }
-.piece-detail-popup p { line-height: 1.65; }
-.piece-detail-close { position: absolute; top: 10px; right: 12px; }
-@media (max-width: 1120px) {
+
+/* Medium / narrow desktop adjustment */
+@media (max-width: 1080px) {
   .game-layout[data-phase="combat"] {
-    grid-template-columns: minmax(0, 1fr) minmax(190px, 220px);
+    --pile-w: clamp(66px, 7.5vw, 84px);
+    --hand-zone-h: clamp(154px, 23dvh, 200px);
+    --board-size: clamp(280px, min(calc(var(--stage-h) - var(--hand-zone-h) - 34px), calc(100vw - 420px)), 660px);
+    --wing-w: max(140px, calc((100vw - var(--board-size)) / 2 - 14px));
   }
-  .game-layout[data-phase="combat"] .enemy-intent-rail {
-    grid-column: 1 / -1;
-    grid-row: auto;
-    padding-top: 0;
+  .battle-hud-left { left: 10px; }
+  .battle-hud-right { right: 10px; }
+  .mana-gem { width: 28px; height: 28px; }
+  .combat-resources[data-compact="true"] .mana-gem { width: 22px; height: 22px; }
+}
+
+/* Portrait / mobile / very narrow windows: clean vertical dark HUD stack */
+@media (max-width: 760px), (max-aspect-ratio: 4/5) and (max-width: 960px) {
+  body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) {
+    overflow-x: hidden;
+    overflow-y: auto;
   }
-  .game-layout[data-phase="combat"] .battle-column,
-  .game-layout[data-phase="combat"] .sidebar {
-    grid-column: auto;
-    grid-row: auto;
-  }
-  .game-layout[data-phase="combat"] .enemy-intent-panel {
+  .game-layout[data-phase="combat"] {
+    --pile-w: clamp(60px, 16vw, 76px);
+    --pile-h: calc(var(--pile-w) * 1.44);
+    --hand-zone-h: 182px;
+    --board-size: min(calc(100vw - 20px), 460px);
+    height: auto;
+    min-height: var(--stage-h);
+    overflow: visible;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 10px;
+    gap: 10px;
+    padding: 44px 10px 14px;
   }
-  .game-layout[data-phase="combat"] .enemy-intent-heading {
-    margin: 0;
-    padding: 0;
-    border-bottom: 0;
+  .game-layout[data-phase="combat"] .node-navigation {
+    position: static;
+    align-self: flex-start;
   }
-  .game-layout[data-phase="combat"] .enemy-intent-list {
+  .battle-hud-left,
+  .battle-hud-right {
+    position: static;
+    width: 100%;
+    max-width: 560px;
+    pointer-events: auto;
+  }
+  .battle-hud-left {
+    order: 1;
+    gap: 8px;
+  }
+  .battle-hud-left-top {
+    overflow: visible;
+  }
+  .game-layout[data-phase="combat"] .battle-heading {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .enemy-intent-list {
     flex-direction: row;
     flex-wrap: wrap;
   }
-}
-@media (max-width: 900px) {
-  .game-layout[data-phase="combat"] { display: flex; flex-direction: column; padding: 12px; }
-  .game-layout[data-phase="combat"] .enemy-intent-rail { width: 100%; }
-  .game-layout[data-phase="combat"] .battle-column { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(250px, 330px); }
-  .game-layout[data-phase="combat"] .sidebar { width: 100%; display: flex; flex-direction: row; align-items: start; flex-wrap: wrap; padding: 0; }
-  .game-layout[data-phase="combat"] .sidebar > * { flex: 0 1 250px; }
-}
-@media (max-width: 700px) {
-  .game-layout[data-phase="combat"]:has(.turn-end-button) { padding-bottom: 76px; }
-  .game-layout[data-phase="combat"] .battle-column { display: flex; flex-direction: column; }
-  .game-layout[data-phase="combat"] .battle-area, .game-layout[data-phase="combat"] .hand-area { width: 100%; }
-  .game-layout[data-phase="combat"] .board-frame { width: min(100%, calc(100dvh - 160px)); }
-  .game-layout[data-phase="combat"] .hand { height: auto; max-height: 260px; }
-  .game-layout[data-phase="combat"] .hand .playing-card { min-height: 100px; }
-  .game-layout[data-phase="combat"] .turn-end-button {
-    position: fixed;
-    right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    z-index: 40;
-    min-width: 130px;
-    box-shadow: 0 4px 14px #143d3040;
+  .game-layout[data-phase="combat"] .battle-area {
+    order: 2;
+  }
+  .battle-hud-left-resources {
+    width: 100%;
+    align-items: center;
+  }
+  .combat-resources {
+    flex-direction: row;
+    justify-content: center;
+    flex-wrap: wrap;
+    max-height: none;
+  }
+  .mana-orb-stack {
+    flex-direction: row;
+  }
+  .mana-orb-column {
+    flex-direction: row;
+  }
+  .battle-hud-right {
+    order: 3;
+    align-items: stretch;
+  }
+  .battle-hud-right-top {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .battle-hud-right-top .relic-panel {
+    flex: 1 1 180px;
+  }
+  .battle-hud-right-actions {
+    align-items: stretch;
+  }
+  .game-layout[data-phase="combat"] .action-hint {
+    position: static;
+    transform: none;
+    max-width: 100%;
+    width: 100%;
+    margin-top: 8px;
+  }
+  .game-layout[data-phase="combat"] .hand-area {
+    order: 4;
+    position: static;
+    width: 100%;
   }
 }

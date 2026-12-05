@@ -287,6 +287,9 @@ impl WebGame {
     pub fn dispatch(&mut self, command: &str) -> Result<String, JsValue> {
         let command: Command = serde_json::from_str(command)
             .map_err(|_| JsValue::from_str("잘못된 게임 명령입니다."))?;
+        if matches!(&command, Command::EventChoice { instance_id: None, .. }) {
+            return Err(JsValue::from_str("현재 이벤트의 식별자를 함께 보내세요."));
+        }
         if matches!(&command, Command::DeveloperSetUpgrade { .. }) && !self.developer_mode {
             return Err(JsValue::from_str(
                 "개발자 모드에서만 강화 상태를 바꿀 수 있습니다.",
@@ -744,6 +747,75 @@ fn parse_ability_id(id: &str) -> Result<ActiveAbilityId, JsValue> {
 #[cfg(test)]
 mod save_tests {
     use super::*;
+
+    #[test]
+    fn legacy_ambush_replays_the_reserved_encounter_and_original_rewards() {
+        use serde_json::json;
+
+        let mut history = json!({
+            "version": 31, "character": "avenger", "seed": 0, "floor": 2,
+            "campaign_route": "three_floors", "progress": {}, "commands": [],
+            "enemy_intent_history": "patterns", "legacy_arbiter_steps": 0,
+            "expedition_debugger": {
+                "squad": "avenger", "seed": 0, "floor": 2, "gold": 11,
+                "deck": ["pawn_order", "pawn_order", "pot_of_greed"], "relics": [], "upgrades": []
+            },
+            "debug_ops": [{ "type": "enter_node", "kind": "event", "encounter": null }]
+        });
+        let before = WebGame::restore(&history.to_string()).unwrap();
+        let event = before.game.snapshot().event.unwrap();
+        let opponent = event.battle.unwrap();
+        assert!(event.choices.iter().any(|choice| choice.id == "bypass"));
+
+        let ops = history["debug_ops"].as_array_mut().unwrap();
+        ops.push(json!({ "type": "command", "command": { "type": "event_choice", "choice": "fight" }}));
+        ops.push(json!({ "type": "finish_battle", "winner": 0 }));
+        let old = WebGame::restore(&history.to_string()).unwrap();
+        let node = &old.game.map.nodes[old.game.current_node.unwrap()];
+        assert_eq!(node.encounter, Some(opponent.index));
+        assert_eq!(old.game.gold, 56);
+        let snapshot: serde_json::Value = serde_json::from_str(&old.snapshot()).unwrap();
+        let rewards: Vec<_> = snapshot["rewards"].as_array().unwrap().iter()
+            .map(|reward| reward["definition"]["kind"].as_str().unwrap()).collect();
+        assert_eq!(rewards, ["wealth_offering", "blood_offering", "elitist"]);
+        assert_eq!(WebGame::restore(&old.save()).unwrap().snapshot(), old.snapshot());
+    }
+
+    #[test]
+    fn event_burn_results_and_pending_selections_survive_restore() {
+        use chesslayer::game::{EventKind, EventStage};
+        use serde_json::json;
+
+        for (seed, kind) in [(5, EventKind::DoubleBurn), (20, EventKind::RandomBurn)] {
+            let config = json!({
+                "squad": "avenger", "seed": seed, "floor": 2, "gold": 11,
+                "deck": ["pawn_order", "pawn_order", "pot_of_greed"], "relics": [], "upgrades": []
+            });
+            let mut web = WebGame::start_expedition_debugger(&config.to_string()).unwrap();
+            web.debug_enter_node("event", None).unwrap();
+            let event = web.game.snapshot().event.unwrap();
+            assert_eq!(event.kind, kind);
+            let choose = |web: &mut WebGame, choice| {
+                web.dispatch(&json!({ "type": "event_choice", "instance_id": event.instance_id, "choice": choice }).to_string())
+                    .unwrap();
+            };
+            if kind == EventKind::DoubleBurn {
+                choose(&mut web, "1");
+                let partial = web.snapshot();
+                web = WebGame::restore(&web.save()).unwrap();
+                assert_eq!(web.snapshot(), partial);
+                assert_eq!(web.game.snapshot().event.unwrap().burn.unwrap().remaining, 1);
+                choose(&mut web, "2");
+            }
+            let resolved = web.snapshot();
+            web = WebGame::restore(&web.save()).unwrap();
+            assert_eq!(web.snapshot(), resolved);
+            assert_eq!(web.game.snapshot().event.unwrap().stage, EventStage::Resolved);
+            choose(&mut web, "continue");
+            assert_eq!(web.game.snapshot().event.unwrap().stage, EventStage::Completed);
+            assert_eq!(WebGame::restore(&web.save()).unwrap().snapshot(), web.snapshot());
+        }
+    }
 
     #[test]
     fn campaign_save_distinguishes_the_new_route_from_existing_commands() {

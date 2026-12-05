@@ -242,8 +242,9 @@ impl Game {
             || (self.mode == RunMode::Endless && self.floor >= 3)
         {
             use content::cards::avenger::Rarity;
+            let card_offers = if self.event_state.ambush_combat { AMBUSH_CARD_OFFERS } else { 3 };
             let minimum = if self.event_state.ambush_combat {
-                Rarity::Epic
+                AMBUSH_CARD_RARITY
             } else if self
                 .current_node
                 .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Boss)
@@ -259,14 +260,14 @@ impl Game {
                 Rarity::Common
             };
             if self.legacy_content {
-                self.rewards = (0..3)
+                self.rewards = (0..card_offers)
                     .map(|_| Reward::Card(self.roll_reward_card(minimum)))
                     .collect();
                 return;
             }
             let pool = self.card_pool();
             self.rewards = self
-                .roll_unique_cards(pool, 3, minimum)
+                .roll_unique_cards(pool, card_offers, minimum)
                 .into_iter()
                 .map(Reward::Card)
                 .collect();

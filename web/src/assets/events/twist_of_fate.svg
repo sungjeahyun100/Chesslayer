@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="운명의 반전 일러스트">
+  <defs>
+    <radialGradient id="fate-glow" cx="50%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#d4af64" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#5d4278" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#14161a" stop-opacity="1"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="420" fill="#14161a"/>
+  <rect width="640" height="420" fill="url(#fate-glow)"/>
+  <g transform="translate(320 210)">
+    <circle r="132" fill="none" stroke="#d4af64" stroke-width="2" stroke-dasharray="10 6"/>
+    <circle r="96" fill="#1a1f24" stroke="#9d85b8" stroke-width="2"/>
+    <path d="M-46 -70 L46 -70 L10 0 L46 70 L-46 70 L-10 0 Z" fill="#252c31" stroke="#f0ede2" stroke-width="2.5"/>
+    <polygon points="-28,-56 28,-56 4,-12 -4,-12" fill="#d4af64" opacity="0.82"/>
+    <polygon points="-32,58 32,58 8,24 -8,24" fill="#64c4a2" opacity="0.72"/>
+    <path d="M-155 0 L-115 -14 L-115 14 Z M155 0 L115 -14 L115 14 Z" fill="#d4af64" opacity="0.7"/>
+  </g>
+  <rect x="20" y="20" width="600" height="380" fill="none" stroke="#d4af64" stroke-opacity="0.22" stroke-width="1"/>
+</svg>

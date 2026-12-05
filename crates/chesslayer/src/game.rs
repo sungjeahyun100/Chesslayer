@@ -23,7 +23,7 @@ pub use snapshot::*;
 #[cfg(test)]
 mod expansion_tests;
 pub use debugger::ExpeditionDebugConfig;
-pub use events::{EventKind, EventView};
+pub use events::*;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +154,8 @@ pub enum Command {
     },
     EventChoice {
         choice: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instance_id: Option<u32>,
     },
     ShopBuy {
         index: usize,
@@ -851,7 +853,7 @@ impl Game {
                 self.hunger_protection_used = true;
                 self.log("마지막 접시: 선택한 아군의 허기 악화를 방지했습니다.");
             }
-            Command::EventChoice { choice } => self.choose_event(&choice)?,
+            Command::EventChoice { choice, instance_id } => self.choose_event(&choice, instance_id)?,
             Command::ShopBuy { index } => {
                 if self.phase != RunPhase::Shop || self.shop_bought.contains(&index) {
                     return Err("구입할 수 없는 상품입니다.".into());
@@ -954,6 +956,7 @@ impl Game {
                 if !self.available_nodes().contains(&id) {
                     return Err("현재 위치에서 연결된 다음 노드만 선택할 수 있습니다.".into());
                 }
+                self.clear_event();
                 self.current_node = Some(id);
                 self.path.push(id);
                 match self.map.nodes[id].kind {

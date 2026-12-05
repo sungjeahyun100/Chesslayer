@@ -369,7 +369,7 @@ impl Game {
                 && self.relic_pool().iter().any(|r| !self.relics.contains(r)),
             endless_scaling: self.endless_scaling.clone(),
             bosses_defeated: self.bosses_defeated,
-            event: self.event_state.active.clone(),
+            event: self.event_view(),
             subspace: self.battle.subspace().map(SubspaceSnapshotView::from),
             time_stop: time_stop.map(TimeStopSnapshotView::from),
             combat_events: self
@@ -1378,7 +1378,7 @@ pub struct CardView {
     pub upgrade_options: Vec<CardUpgradeChoice>,
     pub disabled_reason: Option<&'static str>,
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct PileCardView {
     pub id: u32,
     pub definition: CardDefinition,
@@ -1395,7 +1395,7 @@ fn sorted_pile_view(pile: &[Card]) -> Vec<PileCardView> {
     cards.sort_by_key(|card| card.id);
     cards
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct RelicView {
     pub id: Relic,
     pub rarity: content::cards::avenger::Rarity,

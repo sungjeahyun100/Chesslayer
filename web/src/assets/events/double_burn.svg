@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="선택 카드 2장 소각 일러스트">
+  <defs>
+    <radialGradient id="double-burn-glow" cx="50%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#e37939" stop-opacity="0.34"/>
+      <stop offset="56%" stop-color="#4e261d" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#141415" stop-opacity="1"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="420" fill="#141415"/>
+  <rect width="640" height="420" fill="url(#double-burn-glow)"/>
+  <g transform="translate(320 214)">
+    <g transform="translate(-72 -6) rotate(-8)">
+      <rect x="-46" y="-70" width="92" height="136" rx="7" fill="#2c221e" stroke="#f0974c" stroke-width="2.5"/>
+      <path d="M-28 54 C-26 6 -4 -14 0 -46 C10 -12 28 8 24 54 Z" fill="#e37939" opacity="0.88"/>
+    </g>
+    <g transform="translate(72 -6) rotate(8)">
+      <rect x="-46" y="-70" width="92" height="136" rx="7" fill="#2c221e" stroke="#f0974c" stroke-width="2.5"/>
+      <path d="M-24 54 C-28 8 -10 -12 0 -46 C4 -14 26 6 28 54 Z" fill="#f5c66b" opacity="0.9"/>
+    </g>
+    <path d="M-112 94 L112 94" stroke="#d4af64" stroke-opacity="0.45" stroke-width="2"/>
+  </g>
+  <rect x="20" y="20" width="600" height="380" fill="none" stroke="#e37939" stroke-opacity="0.22" stroke-width="1"/>
+</svg>

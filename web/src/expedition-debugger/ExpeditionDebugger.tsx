@@ -8,13 +8,14 @@ import { emptyEndlessRecord } from "../endless";
 import { useEnemyTurn } from "../game/useEnemyTurn";
 import { useGamePresentation } from "../game/useGamePresentation";
 import type { CompendiumSquad } from "../Compendium";
+import type { EncounterEntry } from "../encounters";
 import type { Character, Command, EnemyInspection, NodeKind, Snapshot } from "../types";
 import { restoreSettings, saveSettings } from "../simulator/settings";
 import { checkTransition, diff, formatValue, lifecycle, lifetimeFor, type Capture, type Change, type Check, type DebugState } from "./debugState";
 
 type Starter = { id: number; kind: number; key: string; name: string };
 type Squad = { id: string; deck: string[]; relics: string[]; pieces: Starter[] };
-type Encounter = { index: number; name: string; floor: number; tier: "normal" | "elite" | "boss" };
+type Encounter = EncounterEntry;
 type Content = { squads: Squad[]; encounters: Encounter[] };
 type Config = { squad: string; seed: number; floor: number; gold: number; deck: string[]; relics: string[];
   upgrades: { id: number; target: number }[]; dead: number[]; cleared_stages: number; bosses_defeated: number; ammo: number | null;
@@ -444,7 +445,9 @@ export function ExpeditionDebugger() {
             }} setError={setError} onRestart={() => setScreen("setup")} developerMode upgradeHistory={[]}
             rewardUpgradeHistory={[]} presentationBusy={presentation.presentationBusy} lastEnemyMove={presentation.lastEnemyMove}
             boardRevision={presentation.boardRevision} animation={presentation.animation} statusEffects={presentation.statusEffects}
-            endlessBest={emptyEndlessRecord} endlessRunBest={emptyEndlessRecord} />}
+            eventPresentation={presentation.eventPresentation} onSkipEventPresentation={presentation.skipAnimation}
+            endlessBest={emptyEndlessRecord} endlessRunBest={emptyEndlessRecord}
+            compendiumPieces={entry?.pieces ?? entries[0]?.pieces} encounters={content.encounters} />}
         </section>
         <aside className="ed-inspector"><details open><summary>실시간 상태 검사기</summary>
           {snapshot && internal ? <><div className="ed-metrics"><span>층 {snapshot.floor}</span><span>단계 {snapshot.map.nodes.find((n) => n.current)?.row ?? 0}</span><span>{snapshot.node_kind ?? "지도"}</span><span>{snapshot.gold} G</span><span>마나 {snapshot.mana}</span><span>행동 {snapshot.actions_left}</span></div>

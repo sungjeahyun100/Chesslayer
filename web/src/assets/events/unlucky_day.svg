@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="운수 나쁜 날 일러스트">
+  <defs>
+    <radialGradient id="unlucky-bg" cx="50%" cy="40%" r="58%">
+      <stop offset="0%" stop-color="#c95443" stop-opacity="0.26"/>
+      <stop offset="60%" stop-color="#2b2022" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#131516" stop-opacity="1"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="420" fill="#131516"/>
+  <rect width="640" height="420" fill="url(#unlucky-bg)"/>
+  <g transform="translate(320 205)" fill="none" stroke-linecap="round">
+    <path d="M-125 90 L-45 -85 L35 -85 L115 90 Z" fill="#1c1f21" stroke="#6f665f" stroke-width="2"/>
+    <circle cx="0" cy="-22" r="56" fill="#17191a" stroke="#c95443" stroke-width="2.5" stroke-opacity="0.78"/>
+    <path d="M-24 -38 L24 6 M24 -38 L-24 6" stroke="#c95443" stroke-width="4"/>
+    <path d="M-110 -120 L-70 -30 L-96 15 L-52 80" stroke="#786b66" stroke-width="2" stroke-opacity="0.65"/>
+    <path d="M120 -110 L75 -20 L102 30 L64 95" stroke="#786b66" stroke-width="2" stroke-opacity="0.65"/>
+    <circle cx="-110" cy="48" r="22" fill="#23221f" stroke="#b88a36" stroke-width="2" stroke-dasharray="4 4"/>
+    <circle cx="110" cy="48" r="22" fill="#23221f" stroke="#85655b" stroke-width="2"/>
+  </g>
+  <rect x="20" y="20" width="600" height="380" fill="none" stroke="#c95443" stroke-opacity="0.24" stroke-width="1"/>
+</svg>

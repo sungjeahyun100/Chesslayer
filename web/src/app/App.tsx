@@ -48,8 +48,13 @@ export function App() {
       endlessBest={storage.endlessBest} endlessRunBest={storage.endlessRunBest}
       presentationBusy={presentation.presentationBusy} lastEnemyMove={presentation.lastEnemyMove} boardRevision={presentation.boardRevision}
       animation={presentation.animation}
+      eventPresentation={presentation.eventPresentation}
+      onSkipEventPresentation={presentation.skipAnimation}
       statusEffects={presentation.statusEffects}
       battleNotice={presentation.battleNotice}
+      compendiumPieces={entries[0]?.pieces}
+      encounterStatuses={encounterStatuses}
+      encounters={encounters}
       onRestart={() => { setError(""); choose(snapshot.mode); }} />}
     <footer>CHESSLAYER <span>원정 진행은 이 브라우저에 저장됩니다.</span></footer>
   </>;

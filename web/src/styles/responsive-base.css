@@ -42,14 +42,6 @@
     width: 170px;
     min-width: 170px;
   }
-  .hand-heading {
-    align-items: flex-start;
-  }
-  .piles {
-    gap: 9px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
   .hero-art {
     min-height: 260px;
   }
@@ -151,11 +143,6 @@
   .section-label > span {
     font-size: 8px;
   }
-  .mana-orb {
-    height: 36px;
-    width: 36px;
-    font-size: 23px;
-  }
   .relic-panel {
     padding: 10px 3px;
   }
@@ -169,22 +156,6 @@
   }
   .relic p {
     font-size: 10px;
-  }
-  .hand-area {
-    margin: 0 8px;
-    padding-top: 12px;
-  }
-  .hand-heading {
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .hand-heading small {
-    font-size: 9px;
-  }
-  .piles {
-    font-size: 9px;
-    gap: 15px;
-    justify-content: flex-start;
   }
   .playing-card {
     width: 165px;
