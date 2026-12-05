@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Command, Snapshot } from "../types";
-import { combatPresentationSteps, combatTiming, type CombatPlan } from "./combatPlan";
+import { combatPresentationSteps, combatTiming, disclosedEnemyMove, type CombatPlan } from "./combatPlan";
 import { statusChanges, type StatusChange } from "./statusVisuals";
 
 export type FloorTransition = { next: Snapshot; stage: "out" | "in" };
@@ -55,17 +55,11 @@ export function useGamePresentation(onEnterGame: () => void) {
         setBattleNotice(null);
       }
     }
-    if (!newRun && before && before.turn === 1 && next.phase === "combat" && !(before.phase !== "combat")) {
+    if (!newRun && before && before.phase === "combat" && next.phase === "combat") {
       if ((next.concealed_enemies?.length ?? 0) > 0) {
         setLastEnemyMove(null);
-      } else {
-        // Reactions and swaps can move another enemy after the acting piece has
-        // resolved. Highlight a surviving enemy's committed move in those cases.
-        const action = next.combat_events.find((event) => event.kind === "action_resolved");
-        const positions = new Map(next.pieces.map((piece) => [piece.id, piece.cell]));
-        const moved = before.pieces.filter((piece) => piece.owner === 1 && positions.has(piece.id) && positions.get(piece.id) !== piece.cell);
-        const actor = moved.find((piece) => piece.id === action?.actor_id) ?? moved[0];
-        if (actor) setLastEnemyMove({ from: actor.cell, to: positions.get(actor.id)! });
+      } else if (before.turn === 1) {
+        setLastEnemyMove(disclosedEnemyMove(before, next));
       }
     }
     const changesFloor = typeof source !== "string" && ["choose_reward", "continue_reward", "advance_floor"].includes(source.type)

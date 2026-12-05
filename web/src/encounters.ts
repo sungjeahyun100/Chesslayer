@@ -15,10 +15,11 @@ export interface EncounterSummary {
   description: string;
   floor: number;
   final: boolean;
-  beta?: boolean;
   tier: keyof typeof encounterTierNames;
   random_royal: boolean;
   warehouse_objective: boolean;
+  authored_formation: boolean;
+  battle_statuses: string[];
 }
 
 export interface EncounterFormation {

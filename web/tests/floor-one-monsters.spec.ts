@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { combatPresentationSteps } from "../src/game/combatPlan";
+import { combatPresentationSteps, disclosedEnemyMove } from "../src/game/combatPlan";
 import { idleInput, inputPolicy } from "../src/game/inputState";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
 import { startSimulator } from "./helpers/uiRuns";
 
-const BETA_SAVE_KEY = "chesslayer.floor_one_beta.run.v1";
 const CAMPAIGN_SAVE_KEY = "chesslayer.run.v1";
 
 const makePiece = (
@@ -151,6 +150,115 @@ test("1층 모노피스 몬스터 8종의 연출 계획은 effect_id와 엔진 �
   expect(silentSteps).toHaveLength(1);
   expect(silentSteps[0].plan.kind).toBe("concealed_shift");
 
+  const concealedEntry = {
+    id: 100, kind: 107, key: "stealth_bishop", name: "은신비숍",
+    description: "", royal: true, effect_id: "conceal_position" as const,
+  };
+  const bishop = makePiece(100, "stealth_bishop", 43, 1, { health: 1, max_health: 1, attack: 1, move_rights: 0 });
+  const rook = { ...makePiece(10, "rook", 59, 0), royal: false };
+  const knight = { ...makePiece(11, "knight", 43, 0), royal: false };
+  const watcher = { ...makePiece(14, "pawn", 36, 0), royal: false };
+
+  // 4-1. 은신 → 공개 (적 턴 무음 이동 b5 → d3): 현재 공개된 칸에서만 단일 등장 연출
+  const revealOnEnemyTurnBefore = makeState([pawn], [], { turn: 1, concealed_enemies: [concealedEntry] });
+  const revealOnEnemyTurnAfter = makeState([pawn, bishop], [], { turn: 0 });
+  const revealSteps = combatPresentationSteps(revealOnEnemyTurnBefore, revealOnEnemyTurnAfter);
+  expect(revealSteps).toHaveLength(1);
+  expect(revealSteps[0].plan).toMatchObject({ kind: "stealth_reveal", origin: 43, target: 43 });
+  expect(revealSteps[0].plan.path).toBeUndefined();
+  expect(revealSteps[0].plan.stealthPieces?.map((p) => [p.id, p.cell])).toEqual([[100, 43]]);
+  expect(disclosedEnemyMove(revealOnEnemyTurnBefore, revealOnEnemyTurnAfter)).toBeNull();
+
+  // 4-2. 은신 → 공개 (아군 이동으로 시야 확보 d3 → f2, d5 공개)
+  const allyMoveEvent: CombatEvent = {
+    kind: "action_resolved", action_id: "move", effect_id: "take_move",
+    actor_id: 11, from: 43, targets: [{ cell: 53, piece_id: null }], destination: 53,
+    result: "none", path: [43, 53], area: [],
+  };
+  const revealOnAllyMove = combatPresentationSteps(
+    makeState([rook, knight], [], { turn: 0, concealed_enemies: [concealedEntry] }),
+    makeState([rook, { ...knight, cell: 53 }, { ...bishop, cell: 27 }], [allyMoveEvent], { turn: 1 }),
+  );
+  expect(revealOnAllyMove.map((s) => s.plan.kind)).toEqual(["move", "stealth_reveal"]);
+  expect(revealOnAllyMove[0].after.pieces.some((p) => p.id === 100)).toBe(false);
+  expect(revealOnAllyMove[1].plan).toMatchObject({ kind: "stealth_reveal", origin: 27, target: 27 });
+  expect(revealOnAllyMove[1].plan.path).toBeUndefined();
+
+  // 4-3. 은신 → 공개 (concealed_impact + 공개)
+  const revealWithImpactBefore = makeState([pawn], [], { turn: 1, concealed_enemies: [concealedEntry] });
+  const revealWithImpactAfter = makeState([bishop], [concealedHit], { turn: 0 });
+  const revealWithImpactSteps = combatPresentationSteps(revealWithImpactBefore, revealWithImpactAfter);
+  expect(revealWithImpactSteps.map((s) => s.plan.kind)).toEqual(["concealed_impact", "stealth_reveal"]);
+  expect(revealWithImpactSteps[0].after.pieces.some((p) => p.id === 100)).toBe(false);
+  expect(revealWithImpactSteps[1].plan).toMatchObject({ kind: "stealth_reveal", origin: 43, target: 43 });
+  expect(revealWithImpactSteps[1].plan.path).toBeUndefined();
+  expect(disclosedEnemyMove(revealWithImpactBefore, revealWithImpactAfter)).toBeNull();
+
+  // 4-4. 공개 → 은신 (적 턴 d3 → b5): 마지막 공개 칸에서만 소멸, concealed_shift 미발생
+  const hideOnEnemyTurnBefore = makeState([pawn, bishop], [], { turn: 1 });
+  const hideOnEnemyTurnAfter = makeState([pawn], [], { turn: 0, concealed_enemies: [concealedEntry] });
+  const hideSteps = combatPresentationSteps(hideOnEnemyTurnBefore, hideOnEnemyTurnAfter);
+  expect(hideSteps).toHaveLength(1);
+  expect(hideSteps[0].plan).toMatchObject({ kind: "stealth_hide", origin: 43, target: 43 });
+  expect(hideSteps[0].plan.path).toBeUndefined();
+  expect(hideSteps[0].plan.stealthPieces?.map((p) => [p.id, p.cell])).toEqual([[100, 43]]);
+  expect(disclosedEnemyMove(hideOnEnemyTurnBefore, hideOnEnemyTurnAfter)).toBeNull();
+
+  // 4-5. 공개 → 은신 (아군 이동으로 시야 차단)
+  const blockSightEvent: CombatEvent = {
+    kind: "action_resolved", action_id: "move", effect_id: "take_move",
+    actor_id: 11, from: 53, targets: [{ cell: 43, piece_id: null }], destination: 43,
+    result: "none", path: [53, 43], area: [],
+  };
+  const hideOnAllyMove = combatPresentationSteps(
+    makeState([rook, { ...knight, cell: 53 }, { ...bishop, cell: 27 }], [], { turn: 0 }),
+    makeState([rook, { ...knight, cell: 43 }], [blockSightEvent], { turn: 1, concealed_enemies: [concealedEntry] }),
+  );
+  expect(hideOnAllyMove.map((s) => s.plan.kind)).toEqual(["move", "stealth_hide"]);
+  expect(hideOnAllyMove[1].plan).toMatchObject({ kind: "stealth_hide", origin: 27, target: 27 });
+  expect(hideOnAllyMove[1].plan.path).toBeUndefined();
+
+  // 4-6. 공개 → 은신 (d5에서 유일한 관측자 e4 포획: concealed_impact + 재은신)
+  const ambushHit: CombatEvent = {
+    kind: "concealed_impact",
+    targets: [{ cell: 36, piece_id: 14 }],
+    result: "hit",
+    hits: [{ cell: 36, piece_id: 14, hp_before: 1, hp_after: 0 }],
+    removals: [{ piece_id: 14, cell: 36 }],
+  };
+  const ambushHideBefore = makeState([watcher, { ...bishop, cell: 27 }], [], { turn: 1 });
+  const ambushHideAfter = makeState([], [ambushHit], { turn: 0, concealed_enemies: [concealedEntry] });
+  const ambushHideSteps = combatPresentationSteps(ambushHideBefore, ambushHideAfter);
+  expect(ambushHideSteps.map((s) => s.plan.kind)).toEqual(["concealed_impact", "stealth_hide"]);
+  expect(ambushHideSteps[0].plan).toMatchObject({ kind: "concealed_impact", target: 36 });
+  expect(ambushHideSteps[1].plan).toMatchObject({ kind: "stealth_hide", origin: 27, target: 27 });
+  expect(ambushHideSteps[1].plan.path).toBeUndefined();
+  expect(disclosedEnemyMove(ambushHideBefore, ambushHideAfter)).toBeNull();
+
+  // 4-7. 공개 유지 + 엔진 공개 이동 (d3 → e2 action_resolved)
+  const disclosedMoveEvent: CombatEvent = {
+    kind: "action_resolved", action_id: "move", effect_id: "take_move",
+    actor_id: 100, from: 43, targets: [{ cell: 52, piece_id: null }], destination: 52,
+    result: "none", path: [43, 52], area: [],
+  };
+  const disclosedBefore = makeState([pawn, bishop], [], { turn: 1 });
+  const disclosedAfter = makeState([pawn, { ...bishop, cell: 52 }], [disclosedMoveEvent], { turn: 0 });
+  const disclosedSteps = combatPresentationSteps(disclosedBefore, disclosedAfter);
+  expect(disclosedSteps.map((s) => s.plan.kind)).toEqual(["move"]);
+  expect(disclosedEnemyMove(disclosedBefore, disclosedAfter)).toEqual({ from: 43, to: 52 });
+
+  // 4-8. 공개 유지 + 숨은 중간 경로 생략 (a6 → d3, action_resolved 없음)
+  const jumpBefore = makeState([pawn, { ...bishop, cell: 16 }], [], { turn: 1 });
+  const jumpAfter = makeState([pawn, bishop], [], { turn: 0 });
+  const jumpSteps = combatPresentationSteps(jumpBefore, jumpAfter);
+  expect(jumpSteps.map((s) => s.plan.kind)).toEqual(["stealth_hide", "stealth_reveal"]);
+  expect(jumpSteps[0].plan).toMatchObject({ kind: "stealth_hide", origin: 16, target: 16 });
+  expect(jumpSteps[0].plan.path).toBeUndefined();
+  expect(jumpSteps[0].after.pieces.some((p) => p.id === 100)).toBe(false);
+  expect(jumpSteps[1].plan).toMatchObject({ kind: "stealth_reveal", origin: 43, target: 43 });
+  expect(jumpSteps[1].plan.path).toBeUndefined();
+  expect(disclosedEnemyMove(jumpBefore, jumpAfter)).toBeNull();
+
   // 5. 태풍: 소용돌이 & 연행
   const whirlwindEvent: CombatEvent = {
     kind: "action_resolved", action_id: "whirlwind", effect_id: "whirlwind",
@@ -282,42 +390,42 @@ test("신규 8종 몬스터 기물 에셋이 양 진영 모두 존재하며 누�
 test("적 정보 패널은 순간이동자·유령 임산부·혈귀·태풍·4차원 게릴라·더 핸드의 inspect_enemy 효과를 표시한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
 
-  // 순간이동자 (1002)
-  await startSimulator(page, { encounter: 1002, deck: [], relics: [] });
+  // 순간이동자 (53)
+  await startSimulator(page, { encounter: 53, deck: [], relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator('[data-effect-note="position_shift"]')).toContainText("위치 쉬프트 가능");
   expect(await page.locator(".square.effect-preview-swap").count()).toBeGreaterThan(0);
 
-  // 유령 임산부 (1003)
-  await startSimulator(page, { encounter: 1003, deck: [], relics: [] });
+  // 유령 임산부 (55)
+  await startSimulator(page, { encounter: 55, deck: [], relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator(".enemy-piece-info")).toContainText("유령 임산부");
 
-  // 혈귀 (1004)
-  await startSimulator(page, { encounter: 1004, deck: [], relics: [] });
+  // 혈귀 (56)
+  await startSimulator(page, { encounter: 56, deck: [], relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator(".enemy-piece-info")).toContainText("혈귀");
 
-  // 태풍 (1006)
-  await startSimulator(page, { encounter: 1006, deck: [], relics: [] });
+  // 태풍 (58)
+  await startSimulator(page, { encounter: 58, deck: [], relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator('[data-effect-note="whirlwind"]')).toContainText("소용돌이 가능");
   await expect(page.locator('[data-effect-note="escort"]')).toContainText("연행 가능");
   expect(await page.locator(".square.effect-preview-whirlwind").count()).toBeGreaterThan(0);
 
-  // 4차원 게릴라 (1007)
-  await startSimulator(page, { encounter: 1007, deck: [], relics: [] });
+  // 4차원 게릴라 (59)
+  await startSimulator(page, { encounter: 59, deck: [], relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator('[data-effect-note="space_expansion"]')).toContainText("공간 팽창 가능");
   await expect(page.locator(".board.effect-preview-subspace-ready")).toBeVisible();
 
-  // 더 핸드 (1009)
-  await startSimulator(page, { encounter: 1009, deck: [], relics: [] });
+  // 더 핸드 (61)
+  await startSimulator(page, { encounter: 61, deck: [], relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator('[data-effect-note="space_erasure"]')).toContainText("공간 삭제 가능");
@@ -325,7 +433,7 @@ test("적 정보 패널은 순간이동자·유령 임산부·혈귀·태풍·4�
 
 test("은신비숍은 보드에 위치·경로·최근 이동 흔적을 노출하지 않고 사이드바 은신 정보만 표시한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await startSimulator(page, { encounter: 1005, deck: [], relics: [] });
+  await startSimulator(page, { encounter: 57, deck: [], relics: [] });
 
   await expect(page.getByTestId("concealed-enemy-info")).toBeVisible();
   await expect(page.getByTestId("concealed-enemy-info")).toContainText("은신비숍");
@@ -340,6 +448,271 @@ test("은신비숍은 보드에 위치·경로·최근 이동 흔적을 노출�
   await expect(page.locator(".piece.owner-1")).toHaveCount(0);
 });
 
+test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경로를 노출하지 않고 공개 중에는 일반 적 조회를 사용한다", async ({ page }) => {
+  await page.goto("/battle-simulator.html");
+  await page.waitForSelector('select[aria-label="플레이어 부대"]');
+
+  await page.evaluate(async () => {
+    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+
+    const sim = WebGame.start_simulator(JSON.stringify({
+      squad: "avenger", encounter: 1005, seed: 1, deck: [], relics: [], upgrades: [],
+    }));
+    const template = JSON.parse(sim.snapshot());
+    sim.free();
+
+    const ally = template.pieces.find((p: Piece) => p.owner === 0) ?? template.pieces[0];
+    const concealedMeta = template.concealed_enemies?.[0] ?? {
+      id: 100, kind: 107, key: "stealth_bishop", name: "은신비숍",
+      description: "킹과 비숍의 행마를 사용합니다. 플레이어 기물의 시야에 들어오면 모습을 드러냅니다.",
+      royal: true, effect_id: "conceal_position",
+    };
+    const bishopPiece = (cell: number, square: string): Piece => ({
+      id: concealedMeta.id,
+      kind: concealedMeta.kind,
+      key: concealedMeta.key,
+      name: concealedMeta.name,
+      description: concealedMeta.description,
+      owner: 1,
+      cell,
+      square,
+      royal: true,
+      ward: false,
+      self_defense: false,
+      temporary_upgrade: false,
+      limiter: null,
+      absorbed_moves: [],
+      statuses: [],
+      dice_roll: null,
+      class: "minor",
+      score: 3,
+      stats: { health: 1, max_health: 1, attack: 1, move_rights: 0, disarmed: false, name: null },
+    });
+    const makeSnap = (overrides: Partial<Snapshot>): Snapshot => ({
+      ...structuredClone(template),
+      pieces: [structuredClone(ally)],
+      moves: [],
+      hand: [],
+      abilities: [],
+      combat_events: [],
+      enemy_intents: [{ type: "move" }],
+      ...overrides,
+    });
+
+    // 0: 초기 은신, 1: 적 턴, 2: 은신→공개(d3=43), 3: 적 턴, 4: 공개 유지 공개 이동(d3→c4=34), 5: 적 턴, 6: 공개→은신(c4→b5 비공개)
+    const timeline: Snapshot[] = [
+      makeSnap({ turn: 0, concealed_enemies: [concealedMeta] }),
+      makeSnap({ turn: 1, concealed_enemies: [concealedMeta] }),
+      makeSnap({ turn: 0, pieces: [structuredClone(ally), bishopPiece(43, "d3")], concealed_enemies: undefined }),
+      makeSnap({ turn: 1, pieces: [structuredClone(ally), bishopPiece(43, "d3")], concealed_enemies: undefined }),
+      makeSnap({
+        turn: 0,
+        pieces: [structuredClone(ally), bishopPiece(34, "c4")],
+        concealed_enemies: undefined,
+        combat_events: [{
+          kind: "action_resolved", action_id: "move", effect_id: "take_move",
+          actor_id: 100, from: 43, targets: [{ cell: 34, piece_id: null }], destination: 34,
+          result: "none", path: [43, 34], area: [],
+        }],
+      }),
+      makeSnap({ turn: 1, pieces: [structuredClone(ally), bishopPiece(34, "c4")], concealed_enemies: undefined }),
+      makeSnap({ turn: 0, concealed_enemies: [concealedMeta] }),
+    ];
+
+    WebGame.start_simulator = () => {
+      let step = 0;
+      return {
+        snapshot: () => JSON.stringify(timeline[step]),
+        dispatch: () => {
+          step = Math.min(step + 1, timeline.length - 1);
+          return JSON.stringify(timeline[step]);
+        },
+        inspect_enemy: (cell: number) => {
+          const current = timeline[step];
+          const found = current.pieces.find((p) => p.owner === 1 && p.cell === cell);
+          if (!found) throw new Error("해당 칸에 적 기물이 없습니다.");
+          return JSON.stringify({
+            piece_id: found.id,
+            cell,
+            moves: cell === 43
+              ? [{ to: 34, captures: [], route: null }]
+              : cell === 34
+                ? [{ to: 43, captures: [], route: null }]
+                : [],
+            effects: [],
+          });
+        },
+        save: () => JSON.stringify({ version: 30, character: "avenger", seed: 1, floor: 1, progress: {}, commands: [] }),
+        free: () => {},
+        set_developer_mode: () => {},
+      } as unknown as WebGame;
+    };
+
+    class StubWorker {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      postMessage() {
+        queueMicrotask(() => {
+          this.onmessage?.({ data: { choice: { type: "enemy_piece_step_selected", piece_id: 100, index: 0 } } } as MessageEvent);
+        });
+      }
+      terminate() {}
+    }
+    (window as unknown as { Worker: typeof Worker }).Worker = StubWorker as unknown as typeof Worker;
+  });
+
+  await page.getByRole("button", { name: "전투 시작" }).click();
+  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+
+  // 1) 초기 은신 상태: 보드에 기물 없음, 안개 오버레이 없음, 숨은 칸 b5는 빈 칸, 사이드바 좌표 없는 은신 정보
+  await expect(page.locator(".piece.owner-1")).toHaveCount(0);
+  await expect(page.getByTestId("concealed-enemy-info")).toBeVisible();
+  await expect(page.getByTestId("concealed-enemy-info")).toContainText("은신비숍");
+  await expect(page.locator('.board [data-square="b5"]')).toHaveAttribute("aria-label", "b5 빈 칸");
+  expect(await page.locator('.board [data-square="b5"]').getAttribute("title")).toBeNull();
+
+  // 2) 은신 → 공개 (d3=43): 단일 칸 등장 연출만 재생되고 출발 칸·경로 없음
+  await page.clock.install();
+  await page.clock.pauseAt(new Date());
+  await page.getByRole("button", { name: "턴 종료", exact: true }).click();
+  await page.clock.runFor(700);
+
+  await expect(page.locator('.combat-effects[data-plan-kind="stealth_reveal"]')).toBeVisible();
+  await expect(page.locator('.combat-stealth-slot.reveal[data-cell="43"]')).toBeVisible();
+  await expect(page.locator(".combat-stealth-slot")).toHaveCount(1);
+  await expect(page.locator(".combat-moving-piece")).toHaveCount(0);
+  await expect(page.locator(".combat-projectiles")).toHaveCount(0);
+
+  await page.clock.runFor(450);
+  await expect(page.locator(".combat-effects")).toHaveCount(0);
+  await expect(page.locator('.piece.owner-1[data-cell="43"]')).toBeVisible();
+  await expect(page.getByTestId("concealed-enemy-info")).toHaveCount(0);
+  await expect(page.locator(".square.last-enemy-move")).toHaveCount(0);
+
+  // 공개 상태에서는 일반 적 기물 조회와 이동 후보 표시를 그대로 사용
+  await page.locator('.board [data-square="d3"]').click();
+  await expect(page.getByLabel("적 기물 정보")).toContainText("은신비숍");
+  await expect(page.getByLabel("적 기물 정보")).toContainText("킹 + 비숍");
+  await expect(page.locator('.board [data-square="c4"]')).toHaveAttribute("data-enemy-move", "true");
+
+  // 3) 이미 공개된 상태 + 엔진 공개 이동 (d3=43 → c4=34)
+  await page.getByRole("button", { name: "턴 종료", exact: true }).click();
+  await page.clock.runFor(1100);
+  await expect(page.locator(".combat-effects")).toHaveCount(0);
+  await expect(page.locator('.piece.owner-1[data-cell="34"]')).toBeVisible();
+  await expect(page.locator(".square.last-enemy-move")).toHaveCount(2);
+  await expect(page.locator('.board [data-square="d3"]')).toHaveClass(/last-enemy-move/);
+  await expect(page.locator('.board [data-square="c4"]')).toHaveClass(/last-enemy-move/);
+
+  // 공개 상태에서 c4를 조회한 뒤 재은신 시 표식·패널이 함께 사라지는지 확인
+  await page.locator('.board [data-square="c4"]').click();
+  await expect(page.getByLabel("적 기물 정보")).toBeVisible();
+
+  // 4) 공개 → 은신 (c4=34 → b5 비공개): 마지막 공개 칸(34)에서만 사라짐, 숨은 도착점 b5·최근 이동 흔적 없음
+  await page.getByRole("button", { name: "턴 종료", exact: true }).click();
+  await page.clock.runFor(700);
+
+  await expect(page.locator('.combat-effects[data-plan-kind="stealth_hide"]')).toBeVisible();
+  await expect(page.locator('.combat-stealth-slot.hide[data-cell="34"]')).toBeVisible();
+  await expect(page.locator(".combat-stealth-slot")).toHaveCount(1);
+  await expect(page.locator('.combat-stealth-slot[data-cell="25"]')).toHaveCount(0);
+  await expect(page.locator(".combat-moving-piece")).toHaveCount(0);
+
+  await page.clock.runFor(450);
+  await expect(page.locator(".combat-effects")).toHaveCount(0);
+  await expect(page.locator(".piece.owner-1")).toHaveCount(0);
+  await expect(page.getByTestId("concealed-enemy-info")).toBeVisible();
+  await expect(page.locator(".square.last-enemy-move")).toHaveCount(0);
+  await expect(page.getByLabel("적 기물 정보")).toHaveCount(0);
+  await expect(page.locator(".square.enemy-move")).toHaveCount(0);
+  await expect(page.locator('.board [data-square="b5"]')).toHaveAttribute("aria-label", "b5 빈 칸");
+  expect(await page.locator('.board [data-square="b5"]').getAttribute("title")).toBeNull();
+  await expect(page.getByTestId("concealed-enemy-info")).not.toContainText("b5");
+});
+
+test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이도 등장·재은신 연출을 재생하지 않는다", async ({ page }) => {
+  await page.goto("/");
+  const baseSave = await page.evaluate(async () => {
+    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const real = WebGame.start_run_with_mode("avenger", 1, 1, "{}", "campaign");
+    const saved = real.save();
+    real.free();
+    return saved;
+  });
+
+  for (const mode of ["revealed", "concealed"] as const) {
+    await page.evaluate(([saveKey, saved]) => {
+      localStorage.setItem(saveKey, saved);
+    }, [CAMPAIGN_SAVE_KEY, baseSave]);
+    await page.reload();
+
+    await page.evaluate(async ([saved, resumeMode]) => {
+      const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+      await init();
+      const sim = WebGame.start_simulator(JSON.stringify({
+        squad: "avenger", encounter: 1005, seed: 1, deck: [], relics: [], upgrades: [],
+      }));
+      const template = JSON.parse(sim.snapshot());
+      sim.free();
+
+      const ally = template.pieces.find((p: Piece) => p.owner === 0) ?? template.pieces[0];
+      const concealedMeta = template.concealed_enemies?.[0] ?? {
+        id: 100, kind: 107, key: "stealth_bishop", name: "은신비숍",
+        description: "킹과 비숍의 행마를 사용합니다. 플레이어 기물의 시야에 들어오면 모습을 드러냅니다.",
+        royal: true, effect_id: "conceal_position",
+      };
+      const restoredSnapshot: Snapshot = {
+        ...structuredClone(template),
+        mode: "campaign",
+        turn: 0,
+        pieces: resumeMode === "revealed"
+          ? [structuredClone(ally), {
+              id: concealedMeta.id, kind: concealedMeta.kind, key: concealedMeta.key,
+              name: concealedMeta.name, description: concealedMeta.description,
+              owner: 1, cell: 43, square: "d3", royal: true,
+              ward: false, self_defense: false, temporary_upgrade: false,
+              limiter: null, absorbed_moves: [], statuses: [], dice_roll: null,
+              class: "minor", score: 3,
+              stats: { health: 1, max_health: 1, attack: 1, move_rights: 0, disarmed: false, name: null },
+            }]
+          : [structuredClone(ally)],
+        concealed_enemies: resumeMode === "concealed" ? [concealedMeta] : undefined,
+        combat_events: [],
+        moves: [],
+        hand: [],
+        abilities: [],
+        enemy_intents: [{ type: "move" }],
+      };
+
+      WebGame.restore = () => ({
+        snapshot: () => JSON.stringify(restoredSnapshot),
+        save: () => saved,
+        free: () => {},
+        set_developer_mode: () => {},
+        dispatch: () => JSON.stringify(restoredSnapshot),
+        inspect_enemy: () => { throw new Error("not needed"); },
+      }) as unknown as WebGame;
+    }, [baseSave, mode]);
+
+    await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+    await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+    await expect(page.locator(".combat-effects")).toHaveCount(0);
+    await expect(page.locator(".square.last-enemy-move")).toHaveCount(0);
+
+    if (mode === "revealed") {
+      await expect(page.locator('.piece.owner-1[data-cell="43"]')).toBeVisible();
+      await expect(page.getByTestId("concealed-enemy-info")).toHaveCount(0);
+    } else {
+      await expect(page.getByTestId("concealed-enemy-info")).toBeVisible();
+      await expect(page.locator(".piece.owner-1")).toHaveCount(0);
+    }
+
+    await page.goto("/");
+  }
+});
+
 test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보드를 유지하며 저장·이어하기 시 재재생 없이 복원된다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
@@ -350,8 +723,9 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
 
     // 1) 시뮬레이터에서 공간 팽창 -> 아공간(69) 진입 저장 상태 생성
     const sim = WebGame.start_simulator(JSON.stringify({
-      squad: "avenger", encounter: 1007, seed: 19, deck: [], relics: [], upgrades: [],
+      squad: "avenger", encounter: 59, seed: 17, deck: [], relics: [], upgrades: [],
     }));
+    const subspaceClosedSave = sim.save();
     const send = (cmd: object) => JSON.parse(sim.dispatch(JSON.stringify(cmd)));
     send({ type: "end_turn" });
     const afterOpen = send({ type: "enemy_ability_selected", from: 4, ability: "space_expansion", targets: [] });
@@ -363,10 +737,10 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
     const afterMove = send({ type: "enemy_step_selected", from: 4, index: outerIdx });
     sim.free();
 
-    // 2) 베타 모드 일반전 1단계에서 은신비숍(stealth_bishop) 시드 저장 상태 생성
+    // 2) 정규 3층 일반전 1단계에서 은신비숍(stealth_bishop) 시드 저장 상태 생성
     let stealthSave: string | null = null;
     for (let seed = 1; seed <= 50; seed++) {
-      const game = WebGame.start_run_with_mode("avenger", seed, 1, "{}", "floor_one_beta");
+      const game = WebGame.start_run_with_mode("avenger", seed, 3, "{}", "campaign");
       const firstNode = JSON.parse(game.snapshot()).map.nodes.find((n: { row: number; available: boolean }) => n.row === 0 && n.available);
       if (firstNode) {
         const snap = JSON.parse(game.dispatch(JSON.stringify({ type: "select_node", id: firstNode.id })));
@@ -380,7 +754,7 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
       }
       game.free();
     }
-    return { afterOpen, afterMove, subspaceOpenSave, stealthSave };
+    return { afterOpen, afterMove, subspaceClosedSave, subspaceOpenSave, stealthSave };
   });
 
   expect(setup.afterOpen.subspace?.cells).toHaveLength(36);
@@ -389,15 +763,19 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
   expect(setup.stealthSave).not.toBeNull();
 
   // 은신비숍 저장 이어하기 시 지속 상태 복원 & 애니메이션 미재생
-  await page.evaluate(([key, run]) => localStorage.setItem(key, JSON.stringify({ run, developerRun: false })), [BETA_SAVE_KEY, setup.stealthSave!]);
+  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, setup.stealthSave!]);
   await page.reload();
-  await page.getByRole("button", { name: /1층 리워크 베타 이어하기/ }).click();
+  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
   await expect(page.getByTestId("concealed-enemy-info")).toBeVisible();
   await expect(page.locator(".piece.owner-1")).toHaveCount(0);
   await expect(page.locator(".combat-effects")).toHaveCount(0);
 
-  // 시뮬레이터 기준 보드 폭 측정 후, 아공간 개방 저장 상태를 이어하기로 복원해 레이아웃 안정성·36칸 아공간·재재생 없음 검증
-  await startSimulator(page, { encounter: 1007, deck: [], relics: [] });
+  // 아공간 개방 전후 동일 화면 레이아웃에서 보드 폭 측정해 레이아웃 안정성·36칸 아공간·재재생 없음 검증
+  await page.goto("/");
+  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, setup.subspaceClosedSave]);
+  await page.reload();
+  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+  await expect(page.locator(".board .square")).toHaveCount(64);
   const initialBox = await page.locator(".board-frame").boundingBox();
   expect(initialBox).not.toBeNull();
 
@@ -423,7 +801,7 @@ test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우�
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
     const sim = WebGame.start_simulator(JSON.stringify({
-      squad: "avenger", encounter: 1008, seed: 19,
+      squad: "avenger", encounter: 1008, seed: 11,
       deck: ["pawn_order", "pawn_order", "pawn_order", "pawn_order", "pot_of_greed", "pot_of_greed"],
       relics: [], upgrades: [],
     }));

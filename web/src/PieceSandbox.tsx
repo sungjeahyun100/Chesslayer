@@ -53,7 +53,7 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
   const [promotion, setPromotion] = useState<{ from: number; actions: BoardAction[] } | null>(null);
   const snapshot: BoardSnapshot = useMemo(() => JSON.parse(engine.current!.snapshot(selected ?? undefined)), [revision, selected]);
   const squad = entries.find((entry) => entry.id === squadId);
-  const starters = squad?.pieces.filter((piece) => !piece.beta) ?? [];
+  const starters = squad?.pieces.filter((piece) => piece.sandbox_available) ?? [];
   const root = starters.find((piece) => piece.kind === rootKind) ?? starters[0];
   const chosen = starters.find((piece) => piece.kind === kind) ?? root;
   const boardPiece = snapshot.pieces.find((piece) => piece.cell === selected);

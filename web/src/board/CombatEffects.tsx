@@ -207,6 +207,7 @@ function FormChangeEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: numbe
 
 const handledByFloorOne = new Set<CombatPlan["kind"]>([
   "position_shift", "unequal_exchange", "vampirism", "concealed_impact", "concealed_shift",
+  "stealth_reveal", "stealth_hide",
   "whirlwind", "escort", "space_expansion_open", "space_expansion_close",
   "time_stop_start", "time_stop_end", "space_erasure", "annihilation",
 ]);

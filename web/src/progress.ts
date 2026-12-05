@@ -1,4 +1,4 @@
-import type { Progress } from "./types";
+import type { Progress, RunMode } from "./types";
 
 export const PROGRESS_KEY = "chesslayer.progress.v1";
 export const DEVELOPER_MODE_KEY = "chesslayer.developer_mode.v1";
@@ -43,8 +43,16 @@ export function readProgress(): Progress {
   } catch { return initialProgress; }
 }
 
-export const floorNames = ["최종 결전", "갈림길의 숲", "끝없는 만찬", "포화의 전선", "침묵의 작전"];
-export const bossNames = ["부족의 독재자", "선봉대", "이단 부대", "포병대대", "특수부대"];
-export function floorLabel(floor: number, final = false) {
-  return final || floor === 0 ? "최종 결전" : `${floor}층`;
+const floorNames = ["최종 결전", "오프닝", "미들", "엔드", "침묵의 작전"];
+export const bossNames = ["부족의 독재자", "선봉대", "최종진화체", "신성 불사조", "특수부대"];
+export function floorName(floor: number) {
+  return floorNames[floor] ?? `${floor}층`;
+}
+
+export function floorLabel(floor: number, final = false, mode: RunMode = "campaign") {
+  if (final || floor === 0) return floorName(0);
+  const numberLabel = `${floor}층`;
+  return mode === "campaign" && floor >= 1 && floor <= 3
+    ? `${numberLabel} · ${floorName(floor)}`
+    : numberLabel;
 }

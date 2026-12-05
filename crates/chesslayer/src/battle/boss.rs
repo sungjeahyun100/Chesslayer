@@ -71,22 +71,7 @@ impl Battle {
     }
 
     pub fn forfeit_boss_battle_action(&mut self, action: &BattleAction) -> Result<(), Error> {
-        let movement = Self::boss_battle_action_is_movement(action);
-        if self.boss.is_none()
-            || self.turn != ENEMY
-            || self.phase != Phase::Active
-            || self.pending_choice().is_some()
-            || !self.boss_slot_available(movement)
-        {
-            return Err(Error::IllegalAction);
-        }
-        self.spend_boss_slot(movement);
-        self.normal_actions_used = self.normal_actions_used.saturating_add(1);
-        self.actions_left = self.actions_left.saturating_sub(1);
-        if self.actions_left == 0 || self.boss_actions_spent() {
-            self.end_turn()?;
-        }
-        Ok(())
+        self.forfeit_enemy_action(Some(Self::boss_battle_action_is_movement(action)))
     }
 
     pub fn boss_copied_hit_chance(

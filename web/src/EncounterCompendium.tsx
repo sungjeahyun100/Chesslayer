@@ -2,17 +2,17 @@ import { useMemo, useState } from "react";
 import { PieceImage } from "./PieceImage";
 import { ChessBoard, squareName } from "./board/ChessBoard";
 import { encounterTierNames, type EncounterEntry, type FormationPiece } from "./encounters";
+import { floorLabel } from "./progress";
+import type { StatusCatalogEntry } from "./game/statusCatalog";
 
 const tierOrder = { normal: 0, elite: 1, boss: 2 };
 
 function floorKey(encounter: EncounterEntry) {
-  if (encounter.final) return "final";
-  return encounter.beta ? "1-beta" : String(encounter.floor);
+  return encounter.final ? "final" : String(encounter.floor);
 }
 
-function floorName(floor: string) {
-  if (floor === "final") return "최종 결전";
-  return floor === "1-beta" ? "1층 베타" : `${floor}층`;
+function encounterFloorLabel(key: string) {
+  return floorLabel(Number(key), key === "final");
 }
 
 function victoryGoal(encounter: EncounterEntry, targetCount: number) {
@@ -21,7 +21,7 @@ function victoryGoal(encounter: EncounterEntry, targetCount: number) {
   return targetCount === 1 ? "로얄 1기 격파" : `로얄 ${targetCount}기 모두 격파`;
 }
 
-function EncounterDetail({ encounter }: { encounter: EncounterEntry }) {
+function EncounterDetail({ encounter, encounterStatuses }: { encounter: EncounterEntry; encounterStatuses: StatusCatalogEntry[] }) {
   const [royalId, setRoyalId] = useState(encounter.formations[0].royal_id);
   const formation = encounter.formations.find((item) => item.royal_id === royalId) ?? encounter.formations[0];
   const targetIds = new Set([formation.royal_id, ...formation.additional_royal_ids]);
@@ -33,12 +33,14 @@ function EncounterDetail({ encounter }: { encounter: EncounterEntry }) {
     if (group) group.push(piece);
     else piecesByKind.set(piece.kind, [piece]);
   }
+  const statusEntries = (encounter.battle_statuses ?? []).map((kind) =>
+    encounterStatuses.find((entry) => entry.kind === kind) ?? { kind, name: kind, icon: "", effect: "" });
 
   return <article className="compendium-monster-detail">
     <header>
-      <p className="compendium-monster-meta">{floorName(floorKey(encounter))} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
+      <p className="compendium-monster-meta">{floorLabel(encounter.floor, encounter.final)} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
       <h3>{encounter.name}</h3>
-      <p>{encounter.tier === "normal" && !encounter.beta && <strong>주력 기물 · </strong>}{encounter.description}</p>
+      <p>{encounter.tier === "normal" && !encounter.authored_formation && <strong>주력 기물 · </strong>}{encounter.description}</p>
     </header>
     <dl className="compendium-monster-objective">
       <dt>승리 목표</dt>
@@ -53,6 +55,10 @@ function EncounterDetail({ encounter }: { encounter: EncounterEntry }) {
           </select>
         </div> : <small>{targets.map((piece) => `${piece.name} ${squareName(piece.cell)}`).join(" · ")}</small>}
       </dd>
+      {statusEntries.length > 0 && <>
+        <dt>양측 공통 상태</dt>
+        <dd>{statusEntries.map((entry) => `${entry.icon ? `${entry.icon} ` : ""}${entry.name}`).join(" · ")}</dd>
+      </>}
     </dl>
     <div className="compendium-monster-formation">
       <div className="compendium-board-wrap">
@@ -69,8 +75,8 @@ function EncounterDetail({ encounter }: { encounter: EncounterEntry }) {
             </div>;
           }} />
         {targets.length > 0 && <p className="muted">★ 승리 목표</p>}
-        <p className="muted">{encounter.beta
-          ? "1층 리워크 베타는 단독 진형으로 시작합니다."
+        <p className="muted">{encounter.authored_formation
+          ? "지정된 진형으로 시작합니다."
           : "복수귀 기본 배치 기준입니다. 아군 시작 위치와 무한 모드 증원에 따라 배치가 달라질 수 있습니다."}</p>
       </div>
       <div>
@@ -90,13 +96,13 @@ function EncounterDetail({ encounter }: { encounter: EncounterEntry }) {
   </article>;
 }
 
-export function EncounterCompendium({ encounters }: { encounters: EncounterEntry[] }) {
+export function EncounterCompendium({ encounters, encounterStatuses = [] }: { encounters: EncounterEntry[]; encounterStatuses?: StatusCatalogEntry[] }) {
   const [query, setQuery] = useState("");
   const [floor, setFloor] = useState("all");
   const [tier, setTier] = useState("all");
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const ordered = useMemo(() => encounters.slice().sort((a, b) =>
-    Number(a.final) - Number(b.final) || a.floor - b.floor || Number(Boolean(a.beta)) - Number(Boolean(b.beta)) || tierOrder[a.tier] - tierOrder[b.tier] || a.id.localeCompare(b.id)), [encounters]);
+    Number(a.final) - Number(b.final) || a.floor - b.floor || tierOrder[a.tier] - tierOrder[b.tier] || a.id.localeCompare(b.id)), [encounters]);
   const floors = [...new Set(ordered.map(floorKey))];
   const search = query.trim().toLowerCase();
   const visible = ordered.filter((encounter) =>
@@ -114,7 +120,7 @@ export function EncounterCompendium({ encounters }: { encounters: EncounterEntry
         <div><label htmlFor="compendium-monster-floor">층</label>
           <select id="compendium-monster-floor" value={floor} onChange={(event) => setFloor(event.target.value)}>
             <option value="all">모든 층</option>
-            {floors.map((key) => <option key={key} value={key}>{floorName(key)}</option>)}
+            {floors.map((key) => <option key={key} value={key}>{encounterFloorLabel(key)}</option>)}
           </select>
         </div>
         <div><label htmlFor="compendium-monster-tier">등급</label>
@@ -129,7 +135,7 @@ export function EncounterCompendium({ encounters }: { encounters: EncounterEntry
           const group = visible.filter((encounter) => floorKey(encounter) === key);
           if (!group.length) return null;
           return <section key={key}>
-            <h3>{floorName(key)}</h3>
+            <h3>{encounterFloorLabel(key)}</h3>
             {group.map((encounter) => {
               const active = selected?.index === encounter.index;
               const formation = encounter.formations[0];
@@ -145,6 +151,6 @@ export function EncounterCompendium({ encounters }: { encounters: EncounterEntry
       </nav>
       {!visible.length && <p className="muted" role="status">검색 결과가 없습니다.</p>}
     </div>
-    {selected && <EncounterDetail key={selected.index} encounter={selected} />}
+    {selected && <EncounterDetail key={selected.index} encounter={selected} encounterStatuses={encounterStatuses} />}
   </div>;
 }

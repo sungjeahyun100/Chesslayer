@@ -2,7 +2,7 @@
 use super::{analysis, evaluation, ActionRank, Policy};
 use crate::{
     battle::{GeneratedBattleAction, PLAYER},
-    Battle, BattleAction, Error, GameResult, Phase,
+    ActiveAbilityId, Battle, BattleAction, Error, GameResult, Phase,
 };
 
 pub(super) const CERTAIN_WIN_FLOOR: i32 = evaluation::VICTORY_BONUS - analysis::SCALE;
@@ -186,6 +186,9 @@ fn score_branches(
     temper_chance: bool,
     mut score: impl FnMut(&Battle, Branch) -> Result<Option<i32>, Error>,
 ) -> Result<Option<i32>, Error> {
+    if matches!(candidate.action(), BattleAction::Ability(ability) if ability.id == ActiveAbilityId::BossShot) {
+        return score_shotgun(candidate, temper_chance, score);
+    }
     let battle = candidate.battle();
     let shot = battle
         .battle_action_hit_chance(candidate.action())
@@ -267,4 +270,42 @@ fn score_branches(
         weighted
     };
     Ok(Some((sum / 100) as i32))
+}
+
+fn score_shotgun(
+    candidate: &GeneratedBattleAction,
+    temper_chance: bool,
+    mut score: impl FnMut(&Battle, Branch) -> Result<Option<i32>, Error>,
+) -> Result<Option<i32>, Error> {
+    let (outcomes, exact) = super::dictator::action_outcomes(candidate, None)?;
+    let chance = outcomes.len() > 1 || !exact;
+    let mut weighted = 0.0;
+    let mut tempered = 0.0;
+    let mut min = i32::MAX;
+    let mut max = i32::MIN;
+    for (next, probability) in outcomes {
+        let branch = Branch {
+            chance,
+            exact,
+            weight: (probability * f64::from(CHANCE_WEIGHT)).round() as i32,
+        };
+        let Some(value) = score(&next, branch)? else {
+            return Ok(None);
+        };
+        min = min.min(value);
+        max = max.max(value);
+        weighted += f64::from(value) * probability;
+        let limited = if value.abs() >= CERTAIN_WIN_FLOOR {
+            value - value.signum() * (evaluation::VICTORY_BONUS - UNCERTAIN_WIN_BONUS)
+        } else {
+            value
+        };
+        tempered += f64::from(limited) * probability;
+    }
+    let value = if temper_chance && (!exact || (min < CERTAIN_WIN_FLOOR && max > -CERTAIN_WIN_FLOOR)) {
+        tempered
+    } else {
+        weighted
+    };
+    Ok(Some(value.round() as i32))
 }

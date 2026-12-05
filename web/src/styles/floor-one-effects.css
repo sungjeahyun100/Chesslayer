@@ -427,6 +427,46 @@
   animation: combat-concealed-ripple 0.34s ease-out both;
 }
 
+.combat-stealth-slot {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  display: grid;
+  place-items: center;
+  z-index: 4;
+}
+
+.combat-stealth-piece {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.combat-stealth-piece > .piece-image {
+  width: 94%;
+  height: 94%;
+  object-fit: contain;
+  filter: drop-shadow(0 0 7px #7cc4fa);
+}
+
+.combat-stealth-ring {
+  position: absolute;
+  inset: 10%;
+  border-radius: 50%;
+  border: 2.5px dashed #9dd3fa;
+  box-shadow: 0 0 12px #7cc4fa99, inset 0 0 8px #9dd3fa55;
+}
+
+.combat-stealth-ring.reveal {
+  animation: combat-stealth-reveal-ring 0.36s ease-out both;
+}
+
+.combat-stealth-ring.hide {
+  animation: combat-stealth-hide-ring 0.34s ease-in both;
+}
+
 /* 태풍 — 소용돌이 & 연행 */
 .combat-whirlwind-vortex {
   position: absolute;
@@ -736,6 +776,17 @@
   to { opacity: 0; transform: translate(-50%, -50%) scale(1.8); }
 }
 
+@keyframes combat-stealth-reveal-ring {
+  from { opacity: 0.95; transform: scale(0.45); }
+  55% { opacity: 0.85; transform: scale(1.08); }
+  to { opacity: 0; transform: scale(1.35); }
+}
+
+@keyframes combat-stealth-hide-ring {
+  from { opacity: 0.9; transform: scale(1.1); }
+  to { opacity: 0; transform: scale(0.3); }
+}
+
 @keyframes combat-whirlwind-spin {
   from { transform: rotate(0deg) scale(0.88); opacity: 0.2; }
   35% { opacity: 0.95; }
@@ -785,7 +836,8 @@
 @media (prefers-reduced-motion: reduce) {
   .board-stage,
   .subspace-ring.opening,
-  .subspace-ring.closing {
+  .subspace-ring.closing,
+  .combat-stealth-ring {
     transition: none;
     animation: none;
   }

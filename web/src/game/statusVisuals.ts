@@ -3,7 +3,7 @@ import type { Piece, Snapshot } from "../types";
 export type StatusKind = "ingredient" | "blessing" | "hunger" | "madness" | "guilt" | "agility" | "weakness"
   | "incapacitated" | "dining" | "death_threshold" | "bell" | "temporary" | "aimed" | "propellant"
   | "entrenched_pending" | "entrenched_ready" | "suppressed" | "reckless" | "ward" | "pest" | "corpse_bags" | "spirit_bomb"
-  | "excited" | "movement_god" | "explosive";
+  | "excited" | "movement_god" | "explosive" | "arbiter";
 export type StatusVisual = { kind: StatusKind; name: string; icon: string; description: string; count: number; label: string };
 export type StatusChange = { id: number; pieceId: number; cell: number; kind: StatusKind; event: "apply" | "stack" | "remove" | "trigger" };
 
@@ -39,6 +39,7 @@ export const statusDefinitions: Record<StatusKind, { name: string; icon: string;
   reckless: { name: "무모한 돌격", icon: "⚔", description: "무모한 돌격이 적용 중입니다." },
   ward: { name: "가호", icon: "✝", description: "다음 직접 포획 또는 명중한 사격을 한 번 막습니다." },
   explosive: { name: "폭발물", icon: "✸", description: "점화 시 이 기물과 상하좌우 인접 칸의 기물이 피해를 받습니다." },
+  arbiter: { name: "아비터", icon: "⚖", description: "일반·포획 행마에 성공하면 후속 효과와 필수 선택을 처리한 뒤 행마한 기물의 진영 턴을 종료합니다." },
 };
 
 const orderedKinds = Object.keys(statusDefinitions) as StatusKind[];

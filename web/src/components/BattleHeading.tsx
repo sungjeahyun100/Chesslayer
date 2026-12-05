@@ -1,3 +1,4 @@
+import { floorLabel } from "../progress";
 import type { Snapshot } from "../types";
 
 export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, endTurnDisabled = false }: {
@@ -6,16 +7,16 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
   const turn = state.turn === 0;
   const restView = state.phase === "rest" || rewardUpgradeOpen;
   const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
+  const arbiter = state.pieces.some((piece) => piece.owner === 0 && piece.statuses.some((status) => status.id === "arbiter"));
   return (
     <div className="battle-heading" data-time-stop={timeStopped ? "active" : undefined}>
       <div>
         <p className="eyebrow">
-          {state.mode === "floor_one_beta" ? "FLOOR 1 BETA" : "EXPEDITION"} / {state.character}
+          {state.mode === "campaign" ? floorLabel(state.floor, state.final_battle) : "EXPEDITION"} / {state.character}
         </p>
         <h1>{state.encounter}</h1>
-        {state.phase === "combat" && state.boss && <div className="boss-status" role="status" aria-label="부족의 독재자 상태와 행동 예고">
+        {state.phase === "combat" && state.boss && <div className="boss-status" role="status" aria-label="부족의 독재자 상태">
           <span>샷건 {state.boss.ammo}/{state.boss.max_ammo}</span>
-          <small>다음 행동: {state.boss.plans?.map((plan) => plan.name).join(" → ") || state.boss.plan?.name || "행동 없음"}</small>
         </div>}
       </div>
       <div className="battle-heading-indicators">
@@ -37,7 +38,7 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
               <small>{timeStopped && turn
                 ? `시간정지 · 남은 ${state.time_stop!.remaining}수 · 턴 종료만 가능`
                 : state.squad_id === "avenger" && turn
-                  ? `행마권 ${state.pieces.reduce((n, p) => n + (p.stats?.move_rights ?? 0), 0)} · 수동 턴 종료`
+                  ? `행마권 ${state.pieces.reduce((n, p) => n + (p.stats?.move_rights ?? 0), 0)}${arbiter ? " · 행마 후 턴 종료" : " · 수동 턴 종료"}`
                   : `${state.actions_left}회 행동`}</small>
             </>
           ) : restView ? (

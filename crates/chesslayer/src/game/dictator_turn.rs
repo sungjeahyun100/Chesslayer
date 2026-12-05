@@ -1,4 +1,4 @@
-//! Fixed telegraphs, slot forfeits and historical replay of the dictator's announced turn.
+//! Replay compatibility for historical dictator telegraphs and slot execution.
 use super::{enemy_turn::EnemySelection, *};
 
 /// Recheck the fixed actor and targets against the live board after the player's turn.
@@ -50,122 +50,25 @@ impl Game {
     pub(super) fn resume_plan_after_legacy_choice(&mut self) {
         if self.legacy_boss_choice && self.battle.pending_choice().is_none() {
             self.legacy_boss_choice = false;
-            self.plan_enemy_turn();
+            if self.legacy_enemy_intent {
+                self.plan_enemy_turn();
+            }
         }
     }
 
-    pub(super) fn announce_dictator_turn(&self) -> Vec<BossPlan> {
+    pub(super) fn announce_dictator_turn(&self) -> Vec<BattleAction> {
         ai::dictator_plan(&self.battle)
             .unwrap_or_default()
             .into_iter()
-            .map(|(before, action)| Self::describe_boss_action(&before, action))
+            .map(|(_, action)| action)
             .collect()
-    }
-    pub(super) fn describe_boss_action(battle: &Battle, action: BattleAction) -> BossPlan {
-        let from = action.from();
-        let to = action.destination();
-        let target = action.target();
-        let occupied = |at| battle.board.piece_at(at).ok().flatten();
-        let (name, area, target_positions) = match &action {
-            BattleAction::Ability(ability) => {
-                let (_, blast, paths) = battle.ability_preview(ability);
-                match ability.id {
-                    ActiveAbilityId::BossReload => {
-                        ("샷건 재장전 · 행동 1회".into(), vec![], vec![])
-                    }
-                    ActiveAbilityId::BossShot => {
-                        let (area, targets) = battle.boss_battle_shot_area(&action);
-                        (
-                            format!("3갈래 샷건 · {} 방향 · 탄도별 첫 기물 공격", square(target)),
-                            area,
-                            targets,
-                        )
-                    }
-                    _ => {
-                        let name = format!(
-                            "습득 능력 · {} · {}",
-                            piece_name(
-                                ability
-                                    .copied_kind
-                                    .unwrap_or(content::pieces::TRIBAL_DICTATOR)
-                            ),
-                            if ability.id == ActiveAbilityId::SelfDestruct {
-                                "자폭".into()
-                            } else {
-                                square(target)
-                            },
-                        );
-                        let (area, targets) = if ability.id == ActiveAbilityId::SelfDestruct {
-                            let targets = blast
-                                .iter()
-                                .copied()
-                                .filter(|&at| occupied(at).is_some())
-                                .collect();
-                            (blast, targets)
-                        } else if ability.id == ActiveAbilityId::KingReposition {
-                            (ability.targets.clone(), ability.targets.clone())
-                        } else {
-                            let mut area = vec![target];
-                            area.extend(blast);
-                            area.extend(paths.into_iter().flatten());
-                            (area, vec![target])
-                        };
-                        (name, area, targets)
-                    }
-                }
-            }
-            BattleAction::Move(movement) => {
-                let take = movement.first.take;
-                let copied = movement
-                    .first
-                    .transition
-                    .as_deref()
-                    .and_then(|tag| tag.strip_prefix("boss_copy:"))
-                    .and_then(|tag| tag.split_once(':'))
-                    .and_then(|(kind, _)| kind.parse::<PieceType>().ok());
-                let name = if let Some(kind) = copied {
-                    format!("습득 행마 · {} · {}", piece_name(kind), square(to))
-                } else if occupied(take).is_some_and(|p| p.owner == PLAYER) {
-                    format!("포획 · {}", square(take))
-                } else {
-                    format!("이동 · {}", square(to))
-                };
-                (
-                    name,
-                    vec![to],
-                    occupied(take).map(|_| vec![take]).unwrap_or_default(),
-                )
-            }
-        };
-        let targets = target_positions
-            .into_iter()
-            .filter_map(|at| {
-                occupied(at).map(|p| BossTargetView {
-                    cell: cell(at),
-                    chance: match &action {
-                        BattleAction::Ability(ability) if ability.id == ActiveAbilityId::Shoot => {
-                            battle.battle_action_hit_chance(&action)
-                        }
-                        _ => battle.hit_chance(from, at),
-                    }
-                    .unwrap_or(100),
-                    name: piece_name(p.kind).into(),
-                })
-            })
-            .collect();
-        BossPlan {
-            action,
-            name,
-            area: area.into_iter().map(cell).collect(),
-            targets,
-        }
     }
     pub(super) fn committed_recommendation(&self, legacy: bool) -> Option<BattleAction> {
         let plan = self.boss_plans.get(usize::from(self.boss_sequence_step))?;
-        if legacy && plan.action.legacy_action().is_none() {
+        if legacy && plan.legacy_action().is_none() {
             return None;
         }
-        committed_candidate(&self.battle, &plan.action).map(GeneratedBattleAction::into_action)
+        committed_candidate(&self.battle, plan).map(GeneratedBattleAction::into_action)
     }
     pub(super) fn perform_dictator_selection(
         &mut self,
@@ -175,7 +78,7 @@ impl Game {
         let planned = self
             .boss_plans
             .get(usize::from(self.boss_sequence_step))
-            .map(|p| p.action.clone());
+            .cloned();
         let acted = self.perform_action(|battle| {
             if replaying {
                 return selected

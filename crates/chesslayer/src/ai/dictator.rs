@@ -233,16 +233,24 @@ pub(super) fn outcomes(
     candidate: &GeneratedBattleAction,
     legacy: bool,
 ) -> Result<Vec<(Battle, f64)>, Error> {
+    action_outcomes(candidate, Some(legacy)).map(|(outcomes, _)| outcomes)
+}
+
+pub(super) fn action_outcomes(
+    candidate: &GeneratedBattleAction,
+    historical: Option<bool>,
+) -> Result<(Vec<(Battle, f64)>, bool), Error> {
     #[allow(clippy::too_many_arguments)]
     fn visit(
         candidate: &GeneratedBattleAction,
-        legacy: bool,
+        historical: Option<bool>,
         shotgun: bool,
         hits: Vec<bool>,
         single_hit: Option<bool>,
         random: Option<usize>,
         probability: f64,
         outcomes: &mut Vec<(Battle, f64)>,
+        exact: &mut bool,
     ) -> Result<(), Error> {
         let battle = candidate.battle();
         let mut next = candidate.project(
@@ -252,17 +260,20 @@ pub(super) fn outcomes(
         )?;
         // The engine preserves the unused movement/special slot. An unusable
         // remaining slot is passed by Game, so search advances it likewise.
-        if battle.turn == ENEMY
-            && next.turn == ENEMY
-            && next.phase == Phase::Active
-            && next.pending_choice().is_none()
-            && candidates(Dictator, &next, legacy)?.is_empty()
-        {
-            next.end_turn()?;
+        if let Some(legacy) = historical {
+            if battle.turn == ENEMY
+                && next.turn == ENEMY
+                && next.phase == Phase::Active
+                && next.pending_choice().is_none()
+                && candidates(Dictator, &next, legacy)?.is_empty()
+            {
+                next.end_turn()?;
+            }
         }
         let chance = next.take_search_boss_shot_chance();
         let arity = next.take_search_random_arity().unwrap_or(1);
         if random.is_none() && arity > 1 {
+            *exact &= arity <= 3;
             let samples: Vec<_> = if arity <= 3 {
                 (0..arity).collect()
             } else {
@@ -271,13 +282,14 @@ pub(super) fn outcomes(
             for sample in &samples {
                 visit(
                     candidate,
-                    legacy,
+                    historical,
                     shotgun,
                     hits.clone(),
                     single_hit,
                     Some(*sample),
                     probability / samples.len() as f64,
                     outcomes,
+                    exact,
                 )?;
             }
         } else if let Some(chance) = chance {
@@ -287,13 +299,14 @@ pub(super) fn outcomes(
                     branch.push(hit);
                     visit(
                         candidate,
-                        legacy,
+                        historical,
                         shotgun,
                         branch,
                         single_hit,
                         random,
                         probability * f64::from(weight) / 100.0,
                         outcomes,
+                        exact,
                     )?;
                 }
             }
@@ -307,6 +320,7 @@ pub(super) fn outcomes(
     let shotgun =
         matches!(action, BattleAction::Ability(ability) if ability.id == ActiveAbilityId::BossShot);
     let mut outcomes = Vec::new();
+    let mut exact = true;
     if let Some(chance) = (!shotgun)
         .then(|| battle.battle_action_hit_chance(action))
         .flatten()
@@ -315,27 +329,29 @@ pub(super) fn outcomes(
             if weight > 0 {
                 visit(
                     candidate,
-                    legacy,
+                    historical,
                     false,
                     vec![],
                     Some(hit),
                     None,
                     f64::from(weight) / 100.0,
                     &mut outcomes,
+                    &mut exact,
                 )?;
             }
         }
     } else {
         visit(
             candidate,
-            legacy,
+            historical,
             shotgun,
             vec![],
             None,
             None,
             1.0,
             &mut outcomes,
+            &mut exact,
         )?;
     }
-    Ok(outcomes)
+    Ok((outcomes, exact))
 }

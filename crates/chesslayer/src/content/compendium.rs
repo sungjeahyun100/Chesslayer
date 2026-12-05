@@ -1,10 +1,32 @@
 //! Read-only views assembled from the same definitions used by a run.
-use super::{cards, characters, pieces, relics, Relic};
+use super::{cards, characters, pieces, relics, statuses::StatusId, Relic};
 use crate::battle::shooting_profile::compendium_shots;
 use crate::{Board, Effect, Piece, PieceType, Position};
 use chessembly::Program;
 use serde::Serialize;
 use std::collections::BTreeSet;
+
+/// Statuses supplied by an encounter at battle entry or when it spawns a piece.
+#[derive(Serialize)]
+pub struct EncounterStatusEntry {
+    pub kind: StatusId,
+    pub name: &'static str,
+    pub icon: &'static str,
+    pub effect: &'static str,
+    pub duration: &'static str,
+    pub stacking: &'static str,
+    pub removal: &'static str,
+}
+
+pub const ENCOUNTER_STATUSES: &[EncounterStatusEntry] = &[EncounterStatusEntry {
+    kind: StatusId::Arbiter,
+    name: super::statuses::ARBITER_LABEL,
+    icon: "⚖",
+    effect: "미들(정규 2층)의 아군과 적군 모든 기물에 부여됩니다. 전투 중 새로 생성되거나 소환된 기물에도 적용됩니다. 일반·포획 행마에 성공하면 후속 효과와 필수 선택을 모두 처리한 뒤, 남은 행마권과 무관하게 행마한 기물의 진영 턴을 종료합니다. 강제 이동과 독립 특수능력은 기존 행동 규칙을 따릅니다.",
+    duration: "이번 전투 동안 유지됩니다.",
+    stacking: "중첩되지 않으며 행마로 소모되지 않습니다.",
+    removal: "전투가 끝나면 사라집니다.",
+}];
 
 #[derive(Serialize)]
 pub struct SquadEntry {
@@ -49,7 +71,7 @@ pub struct PieceEntry {
     pub upgrades: Vec<UpgradeEntry>,
     pub starting: bool,
     pub monster_only: bool,
-    pub beta: bool,
+    pub sandbox_available: bool,
     pub starting_stats: Option<(i32, i32)>,
     pub abilities: Vec<AbilityEntry>,
 }
@@ -275,7 +297,7 @@ pub fn catalog() -> Vec<SquadEntry> {
                             .collect(),
                         starting: initial.contains(&kind),
                         monster_only: pieces::is_monster_only(kind),
-                        beta: pieces::is_beta_piece(kind),
+                        sandbox_available: !pieces::is_monopiece(kind),
                         starting_stats: definition.starting_stats,
                         abilities: definition
                             .active_abilities

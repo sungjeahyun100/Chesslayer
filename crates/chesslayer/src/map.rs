@@ -1,6 +1,6 @@
 //! One immutable, seeded Act graph. Run traversal is kept separately by Game.
 use crate::content::{
-    encounters::{self, EncounterTier, ELITES, FLOOR_TWO_ELITES, FLOOR_TWO_NORMALS},
+    encounters::{self, EncounterTier, StartRule, ELITES, FLOOR_TWO_ELITES, FLOOR_TWO_NORMALS},
     Relic, Rng, ENCOUNTERS, RELIC_REWARD_POOL,
 };
 use serde::{Deserialize, Serialize};
@@ -49,9 +49,7 @@ impl MapNode {
             NodeKind::Shop => "원정 상점",
             _ => {
                 let index = self.encounter.expect("combat node has encounter");
-                ENCOUNTERS
-                    .get(index)
-                    .or_else(|| encounters::floor_one_beta::definition(index))
+                encounters::simulator_definition(index)
                     .expect("registered encounter")
                     .name
             }
@@ -60,7 +58,8 @@ impl MapNode {
     pub fn description(&self) -> String {
         if let Some(definition) = self
             .encounter
-            .and_then(encounters::floor_one_beta::definition)
+            .and_then(encounters::simulator_definition)
+            .filter(|definition| definition.has_start_rule(StartRule::AuthoredFormation))
         {
             return definition.description.into();
         }
@@ -99,7 +98,7 @@ impl ActMap {
         // Catalog IDs already identify normal, elite and boss encounters across
         // every floor (including the finale). Reuse their original definitions.
         let pools = ["-N", "-E", "-B"].map(|category| {
-            ENCOUNTERS
+            ENCOUNTERS[..encounters::LEGACY_ENCOUNTER_COUNT]
                 .iter()
                 .enumerate()
                 .filter_map(|(index, encounter)| encounter.id.contains(category).then_some(index))
@@ -116,6 +115,38 @@ impl ActMap {
         }
         map
     }
+    pub(crate) fn generate_revised_campaign(seed: u32, floor: u8) -> Self {
+        let mut map = Self::generate_for_floor(seed, floor);
+        if let Some(pool) = encounters::revised_floor(u32::from(floor)) {
+            // Choose opponents separately to preserve the seeded graph and relic slots.
+            let mut rng = Rng::new(seed ^ 0x3fac_2701 ^ u32::from(floor));
+            for node in &mut map.nodes {
+                node.encounter = match node.kind {
+                    NodeKind::Combat => Some(pool.normals[rng.index(pool.normals.len())]),
+                    NodeKind::Elite => Some(pool.elites[rng.index(pool.elites.len())]),
+                    NodeKind::Boss => Some(pool.boss),
+                    _ => None,
+                };
+            }
+        }
+        map
+    }
+
+    pub(crate) fn final_battle() -> Self {
+        Self {
+            rows: 1,
+            nodes: vec![MapNode {
+                id: 0,
+                row: 0,
+                lane: 2,
+                kind: NodeKind::Boss,
+                encounter: Some(encounters::DICTATOR_BOSS),
+                relic: None,
+                next: vec![],
+            }],
+        }
+    }
+
     pub fn generate_for_floor(seed: u32, floor: u8) -> Self {
         // Map creation never consumes the combat/deck RNG stream.
         let mut rng = Rng::new(seed ^ 0x41c7_9e35 ^ (u32::from(floor - 1) << 24));

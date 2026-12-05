@@ -6,6 +6,7 @@ pub mod content;
 pub mod game;
 pub mod map;
 pub mod sandbox;
+pub use ai::EnemyIntent;
 pub use battle::*;
 pub use chessembly::{
     apply_default_action, ActionError, ActionStep, Board, BoardError, DefaultAction, Effect, Piece,

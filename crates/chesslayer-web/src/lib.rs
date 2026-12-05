@@ -1,4 +1,4 @@
-use chesslayer::game::{Command, ExpeditionDebugConfig, Game, Progress, RunMode, SimulatorConfig};
+use chesslayer::game::{CampaignRoute, Command, ExpeditionDebugConfig, Game, Progress, RunMode, SimulatorConfig};
 use chesslayer::map::NodeKind;
 use chesslayer::{ActiveAbilityId, Encounter, Position};
 use serde::{Deserialize, Serialize};
@@ -13,9 +13,9 @@ struct SavedRun {
     floor: u8,
     #[serde(default)]
     mode: RunMode,
-    /// Absent in beta saves that use the fixed trial route.
+    /// Absent in saves that must keep the original four-floor campaign.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    floor_one_beta_map: Option<FloorOneBetaMap>,
+    campaign_route: Option<CampaignRoute>,
     progress: Progress,
     commands: Vec<Command>,
     /// Commands recorded before the dictator gained separate movement and
@@ -41,6 +41,14 @@ struct SavedRun {
     /// Prefix recorded while Gun Barrage removed pieces across four ranks.
     #[serde(default)]
     legacy_gun_barrage_steps: usize,
+    /// Prefix recorded before encounter-wide enemy intents constrained enemy turns.
+    #[serde(default)]
+    legacy_enemy_intent_steps: usize,
+    #[serde(default)]
+    enemy_intent_history: EnemyIntentHistory,
+    /// Earlier histories apply 2F Arbiter only to enemies during this prefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    legacy_arbiter_steps: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     simulator: Option<SimulatorConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -49,10 +57,14 @@ struct SavedRun {
     debug_ops: Vec<DebugOp>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum FloorOneBetaMap {
-    Generated,
+enum EnemyIntentHistory {
+    #[default]
+    Search,
+    Patterns,
+    /// Original v30 forecasts apply to setup and this many recorded operations.
+    SearchPrefix(usize),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -77,7 +89,8 @@ impl DebugOp {
     }
 }
 
-const SAVE_VERSION: u32 = 29;
+const SAVE_VERSION: u32 = 30;
+const RETIRED_BETA_SAVE: &str = "floor_one_beta_retired";
 
 /// The only browser state owner. JavaScript sends intentions and renders snapshots.
 #[wasm_bindgen]
@@ -115,15 +128,10 @@ impl WebGame {
         let mode = match mode {
             "campaign" => RunMode::Campaign,
             "endless" => RunMode::Endless,
-            "floor_one_beta" => RunMode::FloorOneBeta,
             _ => return Err(JsValue::from_str("존재하지 않는 원정 모드입니다.")),
         };
-        let progress: Progress = if mode == RunMode::FloorOneBeta {
-            Progress::default()
-        } else {
-            serde_json::from_str(progress)
-                .map_err(|_| JsValue::from_str("해금 정보를 읽을 수 없습니다."))?
-        };
+        let progress: Progress = serde_json::from_str(progress)
+            .map_err(|_| JsValue::from_str("해금 정보를 읽을 수 없습니다."))?;
         let game = Game::new_run_with_mode(character, seed, floor, progress.clone(), mode)
             .map_err(|e| JsValue::from_str(&e))?;
         Ok(Self {
@@ -135,8 +143,7 @@ impl WebGame {
                 seed,
                 floor,
                 mode,
-                floor_one_beta_map: (mode == RunMode::FloorOneBeta)
-                    .then_some(FloorOneBetaMap::Generated),
+                campaign_route: (mode == RunMode::Campaign).then_some(CampaignRoute::ThreeFloors),
                 progress,
                 commands: vec![],
                 legacy_boss_commands: 0,
@@ -146,6 +153,9 @@ impl WebGame {
                 legacy_divinity_steps: 0,
                 legacy_cell_effect_steps: 0,
                 legacy_gun_barrage_steps: 0,
+                legacy_enemy_intent_steps: 0,
+                enemy_intent_history: EnemyIntentHistory::Patterns,
+                legacy_arbiter_steps: (mode == RunMode::Campaign).then_some(0),
                 simulator: None,
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -166,7 +176,7 @@ impl WebGame {
                 seed: config.seed,
                 floor: 1,
                 mode: RunMode::Campaign,
-                floor_one_beta_map: None,
+                campaign_route: None,
                 progress: Progress::default(),
                 commands: vec![],
                 legacy_boss_commands: 0,
@@ -176,6 +186,9 @@ impl WebGame {
                 legacy_divinity_steps: 0,
                 legacy_cell_effect_steps: 0,
                 legacy_gun_barrage_steps: 0,
+                legacy_enemy_intent_steps: 0,
+                enemy_intent_history: EnemyIntentHistory::Patterns,
+                legacy_arbiter_steps: Some(0),
                 simulator: Some(config),
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -196,7 +209,7 @@ impl WebGame {
                 seed: config.seed,
                 floor: config.floor,
                 mode: RunMode::Campaign,
-                floor_one_beta_map: None,
+                campaign_route: Some(CampaignRoute::ThreeFloors),
                 progress: Progress::default(),
                 commands: vec![],
                 legacy_boss_commands: 0,
@@ -206,6 +219,9 @@ impl WebGame {
                 legacy_divinity_steps: 0,
                 legacy_cell_effect_steps: 0,
                 legacy_gun_barrage_steps: 0,
+                legacy_enemy_intent_steps: 0,
+                enemy_intent_history: EnemyIntentHistory::Patterns,
+                legacy_arbiter_steps: Some(0),
                 simulator: None,
                 expedition_debugger: Some(config),
                 debug_ops: vec![],
@@ -284,6 +300,7 @@ impl WebGame {
     pub fn save(&self) -> String {
         serde_json::to_string(&self.save).expect("run history is serializable")
     }
+    /// Throws `floor_one_beta_retired` for the retired standalone expedition.
     pub fn restore(saved: &str) -> Result<WebGame, JsValue> {
         let (game, save) = restore_saved_run(saved).map_err(|e| JsValue::from_str(&e))?;
         let developer_mode = save.expedition_debugger.is_some();
@@ -298,17 +315,18 @@ impl WebGame {
 fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     let header: serde_json::Value =
         serde_json::from_str(saved).map_err(|_| "저장된 원정을 읽을 수 없습니다.")?;
+    // Detect the retired mode before parsing commands or applying the campaign default.
+    if header.get("mode").and_then(|mode| mode.as_str()) == Some("floor_one_beta") {
+        return Err(RETIRED_BETA_SAVE.into());
+    }
     let version = header.get("version").and_then(|v| v.as_u64());
-    if !matches!(version, Some(23..=29)) {
+    if !version.is_some_and(|version| (23..=u64::from(SAVE_VERSION)).contains(&version)) {
         return Err("이전 게임 규칙으로 저장된 원정입니다. 이어갈 수 없어 새 원정을 시작해야 합니다. 기존 기록은 새 원정을 시작하기 전까지 보존됩니다.".into());
     }
     let mut save: SavedRun =
         serde_json::from_str(saved).map_err(|_| "저장된 원정을 읽을 수 없습니다.")?;
-    if save.mode == RunMode::FloorOneBeta && (save.simulator.is_some() || save.expedition_debugger.is_some()) {
-        return Err("베타 저장에 다른 실행 모드의 설정이 들어 있습니다.".into());
-    }
-    if save.floor_one_beta_map.is_some() && save.mode != RunMode::FloorOneBeta {
-        return Err("1층 베타 지도 설정이 원정 모드와 일치하지 않습니다.".into());
+    if save.campaign_route.is_some() && (save.mode != RunMode::Campaign || save.simulator.is_some()) {
+        return Err("정규 원정 경로 설정이 원정 모드와 일치하지 않습니다.".into());
     }
     if save.simulator.is_none() && save.expedition_debugger.is_none() && save.character != "avenger" {
         return Err("이 저장 데이터의 부대는 v1.0.0에서 플레이할 수 없습니다. 새 복수귀 원정을 시작하세요. 기존 저장 데이터는 보존됩니다.".into());
@@ -336,6 +354,23 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     if save.version < 29 {
         save.legacy_gun_barrage_steps = steps;
     }
+    if save.version < 30 {
+        save.legacy_enemy_intent_steps = steps;
+    }
+    let legacy_arbiter_steps = if save.campaign_route == Some(CampaignRoute::ThreeFloors)
+        || save.simulator.is_some()
+        || save.expedition_debugger.is_some()
+    {
+        *save.legacy_arbiter_steps.get_or_insert(steps)
+    } else {
+        0
+    };
+    let search_intent_steps = match save.enemy_intent_history {
+        _ if save.version < 30 => Some(steps),
+        EnemyIntentHistory::Search => Some(steps),
+        EnemyIntentHistory::SearchPrefix(count) => Some(count),
+        EnemyIntentHistory::Patterns => None,
+    };
     if save.legacy_boss_commands > save.commands.len()
         || save.legacy_content_commands > save.commands.len()
         || save.legacy_expansion_steps > steps
@@ -343,28 +378,38 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         || save.legacy_divinity_steps > steps
         || save.legacy_cell_effect_steps > steps
         || save.legacy_gun_barrage_steps > steps
+        || legacy_arbiter_steps > steps
+        || !(save.legacy_enemy_intent_steps..=steps).contains(&search_intent_steps.unwrap_or(0))
     {
         return Err("저장된 원정의 진행 기록이 올바르지 않습니다.".into());
     }
     save.version = SAVE_VERSION;
+    save.enemy_intent_history = search_intent_steps
+        .map_or(EnemyIntentHistory::Patterns, EnemyIntentHistory::SearchPrefix);
+    let route = save.campaign_route.unwrap_or(CampaignRoute::Legacy);
     let mut game = if let Some(config) = &save.expedition_debugger {
-        Game::new_expedition_debugger(config)?
+        Game::new_expedition_debugger_with_route(config, route)?
     } else if let Some(config) = &save.simulator {
         Game::new_simulator(config)?
     } else {
-        Game::new_run_with_mode(
+        Game::new_run_with_route(
             &save.character,
             save.seed,
             save.floor,
             save.progress.clone(),
             save.mode,
+            route,
         )?
     };
-    if save.mode == RunMode::FloorOneBeta && save.floor_one_beta_map.is_none() {
-        game.use_legacy_floor_one_beta_map()?;
-    }
+    game.set_legacy_arbiter_replay(legacy_arbiter_steps > 0)?;
     if save.legacy_expansion_steps > 0 {
         game.begin_legacy_expansion_replay();
+    }
+    if save.legacy_enemy_intent_steps > 0 {
+        game.begin_legacy_enemy_intent_replay();
+    }
+    if search_intent_steps.is_some() {
+        game.begin_search_intent_replay();
     }
     if save.expedition_debugger.is_some() {
         if !save.commands.is_empty() {
@@ -376,9 +421,23 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
             game.battle.legacy_cell_effects = index < save.legacy_cell_effect_steps;
             game.battle.legacy_gun_barrage = index < save.legacy_gun_barrage_steps;
             game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
+            if index > 0 && index == save.legacy_enemy_intent_steps {
+                game.finish_legacy_enemy_intent_replay();
+            }
+            if index == legacy_arbiter_steps {
+                game.set_legacy_arbiter_replay(false)?;
+            }
+            if search_intent_steps == Some(index) {
+                game.finish_search_intent_replay();
+            }
             let result = match op {
                 // Historical empty selections could forfeit a slot even with a legal announcement.
                 DebugOp::Command { command: command @ (Command::EnemyStep | Command::EnemyStepSelected { from: None, index: None }) } => game.replay_command(command),
+                DebugOp::Command {
+                    command: command @ (Command::EnemyStepSelected { .. }
+                        | Command::EnemyPieceStepSelected { .. }
+                        | Command::EnemyAbilitySelected { .. }),
+                } if index >= save.legacy_enemy_intent_steps => game.replay_command(command),
                 _ => op.apply(&mut game),
             };
             result.map_err(|_| "디버거 기록이 올바르지 않습니다.")?;
@@ -394,6 +453,15 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         game.battle.legacy_cell_effects = index < save.legacy_cell_effect_steps;
         game.battle.legacy_gun_barrage = index < save.legacy_gun_barrage_steps;
         game.set_legacy_divinity_replay(index < save.legacy_divinity_steps)?;
+        if index > 0 && index == save.legacy_enemy_intent_steps {
+            game.finish_legacy_enemy_intent_replay();
+        }
+        if index == legacy_arbiter_steps {
+            game.set_legacy_arbiter_replay(false)?;
+        }
+        if search_intent_steps == Some(index) {
+            game.finish_search_intent_replay();
+        }
         let result = if index < save.legacy_boss_commands {
             game.replay_legacy_command(command.clone())
         } else {
@@ -413,6 +481,13 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     game.battle.legacy_cell_effects = false;
     game.battle.legacy_gun_barrage = false;
     game.set_legacy_divinity_replay(false)?;
+    game.set_legacy_arbiter_replay(false)?;
+    if steps > 0 && steps == save.legacy_enemy_intent_steps {
+        game.finish_legacy_enemy_intent_replay();
+    }
+    if search_intent_steps == Some(steps) {
+        game.finish_search_intent_replay();
+    }
     Ok((game, save))
 }
 #[wasm_bindgen]
@@ -424,6 +499,12 @@ pub fn catalog() -> String {
 pub fn compendium() -> String {
     serde_json::to_string(&chesslayer::content::compendium::catalog())
         .expect("compendium is serializable")
+}
+
+#[wasm_bindgen]
+pub fn encounter_status_catalog() -> String {
+    serde_json::to_string(chesslayer::content::compendium::ENCOUNTER_STATUSES)
+        .expect("encounter status catalog is serializable")
 }
 
 fn formation_pieces(lineup: &Encounter) -> Vec<serde_json::Value> {
@@ -445,12 +526,17 @@ fn encounter_entries<'a>(
     definitions: impl Iterator<Item = &'a chesslayer::content::encounters::EncounterDefinition>,
     preview_occupied: Option<&[Position]>,
 ) -> Vec<serde_json::Value> {
-    use chesslayer::content::encounters::{self, RoyalSelection, StartRule};
+    use chesslayer::content::encounters::{RoyalSelection, StartRule};
+    use chesslayer::StatusId;
     definitions
         .map(|definition| {
             let lineup = definition.encounter();
             let random_royal = definition.royal_selection == RoyalSelection::UniformDeployed;
-            let is_beta = encounters::floor_one_beta::definition(definition.index).is_some();
+            let battle_statuses: &[StatusId] = if definition.has_start_rule(StartRule::Arbiter) {
+                &[StatusId::Arbiter]
+            } else {
+                &[]
+            };
             let mut entry = serde_json::json!({
                 "index": definition.index, "id": definition.id, "name": definition.name,
                 "description": definition.description, "floor": definition.floor,
@@ -458,7 +544,8 @@ fn encounter_entries<'a>(
                 "tier": format!("{:?}", definition.tier).to_lowercase(),
                 "random_royal": random_royal,
                 "warehouse_objective": definition.has_start_rule(StartRule::WarehouseObjective),
-                "beta": is_beta,
+                "authored_formation": definition.has_start_rule(StartRule::AuthoredFormation),
+                "battle_statuses": battle_statuses,
             });
             if let Some(occupied) = preview_occupied {
                 let royal_ids = if random_royal {
@@ -471,9 +558,7 @@ fn encounter_entries<'a>(
                 for royal_id in royal_ids {
                     let mut deployed = lineup.clone();
                     deployed.royal_id = royal_id;
-                    if !is_beta {
-                        encounters::deploy(&mut deployed, kind, occupied, None);
-                    }
+                    definition.deploy(&mut deployed, kind, occupied, None);
                     formations.push(serde_json::json!({
                         "pieces": formation_pieces(&deployed),
                         "royal_id": deployed.royal_id,
@@ -497,9 +582,7 @@ pub fn encounter_catalog() -> String {
         .iter()
         .filter_map(|piece| piece.position)
         .collect();
-    let definitions = chesslayer::content::encounters::ENCOUNTERS
-        .iter()
-        .chain(chesslayer::content::encounters::floor_one_beta::definitions());
+    let definitions = chesslayer::content::encounters::campaign_definitions();
     serde_json::Value::Array(encounter_entries(definitions, Some(&occupied))).to_string()
 }
 
@@ -527,10 +610,8 @@ pub fn simulator_catalog() -> String {
             })
         })
         .collect();
-    let definitions = encounters::ENCOUNTERS
-        .iter()
-        .chain(encounters::floor_one_beta::definitions());
-    serde_json::json!({"squads": squads, "encounters": encounter_entries(definitions, None)}).to_string()
+    let entries = encounter_entries(encounters::ENCOUNTERS.iter(), None);
+    serde_json::json!({"squads": squads, "encounters": entries}).to_string()
 }
 
 /// Sandbox state is never saved with an expedition.
@@ -650,78 +731,322 @@ fn parse_ability_id(id: &str) -> Result<ActiveAbilityId, JsValue> {
 #[cfg(test)]
 mod save_tests {
     use super::*;
+
+    #[test]
+    fn campaign_save_distinguishes_the_new_route_from_existing_commands() {
+        use chesslayer::content::encounters::{self, ENCOUNTERS};
+        use chesslayer::map::ActMap;
+        use serde_json::{json, Value};
+
+        let mut current = WebGame::start_run("avenger", 19, 2, "{}").unwrap();
+        let id = current.game.available_nodes()[0];
+        let node = json!({"type": "select_node", "id": id});
+        let combat = current.dispatch(&node.to_string()).unwrap();
+        let snapshot: Value = serde_json::from_str(&combat).unwrap();
+        let pieces = snapshot["pieces"].as_array().unwrap();
+        assert!(pieces.iter().any(|piece| piece["owner"] == 1));
+        for piece in pieces {
+            let has_arbiter = piece["statuses"].as_array().is_some_and(|statuses| {
+                statuses.iter().any(|status| {
+                    status
+                        == &json!({
+                            "id": "arbiter", "stacks": 1, "label": "아비터"
+                        })
+                })
+            });
+            assert!(has_arbiter);
+        }
+        assert_eq!(snapshot["campaign_last_floor"], 3);
+        let pawn = current
+            .game
+            .snapshot()
+            .pieces
+            .into_iter()
+            .find(|piece| piece.owner == chesslayer::PLAYER && piece.kind == chesslayer::PAWN)
+            .unwrap();
+        let order = current
+            .game
+            .cards
+            .hand
+            .iter()
+            .find(|card| card.kind == chesslayer::cards::CardKind::PawnOrder)
+            .unwrap();
+        let order = json!({"type": "play_card", "id": order.id, "target": pawn.id});
+        current.dispatch(&order.to_string()).unwrap();
+        let move_to = current
+            .game
+            .snapshot()
+            .moves
+            .into_iter()
+            .find(|movement| movement.from == pawn.cell)
+            .unwrap()
+            .to;
+        let movement = json!({"type": "move", "from": pawn.cell, "to": move_to});
+        current.dispatch(&movement.to_string()).unwrap();
+        assert_eq!(current.game.battle.turn, chesslayer::ENEMY);
+        assert!(current.game.cards.hand.is_empty());
+        current.dispatch(r#"{"type":"enemy_step"}"#).unwrap();
+        let saved = current.save();
+        assert_eq!(
+            serde_json::from_str::<Value>(&saved).unwrap()["campaign_route"],
+            "three_floors"
+        );
+        assert_eq!(
+            WebGame::restore(&saved).unwrap().snapshot(),
+            current.snapshot()
+        );
+
+        let previous_arbiter_save = json!({
+            "version": 30, "character": "avenger", "seed": 19, "floor": 2,
+            "campaign_route": "three_floors", "enemy_intent_history": "patterns",
+            "progress": {}, "commands": [node, order, movement, {"type": "end_turn"}]
+        });
+        let mut resumed = WebGame::restore(&previous_arbiter_save.to_string()).unwrap();
+        assert_eq!(resumed.game.battle.turn, chesslayer::ENEMY);
+        assert!(resumed.game.battle.status(pawn.id).arbiter);
+        assert_eq!(resumed.save.legacy_arbiter_steps, Some(4));
+        resumed.dispatch(r#"{"type":"enemy_step"}"#).unwrap();
+        assert_eq!(
+            WebGame::restore(&resumed.save()).unwrap().snapshot(),
+            resumed.snapshot()
+        );
+
+        let legacy_map = ActMap::generate_for_floor(19, 2);
+        let old_encounter = ENCOUNTERS[legacy_map.nodes[id].encounter.unwrap()];
+        let original = json!({
+            "version": 30, "character": "avenger", "seed": 19, "floor": 2,
+            "progress": {}, "commands": [node, {"type": "end_turn"}]
+        });
+        let mut legacy = WebGame::restore(&original.to_string()).unwrap();
+        assert_eq!(legacy.game.snapshot().encounter, old_encounter.name);
+        assert_eq!(legacy.game.snapshot().campaign_last_floor, Some(4));
+        assert!(
+            !legacy
+                .game
+                .battle
+                .status(legacy.game.battle.royal_id)
+                .arbiter
+        );
+        legacy.dispatch(r#"{"type":"enemy_step"}"#).unwrap();
+        let saved = legacy.save();
+        assert!(serde_json::from_str::<Value>(&saved)
+            .unwrap()
+            .get("campaign_route")
+            .is_none());
+        assert_eq!(
+            WebGame::restore(&saved).unwrap().snapshot(),
+            legacy.snapshot()
+        );
+
+        // The new definitions use appended slots and retain all old handles.
+        assert_eq!(ENCOUNTERS[encounters::HERETIC_BOSS].id, "2F-B03");
+        assert_eq!(ENCOUNTERS[encounters::ARTILLERY_BOSS].id, "3F-B01");
+        assert_eq!(ENCOUNTERS[encounters::SPECIAL_BOSS].id, "4F-B01");
+    }
+
+    #[test]
+    fn campaign_debugger_replays_floor_transitions_for_both_routes_after_resave() {
+        use chesslayer::{
+            content::encounters::{ARTILLERY_BOSS, DICTATOR_BOSS, SPECIAL_BOSS},
+            map::MAP_ROWS,
+        };
+        use serde_json::{json, Value};
+
+        let config = json!({
+            "squad": "avenger", "seed": 19, "floor": 3, "gold": 0,
+            "deck": [], "relics": [], "upgrades": []
+        });
+        let mut current = WebGame::start_expedition_debugger(&config.to_string()).unwrap();
+        let enter_boss = |web: &mut WebGame, index| {
+            web.debug_enter_node("boss", Some(index)).unwrap();
+            web.debug_finish_battle(true).unwrap();
+            web.dispatch(r#"{"type":"continue_reward"}"#).unwrap();
+        };
+        current.debug_jump(3, MAP_ROWS).unwrap();
+        let boss = current.game.map.nodes[current.game.available_nodes()[0]]
+            .encounter
+            .unwrap();
+        enter_boss(&mut current, boss);
+        let restored = WebGame::restore(&current.save()).unwrap();
+        assert_eq!(restored.snapshot(), current.snapshot());
+        assert!(restored.game.final_battle);
+        assert_eq!(restored.game.floor, 3);
+        assert_eq!(restored.game.map.nodes[0].encounter, Some(DICTATOR_BOSS));
+
+        let old_history = json!({
+            "version": 30, "character": "avenger", "seed": 19, "floor": 3,
+            "progress": {}, "commands": [], "expedition_debugger": config,
+            "debug_ops": [
+                {"type": "enter_node", "kind": "boss", "encounter": ARTILLERY_BOSS},
+                {"type": "finish_battle", "winner": 0},
+                {"type": "command", "command": {"type": "continue_reward"}}
+            ]
+        });
+        let mut legacy = WebGame::restore(&old_history.to_string()).unwrap();
+        assert_eq!(legacy.game.floor, 4);
+        assert!(!legacy.game.final_battle);
+        assert_eq!(
+            legacy.game.map.nodes.last().unwrap().encounter,
+            Some(SPECIAL_BOSS)
+        );
+        enter_boss(&mut legacy, SPECIAL_BOSS);
+        let saved = legacy.save();
+        let history: Value = serde_json::from_str(&saved).unwrap();
+        assert!(history.get("campaign_route").is_none());
+        let restored = WebGame::restore(&saved).unwrap();
+        assert_eq!(restored.snapshot(), legacy.snapshot());
+        assert!(restored.game.final_battle);
+        assert_eq!(restored.game.floor, 4);
+        assert_eq!(restored.game.map.nodes[0].encounter, Some(DICTATOR_BOSS));
+    }
+
+    #[test]
+    fn stealth_bishop_visibility_replays_old_and_position_free_moves() {
+        use serde_json::{json, Value};
+
+        let history = json!({
+            "version": 29, "character": "avenger", "seed": 19, "floor": 1,
+            "progress": {},
+            "simulator": {
+                "squad": "avenger", "seed": 19, "encounter": 1005,
+                "relics": [], "upgrades": [], "deck": []
+            },
+            "commands": [
+                {"type": "end_turn"},
+                {"type": "enemy_step_selected", "from": 4, "index": 5},
+                {"type": "end_turn"},
+                {"type": "enemy_step_selected", "from": 25, "index": 4}
+            ]
+        });
+        let mut web = WebGame::restore(&history.to_string()).unwrap();
+        let visible: Value = serde_json::from_str(&web.snapshot()).unwrap();
+        assert!(visible["pieces"].as_array().unwrap().iter().any(|piece| {
+            piece["key"] == "stealth_bishop" && piece["cell"] == 43
+        }));
+        assert!(visible.get("concealed_enemies").is_none());
+        assert_eq!(visible["combat_events"], json!([]));
+        let inspection: Value = serde_json::from_str(&web.inspect_enemy(43).unwrap()).unwrap();
+        assert_eq!(inspection["piece_id"], 100);
+
+        web.dispatch(r#"{"type":"end_turn"}"#).unwrap();
+        let recommendation: Value = serde_json::from_str(&web.recommend_enemy_battle().unwrap()).unwrap();
+        assert_eq!(recommendation["type"], "enemy_piece_step_selected");
+        assert!(recommendation.get("from").is_none());
+        let hidden = web.dispatch(r#"{"type":"enemy_piece_step_selected","piece_id":100,"index":6}"#).unwrap();
+        let snapshot: Value = serde_json::from_str(&hidden).unwrap();
+        assert_eq!(snapshot["concealed_enemies"][0]["id"], 100);
+        assert!(snapshot["concealed_enemies"][0].get("cell").is_none());
+        assert_eq!(snapshot["combat_events"], json!([]));
+        assert_eq!(WebGame::restore(&web.save()).unwrap().snapshot(), hidden);
+    }
     use chesslayer::content::Relic;
 
     #[test]
-    fn floor_one_beta_simulator_catalog_entries_match_their_replay_handles() {
-        use chesslayer::content::encounters::{self, floor_one_beta};
+    fn campaign_compendium_exports_plain_and_monopiece_formations() {
+        use chesslayer::content::encounters::{ENCOUNTERS, DICTATOR_BOSS};
         use serde_json::{json, Value};
-        let simulator = serde_json::from_str::<Value>(&simulator_catalog()).unwrap();
-        let entries = simulator["encounters"].as_array().unwrap();
-        let expedition = serde_json::from_str::<Value>(&encounter_catalog()).unwrap();
-        let expedition_entries = expedition.as_array().unwrap();
-        for definition in encounters::ENCOUNTERS {
-            let entry = expedition_entries
-                .iter()
-                .find(|entry| entry["index"] == json!(definition.index))
-                .unwrap();
-            assert_eq!(entry["beta"], json!(false));
+
+        let entries: Vec<Value> = serde_json::from_str(&encounter_catalog()).unwrap();
+        assert_eq!(entries.len(), 8 + 16 + 10 + 1);
+        for (floor, prefix, expected_tiers) in [
+            (2, "plain-2F-", [5, 10, 1]),
+            (3, "mono-3F-", [5, 4, 1]),
+        ] {
+            let mut tiers = [0; 3];
+            for entry in entries.iter().filter(|entry| entry["floor"] == floor) {
+                let index = entry["index"].as_u64().unwrap() as usize;
+                let definition = &ENCOUNTERS[index];
+                assert!(entry["id"].as_str().unwrap().starts_with(prefix));
+                assert_eq!(entry["id"], definition.id);
+                assert_eq!(entry["description"], definition.description);
+                for (offset, tier) in ["normal", "elite", "boss"].iter().enumerate() {
+                    tiers[offset] += usize::from(entry["tier"] == *tier);
+                }
+                assert_eq!(entry["authored_formation"], true);
+                assert_eq!(entry["random_royal"], false);
+                let statuses = if floor == 2 { json!(["arbiter"]) } else { json!([]) };
+                assert_eq!(entry["battle_statuses"], statuses);
+                assert_eq!(entry["formations"], json!([{
+                    "pieces": formation_pieces(&definition.encounter()),
+                    "royal_id": definition.royal_id,
+                    "additional_royal_ids": definition.additional_royal_ids,
+                }]));
+            }
+            assert_eq!(tiers, expected_tiers);
         }
-        for definition in floor_one_beta::definitions() {
-            let index = json!(definition.index);
-            let compendium_entry = expedition_entries
-                .iter()
-                .find(|entry| entry["index"] == index)
-                .unwrap();
-            assert_eq!(compendium_entry["beta"], json!(true));
-            assert_eq!(compendium_entry["id"], definition.id);
-            assert_eq!(
-                compendium_entry["formations"][0]["pieces"]
-                    .as_array()
-                    .unwrap()
-                    .len(),
-                definition.placements.len()
-            );
-            let entry = entries.iter().find(|entry| entry["index"] == index).unwrap();
-            assert_eq!(entry["id"], definition.id);
+        assert_eq!(
+            entries.iter().find(|entry| entry["final"] == true).unwrap()["index"],
+            DICTATOR_BOSS
+        );
+        assert!(entries.iter().all(|entry| entry.get("beta").is_none()
+            && !entry["id"].as_str().unwrap().starts_with("beta-")));
+        let statuses: Vec<Value> = serde_json::from_str(&encounter_status_catalog()).unwrap();
+        assert!(statuses.iter().any(|status| status["kind"] == "arbiter"
+            && status["name"] == "아비터" && status["effect"].as_str().unwrap().contains("후속 효과")));
+    }
+
+    #[test]
+    fn legacy_simulator_handles_keep_the_original_lineups() {
+        use chesslayer::content::encounters::{simulator_definition, ENCOUNTERS};
+        use serde_json::{json, Value};
+
+        let catalog: Value = serde_json::from_str(&simulator_catalog()).unwrap();
+        let entries = catalog["encounters"].as_array().unwrap();
+        assert_eq!(entries.len(), ENCOUNTERS.len());
+        for (offset, (suffix, campaign_index)) in [
+            ("N02", 54), ("B01", 62), ("N01", 53), ("N03", 55), ("N04", 56),
+            ("N05", 57), ("E01", 58), ("E02", 59), ("E03", 60), ("E04", 61),
+        ].into_iter().enumerate() {
+            let index = 1_000 + offset;
+            let legacy = simulator_definition(index).unwrap();
+            assert_eq!((legacy.index, legacy.floor), (index, 1));
+            assert_eq!(legacy.id, format!("beta-1F-{suffix}"));
+            assert_eq!(legacy.placements, ENCOUNTERS[campaign_index].placements);
+            assert_eq!(legacy.royal_id, ENCOUNTERS[campaign_index].royal_id);
             let config = json!({
-                "squad": "avenger", "seed": 19, "encounter": index, "relics": [], "upgrades": [], "deck": []
+                "squad": "avenger", "seed": 19, "encounter": index,
+                "relics": [], "upgrades": [], "deck": []
             });
             let game = WebGame::start_simulator(&config.to_string()).unwrap();
             let resumed = WebGame::restore(&game.save()).unwrap();
             assert_eq!(resumed.snapshot(), game.snapshot());
+            assert_eq!(resumed.save.simulator.unwrap().encounter, index);
         }
     }
 
     #[test]
-    fn floor_one_beta_replays_marked_pieces_and_hatching_in_the_normal_save() {
+    fn legacy_simulator_replays_killer_queen_marks_and_ignition() {
         use serde_json::{json, Value};
-        let old_save = json!({
-            "version": 28, "character": "avenger", "seed": 19, "floor": 1,
-            "mode": "floor_one_beta", "progress": {"final_defeated": true}, "commands": []
+        let mut old_save = json!({
+            "version": 29, "character": "avenger", "seed": 19, "floor": 1,
+            "progress": {}, "commands": [],
+            "simulator": {
+                "squad": "avenger", "seed": 19, "encounter": 1000,
+                "relics": ["self_defense"], "upgrades": [], "deck": []
+            }
         });
         let mut web = WebGame::restore(&old_save.to_string()).unwrap();
-        assert_eq!(web.game.snapshot().map.rows, 3);
-        assert!(web.save.floor_one_beta_map.is_none());
-        let send = |web: &mut WebGame, command: Value| -> Value {
-            serde_json::from_str(&web.dispatch(&command.to_string()).unwrap()).unwrap()
+        let send = |web: &mut WebGame, history: &mut Value, command: Value| -> Value {
+            history["commands"].as_array_mut().unwrap().push(command);
+            let (game, save) = restore_saved_run(&history.to_string()).unwrap();
+            *web = WebGame { game, save, developer_mode: false };
+            serde_json::from_str(&web.snapshot()).unwrap()
         };
         let restored = |web: &WebGame, expected: &Value| {
             let resumed = WebGame::restore(&web.save()).unwrap();
             assert_eq!(serde_json::from_str::<Value>(&resumed.snapshot()).unwrap(), *expected);
         };
-        let move_enemy = |web: &mut WebGame, from: usize, to: usize| {
-            send(web, json!({"type":"end_turn"}));
+        let move_enemy = |web: &mut WebGame, history: &mut Value, from: usize, to: usize| {
+            send(web, history, json!({"type":"end_turn"}));
             let inspection: Value = serde_json::from_str(&web.inspect_enemy(from).unwrap()).unwrap();
             let index = inspection["moves"].as_array().unwrap().iter()
                 .position(|m| m["to"] == to).unwrap();
-            send(web, json!({"type":"enemy_step_selected","from":from,"index":index}))
+            send(web, history, json!({"type":"enemy_step_selected","from":from,"index":index}))
         };
 
-        send(&mut web, json!({"type":"select_node","id":0}));
-        move_enemy(&mut web, 3, 43);
-        send(&mut web, json!({"type":"end_turn"}));
-        let marked = send(&mut web, json!({
+        move_enemy(&mut web, &mut old_save, 3, 43);
+        send(&mut web, &mut old_save, json!({"type":"end_turn"}));
+        let marked = send(&mut web, &mut old_save, json!({
             "type":"enemy_ability_selected","from":43,"ability":"plant_explosive","targets":[51]
         }));
         let inspection: Value = serde_json::from_str(&web.inspect_enemy(43).unwrap()).unwrap();
@@ -730,87 +1055,78 @@ mod save_tests {
         assert_eq!(preview["targets"], json!([51]));
         assert_eq!(marked["progress"]["final_defeated"], false);
         restored(&web, &marked);
-        send(&mut web, json!({"type":"end_turn"}));
-        let ignited = send(&mut web, json!({
+        send(&mut web, &mut old_save, json!({"type":"end_turn"}));
+        let ignited = send(&mut web, &mut old_save, json!({
             "type":"enemy_ability_selected","from":43,"ability":"ignite_explosives","targets":[43]
         }));
         let ignition = &ignited["combat_events"][0];
         assert_eq!(ignition["targets"], json!([{"cell":51,"piece_id":12}]));
         assert_eq!(ignition["area"], preview["area"]);
         assert_eq!(ignition["hits"][0], json!({"cell":43,"piece_id":100,"hp_before":3,"hp_after":0}));
-
-        send(&mut web, json!({"type":"continue_reward"}));
-        send(&mut web, json!({"type":"select_node","id":1}));
-        // Approach and capture the rook protected by Self Defense in this seed.
-        for (from, to) in [(3, 24), (24, 32), (32, 40), (40, 48)] {
-            move_enemy(&mut web, from, to);
-        }
-        let egg = move_enemy(&mut web, 48, 56);
-        let royal = egg["pieces"].as_array().unwrap().iter().find(|p| p["id"] == 100).unwrap();
-        assert_eq!(royal["key"], "divine_egg");
-        assert_eq!(royal["hatch_turns_remaining"], 1);
-        assert_eq!(egg["combat_events"][0]["effect_id"], "nova_phoenix_to_egg");
-        restored(&web, &egg);
-        send(&mut web, json!({"type":"end_turn"}));
-        assert_eq!(web.recommend_enemy_battle().unwrap(), "null");
-        let hatched = send(&mut web, json!({"type":"enemy_step_selected","from":null,"index":null}));
-        assert_eq!(hatched["combat_events"][0]["effect_id"], "divine_egg_hatch");
-        restored(&web, &hatched);
-
-        let mut mixed: Value = serde_json::from_str(&web.save()).unwrap();
-        mixed["simulator"] = json!({"squad":"avenger","seed":19,"encounter":0,"relics":[],"upgrades":[],"deck":[]});
-        assert!(restore_saved_run(&mixed.to_string()).err().unwrap().contains("베타 저장"));
     }
 
     #[test]
-    fn generated_floor_one_beta_replays_the_seeded_route_after_resave() {
-        use serde_json::{json, Value};
-        let mut web = WebGame::start_run_with_mode("avenger", 19, 1, "{}", "floor_one_beta")
-            .unwrap();
-        let map = web.game.snapshot().map;
-        assert!(map.rows > 3);
-        let node = map.nodes.iter().find(|node| node.available).unwrap();
-        let started = web.dispatch(&json!({"type":"select_node", "id":node.id}).to_string())
-            .unwrap();
-        let saved = web.save();
-        let history = serde_json::from_str::<Value>(&saved).unwrap();
-        assert_eq!(history["floor_one_beta_map"], "generated");
-        let mut resumed = WebGame::restore(&saved).unwrap();
-        assert_eq!(resumed.snapshot(), started);
-        let next = resumed.dispatch(r#"{"type":"end_turn"}"#).unwrap();
-        let resaved = WebGame::restore(&resumed.save()).unwrap();
-        assert_eq!(resaved.snapshot(), next);
-        assert_eq!(resaved.game.snapshot().map.rows, map.rows);
+    fn retired_beta_saves_are_rejected_before_campaign_replay() {
+        use serde_json::json;
+
+        let mut save = json!({
+            "version": 29, "character": "avenger", "seed": 19, "floor": 1,
+            "mode": "floor_one_beta", "progress": {"final_defeated": true},
+            "commands": [{"type": "select_node", "id": 0}]
+        });
+        assert_eq!(restore_saved_run(&save.to_string()).err().as_deref(), Some(RETIRED_BETA_SAVE));
+
+        save["version"] = json!(SAVE_VERSION);
+        save["floor_one_beta_map"] = json!("generated");
+        assert_eq!(restore_saved_run(&save.to_string()).err().as_deref(), Some(RETIRED_BETA_SAVE));
+
+        // A map marker with an omitted mode must also fail the strict save schema.
+        save.as_object_mut().unwrap().remove("mode");
+        assert!(restore_saved_run(&save.to_string()).is_err());
+        save.as_object_mut().unwrap().remove("floor_one_beta_map");
+        assert!(restore_saved_run(&save.to_string()).is_ok());
     }
 
     #[test]
-    fn beta_simulator_replays_live_subspace_and_time_stop() {
-        use chesslayer::content::encounters::floor_one_beta;
+    fn endless_save_still_replays_the_seeded_encounter() {
+        use serde_json::json;
+
+        let mut game = WebGame::start_run_with_mode("avenger", 19, 1, "{}", "endless").unwrap();
+        let id = game.game.available_nodes()[0];
+        let state = game.dispatch(&json!({"type": "select_node", "id": id}).to_string()).unwrap();
+        let restored = WebGame::restore(&game.save()).unwrap();
+        assert_eq!(restored.save.mode, RunMode::Endless);
+        assert_eq!(restored.snapshot(), state);
+    }
+
+    #[test]
+    fn beta_simulator_replays_subspace_and_time_stop_across_intent_migration() {
         use serde_json::{json, Value};
-        for (encounter_id, ability, field, duration) in [
-            ("beta-1F-E02", "space_expansion", "subspace", 2),
-            ("beta-1F-E03", "time_stop", "time_stop", 3),
+        for (index, ability, field, duration) in [
+            (1007, "space_expansion", "subspace", 2),
+            (1008, "time_stop", "time_stop", 3),
         ] {
-            let encounter = floor_one_beta::definitions()
-                .find(|encounter| encounter.id == encounter_id)
-                .unwrap();
-            let config = json!({
-                "squad":"avenger", "seed":19, "encounter":encounter.index,
-                "relics":[], "upgrades":[], "deck":[]
+            let history = json!({
+                "version": 29, "character": "avenger", "seed": 19, "floor": 1,
+                "progress": {},
+                "simulator": {
+                    "squad":"avenger", "seed":19, "encounter":index,
+                    "relics":[], "upgrades":[], "deck":[]
+                },
+                "commands": [
+                    {"type":"end_turn"},
+                    {"type":"enemy_ability_selected","from":4,"ability":ability,"targets":[]}
+                ]
             });
-            let mut web = WebGame::start_simulator(&config.to_string()).unwrap();
-            web.dispatch(r#"{"type":"end_turn"}"#).unwrap();
-            let opened = web.dispatch(&json!({
-                "type":"enemy_ability_selected","from":4,"ability":ability,"targets":[]
-            }).to_string()).unwrap();
+            let mut web = WebGame::restore(&history.to_string()).unwrap();
+            let opened = web.snapshot();
             let snapshot = serde_json::from_str::<Value>(&opened).unwrap();
             assert_eq!(snapshot[field]["remaining"], duration);
-            let mut resumed = WebGame::restore(&web.save()).unwrap();
-            assert_eq!(resumed.snapshot(), opened);
-            let advanced = resumed.dispatch(r#"{"type":"end_turn"}"#).unwrap();
+            assert_eq!(WebGame::restore(&web.save()).unwrap().snapshot(), opened);
+            let advanced = web.dispatch(r#"{"type":"end_turn"}"#).unwrap();
             let snapshot = serde_json::from_str::<Value>(&advanced).unwrap();
             assert_eq!(snapshot[field]["remaining"], duration - 1);
-            assert_eq!(WebGame::restore(&resumed.save()).unwrap().snapshot(), advanced);
+            assert_eq!(WebGame::restore(&web.save()).unwrap().snapshot(), advanced);
         }
     }
 
@@ -823,7 +1139,7 @@ mod save_tests {
             seed: 19,
             floor: 1,
             mode: RunMode::Campaign,
-            floor_one_beta_map: None,
+            campaign_route: None,
             progress,
             commands: vec![],
             legacy_boss_commands: 0,
@@ -833,6 +1149,9 @@ mod save_tests {
             legacy_divinity_steps: 0,
             legacy_cell_effect_steps: 0,
             legacy_gun_barrage_steps: 0,
+            legacy_enemy_intent_steps: 0,
+            enemy_intent_history: EnemyIntentHistory::Patterns,
+            legacy_arbiter_steps: Some(0),
             simulator: None,
             expedition_debugger: None,
             debug_ops: vec![],
@@ -905,26 +1224,54 @@ mod save_tests {
     }
 
     #[test]
-    fn live_stale_index_saves_the_announcement_that_actually_executed() {
+    fn enemy_worker_restores_intents_and_save_records_the_resolved_command() {
         let mut web = WebGame::start_run("avenger", 19, 0, &serde_json::to_string(&Progress::default()).unwrap()).unwrap();
-        web.dispatch(r#"{"type":"select_node","id":0}"#).unwrap();
-        web.dispatch(r#"{"type":"end_turn"}"#).unwrap();
-        let announced = web.game.enemy_battle_recommendation().unwrap().unwrap();
-        let from = match &announced {
-            Command::EnemyStepSelected { from: Some(from), .. } | Command::EnemyAbilitySelected { from, .. } => *from,
-            _ => panic!("expected a committed action"),
-        };
-        let expected = serde_json::to_value(&announced).unwrap();
-        let alternate = if expected["index"] == 0 { 1 } else { 0 };
-        let stale = serde_json::json!({"type": "enemy_step_selected", "from": from, "index": alternate});
-        assert_ne!(stale, expected);
-        let live = web.dispatch(&stale.to_string()).unwrap();
+        let opened = web.dispatch(r#"{"type":"select_node","id":0}"#).unwrap();
+        assert_eq!(WebGame::restore(&web.save()).unwrap().snapshot(), opened);
+        let before: serde_json::Value = serde_json::from_str(&opened).unwrap();
+        let ended = web.dispatch(r#"{"type":"end_turn"}"#).unwrap();
+        let after: serde_json::Value = serde_json::from_str(&ended).unwrap();
+        assert!(!before["enemy_intents"].as_array().unwrap().is_empty());
+        assert_eq!(before["enemy_intents"], after["enemy_intents"]);
+
+        let worker = WebGame::restore(&web.save()).unwrap();
+        assert_eq!(worker.snapshot(), ended);
+        let recommendation = worker.recommend_enemy_battle().unwrap();
+        let expected: serde_json::Value = serde_json::from_str(&recommendation).unwrap();
+        assert!(!expected.is_null());
+
+        let live = web.dispatch(r#"{"type":"enemy_step"}"#).unwrap();
         let saved = web.save();
         let envelope: serde_json::Value = serde_json::from_str(&saved).unwrap();
         assert_eq!(envelope["commands"].as_array().unwrap().last(), Some(&expected));
         let restored = WebGame::restore(&saved).unwrap();
         let snapshot: serde_json::Value = serde_json::from_str(&live).unwrap();
         assert_eq!(serde_json::to_value(restored.game.snapshot()).unwrap(), snapshot);
+    }
+
+    #[test]
+    fn original_v30_forecasts_survive_resume_and_resave() {
+        use serde_json::{json, Value};
+
+        let mut original = WebGame::start_run("avenger", 19, 0, "{}").unwrap();
+        original.game.begin_search_intent_replay();
+        original.dispatch(r#"{"type":"select_node","id":0}"#).unwrap();
+        original.dispatch(r#"{"type":"end_turn"}"#).unwrap();
+        let expected = original.dispatch(r#"{"type":"enemy_step"}"#).unwrap();
+        let mut history: Value = serde_json::from_str(&original.save()).unwrap();
+        history.as_object_mut().unwrap().remove("enemy_intent_history");
+
+        let (mut resumed, mut save) = restore_saved_run(&history.to_string()).unwrap();
+        let snapshot = |game: &Game| serde_json::to_string(&game.snapshot()).unwrap();
+        assert_eq!(snapshot(&resumed), expected);
+        for command in [Command::EndTurn, Command::EnemyStep] {
+            save.commands.push(resumed.dispatch_for_history(command).unwrap());
+        }
+        let saved = serde_json::to_string(&save).unwrap();
+        let history: Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(history["enemy_intent_history"], json!({"search_prefix": 3}));
+        let (restored, _) = restore_saved_run(&saved).unwrap();
+        assert_eq!(snapshot(&restored), snapshot(&resumed));
     }
 
     #[test]
@@ -951,13 +1298,14 @@ mod save_tests {
         assert_eq!(snapshot(&indexed), expected);
 
         for save in [saved_indexed, saved_typed] {
+            assert_eq!(save.legacy_enemy_intent_steps, save.commands.len());
             let (restored, _) = restore_saved_run(&serde_json::to_string(&save).unwrap()).unwrap();
             assert_eq!(snapshot(&restored), expected);
         }
     }
 
     #[test]
-    fn migrated_reposition_preserves_recorded_plague_and_applies_entry_on_resume() {
+    fn migrated_reposition_preserves_recorded_plague_and_applies_entry_after_cell_migration() {
         use chesslayer::content::pieces::{MASKED_LADY, SLAUGHTER_CART};
         let mut history = serde_json::json!({
             "version": 27, "character": "avenger", "seed": 8, "floor": 1,
@@ -981,14 +1329,14 @@ mod save_tests {
                 {"type": "enemy_ability_selected", "from": 4, "ability": "king_reposition", "targets": [51, 34]}
             ]
         });
-        let (mut legacy, mut migrated) = restore_saved_run(&history.to_string()).unwrap();
+        let (legacy, mut migrated) = restore_saved_run(&history.to_string()).unwrap();
         let recorded_steps = migrated.commands.len();
         assert_eq!(migrated.version, SAVE_VERSION);
         assert_eq!(migrated.legacy_cell_effect_steps, recorded_steps);
         assert_eq!(legacy.battle.piece_position(11).unwrap().0, Position::new(3, 6));
         assert_eq!(legacy.battle.status(11).pest, 0);
 
-        history["version"] = SAVE_VERSION.into();
+        history["version"] = 29.into();
         let (modern, _) = restore_saved_run(&history.to_string()).unwrap();
         assert_eq!(modern.battle.status(11).pest, 2);
         let snapshot = modern.snapshot();
@@ -1005,21 +1353,22 @@ mod save_tests {
         assert!(badges.as_array().unwrap().iter()
             .any(|s| s["id"] == "pest" && s["stacks"] == 2));
 
-        // The plague is still active during the next enemy turn. A new swap
-        // on the migrated run infects the pawn returning to d2.
+        // The next swap was recorded with corrected cell effects before enemy intents.
         let reposition = migrated.commands.last().unwrap().clone();
-        for command in [Command::EndTurn, reposition] {
-            legacy.dispatch(command.clone()).unwrap();
-            migrated.commands.push(command);
-        }
-        assert_eq!(legacy.battle.status(12).pest, 2);
-        let (restored, resaved) = restore_saved_run(&serde_json::to_string(&migrated).unwrap()).unwrap();
+        migrated.commands.extend([Command::EndTurn, reposition]);
+        migrated.legacy_enemy_intent_steps = migrated.commands.len();
+        migrated.enemy_intent_history = EnemyIntentHistory::SearchPrefix(migrated.commands.len());
+        let (mut restored, mut resaved) = restore_saved_run(&serde_json::to_string(&migrated).unwrap()).unwrap();
         assert_eq!(resaved.legacy_cell_effect_steps, recorded_steps);
         assert_eq!(restored.battle.status(11).pest, 0);
         assert_eq!(restored.battle.status(12).pest, 2);
+
+        let ended = restored.dispatch_for_history(Command::EndTurn).unwrap();
+        resaved.commands.push(ended);
+        let (replayed, _) = restore_saved_run(&serde_json::to_string(&resaved).unwrap()).unwrap();
         assert_eq!(
             serde_json::to_value(restored.snapshot()).unwrap(),
-            serde_json::to_value(legacy.snapshot()).unwrap()
+            serde_json::to_value(replayed.snapshot()).unwrap()
         );
     }
 

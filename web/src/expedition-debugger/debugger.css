@@ -6,6 +6,13 @@
 .ed-columns { display: grid; grid-template-columns: minmax(240px, 18%) minmax(420px, 1fr) minmax(270px, 23%); gap: 6px; height: min(770px, calc(100vh - 240px)); min-height: 500px; }
 .ed-side, .ed-inspector, .ed-game, .ed-bottom > section { overflow: auto; min-width: 0; background: #f7f8f3; border: 1px solid #b9c8b8; }
 .ed-side, .ed-inspector { padding: 6px; }.ed-game .game-layout { max-width: none; }.ed-game .node-navigation { margin-top: 0; }
+.ed-game .game-layout[data-phase="combat"] { grid-template-columns: minmax(0, 1fr) minmax(190px, 220px); }
+.ed-game .game-layout[data-phase="combat"] .enemy-intent-rail { grid-column: 1 / -1; grid-row: auto; padding-top: 0; }
+.ed-game .game-layout[data-phase="combat"] .battle-column,
+.ed-game .game-layout[data-phase="combat"] .sidebar { grid-column: auto; grid-row: auto; }
+.ed-game .game-layout[data-phase="combat"] .enemy-intent-panel { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.ed-game .game-layout[data-phase="combat"] .enemy-intent-heading { margin: 0; padding: 0; border-bottom: 0; }
+.ed-game .game-layout[data-phase="combat"] .enemy-intent-list { flex-direction: row; flex-wrap: wrap; }
 .ed-app details { border-bottom: 1px solid #cad4c7; padding: 5px 2px; }.ed-app details > summary { cursor: pointer; font-weight: 700; padding: 4px; background: #e1e9dc; }
 .ed-app label { display: grid; gap: 2px; margin: 5px 0; }.ed-app input, .ed-app select { min-width: 0; max-width: 100%; padding: 4px; border: 1px solid #a8b7a7; background: white; color: #263b2b; }
 .ed-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 6px; }.ed-fields input { width: 100%; }

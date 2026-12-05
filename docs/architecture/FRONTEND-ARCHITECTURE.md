@@ -68,6 +68,37 @@ web/src/
 
 저장 슬롯에는 명령 실행 직후의 엔진 기록을 사용한다. 화면 재생 단계와 애니메이션은 입력 및 적 Worker 시작을 지연할 수 있으며, 접근성의 동작 감소 설정을 존중한다. [세션과 저장](../../web/src/game/useGameSession.ts) · [적 Worker](AI_SEARCH.md#worker와-재생)
 
+## 은신비숍의 공개 상태
+
+엔진은 현재 보드에서 플레이어 기물의 기본 행마로 시야를 계산한다. 슬라이더는 첫 점유 칸까지, 점프는 착지 칸, 폰은 전방 대각선 두 칸을 본다. 이 범위는 양쪽 턴에 적용되며 이동이나 점유 변경 직후 다시 계산된다. 특수능력의 대상·효과 범위와 행동권은 시야 계산에서 제외한다. [시야 계산](../../crates/chesslayer/src/battle/fog.rs)
+
+`Snapshot.pieces`의 `stealth_bishop`는 일반 적 기물로 렌더링하고 같은 `cell`로 `inspect_enemy(cell)`을 호출할 수 있다. 가려진 비숍의 동일한 `id`는 좌표 없는 `concealed_enemies`에 나타난다. 공개·재은신은 연속 스냅샷의 목록을 비교해 처리한다. 경계를 넘는 행동은 확정 스냅샷으로 표시하며, 보이는 피격 결과가 있으면 `concealed_impact`를 재생할 수 있다. 양쪽 끝과 경로가 보이는 이동은 기존 `action_resolved`로 재생한다. [스냅샷과 조회](../../crates/chesslayer/src/game/snapshot.rs)
+
+Worker와 저장 이력은 공개 상태와 무관하게 은신비숍 이동에 `enemy_piece_step_selected`의 `piece_id`와 `index`를 사용할 수 있다. 좌표 기반의 이전 명령도 재생된다. Rust에서는 `cargo test --locked -p chesslayer --test simulator stealth_bishop`로 가림·공개, 착지·폰 시야, 재은신과 피격 이벤트를 확인한다. 브라우저 검증에서는 `npm run wasm --prefix web`으로 엔진을 반영한 뒤 복수귀 전투 시뮬레이터에서 `e8 → b5 → d3 → b5` 순으로 이동시켜 은신·공개·재은신과 칸 조회를 확인한다. [적 턴 명령](../../crates/chesslayer/src/game/enemy_turn.rs)
+
+## 적 행동 예고
+
+스냅샷의 최상위 `enemy_intents`는 남은 적 행동 예고를 실행 순서대로 담는 배열이다. 전투 밖에서는 빈 배열을 반환한다. 원정, 전투 시뮬레이터, 원정 디버거에서 같은 스냅샷을 사용한다. `WebGame.snapshot()`과 성공한 `WebGame.dispatch()`는 Rust의 `Game::snapshot()`을 JSON으로 반환한다. [WASM 어댑터](../../crates/chesslayer-web/src/lib.rs) · [TypeScript 타입](../../web/src/types.ts)
+
+```ts
+type EnemyIntent =
+  | { type: "move" }
+  | { type: "ability"; ability: string; name: string }
+  | { type: "wait" };
+```
+
+| `type` | 표시할 내용 |
+| --- | --- |
+| `move` | 일반 행마 |
+| `ability` | 능력 표시 이름 `name`. `ability`는 `boss_shot`처럼 능동 능력 명령에 쓰는 식별자다. |
+| `wait` | 대기 |
+
+예고의 공개 범위는 행동 유형과 능력 식별자·표시 이름이다. 실제 행마와 능력 사용이 끝나면 실행된 기물, 도착 칸, 포획·능력 대상, 경로와 효과 범위를 `combat_events`에서 확인할 수 있다. 기존 `boss.plan`과 `boss.plans` 호환 필드에는 각각 `null`과 `[]`가 전달된다.
+
+플레이어에게 표시할 목록은 애니메이션과 상태 갱신이 맞도록 `displayState.enemy_intents`에서 읽는다. 목록 순서대로 렌더링하고, `ability` 항목의 이름은 엔진이 보낸 `name`을 표시한다. 첫 전투 스냅샷부터 받을 수 있으며 새 플레이어 턴이 열릴 때 갱신된다. 같은 플레이어 턴 안에서는 이동, 카드 사용 등으로 새 스냅샷이 도착해도 예고 값이 유지된다. 적이 슬롯을 처리하면 그 슬롯이 배열에서 빠진다. 마지막 슬롯에 이어지는 효과 선택이 남아 있는 동안에는 전투 중에도 빈 배열이 올 수 있다. [화면 상태 반영](../../web/src/game/useGamePresentation.ts)
+
+적 턴에는 Worker가 저장 기록을 복원한 뒤 `recommend_enemy_battle()`을 호출한다. 이때 현재 상태에서 실행할 수 있는 예고 슬롯의 명령을 받는다. 실행할 행동이 없으면 추천이 `null`이고, 기존 `enemy_step_selected`의 빈 선택을 보내면 엔진이 그 슬롯을 처리한다. [Worker](../../web/src/enemyWorker.ts) · [적 턴 인계](../../web/src/game/useEnemyTurn.ts)
+
 ## CSS
 
 `style.css`의 import 순서가 cascade의 일부다. 공통 반응형 규칙과 각 화면의 후속 규칙을 수정할 때 같은 선택자가 적용되는 순서를 확인한다.

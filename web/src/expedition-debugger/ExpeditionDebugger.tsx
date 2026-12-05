@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import init, { WebGame, catalog, compendium, encounter_catalog, simulator_catalog } from "../wasm/chesslayer_web";
 import { GameScreen } from "../screens/GameScreen";
 import { PieceImage } from "../PieceImage";
+import { floorLabel } from "../progress";
 import { BuildInfo } from "../BuildInfo";
 import { emptyEndlessRecord } from "../endless";
 import { useEnemyTurn } from "../game/useEnemyTurn";
@@ -93,7 +94,7 @@ export function ExpeditionDebugger() {
       if (!active) return;
       const data: Content = {
         squads: JSON.parse(simulator_catalog()).squads,
-        encounters: (JSON.parse(encounter_catalog()) as (Encounter & { beta?: boolean })[]).filter((item) => !item.beta),
+        encounters: JSON.parse(encounter_catalog()) as Encounter[],
       };
       const book: CompendiumSquad[] = JSON.parse(compendium());
       const restored = safeSettings(data, book);
@@ -104,7 +105,7 @@ export function ExpeditionDebugger() {
       }
       try {
         const extra = JSON.parse(localStorage.getItem(SETTINGS_KEY + ".extra") ?? "{}");
-        if (Number.isInteger(extra.floor)) setFloor(extra.floor);
+        if (Number.isInteger(extra.floor)) setFloor(Math.min(3, Math.max(1, extra.floor)));
         if (Number.isInteger(extra.stage)) setStage(extra.stage);
         if (Number.isInteger(extra.gold)) setGold(extra.gold);
         if (Number.isInteger(extra.seed)) setSeed(extra.seed);
@@ -353,7 +354,7 @@ export function ExpeditionDebugger() {
 
   return <div className="ed-app">
     <header className="ed-header"><div><strong>CHESSLAYER / LOCAL TOOLS</strong><h1>원정 진행 디버거</h1><BuildInfo /></div>
-      <div className="ed-head-status">{snapshot ? `${snapshot.floor}층 · ${snapshot.phase} · ${snapshot.node_kind ?? "지도"} · ${snapshot.gold}골드` : "설정 중"}
+      <div className="ed-head-status">{snapshot ? `${floorLabel(snapshot.floor, snapshot.final_battle, snapshot.mode)} · ${snapshot.phase} · ${snapshot.node_kind ?? "지도"} · ${snapshot.gold}골드` : "설정 중"}
         <a href="./battle-simulator.html">전투 시뮬레이터</a></div></header>
     {error && <p className="ed-error" role="alert">{error}<button onClick={() => setError("")}>닫기</button></p>}
     {!ready && <p>엔진과 콘텐츠를 불러오는 중입니다.</p>}
@@ -373,7 +374,7 @@ export function ExpeditionDebugger() {
           apply("강제 보스 진입", (game) => game.debug_enter_node("boss", match?.index ?? null));
         }}>보스 진입 (강제)</button>
         <button disabled={!snapshot || snapshot.phase !== "reward"} onClick={() => send({ type: "continue_reward" })}>보상 건너뛰기 / 계속</button>
-        <button disabled={!snapshot || snapshot.phase === "combat"} onClick={() => apply("강제 다음 층", (game) => game.debug_jump(Math.min(4, snapshot!.floor + 1), 0))}>다음 층 (강제)</button>
+        <button disabled={!snapshot || snapshot.phase === "combat"} onClick={() => apply("강제 다음 층", (game) => game.debug_jump(Math.min(3, snapshot!.floor + 1), 0))}>다음 층 (강제)</button>
         <button disabled={!snapshot || snapshot.phase === "combat"} onClick={() => apply("원정 종료", (game) => game.debug_end_run())}>원정 종료</button>
       </div>
       <div className="ed-columns">
@@ -382,7 +383,7 @@ export function ExpeditionDebugger() {
             const next = content.squads.find((item) => item.id === event.target.value);
             if (next) { setSquadId(next.id); setDeck([...next.deck]); setRelics([...next.relics]); setUpgrades({}); setDead([]); }
           }}>{characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <div className="ed-fields"><label>층<input type="number" min="1" max="4" value={floor} onChange={(e) => setFloor(Number(e.target.value))} /></label>
+          <div className="ed-fields"><label>층<input type="number" min="1" max="3" value={floor} onChange={(e) => setFloor(Number(e.target.value))} /></label>
             <label>진행 단계<input type="number" min="0" max="15" value={stage} onChange={(e) => setStage(Number(e.target.value))} /></label>
             <label>골드<input type="number" min="0" value={gold} onChange={(e) => setGold(Number(e.target.value))} /></label>
             <label>랜덤 시드<input type="number" min="0" value={seed} onChange={(e) => setSeed(Number(e.target.value))} /></label>
@@ -398,7 +399,7 @@ export function ExpeditionDebugger() {
           <label>시작 진행 상태<select value={startPhase} onChange={(e) => setStartPhase(e.target.value as typeof startPhase)}>
             <option value="map">지도 · 노드 선택 전</option><option value="node">선택 노드 진입</option>
             <option value="reward">전투 보상</option><option value="defeat">원정 종료</option></select></label>
-          {tierFor[nodeKind] && <label>전투 상대<select value={chosenEncounter?.index ?? ""} onChange={(e) => setEncounterId(Number(e.target.value))}>{encounters.map((item) => <option key={item.index} value={item.index}>{item.name} · {item.floor}층</option>)}</select></label>}
+          {tierFor[nodeKind] && <label>전투 상대<select value={chosenEncounter?.index ?? ""} onChange={(e) => setEncounterId(Number(e.target.value))}>{encounters.map((item) => <option key={item.index} value={item.index}>{item.name} · {floorLabel(item.floor)}</option>)}</select></label>}
           <button className="primary" onClick={start}>설정으로 원정 시작</button>
         </details>
         <details><summary>기물 · 강화 · 생존</summary><div className="ed-list">{squad?.pieces.map((piece) => {
@@ -415,7 +416,7 @@ export function ExpeditionDebugger() {
         <details><summary>유물 · {relics.length}개</summary><div className="ed-list">{relics.map((id) => <div key={id}>{availableRelics.find((item) => item.id === id)?.name ?? id}<button onClick={() => setRelics((current) => current.filter((item) => item !== id))}>×</button></div>)}</div>
           <select aria-label="유물 추가" defaultValue="" onChange={(e) => { if (e.target.value) setRelics((current) => [...current, e.target.value]); e.target.value = ""; }}><option value="">유물 추가…</option>{availableRelics.filter((item) => !relics.includes(item.id)).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></details>
         {screen === "run" && snapshot && <details open><summary>진행 제어</summary>
-          <div className="ed-fields"><label>강제 이동 층<input type="number" min="1" max="4" value={floor} onChange={(e) => setFloor(Number(e.target.value))} /></label>
+          <div className="ed-fields"><label>강제 이동 층<input type="number" min="1" max="3" value={floor} onChange={(e) => setFloor(Number(e.target.value))} /></label>
             <label>진행 단계<input type="number" min="0" max="15" value={stage} onChange={(e) => setStage(Number(e.target.value))} /></label></div>
           <button disabled={snapshot.phase === "combat"} onClick={() => apply("강제 위치 이동", (game) => game.debug_jump(floor, stage))}>해당 단계로 강제 이동</button>
           <button disabled={snapshot.phase !== "map"} onClick={() => enterForcedNode()}>선택 노드 강제 진입</button>

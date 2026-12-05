@@ -1,5 +1,6 @@
 use super::{
     dictator::{self, choose_dictator, plan as choose_dictator_plan, Dictator},
+    intent::WeightedIntent,
     standard::Standard,
     *,
 };
@@ -37,7 +38,7 @@ fn search_legal(battle: &Battle) -> Result<Vec<BattleAction>, Error> {
         .collect())
 }
 use crate::{
-    battle::{BattleStart, Encounter, EnemyPiece},
+    battle::{BattleOptions, BattleStart, Encounter, EnemyPiece},
     content::{
         pieces::{KING, RIFLEMAN, UNICORN},
         Rng,
@@ -45,6 +46,15 @@ use crate::{
 };
 
 fn scene(enemy_kind: u16, enemy_at: Position, king_at: Position) -> Battle {
+    scene_with_options(enemy_kind, enemy_at, king_at, BattleOptions::default())
+}
+
+fn scene_with_options(
+    enemy_kind: u16,
+    enemy_at: Position,
+    king_at: Position,
+    options: BattleOptions,
+) -> Battle {
     let mut players = Battle::standard_roster();
     for piece in &mut players {
         piece.position = None;
@@ -63,12 +73,98 @@ fn scene(enemy_kind: u16, enemy_at: Position, king_at: Position) -> Battle {
                 additional_royal_ids: vec![],
             },
         },
-        Default::default(),
+        options,
         &mut Rng::new(5),
     )
     .unwrap();
     battle.end_turn().unwrap();
     battle
+}
+
+#[test]
+fn movement_default_announces_each_opening_slot() {
+    let from = Position::new(3, 3);
+    let target = Position::new(4, 4);
+    let battle = scene_with_options(
+        pieces::VANGUARD_COMMANDER,
+        from,
+        target,
+        BattleOptions {
+            actions_per_turn: 2,
+            ..Default::default()
+        },
+    );
+    let before = battle.search_hash();
+    let announcement = announce(
+        &battle,
+        None,
+        IntentSeed {
+            run_seed: 5,
+            battle_id: [1, 0, 0, 0],
+            round: 1,
+        },
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(announcement, vec![EnemyIntent::Move.into(); 2]);
+    assert_eq!(battle.search_hash(), before);
+}
+
+#[test]
+fn weighted_intents_require_a_legal_action_and_the_table_condition() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    const PLANT: EnemyIntent = EnemyIntent::Ability {
+        ability: ActiveAbilityId::PlantExplosive,
+    };
+    let policy = Some(IntentPolicy::Random(&[
+        WeightedIntent {
+            intent: PLANT,
+            weight: 3,
+            condition: Some(|_, round, last_used| {
+                last_used.get(&ActiveAbilityId::PlantExplosive) != Some(&round)
+            }),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Move,
+            weight: 1,
+            condition: Some(|battle, round, _| battle.turn == ENEMY && round > 1),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::IgniteExplosives,
+            },
+            weight: 100,
+            condition: None,
+        },
+    ]));
+    let mut battle = scene(pieces::KILLER_QUEEN, Position::new(3, 3), Position::new(4, 4));
+    battle.end_turn().unwrap();
+    let before = battle.search_hash();
+    let last_used = BTreeMap::from([(ActiveAbilityId::PlantExplosive, 1)]);
+    let announce = |run_seed, round, history: &BTreeMap<ActiveAbilityId, u32>| {
+        announce(
+            &battle,
+            policy,
+            IntentSeed {
+                run_seed,
+                battle_id: [1, 2, 10, 0],
+                round,
+            },
+            history,
+        )
+        .unwrap()
+    };
+    let mut drawn = BTreeSet::new();
+    for seed in 0..32 {
+        assert_eq!(announce(seed, 1, &BTreeMap::new()), [PLANT.into()]);
+        assert_eq!(announce(seed, 1, &last_used), [EnemyIntent::Wait.into()]);
+        let plan = announce(seed, 2, &last_used);
+        assert_eq!(plan, announce(seed, 2, &last_used));
+        drawn.insert(plan[0].intent);
+    }
+    assert_eq!(drawn, BTreeSet::from([PLANT, EnemyIntent::Move]));
+    assert_eq!(battle.search_hash(), before);
 }
 
 #[test]
@@ -78,10 +174,17 @@ fn killer_queen_search_can_plant_and_ignite_a_surviving_royal() {
     let mut battle = scene(pieces::KILLER_QUEEN, from, target);
     battle.enable_card_movement();
     battle.set_health(battle.king_id, 4, 4);
+    let policy = EnemyPolicy::Standard(StandardTier::Normal);
+    let assert_intent = |battle: &Battle, ability| {
+        let announcement = policy.announce_search_history(battle, false).unwrap();
+        assert_eq!(announcement, vec![EnemyIntent::Ability { ability }.into()]);
+    };
+    assert_intent(&battle, ActiveAbilityId::PlantExplosive);
     let plant = StandardTier::Normal.choose(&battle, false, false).unwrap().unwrap();
     assert!(uses_ability(&plant, ActiveAbilityId::PlantExplosive), "{plant:?}");
     battle.apply_battle_action(&plant).unwrap();
     battle.end_turn().unwrap();
+    assert_intent(&battle, ActiveAbilityId::IgniteExplosives);
     let ignite = StandardTier::Normal.choose(&battle, false, false).unwrap().unwrap();
     assert!(uses_ability(&ignite, ActiveAbilityId::IgniteExplosives), "{ignite:?}");
     battle.apply_battle_action(&ignite).unwrap();

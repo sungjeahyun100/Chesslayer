@@ -692,18 +692,30 @@ fn event_losses_are_persistent_and_next_battle_penalty_is_once() {
 }
 #[test]
 fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
-    for seed in 0..200 {
-        let mut g = event_game(seed);
-        g.floor = 3;
-        g.enter_random_event();
-        if g.event_state.active.as_ref().unwrap().kind != EventKind::Ambush {
-            continue;
-        }
+    for (floor, route) in [
+        (1, CampaignRoute::ThreeFloors),
+        (2, CampaignRoute::ThreeFloors),
+        (3, CampaignRoute::ThreeFloors),
+        (3, CampaignRoute::Legacy),
+    ] {
+        let mut g = (0..200)
+            .find_map(|seed| {
+                let mut candidate = event_game(seed);
+                candidate.floor = floor;
+                candidate.campaign_route = route;
+                candidate.enter_random_event();
+                (candidate.event_state.active.as_ref().unwrap().kind == EventKind::Ambush)
+                    .then_some(candidate)
+            })
+            .expect("ambush not sampled");
         g.choose_event("fight").unwrap();
-        assert_eq!(
-            g.map.nodes[0].encounter,
-            Some(content::encounters::VANGUARD_BOSS)
-        );
+        let index = g.map.nodes[0].encounter.unwrap();
+        match content::encounters::revised_floor(floor)
+            .filter(|_| route == CampaignRoute::ThreeFloors)
+        {
+            Some(pool) => assert!(pool.elites.contains(&index)),
+            None => assert_eq!(index, content::encounters::VANGUARD_BOSS),
+        }
         let enemies: Vec<_> = g
             .battle
             .board
@@ -713,6 +725,9 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
             .filter(|p| p.owner == ENEMY)
             .map(|p| p.id)
             .collect();
+        assert!(enemies
+            .iter()
+            .all(|&id| g.battle.status(id).arbiter == (floor == 2)));
         g.battle.force_remove(&enemies).unwrap();
         g.check_finish().unwrap();
         assert_eq!(g.gold, 45);
@@ -722,40 +737,11 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
             .iter()
             .all(|r| matches!(r,Reward::Card(k) if k.definition().rarity>=Rarity::Epic)));
         g.dispatch(Command::ContinueReward).unwrap();
-        assert_eq!(g.floor, 3);
+        assert_eq!(g.floor, floor);
         assert_eq!(g.phase, RunPhase::Map);
-        return;
     }
-    panic!("ambush not sampled");
 }
 
-#[test]
-fn floor_one_beta_ambush_uses_one_beta_elite() {
-    let mut game = (0..200)
-        .find_map(|seed| {
-            let mut candidate = event_game(seed);
-            candidate.mode = RunMode::FloorOneBeta;
-            candidate.enter_random_event();
-            (candidate.event_state.active.as_ref().unwrap().kind == EventKind::Ambush)
-                .then_some(candidate)
-        })
-        .expect("ambush not sampled");
-    game.dispatch(Command::EventChoice { choice: "fight".into() }).unwrap();
-    let handle = game.map.nodes[0].encounter.unwrap();
-    let definition = content::encounters::floor_one_beta::definition(handle).unwrap();
-    assert_eq!(definition.tier, content::encounters::EncounterTier::Elite);
-    assert_eq!(game.battle.piece_position(100).unwrap().1.kind, definition.placements[0].kind);
-    assert_eq!(game.enemy_policy, EnemyPolicy::Standard(crate::ai::StandardTier::Elite));
-    game.battle.force_remove(&[100]).unwrap();
-    game.check_finish().unwrap();
-    assert_eq!(game.gold, 45);
-    assert_eq!(game.bosses_defeated, 0);
-    assert!(game.rewards.iter().all(|reward| matches!(
-        reward, Reward::Card(kind) if kind.definition().rarity >= Rarity::Epic
-    )));
-    game.dispatch(Command::ContinueReward).unwrap();
-    assert_eq!((game.phase, game.floor), (RunPhase::Map, 1));
-}
 #[test]
 fn boss_rewards_only_offer_legendary_cards() {
     let mut g = Game::new("avenger", 123).unwrap();

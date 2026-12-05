@@ -47,7 +47,6 @@ interface Props {
   inspectEnemy: (cell: number) => EnemyInspection | null;
   setError: (message: string) => void;
   onRestart: () => void;
-  onHome?: () => void;
   developerMode: boolean;
   upgradeHistory: { id: number; target: number }[];
   rewardUpgradeHistory: { id: number; target: number }[];
@@ -61,7 +60,7 @@ interface Props {
   endlessRunBest: EndlessRecord;
 }
 
-export function GameScreen({ snapshot, cardMovement, displayState: state, send: dispatchCommand, inspectEnemy, setError, onRestart, onHome,
+export function GameScreen({ snapshot, cardMovement, displayState: state, send: dispatchCommand, inspectEnemy, setError, onRestart,
   developerMode, upgradeHistory, rewardUpgradeHistory, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, endlessBest, endlessRunBest, simulator = false, debuggerMode = false }: Props) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [rewardUpgradeOpen, setRewardUpgradeOpen] = useState(false);
@@ -111,7 +110,7 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
     {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} /> : (
       <main className="game-layout" data-phase={state.phase} data-mode={state.mode} data-upgrade-open={upgradeOpen || undefined}>
         <nav className="node-navigation" aria-label="원정 위치">
-          <span>{simulator ? `전투 시뮬레이터 · ${state.encounter}` : <>{state.mode === "floor_one_beta" ? "1층 리워크 베타" : floorLabel(state.floor, state.final_battle)} / {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
+          <span>{simulator ? `전투 시뮬레이터 · ${state.encounter}` : <>{floorLabel(state.floor, state.final_battle, state.mode)} / {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
             · {state.node_kind && nodeTypes[state.node_kind].label}
             {state.mode === "endless" && ` · 무한 원정 · 누적 ${state.cleared_stages}단계 클리어`}</>}</span>
         </nav>
@@ -123,7 +122,6 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
         {!simulator && !["combat", "rest", "reward"].includes(state.phase) && <OutcomeScreen state={state} send={send}
           endlessBest={endlessBest} endlessRunBest={endlessRunBest}
           onRestart={() => { if (!statusOpen && !presentationBusy) onRestart(); }}
-          onHome={onHome ? () => { if (!statusOpen && !presentationBusy) onHome(); } : undefined}
           outcomeRef={outcomeRef} />}
       </main>
     )}

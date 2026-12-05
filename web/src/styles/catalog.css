@@ -117,7 +117,7 @@
 @media (max-width: 720px) { .compendium-statuses { grid-template-columns: 1fr; } .compendium-status-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); max-height: 220px; } .compendium-status-detail dl div { grid-template-columns: 78px minmax(0, 1fr); } }
 @media (max-width: 720px) { .compendium-monsters { grid-template-columns: minmax(0, 1fr); } .compendium-monster-list { max-height: 220px; } }
 .developer-access > span { color: #687967; font-size: 12px; }
-.floor-selection { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 22px; }
+.floor-selection { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 22px; }
 .floor-selection button { display: flex; flex-direction: column; gap: 7px; padding: 13px; text-align: left; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); }
 .floor-selection button.selected { border-color: var(--green); background: #edf2e5; box-shadow: inset 0 0 0 1px var(--green); }
 .floor-selection button:disabled { opacity: .5; cursor: not-allowed; }

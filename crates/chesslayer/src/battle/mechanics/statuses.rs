@@ -26,7 +26,7 @@ macro_rules! piece_status_fields {
 }
 piece_status_fields! {
     flags { Ingredient => ingredient, Blessing => blessing, SpiritBomb => spirit_bomb,
-        Excited => excited, Dining => dining, DeathThreshold => death_threshold, Explosive => explosive }
+        Excited => excited, Dining => dining, DeathThreshold => death_threshold, Explosive => explosive, Arbiter => arbiter }
     counts { Hunger => hunger, Madness => madness, Guilt => guilt, Incapacitated => incapacitated,
         Pest => pest, CorpseBags => corpse_bags, Agility => agility, Weakness => weakness }
 }
@@ -76,6 +76,36 @@ impl Battle {
                 .expect("existing corpse");
         }
     }
+    pub(in crate::battle) fn sync_arbiter_status(
+        &mut self,
+        id: PieceId,
+        owner: PlayerId,
+    ) -> Result<(), Error> {
+        if self.arbiter {
+            let affected = owner == ENEMY || (owner == PLAYER && !self.legacy_enemy_only_arbiter);
+            let change = if affected {
+                StatusChange::Grant(StatusId::Arbiter, 1)
+            } else {
+                StatusChange::Clear(StatusId::Arbiter)
+            };
+            self.apply_status_change(id, change)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_legacy_arbiter_replay(&mut self, enabled: bool) -> Result<(), Error> {
+        if self.legacy_enemy_only_arbiter == enabled {
+            return Ok(());
+        }
+        self.legacy_enemy_only_arbiter = enabled;
+        if self.arbiter && self.phase == Phase::Active {
+            for (_, piece) in self.living(PLAYER) {
+                self.sync_arbiter_status(piece.id, PLAYER)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn trigger_death_thresholds(&mut self) -> Result<(), Error> {
         let targets: Vec<_> = self
             .players
@@ -498,6 +528,7 @@ impl Battle {
                 ..p
             }),
         )?;
+        self.sync_arbiter_status(p.id, 2)?;
         self.wards.remove(&p.id);
         self.limiter.remove(&p.id);
         self.sync_players();
@@ -631,13 +662,9 @@ impl Battle {
         }
         if switched && !(id == self.royal_id && self.living_phoenix_royal()) {
             if let Some((pos, p)) = self.piece_position(id) {
-                self.board.set_piece(
-                    pos,
-                    Some(Piece {
-                        owner: if p.owner == PLAYER { ENEMY } else { PLAYER },
-                        ..p
-                    }),
-                )?;
+                let owner = if p.owner == PLAYER { ENEMY } else { PLAYER };
+                self.board.set_piece(pos, Some(Piece { owner, ..p }))?;
+                self.sync_arbiter_status(id, owner)?;
                 if p.owner == PLAYER {
                     if let Some(owned) = self.players.iter_mut().find(|q| q.id == id) {
                         owned.persistent.insert("defected".into(), 1);

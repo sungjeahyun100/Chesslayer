@@ -17,7 +17,7 @@ export function App() {
   const [mode, setMode] = useState<RunMode>("campaign");
   const enterGame = useCallback(() => setScreen("game"), []);
   const session = useGameSession(screen === "game", enterGame);
-  const { ready, choices, entries, encounters, snapshot, error, setError, storage, presentation } = session;
+  const { ready, choices, entries, encounters, encounterStatuses, snapshot, error, setError, storage, presentation } = session;
   const { progress, developerMode, hasSave, saveNotice } = storage;
   const { displayState, floorTransition, skipFloorTransition } = presentation;
   function choose(nextMode: RunMode) {
@@ -32,15 +32,14 @@ export function App() {
     {error && <div className="error" role="alert">{error}<button className="text-button" onClick={() => setError("")}>닫기</button></div>}
     {saveNotice && <p className="save-notice" role="status">{saveNotice}</p>}
     {screen === "home" && <HomeScreen ready={ready} hasSave={hasSave} hasEndlessSave={storage.hasEndlessSave}
-      hasBetaSave={storage.hasBetaSave}
       endlessBest={storage.endlessBest} resume={session.resume} onNavigate={setScreen}
       onStart={choose} />}
-    {screen === "choose" && <SquadSelection choices={choices} character={character} onCharacter={setCharacter}
+    {screen === "choose" && <SquadSelection choices={choices} encounters={encounters} character={character} onCharacter={setCharacter}
       floor={startFloor} onFloor={setStartFloor} progress={developerMode ? developerProgress(progress, ["avenger"]) : progress}
       mode={mode} developerMode={developerMode} onBack={() => setScreen("home")}
       onStart={() => { if (character === "avenger") session.start(character, startFloor, mode); }}
       onToggleDeveloperMode={() => { if (developerMode) setStartFloor(1); storage.toggleDeveloperMode(); }} ready={ready} />}
-    {screen === "compendium" && <Compendium choices={choices} entries={entries} encounters={encounters} onBack={() => setScreen("home")} />}
+    {screen === "compendium" && <Compendium choices={choices} entries={entries} encounters={encounters} encounterStatuses={encounterStatuses} onBack={() => setScreen("home")} />}
     {screen === "sandbox" && <PieceSandbox entries={entries} onBack={() => setScreen("home")} />}
     {screen === "game" && snapshot && displayState && <GameScreen key={session.runId} snapshot={snapshot} displayState={displayState}
       cardMovement={session.cardMovement}
@@ -51,7 +50,6 @@ export function App() {
       animation={presentation.animation}
       statusEffects={presentation.statusEffects}
       battleNotice={presentation.battleNotice}
-      onHome={() => { setError(""); setScreen("home"); }}
       onRestart={() => { setError(""); choose(snapshot.mode); }} />}
     <footer>CHESSLAYER <span>원정 진행은 이 브라우저에 저장됩니다.</span></footer>
   </>;

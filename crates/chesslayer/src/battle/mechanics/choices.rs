@@ -203,7 +203,7 @@ impl Battle {
         if self.mechanics.choices.is_empty() && self.phase == Phase::Active {
             let side = self.turn;
             self.finish_forced_turn().map_err(|e| format!("{e:?}"))?;
-            if self.turn == side && self.actions_left == 0 {
+            if self.turn == side && self.phase == Phase::Active && self.actions_left == 0 {
                 self.end_turn().map_err(|e| format!("{e:?}"))?;
             }
         }

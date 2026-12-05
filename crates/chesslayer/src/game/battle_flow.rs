@@ -2,6 +2,13 @@
 use super::*;
 
 impl Game {
+    /// Preserve the original action sequence until the recorded prefix has replayed.
+    pub fn set_legacy_arbiter_replay(&mut self, enabled: bool) -> Result<(), String> {
+        self.battle
+            .set_legacy_arbiter_replay(enabled)
+            .map_err(engine_error)
+    }
+
     pub(super) fn starting_roster(&self) -> Result<Vec<PlayerPiece>, String> {
         let mut roster = self.battle.outcome();
         let mut occupied = HashSet::new();
@@ -47,15 +54,10 @@ impl Game {
             })
             .ok_or("전투 노드가 아닙니다.")?;
         self.debug_event("battle_start_before", None, None, "전투 시작 전 상태");
-        let beta = if self.mode == RunMode::FloorOneBeta || self.simulator {
-            content::encounters::floor_one_beta::definition(index)
+        let definition = if self.simulator {
+            content::encounters::simulator_definition(index)
         } else {
-            None
-        };
-        let definition = if self.mode == RunMode::FloorOneBeta {
-            beta
-        } else {
-            beta.or_else(|| ENCOUNTERS.get(index))
+            ENCOUNTERS.get(index)
         }
         .ok_or("이 모드에 등록되지 않은 전투 상대입니다.")?;
         let mut encounter = definition.encounter();
@@ -69,31 +71,36 @@ impl Game {
         let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
         self.endless_scaling = (self.mode == RunMode::Endless)
             .then(|| content::endless::Scaling::for_node(self.seed, self.cleared_stages + 1, kind));
-        // Trial encounters use only their authored single-piece placement.
-        if beta.is_none() {
-            content::encounters::deploy(
-                &mut encounter,
-                kind,
-                &occupied,
-                self.endless_scaling.as_ref(),
-            );
-        }
+        definition.deploy(&mut encounter, kind, &occupied, self.endless_scaling.as_ref());
         let opening = RelicOpening::from_relics(&self.relics);
         let options = BattleOptions {
             enemy_initiative: definition
                 .has_start_rule(content::encounters::StartRule::EnemyInitiative),
+            arbiter: self.mode == RunMode::Campaign
+                && self.floor == 2
+                && !self.final_battle
+                && definition.has_start_rule(content::encounters::StartRule::Arbiter),
             ..opening.options
         };
-        let policy_kind = if self.event_state.ambush_combat && beta.is_some() {
+        let policy_kind = if self.event_state.ambush_combat && definition.tier == content::encounters::EncounterTier::Elite {
             NodeKind::Elite
         } else {
             kind
         };
         self.enemy_policy =
             EnemyPolicy::for_encounter(&encounter, policy_kind, self.endless_scaling.as_ref());
+        self.enemy_intent_policy = encounter
+            .enemies
+            .iter()
+            .find(|piece| piece.id == encounter.royal_id)
+            .and_then(|piece| content::pieces::definition(piece.kind))
+            .and_then(|definition| definition.enemy_intents);
         let mut battle =
             Battle::with_options(BattleStart { players, encounter }, options, &mut self.rng)
                 .map_err(engine_error)?;
+        battle
+            .set_legacy_arbiter_replay(self.battle.legacy_enemy_only_arbiter)
+            .map_err(engine_error)?;
         battle.legacy_divinity = self.battle.legacy_divinity.take();
         battle.legacy_cell_effects = self.battle.legacy_cell_effects;
         self.battle = battle;
@@ -108,6 +115,7 @@ impl Game {
         }
         self.phase = RunPhase::Combat;
         self.round = 1;
+        self.enemy_ability_rounds.clear();
         self.cards = CardCombat::start_with_rule(
             &self.deck,
             &mut self.rng,
@@ -143,6 +151,7 @@ impl Game {
     where
         F: for<'a> FnOnce(&'a Battle) -> Result<Option<GeneratedBattleAction<'a>>, Error>,
     {
+        let before = self.battle.fog_of_war();
         let side = self.battle.turn;
         let Some((action, piece, captured)) = self
             .battle
@@ -168,6 +177,9 @@ impl Game {
             BattleAction::Ability(ability) => Some(ability.id),
             BattleAction::Move(_) => None,
         };
+        if let Some(ability) = ability.filter(|_| side == ENEMY) {
+            self.enemy_ability_rounds.insert(ability, self.round);
+        }
         let rule = if ability == Some(ActiveAbilityId::TyphoonShift) {
             " · 태풍 조정"
         } else if side != ENEMY {
@@ -191,8 +203,10 @@ impl Game {
         } else {
             ""
         };
-        if conceals_enemy_position(piece) {
-            self.log(format!("흑 {} · 투명 행동", piece_name(piece.kind)));
+        if is_stealth_enemy(piece) {
+            self.log(format!("흑 {} · 행동", piece_name(piece.kind)));
+        } else if before.hides_cell(action.target()) || before.hides_cell(destination) {
+            self.log(format!("{} · 시야 밖 행동", piece_name(piece.kind)));
         } else if ability != Some(ActiveAbilityId::KingReposition)
             && !(side == PLAYER && ability == Some(ActiveAbilityId::SelfDestruct))
         {
@@ -237,6 +251,9 @@ impl Game {
         self.finish_legacy_enemy_slot(side)?;
         self.finish_action(side)?;
         self.resume_plan_after_legacy_choice();
+        if side == ENEMY {
+            self.finish_enemy_intent_turn()?;
+        }
         Ok(())
     }
     fn finish_action(&mut self, side: PlayerId) -> Result<(), String> {

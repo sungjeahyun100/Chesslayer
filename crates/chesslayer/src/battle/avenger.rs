@@ -145,7 +145,6 @@ impl Battle {
                     && !self.players.iter().any(|p| p.id == *id)
             })
             .ok_or(Error::InvalidSetup)?;
-        self.place_summoned_pawn(id, at)?;
         self.players.push(PlayerPiece {
             id,
             kind: PAWN,
@@ -163,6 +162,7 @@ impl Battle {
                 ..PieceStatus::default()
             },
         );
+        self.place_summoned_pawn(id, at)?;
         self.emit_cell_entry(id)?;
         Ok(id)
     }

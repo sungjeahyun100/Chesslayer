@@ -5,6 +5,7 @@ import type { BoardDrag } from "../game/useBoardDrag";
 import { BattleHeading } from "../components/BattleHeading";
 import { ActionHint } from "../components/ActionHint";
 import { CardHand } from "../components/CardHand";
+import { EnemyIntentPanel } from "../components/EnemyIntentPanel";
 import { PieceInspector } from "../components/PieceInspector";
 import { RelicList } from "../components/RelicList";
 import { PieceImage } from "../PieceImage";
@@ -20,6 +21,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
   const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
   const concealedEnemies = state.phase === "combat" ? (state.concealed_enemies ?? []) : [];
   return <>
+    <EnemyIntentPanel state={state} />
     <div className="battle-column">
       <section className="battle-area" data-time-stop={timeStopped ? "active" : undefined}>
         <BattleHeading state={state} onEndTurn={() => input.send({ type: "end_turn" })} endTurnDisabled={!input.policy.endTurn} />
@@ -51,7 +53,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
               {concealed.name} {concealed.royal && <span className="royal-info">★ 로얄</span>}
             </strong>
             <p>{concealed.description}</p>
-            <small className="effect-note timed-note">은신 상태 · 움직임과 위치가 숨겨져 있습니다.</small>
+            <small className="effect-note timed-note">은신 상태 · 시야 밖이라 움직임과 위치가 숨겨져 있습니다.</small>
           </div>
         </section>
       ))}

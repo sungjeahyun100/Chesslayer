@@ -47,6 +47,7 @@
   box-shadow: 0 0 0 1px #5f160a, 0 0 6px #ff7b3b;
   cursor: pointer;
 }
+.board-status-arbiter { --status-color: #4b5d73; }
 
 .status-effect-layer { position: absolute; inset: 0; z-index: 9; pointer-events: none; overflow: hidden; }
 .status-effect { position: absolute; width: 12.5%; height: 12.5%; transform: translate(-50%, -50%); color: var(--effect-color, #88c09b); }
@@ -72,6 +73,7 @@
 .status-effect-suppressed { --effect-color: #9a85ba; }
 .status-effect-reckless { --effect-color: #ed8569; }
 .status-effect-explosive { --effect-color: #ff6b35; }
+.status-effect-arbiter { --effect-color: #7ea3c9; }
 .status-effect-madness .status-effect-ring { border-style: dashed; animation: status-madness .42s ease-out both; }
 .status-effect-guilt .status-effect-core { inset: 10%; background: #242033; filter: blur(6px); }
 .status-effect-agility .status-effect-ring { border-radius: 2px; border-left: 0; border-right: 0; transform: skewX(-28deg); }

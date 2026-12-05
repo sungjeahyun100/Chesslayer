@@ -1,6 +1,6 @@
 export type Phase =
   "map" | "combat" | "reward" | "treasure" | "rest" | "event" | "shop" | "victory" | "defeat";
-export type RunMode = "campaign" | "endless" | "floor_one_beta";
+export type RunMode = "campaign" | "endless";
 export interface Progress {
   // Kept to read earlier browser saves; ordinary floor progression ignores both.
   highest_floor: number;
@@ -94,6 +94,10 @@ export interface BossState {
   plan: BossActionPlan | null;
   plans: BossActionPlan[];
 }
+export type EnemyIntent =
+  | { type: "move" }
+  | { type: "ability"; ability: Ability["id"]; name: string }
+  | { type: "wait" };
 export type ImpactResult = "none" | "hit" | "miss" | "ward" | "corpse";
 export type ActionTarget = { cell: number; piece_id: number | null };
 export type EffectHit = { cell: number; piece_id: number; hp_before: number; hp_after: number };
@@ -160,6 +164,7 @@ export interface Snapshot {
   endless_scaling?: { stage: number; extra_pieces: number; health: number; attack: number; modifiers: string[]; special: string } | null;
   event?: { kind: string; title: string; description: string; grade: string; result: string | null; choices: { id: string; label: string; disabled: boolean; card: CardDefinition | null }[] } | null;
   boss: BossState | null;
+  enemy_intents: EnemyIntent[];
   combat_events: CombatEvent[];
   subspace?: { actor_id: number; remaining: number; cells: { cell: number; file: number; rank: number }[] };
   time_stop?: { actor_id: number; remaining: number };

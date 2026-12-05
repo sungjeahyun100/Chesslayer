@@ -287,7 +287,7 @@ impl Battle {
                             let hp_before = stats.health;
                             stats.health = stats.health.saturating_sub(damage);
                             if stats.health < hp_before {
-                                movement.damage_from_concealed_actor(captor, EffectHit {
+                                movement.record_stealth_hit(captor, EffectHit {
                                     at: step.take,
                                     piece_id: victim.id,
                                     hp_before,

@@ -17,6 +17,8 @@ test("piece tabs, search, and rarity order", async ({ page }) => {
   await expect(list.getByRole("button", { name: /신성 불사조/ })).toBeVisible();
   await expect(list.getByRole("button", { name: /더 월드/ })).toBeVisible();
   await list.getByRole("button", { name: /킬러 퀸/ }).click();
+  await expect(page.locator(".compendium-piece-detail")).not.toContainText("1층 베타");
+  await expect(page.locator(".compendium-piece-detail .eyebrow")).toHaveText("몬스터 전용");
   await expect(page.locator(".compendium-piece-stats")).toHaveText("기본 능력치 · 체력 3 / 공격력 1");
   await expect(page.locator(".compendium-piece-abilities")).toContainText("제1의 폭탄");
   await expect(page.locator(".compendium-piece-abilities")).toContainText("점화");

@@ -2,6 +2,8 @@
 use crate::battle::{Battle, Error};
 use std::collections::BTreeMap;
 
+pub(crate) const ARBITER_LABEL: &str = "아비터";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stacking {
     Unique,
@@ -72,6 +74,7 @@ pub(crate) enum Trigger {
     IncomingHit,
     CaptureRestriction,
     Ignition,
+    EndTurnAfterMove,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -128,6 +131,7 @@ statuses! {
     Disarmed: Unique, OwnerCombatStatsEnd, CaptureRestriction, BattleOnly, true;
     DiesNextTurn: Unique, UntilTriggered, Phase(StatusPhase::PlayerTurnStart, Battle::resolve_next_turn_deaths), BattleOnly, true;
     Explosive: Unique, UntilConsumed, Ignition, BattleOnly, true;
+    Arbiter: Unique, UntilCleared, EndTurnAfterMove, BattleOnly, false;
 }
 
 pub(crate) fn resolve_phase(battle: &mut Battle, phase: StatusPhase) -> Result<(), Error> {

@@ -45,7 +45,8 @@ fn movement() -> String {
 | `value: i32` | `10` | AI 기물 가치 산정의 기본값 |
 | `combat_profile: Option<(PieceClass, i32)>` | `None` | 카드가 참조하는 전투 분류와 점수. 비어 있으면 전투 엔진의 기본 분류와 점수를 사용한다. 예를 들어 `Some((PieceClass::Minor, 3))`은 표시 이름과 무관하게 경량 기물 점수 3을 지정한다. |
 | `family: PieceFamily` | `Other` | 나이트·비숍 계열에 해당하면 정의에 분류를 지정한다. |
-| `enemy_policy: Option<EnemyPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 행동 정책. 기본은 전투 노드 등급을 따르며, 부족의 독재자 정의는 `TribalDictator`를 지정해 한 턴의 행동을 미리 예고한다. |
+| `enemy_policy: Option<EnemyPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 AI 정책. 기본 탐색 예산은 전투 노드 등급을 따른다. |
+| `enemy_intents: Option<IntentPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 행동 예고 정책. 비어 있으면 편성에 공통 기본값을 적용한다. |
 | `description: &'static str` | `""` | 실제 능력 설명. 등록 시 반드시 작성하며 UI가 그대로 표시 |
 | `upgrades: &'static [UpgradeDefinition]` | `&[]` | 휴식 강화 분기 목록. 각 항목은 대상 ID·이력 key·능력 변화·선행 조건 |
 | `required_owned: &'static [PieceType]` | `&[]` | 복합 강화의 대상 정의에 필요한 선행 기물 종류를 나열한다. |
@@ -72,6 +73,12 @@ dancer::DEFINITION,
 ```
 
 이후 `crate::content::pieces::DANCER`로 종류 ID를 참조한다. 기존 기물의 crate 루트 재노출은 호환성을 위해 유지하며 새 ID를 루트에 재노출할 필요는 없다. 등록 목록 순서 대신 각 정의의 `kind`로 프로그램을 조회하므로 별도의 `NAMES`, 유효 범위, 행마 배열 인덱스를 수정하지 않는다. ID·key 중복은 허용하지 않는다.
+
+### 적 행동 예고 표
+
+`IntentPolicy::Fixed`는 라운드별 `IntentSlot` 목록을 받는다. 일반 슬롯의 `boss_movement`는 `None`으로 둔다.
+
+`IntentPolicy::Random`은 `crate::ai::intent::WeightedIntent` 목록을 받는다. 항목에 행동 종류, 가중치, 선택적인 조건 함수를 지정한다. 재사용 간격은 조건 함수에서 능력의 마지막 실행 라운드와 현재 라운드를 비교해 표현할 수 있다. [행동 예고 방식과 기본값](../architecture/AI_SEARCH.md#행동-예고)
 
 ## 3. 행마와 Chesssembly 연결
 

@@ -1,18 +1,18 @@
 use chesslayer::cards::CardTurnRule;
-use chesslayer::content::{cards::CardKind, encounters::floor_one_beta, pieces};
+use chesslayer::content::{cards::CardKind, encounters::ENCOUNTERS, pieces};
 use chesslayer::game::{Command, Game, SimulatorConfig};
 use chesslayer::{
-    battle_cell, battle_position, ActiveAbilityId, BattleAction, CombatEvent, Effect,
+    battle_cell, battle_position, ActiveAbilityId, Battle, BattleAction, CombatEvent, Effect,
 };
 
-fn simulator(encounter_id: &str) -> Game {
-    let encounter = floor_one_beta::definitions()
+fn simulator(encounter_id: &str, seed: u32) -> Game {
+    let encounter = ENCOUNTERS.iter()
         .find(|encounter| encounter.id == encounter_id)
         .unwrap();
     Game::new_simulator(&SimulatorConfig {
         squad: "avenger".into(),
         encounter: encounter.index,
-        seed: 17,
+        seed,
         deck: vec![CardKind::PawnOrder; 12],
         relics: vec![],
         upgrades: vec![],
@@ -29,17 +29,21 @@ fn ability(from: usize, ability: ActiveAbilityId) -> Command {
     }
 }
 
-fn movement(game: &Game, from: usize, to: usize) -> Command {
-    let index = game
-        .battle
+fn movement(battle: &Battle, from: usize, to: usize) -> (usize, BattleAction) {
+    battle
         .battle_actions(battle_position(from).unwrap())
         .unwrap()
-        .iter()
+        .into_iter()
         .filter(|action| action.legacy_action().is_some())
-        .position(|action| {
+        .enumerate()
+        .find(|(_, action)| {
             matches!(action, BattleAction::Move(_)) && battle_cell(action.destination()) == to
         })
-        .unwrap();
+        .unwrap()
+}
+
+fn movement_command(game: &Game, from: usize, to: usize) -> Command {
+    let (index, _) = movement(&game.battle, from, to);
     Command::EnemyStepSelected {
         from: Some(from),
         index: Some(index),
@@ -48,7 +52,7 @@ fn movement(game: &Game, from: usize, to: usize) -> Command {
 
 #[test]
 fn guerrilla_opens_the_ring_for_two_plies_and_uses_real_movement() {
-    let mut game = simulator("beta-1F-E02");
+    let mut game = simulator("mono-3F-E02", 17);
     game.dispatch(Command::EndTurn).unwrap();
     game.dispatch(ability(4, ActiveAbilityId::SpaceExpansion))
         .unwrap();
@@ -76,7 +80,7 @@ fn guerrilla_opens_the_ring_for_two_plies_and_uses_real_movement() {
     game.dispatch(Command::EndTurn).unwrap();
     assert_eq!(game.battle.subspace().unwrap().remaining, 1);
     assert!(game.enemy_battle_recommendation().unwrap().is_some());
-    let command = movement(&game, 4, 69);
+    let command = movement_command(&game, 4, 69);
     let mut restored = game.clone();
     restored.replay_command(command.clone()).unwrap();
     game.dispatch(command).unwrap();
@@ -99,18 +103,20 @@ fn guerrilla_opens_the_ring_for_two_plies_and_uses_real_movement() {
 
 #[test]
 fn guerrilla_moves_within_the_ring_and_captures_on_its_way_back() {
-    let mut game = simulator("beta-1F-E02");
+    let mut game = simulator("mono-3F-E02", 17);
     game.dispatch(Command::EndTurn).unwrap();
     game.dispatch(ability(4, ActiveAbilityId::SpaceExpansion))
         .unwrap();
     game.dispatch(Command::EndTurn).unwrap();
-    game.battle.grant_agility(100, 2);
-    game.dispatch(movement(&game, 4, 69)).unwrap();
+    let mut battle = game.battle;
+    battle.grant_agility(100, 2);
+    let (_, enter) = movement(&battle, 4, 69);
+    battle.apply_battle_action(&enter).unwrap();
 
     let gun = battle_position(12).unwrap();
     let victim = battle_position(13).unwrap();
     for (id, kind, at) in [(701, pieces::RIFLEMAN, gun), (702, pieces::PAWN, victim)] {
-        game.battle
+        battle
             .board
             .set_piece(
                 at,
@@ -123,28 +129,29 @@ fn guerrilla_moves_within_the_ring_and_captures_on_its_way_back() {
             .unwrap();
     }
     let outside = battle_position(69).unwrap();
-    assert!(game.battle.hit_chance(gun, outside).is_none());
-    assert!(game
-        .battle
+    assert!(battle.hit_chance(gun, outside).is_none());
+    assert!(battle
         .preview_actions(gun)
         .unwrap()
         .iter()
-        .all(|action| { game.battle.board.contains_base(action.destination) }));
-    assert!(game
-        .battle
+        .all(|action| battle.board.contains_base(action.destination)));
+    assert!(battle
         .blast_preview(pieces::DRONE, battle_position(4).unwrap())
         .iter()
-        .all(|&at| game.battle.board.contains_base(at)));
-    game.dispatch(movement(&game, 69, 68)).unwrap();
-    game.dispatch(movement(&game, 68, 12)).unwrap();
-    assert_eq!(game.battle.piece_position(100).unwrap().0, gun);
-    assert!(game.battle.piece_position(701).is_none());
-    assert!(game.battle.subspace().is_none());
+        .all(|&at| battle.board.contains_base(at)));
+    for (from, to) in [(69, 68), (68, 12)] {
+        let (_, step) = movement(&battle, from, to);
+        battle.apply_battle_action(&step).unwrap();
+    }
+    assert_eq!(battle.piece_position(100).unwrap().0, gun);
+    assert!(battle.piece_position(701).is_none());
+    assert!(battle.subspace().is_none());
 }
 
 #[test]
 fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
-    let mut game = simulator("beta-1F-E03");
+    // This seed announces Time Stop both initially and after the required normal turn.
+    let mut game = simulator("mono-3F-E03", 7);
     game.cards.turn_rule = CardTurnRule::Standard;
     let extra = game.cards.hand.pop().unwrap();
     game.cards.draw.push(extra);
@@ -197,7 +204,8 @@ fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
             assert!(game.battle.time_stop().is_none());
         }
         let to = if world_cell == 4 { 3 } else { 4 };
-        game.dispatch(movement(&game, world_cell, to)).unwrap();
+        game.dispatch(movement_command(&game, world_cell, to))
+            .unwrap();
         world_cell = to;
     }
     assert!(game.cards.hand.len() > hand.len());

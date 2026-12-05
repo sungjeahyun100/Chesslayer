@@ -33,8 +33,16 @@ pub struct ExpeditionDebugConfig {
 
 impl Game {
     pub fn new_expedition_debugger(config: &ExpeditionDebugConfig) -> Result<Self, String> {
-        if !(1..=4).contains(&config.floor) {
-            return Err("시작 층은 1~4여야 합니다.".into());
+        Self::new_expedition_debugger_with_route(config, CampaignRoute::ThreeFloors)
+    }
+
+    pub fn new_expedition_debugger_with_route(
+        config: &ExpeditionDebugConfig,
+        campaign_route: CampaignRoute,
+    ) -> Result<Self, String> {
+        let last_floor = campaign_route.last_floor();
+        if !(1..=last_floor).contains(&config.floor) {
+            return Err(format!("시작 층은 1~{last_floor}여야 합니다."));
         }
         let squad = content::characters::definition(&config.squad)
             .ok_or("등록되지 않은 부대입니다.")?;
@@ -50,8 +58,9 @@ impl Game {
         }
         let mut game = Self::new(&config.squad, config.seed)?;
         game.expedition_debugger = true;
+        game.campaign_route = campaign_route;
         game.floor = config.floor.into();
-        game.map = ActMap::generate_for_floor(config.seed, config.floor);
+        game.map = campaign_route.map(config.seed, config.floor);
         game.assign_map_relics();
         game.gold = config.gold;
         game.cleared_stages = config.cleared_stages;
@@ -90,12 +99,19 @@ impl Game {
 
     /// Explicit debugger jump: preserve run resources, but replace traversal position.
     pub fn debug_jump(&mut self, floor: u8, row: usize) -> Result<(), String> {
-        if !(1..=4).contains(&floor) { return Err("층은 1~4여야 합니다.".into()); }
+        let last_floor = self.campaign_route.last_floor();
+        if !(1..=last_floor).contains(&floor) {
+            return Err(format!("층은 1~{last_floor}여야 합니다."));
+        }
         if self.phase == RunPhase::Combat { return Err("전투 중에는 강제 이동할 수 없습니다.".into()); }
-        if row >= ActMap::generate_for_floor(self.seed, floor).rows { return Err("해당 진행 단계가 없습니다.".into()); }
+        let map = self.campaign_route.map(
+            self.seed ^ u32::from(floor).wrapping_mul(0x9e37_79b9),
+            floor,
+        );
+        if row >= map.rows { return Err("해당 진행 단계가 없습니다.".into()); }
         self.floor = floor.into();
         self.final_battle = false;
-        self.map = ActMap::generate_for_floor(self.seed ^ self.floor.wrapping_mul(0x9e37_79b9), floor);
+        self.map = map;
         self.assign_map_relics();
         self.current_node = None;
         self.path.clear();
@@ -134,7 +150,7 @@ impl Game {
         } else { None };
         let previous = self.clone();
         if encounter_index == Some(content::encounters::DICTATOR_BOSS) {
-            self.floor = 4;
+            self.floor = self.campaign_route.last_floor().into();
             self.final_battle = true;
         }
         let node = &mut self.map.nodes[id];
@@ -197,7 +213,7 @@ impl Game {
                 "selected_burns": self.event_state.selected_burns},
             "reward_choice": self.reward_choice, "upgrade_claimed": self.upgrade_claimed,
             "shop_offers": self.shop_offers, "shop_bought": self.shop_bought,
-            "next_card_id": self.next_card_id, "boss_sequence_step": self.boss_sequence_step,
+            "next_card_id": self.next_card_id, "enemy_intent_step": self.enemy_intent_step,
             "endless_scaling": self.endless_scaling,
             "rewards": self.snapshot().rewards,
             "roster": self.battle.outcome().iter().map(|p| serde_json::json!({

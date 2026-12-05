@@ -9,7 +9,9 @@ mod floor1;
 mod floor2;
 mod floor3;
 mod floor4;
-pub mod floor_one_beta;
+mod legacy_monopiece;
+mod monopiece;
+mod plain;
 pub use definition::{EncounterDefinition, EncounterTier, Placement, RoyalSelection, StartRule};
 
 pub const MAHARAJA: usize = 4;
@@ -76,7 +78,30 @@ pub fn floor_elites(floor: u8) -> &'static [usize] {
     }
 }
 
-pub const ENCOUNTERS: [EncounterDefinition; 37] = [
+pub(crate) struct FloorEncounters {
+    pub normals: &'static [usize],
+    pub elites: &'static [usize],
+    pub boss: usize,
+}
+
+pub(crate) fn revised_floor(floor: u32) -> Option<FloorEncounters> {
+    match floor {
+        2 => Some(FloorEncounters {
+            normals: plain::NORMALS,
+            elites: plain::ELITES,
+            boss: plain::BOSS,
+        }),
+        3 => Some(FloorEncounters {
+            normals: monopiece::CAMPAIGN_NORMALS,
+            elites: monopiece::CAMPAIGN_ELITES,
+            boss: monopiece::CAMPAIGN_BOSS,
+        }),
+        _ => None,
+    }
+}
+
+pub(crate) const LEGACY_ENCOUNTER_COUNT: usize = 37;
+pub const ENCOUNTERS: [EncounterDefinition; 63] = [
     floor1::encounter_00::DEFINITION,
     floor1::encounter_01::DEFINITION,
     floor1::encounter_02::DEFINITION,
@@ -114,7 +139,54 @@ pub const ENCOUNTERS: [EncounterDefinition; 37] = [
     floor4::encounter_34::DEFINITION,
     floor4::encounter_35::DEFINITION,
     floor4::encounter_36::DEFINITION,
+    plain::ENCOUNTERS[0],
+    plain::ENCOUNTERS[1],
+    plain::ENCOUNTERS[2],
+    plain::ENCOUNTERS[3],
+    plain::ENCOUNTERS[4],
+    plain::ENCOUNTERS[5],
+    plain::ENCOUNTERS[6],
+    plain::ENCOUNTERS[7],
+    plain::ENCOUNTERS[8],
+    plain::ENCOUNTERS[9],
+    plain::ENCOUNTERS[10],
+    plain::ENCOUNTERS[11],
+    plain::ENCOUNTERS[12],
+    plain::ENCOUNTERS[13],
+    plain::ENCOUNTERS[14],
+    plain::ENCOUNTERS[15],
+    monopiece::CAMPAIGN[0],
+    monopiece::CAMPAIGN[1],
+    monopiece::CAMPAIGN[2],
+    monopiece::CAMPAIGN[3],
+    monopiece::CAMPAIGN[4],
+    monopiece::CAMPAIGN[5],
+    monopiece::CAMPAIGN[6],
+    monopiece::CAMPAIGN[7],
+    monopiece::CAMPAIGN[8],
+    monopiece::CAMPAIGN[9],
 ];
+
+/// Encounters on the current campaign route, including the final battle.
+pub fn campaign_definitions() -> impl Iterator<Item = &'static EncounterDefinition> {
+    ENCOUNTERS.iter().filter(|definition| {
+        let index = definition.index;
+        floor_normals(1).contains(&index)
+            || floor_elites(1).contains(&index)
+            || index == VANGUARD_BOSS
+            || revised_floor(u32::from(definition.floor)).is_some_and(|pool| {
+                pool.normals.contains(&index) || pool.elites.contains(&index) || pool.boss == index
+            })
+            || definition.has_start_rule(StartRule::FinalBoss)
+    })
+}
+
+/// Older simulator configurations can still resolve their original opponent.
+pub fn simulator_definition(index: usize) -> Option<&'static EncounterDefinition> {
+    ENCOUNTERS
+        .get(index)
+        .or_else(|| legacy_monopiece::definition(index))
+}
 
 /// Build a fresh roster without consuming RNG. The first placement retains enemy ID 100.
 pub fn encounter(index: usize) -> Encounter {
@@ -141,6 +213,18 @@ impl EncounterDefinition {
                 .collect(),
             royal_id: self.royal_id,
             additional_royal_ids: self.additional_royal_ids.to_vec(),
+        }
+    }
+
+    pub fn deploy(
+        &self,
+        encounter: &mut Encounter,
+        kind: NodeKind,
+        occupied: &[Position],
+        scaling: Option<&Scaling>,
+    ) {
+        if !self.has_start_rule(StartRule::AuthoredFormation) {
+            deploy(encounter, kind, occupied, scaling);
         }
     }
 

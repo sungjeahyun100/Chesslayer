@@ -71,7 +71,12 @@ const pieceMarks: StatusCatalogEntry[] = [
   { kind: "self_defense", name: "호신용품", icon: "◆", effect: "보호 대상이 적에게 직접 포획되어 사망하면 포획한 적도 사망합니다.", duration: "이번 전투 동안 유지됩니다.", removal: "보호 대상이 사망하거나 전투가 끝나면 사라집니다." },
   { kind: "subspace", name: "아공간", icon: "⬚", effect: "보드 외곽 36칸에 4차원 게릴라만 진입할 수 있는 아공간이 열립니다. 아공간에 있는 기물은 플레이어의 이동·포획·사격·카드·범위 효과의 대상이 되지 않습니다.", duration: "시전 턴을 제외한 양측 턴 종료 2회 동안 유지됩니다.", removal: "지속시간이 끝나면 붕괴하며, 외곽에 있던 기물은 가장 가까운 빈 보드 칸으로 복귀합니다." },
   { kind: "time_stop", name: "시간정지", icon: "◷", effect: "플레이어는 턴 종료만 실행할 수 있으며 카드 드로우와 턴 종료 손패 처리가 멈춰 손패가 보존됩니다.", duration: "시전 직후 3턴 동안 유지되며 플레이어 턴 종료마다 1씩 감소합니다.", removal: "지속시간이 0이 되면 해제되며, 정상 플레이어 턴을 한 번 마쳐야 다시 시전할 수 있습니다." },
-  { kind: "conceal", name: "은신", icon: "◍", effect: "적 기물의 위치와 조용한 이동 경로가 보드에 표시되지 않습니다. 플레이어는 빈 칸처럼 보이는 위치를 직접 공격하거나 포획할 수 있습니다.", duration: "은신 특성을 지닌 기물이 살아 있는 동안 상시 적용됩니다." },
+  { kind: "conceal", name: "은신", icon: "◍", effect: "플레이어 기물의 행마 시야 밖에 있는 동안 적 기물의 위치와 숨은 이동 경로가 보드에 표시되지 않습니다. 시야에 들어오면 드러나고 시야를 벗어나면 다시 숨습니다.", duration: "은신 특성을 지닌 기물이 플레이어 기물의 시야 밖에 있는 동안 적용됩니다." },
 ];
 
 export const statusCatalog: StatusCatalogEntry[] = [...badges, ...pieceMarks];
+
+export function mergeStatusCatalog(encounterStatuses: StatusCatalogEntry[] = []): StatusCatalogEntry[] {
+  const known = new Set(statusCatalog.map((entry) => entry.kind));
+  return [...statusCatalog, ...encounterStatuses.filter((entry) => !known.has(entry.kind))];
+}

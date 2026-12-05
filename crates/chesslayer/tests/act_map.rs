@@ -116,3 +116,62 @@ fn floor_encounters_use_their_registered_pools() {
         assert!(saw_combat && saw_elite);
     }
 }
+
+#[test]
+fn revised_campaign_maps_draw_from_the_new_pools_without_changing_the_graph() {
+    use chesslayer::game::{Game, Progress};
+
+    for (floor, prefix, pool_sizes) in [(2, "plain-2F-", [5, 10, 1]), (3, "mono-3F-", [5, 4, 1])] {
+        let mut seen: [HashSet<usize>; 3] = Default::default();
+        for seed in 0..32 {
+            let game = Game::new_run("avenger", seed, floor, Progress::default()).unwrap();
+            let legacy = ActMap::generate_for_floor(seed, floor);
+            assert_eq!(game.map.nodes.len(), legacy.nodes.len());
+            for (node, old) in game.map.nodes.iter().zip(legacy.nodes) {
+                assert_eq!(
+                    (node.id, node.row, node.lane, node.kind, &node.next),
+                    (old.id, old.row, old.lane, old.kind, &old.next)
+                );
+                let tier = match node.kind {
+                    NodeKind::Combat => encounters::EncounterTier::Normal,
+                    NodeKind::Elite => encounters::EncounterTier::Elite,
+                    NodeKind::Boss => encounters::EncounterTier::Boss,
+                    _ => {
+                        assert!(node.encounter.is_none());
+                        continue;
+                    }
+                };
+                let index = node.encounter.unwrap();
+                let definition = encounters::ENCOUNTERS[index];
+                assert_eq!((definition.floor, definition.tier), (floor, tier));
+                assert!(definition.id.starts_with(prefix));
+                seen[tier as usize].insert(index);
+            }
+        }
+        assert_eq!(seen.map(|indices| indices.len()), pool_sizes);
+    }
+}
+
+#[test]
+fn endless_keeps_its_original_seeded_pools() {
+    use chesslayer::game::{Game, Progress, RunMode};
+
+    let mut game =
+        Game::new_run_with_mode("avenger", 19, 1, Progress::default(), RunMode::Endless).unwrap();
+    for floor in 1..=5 {
+        assert_eq!(game.floor, floor);
+        assert!(!game.final_battle);
+        let map = ActMap::generate_endless(19, floor);
+        assert_eq!(game.map.nodes.len(), map.nodes.len());
+        for (node, old) in game.map.nodes.iter().zip(map.nodes) {
+            assert_eq!(node.encounter, old.encounter);
+            // The 37 original slots form the endless roster.
+            assert!(node.encounter.is_none_or(|index| index < 37));
+        }
+        let boss = game.map.nodes.last().unwrap().encounter;
+        game.debug_enter_node(NodeKind::Boss, boss).unwrap();
+        game.debug_finish_battle(chesslayer::PLAYER).unwrap();
+        game.dispatch(chesslayer::game::Command::ContinueReward)
+            .unwrap();
+    }
+}

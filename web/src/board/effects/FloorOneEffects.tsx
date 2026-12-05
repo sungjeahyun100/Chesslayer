@@ -186,6 +186,37 @@ function ConcealedEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: number 
   </>;
 }
 
+function StealthVisibilityEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
+  const pieces = plan.stealthPieces ?? (plan.actor ? [plan.actor] : []);
+  if (!pieces.length) return null;
+  const isReveal = plan.kind === "stealth_reveal";
+  const progress = clamp(elapsed / Math.max(1, plan.duration));
+  const eased = smooth(progress);
+  const scale = isReveal ? 0.65 + 0.35 * eased : 1 - 0.45 * eased;
+  const opacity = isReveal ? 0.2 + 0.8 * eased : 1 - 0.9 * eased;
+  return <>
+    {pieces.map((piece) => (
+      <span
+        key={`${piece.id}-${piece.cell}`}
+        className={`combat-stealth-slot ${isReveal ? "reveal" : "hide"}`}
+        data-effect-id="conceal_position"
+        data-stealth-transition={isReveal ? "reveal" : "hide"}
+        data-piece-id={piece.id}
+        data-cell={piece.cell}
+        style={cellTopLeftPercent(piece.cell, plan.subspaceCells)}
+      >
+        <span className={`combat-stealth-ring ${isReveal ? "reveal" : "hide"}`} />
+        {!plan.impactDone && (
+          <span className="combat-stealth-piece" style={{ transform: `scale(${scale})`, opacity }}>
+            <PieceImage pieceKey={piece.key} owner={piece.owner} />
+            <StatusBadges piece={piece} />
+          </span>
+        )}
+      </span>
+    ))}
+  </>;
+}
+
 function WhirlwindEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
   const relocations = plan.relocations ?? [];
   const t = smooth(clamp(elapsed / Math.max(1, plan.impact)));
@@ -323,6 +354,9 @@ export function FloorOneEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: 
     case "concealed_impact":
     case "concealed_shift":
       return <ConcealedEffect plan={plan} elapsed={elapsed} />;
+    case "stealth_reveal":
+    case "stealth_hide":
+      return <StealthVisibilityEffect plan={plan} elapsed={elapsed} />;
     case "whirlwind":
       return <WhirlwindEffect plan={plan} elapsed={elapsed} />;
     case "escort":

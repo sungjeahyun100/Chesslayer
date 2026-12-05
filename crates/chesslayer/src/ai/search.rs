@@ -1,5 +1,5 @@
 //! Iterative deepening, alpha-beta windows and a node-limited transposition table.
-use super::{candidates, Budget, Policy, WIN};
+use super::{candidates, Budget, EnemyIntent, IntentSlot, Policy, WIN};
 use crate::{battle::GeneratedBattleAction, Battle, BattleAction, Error, Phase};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -52,9 +52,10 @@ pub(super) struct Search<P> {
     budget: Budget,
     policy: P,
     legacy: bool,
-    table: HashMap<u64, Entry>,
+    table: HashMap<(u64, Option<usize>), Entry>,
     horizon_scores: HashMap<u64, i32>,
     diagnostics: Option<SearchDiagnostics>,
+    intents: Vec<IntentSlot>,
 }
 
 impl<P: Policy> Search<P> {
@@ -67,6 +68,7 @@ impl<P: Policy> Search<P> {
             table: HashMap::new(),
             horizon_scores: HashMap::new(),
             diagnostics: None,
+            intents: vec![],
         }
     }
 
@@ -85,7 +87,44 @@ impl<P: Policy> Search<P> {
         &mut self,
         battle: &'a Battle,
     ) -> Result<Option<GeneratedBattleAction<'a>>, Error> {
-        let actions = candidates(self.policy, battle, self.legacy)?;
+        self.choose_at(battle, None)
+    }
+
+    pub(super) fn choose_intended<'a>(
+        &mut self,
+        battle: &'a Battle,
+        intents: &[IntentSlot],
+    ) -> Result<Option<GeneratedBattleAction<'a>>, Error> {
+        self.intents = intents.to_vec();
+        self.choose_at(battle, Some(0))
+    }
+
+    fn actions<'a>(
+        &self,
+        battle: &'a Battle,
+        intent: Option<usize>,
+    ) -> Result<Vec<GeneratedBattleAction<'a>>, Error> {
+        if let Some(index) = intent {
+            let Some(slot) = self
+                .intents
+                .get(index)
+                .filter(|slot| slot.intent != EnemyIntent::Wait)
+            else {
+                return Ok(vec![]);
+            };
+            let mut actions = candidates(self.policy, battle, self.legacy)?;
+            actions.retain(|a| slot.accepts(battle, a.action()));
+            return Ok(actions);
+        }
+        candidates(self.policy, battle, self.legacy)
+    }
+
+    fn choose_at<'a>(
+        &mut self,
+        battle: &'a Battle,
+        intent: Option<usize>,
+    ) -> Result<Option<GeneratedBattleAction<'a>>, Error> {
+        let actions = self.actions(battle, intent)?;
         if actions.is_empty() {
             return Ok(None);
         }
@@ -144,13 +183,15 @@ impl<P: Policy> Search<P> {
             let action_cap = depth.saturating_mul(2).saturating_add(2);
             let mut scores = Vec::new();
             if can_pass {
-                let Some(score) = self.pass_score(battle, depth, action_cap, alpha, INF)? else {
+                let Some(score) = self.pass_score(battle, depth, action_cap, alpha, INF, intent)?
+                else {
                     return Ok(best);
                 };
                 alpha = score;
             }
             for (action, ordering) in ordered {
-                let Some(score) = self.move_score(&action, depth, action_cap, alpha, INF, false)?
+                let Some(score) =
+                    self.move_score(&action, depth, action_cap, alpha, INF, intent, false)?
                 else {
                     return Ok(best);
                 };
@@ -205,9 +246,24 @@ impl<P: Policy> Search<P> {
         actions: u8,
         alpha: i32,
         beta: i32,
+        intent: Option<usize>,
     ) -> Result<Option<i32>, Error> {
         let mut next = battle.clone();
-        next.end_turn()?;
+        if let Some(slot) = intent.and_then(|index| {
+            self.intents
+                .get(index)
+                .filter(|slot| slot.boss_movement.is_some() || index + 1 < self.intents.len())
+        }) {
+            next.forfeit_enemy_action(slot.boss_movement)?;
+            if intent.is_some_and(|index| index + 1 == self.intents.len())
+                && next.turn == battle.turn
+                && next.phase == Phase::Active
+            {
+                next.end_turn()?;
+            }
+        } else {
+            next.end_turn()?;
+        }
         let changed = next.turn != battle.turn;
         let (a, b) = if changed {
             (-beta, -alpha)
@@ -221,6 +277,7 @@ impl<P: Policy> Search<P> {
                 actions.saturating_sub(1),
                 a,
                 b,
+                intent.filter(|_| !changed).map(|index| index + 1),
             )?
             .map(|score| if changed { -score } else { score }))
     }
@@ -231,6 +288,7 @@ impl<P: Policy> Search<P> {
         actions: u8,
         mut alpha: i32,
         mut beta: i32,
+        intent: Option<usize>,
     ) -> Result<Option<i32>, Error> {
         if !self.tick() {
             return Ok(None);
@@ -250,7 +308,7 @@ impl<P: Policy> Search<P> {
             self.horizon_scores.insert(key, score);
             return Ok(Some(score));
         }
-        let key = battle.search_hash();
+        let key = (battle.search_hash(), intent);
         let tt = self.table.get(&key).cloned();
         if let Some(entry) = &tt {
             if entry.depth >= depth && entry.actions >= actions {
@@ -267,7 +325,7 @@ impl<P: Policy> Search<P> {
         let original_alpha = alpha;
         let mut best_score = -INF;
         if self.policy.can_pass(battle) {
-            let Some(score) = self.pass_score(battle, depth, actions, alpha, beta)? else {
+            let Some(score) = self.pass_score(battle, depth, actions, alpha, beta, intent)? else {
                 return Ok(None);
             };
             best_score = score;
@@ -276,10 +334,10 @@ impl<P: Policy> Search<P> {
                 return Ok(Some(score));
             }
         }
-        let mut moves = candidates(self.policy, battle, self.legacy)?;
+        let mut moves = self.actions(battle, intent)?;
         if moves.is_empty() {
             if best_score == -INF && self.policy.pass_if_empty() {
-                return self.pass_score(battle, depth, actions, alpha, beta);
+                return self.pass_score(battle, depth, actions, alpha, beta, intent);
             }
             return Ok(Some(if best_score > -INF {
                 best_score
@@ -297,13 +355,15 @@ impl<P: Policy> Search<P> {
                 actions,
                 alpha,
                 if probe { alpha + 1 } else { beta },
+                intent,
                 false,
             )?
             else {
                 return Ok(None);
             };
             if probe && value > alpha && value < beta {
-                let Some(full) = self.move_score(action, depth, actions, alpha, beta, false)?
+                let Some(full) =
+                    self.move_score(action, depth, actions, alpha, beta, intent, false)?
                 else {
                     return Ok(None);
                 };
@@ -339,6 +399,7 @@ impl<P: Policy> Search<P> {
         }
         Ok(Some(best_score))
     }
+    #[allow(clippy::too_many_arguments)]
     fn move_score(
         &mut self,
         action: &GeneratedBattleAction,
@@ -346,11 +407,24 @@ impl<P: Policy> Search<P> {
         actions: u8,
         alpha: i32,
         beta: i32,
+        intent: Option<usize>,
         quiet: bool,
     ) -> Result<Option<i32>, Error> {
         let acting_side = action.battle().turn;
         self.policy
             .score_outcomes(action, self.legacy, |next, chance_node| {
+                let mut finished_turn;
+                let next = if intent.is_some_and(|index| index + 1 == self.intents.len())
+                    && next.turn == acting_side
+                    && next.phase == Phase::Active
+                    && next.pending_choice().is_none()
+                {
+                    finished_turn = next.clone();
+                    finished_turn.end_turn()?;
+                    &finished_turn
+                } else {
+                    next
+                };
                 let changed = next.turn != acting_side;
                 let (a, b) = if chance_node {
                     (-INF, INF)
@@ -367,6 +441,7 @@ impl<P: Policy> Search<P> {
                         actions.saturating_sub(1),
                         a,
                         b,
+                        intent.filter(|_| !changed).map(|index| index + 1),
                     )?
                 };
                 Ok(value.map(|score| if changed { -score } else { score }))
@@ -393,7 +468,8 @@ impl<P: Policy> Search<P> {
             .collect();
         self.order(battle, &mut captures, None);
         for action in captures.into_iter().take(8) {
-            let Some(value) = self.move_score(&action, 0, remaining, alpha, beta, true)? else {
+            let Some(value) = self.move_score(&action, 0, remaining, alpha, beta, None, true)?
+            else {
                 return Ok(None);
             };
             alpha = alpha.max(value);

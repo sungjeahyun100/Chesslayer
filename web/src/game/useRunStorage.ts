@@ -5,13 +5,12 @@ import { ENDLESS_SAVE_KEY, emptyEndlessRecord, parseEndlessRecord, readEndlessBe
 
 // Keep the original slot and the engine's serialized command history unchanged.
 const SAVE_KEY = "chesslayer.run.v1";
-const BETA_SAVE_KEY = "chesslayer.floor_one_beta.run.v1";
 function playableSave(value: string | null, mode: RunMode): boolean {
   if (!value) return false;
   try {
     const save: { character?: unknown; version?: unknown; mode?: unknown } = JSON.parse(value);
     return save.character === "avenger" && (save.mode ?? "campaign") === mode
-      && [23, 24, 25, 26, 27, 28, 29].some(version => save.version === version);
+      && [23, 24, 25, 26, 27, 28, 29, 30].some(version => save.version === version);
   } catch { return false; }
 }
 
@@ -20,13 +19,13 @@ export function readSavedRun(mode: RunMode = "campaign") {
     const run = localStorage.getItem(SAVE_KEY);
     return { saved: playableSave(run, mode) ? run : null, developerRun: localStorage.getItem(DEVELOPER_RUN_KEY) === "true" };
   }
-  const value = localStorage.getItem(mode === "endless" ? ENDLESS_SAVE_KEY : BETA_SAVE_KEY);
+  const value = localStorage.getItem(ENDLESS_SAVE_KEY);
   try {
     const parsed = value ? JSON.parse(value) : null;
     return {
       saved: typeof parsed?.run === "string" && playableSave(parsed.run, mode) ? parsed.run as string : null,
       developerRun: parsed?.developerRun === true,
-      previousBest: mode === "endless" ? parseEndlessRecord(parsed?.previousBest) : undefined,
+      previousBest: parseEndlessRecord(parsed?.previousBest),
     };
   } catch { return { saved: null, developerRun: false }; }
 }
@@ -36,7 +35,6 @@ export function useRunStorage() {
   const [developerMode, setDeveloperMode] = useState(false);
   const [hasSave, setHasSave] = useState(false);
   const [hasEndlessSave, setHasEndlessSave] = useState(false);
-  const [hasBetaSave, setHasBetaSave] = useState(false);
   const [endlessBest, setEndlessBest] = useState(emptyEndlessRecord);
   const bestRef = useRef(emptyEndlessRecord);
   const [endlessRunBest, setEndlessRunBest] = useState(emptyEndlessRecord);
@@ -55,7 +53,6 @@ export function useRunStorage() {
       const endlessPlayable = Boolean(readSavedRun("endless").saved);
       setHasSave(campaignPlayable);
       setHasEndlessSave(endlessPlayable);
-      setHasBetaSave(Boolean(readSavedRun("floor_one_beta").saved));
       if ((campaign && !campaignPlayable) || (endless && !endlessPlayable)) {
         setSaveNotice("이전 부대 또는 규칙의 원정은 이어할 수 없습니다. 저장 데이터는 보존되며 새 복수귀 원정을 시작할 수 있습니다.");
       }
@@ -84,10 +81,7 @@ export function useRunStorage() {
     setUpgradeHistory(commands.filter((c): c is Extract<Command, { type: "rest_upgrade" }> => c.type === "rest_upgrade"));
     setRewardUpgradeHistory(commands.filter((c): c is Extract<Command, { type: "rest_upgrade" | "claim_upgrade" }> => c.type === "rest_upgrade" || c.type === "claim_upgrade").map(({ id, target }) => ({ id, target })));
     try {
-      if (snapshot.mode === "floor_one_beta") {
-        localStorage.setItem(BETA_SAVE_KEY, JSON.stringify({ run: saved, developerRun }));
-        setHasBetaSave(true);
-      } else if (endless) {
+      if (endless) {
         localStorage.setItem(ENDLESS_SAVE_KEY, JSON.stringify({ run: saved, developerRun, previousBest: runBestRef.current }));
         setHasEndlessSave(true);
       } else {
@@ -123,5 +117,5 @@ export function useRunStorage() {
       setSaveNotice("개발자 모드 상태를 저장하지 못했습니다. 새로고침 후에는 다시 설정해 주세요.");
     }
   }
-  return { progress, developerMode, hasSave, hasEndlessSave, hasBetaSave, endlessBest, endlessRunBest, beginEndlessRun, saveNotice, upgradeHistory, rewardUpgradeHistory, load, persist, toggleDeveloperMode };
+  return { progress, developerMode, hasSave, hasEndlessSave, endlessBest, endlessRunBest, beginEndlessRun, saveNotice, upgradeHistory, rewardUpgradeHistory, load, persist, toggleDeveloperMode };
 }

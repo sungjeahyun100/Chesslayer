@@ -1,6 +1,6 @@
 use crate::content::relics::{enables as relics_enable, RelicOpening, RunRule};
 use crate::{
-    ai::{self, EnemyPolicy, StandardTier},
+    ai::{self, EnemyPolicy, IntentPolicy, IntentSlot, StandardTier},
     battle::GeneratedBattleAction,
     cards::*,
     content::*,
@@ -32,7 +32,30 @@ pub enum RunMode {
     #[default]
     Campaign,
     Endless,
-    FloorOneBeta,
+}
+
+/// The campaign route is fixed at run creation, including when old histories resume.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CampaignRoute {
+    Legacy,
+    ThreeFloors,
+}
+
+impl CampaignRoute {
+    fn last_floor(self) -> u8 {
+        match self {
+            Self::Legacy => 4,
+            Self::ThreeFloors => 3,
+        }
+    }
+
+    fn map(self, seed: u32, floor: u8) -> ActMap {
+        match self {
+            Self::Legacy => ActMap::generate_for_floor(seed, floor),
+            Self::ThreeFloors => ActMap::generate_revised_campaign(seed, floor),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -235,6 +258,7 @@ pub struct Game {
     pub seed: u32,
     pub floor: u32,
     pub mode: RunMode,
+    campaign_route: CampaignRoute,
     pub cleared_stages: u64,
     last_counted_node: Option<usize>,
     pub character: String,
@@ -258,7 +282,13 @@ pub struct Game {
     upgrade_claimed: bool,
     last_cleared_node: Option<usize>,
     enemy_policy: EnemyPolicy,
-    boss_plans: Vec<BossPlan>,
+    enemy_intent_policy: Option<IntentPolicy>,
+    enemy_intents: Vec<IntentSlot>,
+    enemy_intent_step: usize,
+    enemy_ability_rounds: BTreeMap<ActiveAbilityId, u32>,
+    legacy_enemy_intent: bool,
+    replay_search_intents: bool,
+    boss_plans: Vec<BattleAction>,
     boss_sequence_step: u8,
     replaying_command: bool,
     /// Replay version 23's seeded content before the migration boundary.
@@ -267,13 +297,6 @@ pub struct Game {
     pub legacy_expansion_content: bool,
     legacy_boss_turn: bool,
     legacy_boss_choice: bool,
-}
-#[derive(Clone)]
-struct BossPlan {
-    action: BattleAction,
-    name: String,
-    area: Vec<usize>,
-    targets: Vec<BossTargetView>,
 }
 pub(crate) fn engine_error(e: Error) -> String {
     format!("요청한 행동을 수행할 수 없습니다: {e:?}")
@@ -343,6 +366,7 @@ impl Game {
             seed,
             floor: 1,
             mode: RunMode::Campaign,
+            campaign_route: CampaignRoute::ThreeFloors,
             cleared_stages: 0,
             last_counted_node: None,
             character: choice.name.into(),
@@ -366,6 +390,12 @@ impl Game {
             upgrade_claimed: false,
             last_cleared_node: None,
             enemy_policy: EnemyPolicy::Standard(StandardTier::Normal),
+            enemy_intent_policy: None,
+            enemy_intents: vec![],
+            enemy_intent_step: 0,
+            enemy_ability_rounds: BTreeMap::new(),
+            legacy_enemy_intent: false,
+            replay_search_intents: false,
             boss_plans: vec![],
             boss_sequence_step: 0,
             replaying_command: false,
@@ -386,9 +416,7 @@ impl Game {
         Self::new_run_with_mode(character, seed, floor, progress, RunMode::Campaign)
     }
     pub fn new_simulator(config: &SimulatorConfig) -> Result<Self, String> {
-        let definition = content::ENCOUNTERS
-            .get(config.encounter)
-            .or_else(|| content::encounters::floor_one_beta::definition(config.encounter))
+        let definition = content::encounters::simulator_definition(config.encounter)
             .ok_or("등록되지 않은 전투 상대입니다.")?;
         let squad =
             content::characters::definition(&config.squad).ok_or("등록되지 않은 부대입니다.")?;
@@ -443,6 +471,7 @@ impl Game {
         game.current_node = Some(0);
         game.log.clear();
         game.start_battle()?;
+        game.battle.redact_combat_events(&Default::default());
         Ok(game)
     }
     pub fn new_run_with_mode(
@@ -452,59 +481,52 @@ impl Game {
         progress: Progress,
         mode: RunMode,
     ) -> Result<Self, String> {
+        Self::new_run_with_route(
+            character,
+            seed,
+            floor,
+            progress,
+            mode,
+            CampaignRoute::ThreeFloors,
+        )
+    }
+
+    pub fn new_run_with_route(
+        character: &str,
+        seed: u32,
+        floor: u8,
+        progress: Progress,
+        mode: RunMode,
+        campaign_route: CampaignRoute,
+    ) -> Result<Self, String> {
         if character != "avenger" {
             return Err("이 버전에서는 복수귀 부대만 플레이할 수 있습니다.".into());
         }
-        if floor > 4 {
+        if floor > campaign_route.last_floor() {
             return Err("존재하지 않는 층입니다.".into());
         }
         if mode == RunMode::Endless && floor != 1 {
             return Err("무한 원정은 1층에서 시작합니다.".into());
         }
-        if mode == RunMode::FloorOneBeta && floor != 1 {
-            return Err("1층 리워크 베타는 1층에서만 플레이할 수 있습니다.".into());
-        }
         let mut game = Self::new(character, seed)?;
         game.mode = mode;
-        if mode != RunMode::FloorOneBeta {
-            game.progress = progress;
-        }
+        game.campaign_route = campaign_route;
+        game.progress = progress;
         game.final_battle = floor == 0;
-        game.floor = u32::from(if floor == 0 { 4 } else { floor });
-        game.map = if mode == RunMode::FloorOneBeta {
-            content::encounters::floor_one_beta::map(seed)
-        } else if mode == RunMode::Endless {
+        game.floor = u32::from(if game.final_battle {
+            campaign_route.last_floor()
+        } else {
+            floor
+        });
+        game.map = if mode == RunMode::Endless {
             ActMap::generate_endless(seed, game.floor)
         } else if game.final_battle {
-            ActMap {
-                rows: 1,
-                nodes: vec![MapNode {
-                    id: 0,
-                    row: 0,
-                    lane: 2,
-                    kind: NodeKind::Boss,
-                    encounter: Some(content::encounters::DICTATOR_BOSS),
-                    relic: None,
-                    next: vec![],
-                }],
-            }
+            ActMap::final_battle()
         } else {
-            ActMap::generate_for_floor(seed, floor)
+            campaign_route.map(seed, floor)
         };
         game.assign_map_relics();
         Ok(game)
-    }
-
-    /// Reconstruct the map for a beta save recorded before seeded routes.
-    pub fn use_legacy_floor_one_beta_map(&mut self) -> Result<(), String> {
-        if self.mode != RunMode::FloorOneBeta
-            || self.phase != RunPhase::Map
-            || self.current_node.is_some()
-        {
-            return Err("베타 원정의 진행을 복원하기 전에 지도를 설정해야 합니다.".into());
-        }
-        self.map = content::encounters::floor_one_beta::legacy_map();
-        Ok(())
     }
 
     fn ammo_capacity(&self) -> Option<u32> {
@@ -625,6 +647,13 @@ impl Game {
     }
 
     pub fn dispatch(&mut self, command: Command) -> Result<(), String> {
+        let before = self.battle.fog_of_war();
+        let result = self.dispatch_command(command);
+        self.battle.redact_combat_events(&before);
+        result
+    }
+
+    fn dispatch_command(&mut self, command: Command) -> Result<(), String> {
         if self.phase == RunPhase::Combat
             && self.battle.time_stop().is_some()
             && (matches!(command, Command::ResolveEffect { .. })
@@ -1125,14 +1154,15 @@ mod combat_event_tests {
 
 #[cfg(test)]
 mod final_boss_tests {
-    use super::{enemy_turn::EnemySelection, *};
+    use super::*;
 
     #[test]
-    fn recorded_boss_selection_replays_without_changing_live_plan_enforcement() {
+    fn legacy_boss_selection_replays_without_changing_fixed_plan_enforcement() {
         let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
+        game.begin_legacy_enemy_intent_replay();
         game.dispatch(Command::SelectNode { id: 0 }).unwrap();
         game.dispatch(Command::EndTurn).unwrap();
-        let announced = game.boss_plans.first().unwrap().action.clone();
+        let announced = game.boss_plans.first().unwrap().clone();
         let from = announced.from();
         let (index, recorded) = game
             .battle
@@ -1146,19 +1176,31 @@ mod final_boss_tests {
             from: Some(cell(from)),
             index: Some(index),
         };
-        let empty = Command::EnemyStepSelected { from: None, index: None };
+        let empty = Command::EnemyStepSelected {
+            from: None,
+            index: None,
+        };
         let before = game.battle.search_hash();
         assert!(game.dispatch_for_history(empty.clone()).is_err());
-        let other = game.battle.battle_actions(from).unwrap().into_iter()
+        let other = game
+            .battle
+            .battle_actions(from)
+            .unwrap()
+            .into_iter()
             .filter(|choice| choice != &announced)
-            .find_map(|choice| match choice { BattleAction::Ability(action) => Some(action), _ => None })
+            .find_map(|choice| match choice {
+                BattleAction::Ability(action) => Some(action),
+                _ => None,
+            })
             .unwrap();
-        assert!(game.dispatch_for_history(Command::EnemyAbilitySelected {
-            from: cell(from),
-            ability: other.id,
-            targets: other.targets.into_iter().map(cell).collect(),
-            copied_kind: other.copied_kind,
-        }).is_err());
+        assert!(game
+            .dispatch_for_history(Command::EnemyAbilitySelected {
+                from: cell(from),
+                ability: other.id,
+                targets: other.targets.into_iter().map(cell).collect(),
+                copied_kind: other.copied_kind,
+            })
+            .is_err());
         assert_eq!(game.battle.search_hash(), before);
         assert_eq!(game.boss_sequence_step, 0);
         game.clone().replay_command(empty).unwrap(); // Recorded forfeits stay reproducible.
@@ -1181,49 +1223,87 @@ mod final_boss_tests {
     }
 
     #[test]
-    fn invalidated_announcement_records_a_replayable_forfeit() {
+    fn legacy_invalidated_announcement_records_a_replayable_forfeit() {
         let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
+        game.begin_legacy_enemy_intent_replay();
         game.dispatch(Command::SelectNode { id: 0 }).unwrap();
         game.dispatch(Command::EndTurn).unwrap();
-        let from = game.boss_plans.first().unwrap().action.from();
+        let from = game.boss_plans.first().unwrap().from();
         let empty = Position::new(7, 4);
-        game.battle.apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
-            from, empty, empty, Effect::Move,
-        ))).unwrap();
+        game.battle
+            .apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
+                from,
+                empty,
+                empty,
+                Effect::Move,
+            )))
+            .unwrap();
         assert!(game.enemy_battle_recommendation().unwrap().is_none());
         let mut restored = game.clone();
-        let recorded = game.dispatch_for_history(Command::EnemyStepSelected { from: Some(cell(from)), index: Some(0) }).unwrap();
-        assert!(matches!(recorded, Command::EnemyStepSelected { from: None, index: None }));
+        let recorded = game
+            .dispatch_for_history(Command::EnemyStepSelected {
+                from: Some(cell(from)),
+                index: Some(0),
+            })
+            .unwrap();
+        assert!(matches!(
+            recorded,
+            Command::EnemyStepSelected {
+                from: None,
+                index: None
+            }
+        ));
         restored.replay_command(recorded).unwrap();
         assert_eq!(restored.battle.search_hash(), game.battle.search_hash());
         assert_eq!(restored.boss_sequence_step, game.boss_sequence_step);
     }
 
     #[test]
-    fn final_battle_publishes_and_keeps_the_planned_action_during_player_turn() {
-        let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
-        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
-        let announced = game.boss_plans.first().unwrap().action.clone();
-        let announced_turn: Vec<_> = game
-            .boss_plans
-            .iter()
-            .map(|plan| plan.action.clone())
-            .collect();
-        let view = game.snapshot().boss.unwrap();
-        assert_eq!(view.hp, 5);
-        assert_eq!(view.ammo, 2);
-        assert!(view.plan.is_some());
-        assert_eq!(view.plans.len(), announced_turn.len());
-        assert_eq!(
-            game.battle
-                .board
-                .cells()
-                .iter()
-                .flatten()
-                .filter(|p| p.owner == ENEMY)
-                .count(),
-            1
+    fn final_battle_keeps_target_free_intents_during_cards_and_moves() {
+        let mut game = Game::new_simulator(&SimulatorConfig {
+            squad: "avenger".into(),
+            encounter: content::encounters::DICTATOR_BOSS,
+            seed: 19,
+            deck: vec![CardKind::MajorOrder],
+            relics: vec![],
+            upgrades: vec![],
+        })
+        .unwrap();
+        assert_eq!(game.battle.turn, PLAYER);
+        let snapshot = serde_json::to_value(game.snapshot()).unwrap();
+        let intents = snapshot["enemy_intents"].as_array().unwrap();
+        assert_eq!(intents.len(), 2);
+        assert!(intents.iter().any(|intent| intent["type"] == "move"));
+        assert!(intents.iter().any(|intent| intent["ability"] == "boss_shot"));
+        for intent in intents {
+            let fields = intent.as_object().unwrap();
+            match fields["type"].as_str().unwrap() {
+                "move" | "wait" => assert_eq!(fields.len(), 1),
+                "ability" => {
+                    assert_eq!(fields.len(), 3);
+                    assert!(!fields["ability"].as_str().unwrap().is_empty());
+                    assert!(!fields["name"].as_str().unwrap().is_empty());
+                }
+                kind => panic!("unknown intent type {kind}"),
+            }
+        }
+        assert_eq!(snapshot["boss"]["hp"], 5);
+        assert_eq!(snapshot["boss"]["ammo"], 2);
+        assert!(snapshot["boss"]["plan"].is_null());
+        assert!(
+            snapshot["boss"]["plans"] == serde_json::json!([])
+                || snapshot["boss"]["plans"].is_null()
         );
+
+        let playable = game.cards.hand.first().unwrap().id;
+        game.dispatch(Command::PlayCard {
+            id: playable,
+            target: Some(game.battle.king_id),
+        })
+        .unwrap();
+        assert_eq!(intent_snapshot(&game), snapshot["enemy_intents"]);
+
+        // Give a front-line piece a legal move even with the initial king blocked.
         game.battle.grant_move_rights(9, 1).unwrap();
         let move_view = game.snapshot().moves.into_iter().next().unwrap();
         game.dispatch(Command::Move {
@@ -1232,41 +1312,11 @@ mod final_boss_tests {
             promotion: move_view.promotion.map(|p| p.kind),
         })
         .unwrap();
-        assert_eq!(game.boss_plans.first().unwrap().action, announced);
-        assert_eq!(
-            game.boss_plans
-                .iter()
-                .map(|plan| plan.action.clone())
-                .collect::<Vec<_>>(),
-            announced_turn
-        );
-        if game.battle.turn == PLAYER {
-            game.dispatch(Command::EndTurn).unwrap();
-        }
-        if let Some((from, index)) = game.enemy_recommendation().unwrap() {
-            let indexed = EnemySelection::Indexed {
-                from: pos(from).unwrap(),
-                index,
-            };
-            assert_eq!(
-                indexed.resolve(&game.battle).unwrap().into_action(),
-                announced
-            );
-        }
-        game.enemy_step().unwrap();
-        if game.phase == RunPhase::Combat && game.battle.turn == ENEMY {
-            assert_eq!(game.boss_sequence_step, 1);
-            assert_eq!(
-                game.snapshot().boss.unwrap().plans.len(),
-                announced_turn.len() - 1
-            );
-            game.enemy_step().unwrap();
-        }
-        assert!(game.phase != RunPhase::Combat || game.battle.turn == PLAYER);
+        assert_eq!(intent_snapshot(&game), snapshot["enemy_intents"]);
     }
 
     #[test]
-    fn boss_move_and_shot_are_separate_steps_of_the_same_turn() {
+    fn boss_executes_ordered_move_and_shot_from_live_positions() {
         let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
         game.dispatch(Command::SelectNode { id: 0 }).unwrap();
         let mut projected = game.battle.clone();
@@ -1278,7 +1328,7 @@ mod final_boss_tests {
             .into_iter()
             .find(Battle::boss_battle_action_is_movement)
             .unwrap();
-        let first = Game::describe_boss_action(&projected, movement.clone());
+        let first = ai::IntentSlot::from_action(&movement, true);
         projected.apply_battle_action(&movement).unwrap();
         let at = projected.piece_position(projected.royal_id).unwrap().0;
         let shot = projected
@@ -1287,21 +1337,29 @@ mod final_boss_tests {
             .into_iter()
             .find(|action| matches!(action, BattleAction::Ability(action) if action.id == ActiveAbilityId::BossShot))
             .unwrap();
-        let second = Game::describe_boss_action(&projected, shot.clone());
-        game.boss_plans = vec![first, second];
+        let second = ai::IntentSlot::from_action(&shot, true);
+        game.enemy_intents = vec![first, second];
+        let intended = intent_snapshot(&game);
+        assert_eq!(intended[0]["type"], "move");
+        assert_eq!(intended[1]["ability"], "boss_shot");
+        let live_from = Position::new(7, 4);
+        relocate(&mut game, from, live_from);
+        assert_eq!(intent_snapshot(&game), intended);
         game.dispatch(Command::EndTurn).unwrap();
         let round = game.round;
         assert_eq!(game.battle.actions_left, 2);
+        assert!(matches!(
+            game.enemy_battle_recommendation().unwrap(),
+            Some(Command::EnemyStepSelected { from: Some(index), .. }) if index == cell(live_from)
+        ));
         game.enemy_step().unwrap();
         assert_eq!(game.battle.turn, ENEMY);
         assert_eq!(game.round, round);
         assert_eq!(game.battle.actions_left, 1);
-        assert_eq!(
-            game.battle.piece_position(game.battle.royal_id).unwrap().0,
-            at
-        );
+        let at = game.battle.piece_position(game.battle.royal_id).unwrap().0;
+        assert_ne!(at, live_from);
         assert_eq!(game.battle.boss().unwrap().ammo, 2);
-        assert_eq!(game.snapshot().boss.unwrap().plan.unwrap().from, cell(at));
+        assert_eq!(intent_snapshot(&game), serde_json::json!([intended[1]]));
         game.enemy_step().unwrap();
         assert_eq!(game.battle.turn, PLAYER);
         assert_eq!(game.round, round + 1);
@@ -1311,5 +1369,303 @@ mod final_boss_tests {
             .combat_events
             .iter()
             .any(|event| matches!(event, CombatEvent::Shotgun { from, .. } if *from == at)));
+    }
+
+    #[test]
+    fn boss_forfeits_only_the_unavailable_slot() {
+        let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
+        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+        game.enemy_intents = vec![
+            ai::IntentSlot {
+                intent: ai::EnemyIntent::Ability {
+                    ability: ActiveAbilityId::BossReload,
+                },
+                boss_movement: Some(false),
+            },
+            ai::IntentSlot {
+                intent: ai::EnemyIntent::Move,
+                boss_movement: Some(true),
+            },
+        ];
+        game.dispatch(Command::EndTurn).unwrap();
+        assert!(game.enemy_battle_recommendation().unwrap().is_none());
+        let mut restored = game.clone();
+        let recorded = game.dispatch_for_history(Command::EnemyStep).unwrap();
+        assert!(matches!(
+            recorded,
+            Command::EnemyStepSelected {
+                from: None,
+                index: None
+            }
+        ));
+        restored.replay_command(recorded).unwrap();
+        assert_eq!(restored.battle.search_hash(), game.battle.search_hash());
+        assert_eq!(intent_snapshot(&restored), intent_snapshot(&game));
+        assert_eq!(game.battle.turn, ENEMY);
+        assert_eq!(game.battle.actions_left, 1);
+        let boss = game.battle.boss().unwrap();
+        assert!(boss.special_used);
+        assert!(!boss.movement_used);
+        assert_eq!(boss.ammo, 2);
+        assert_eq!(intent_snapshot(&game), serde_json::json!([{"type":"move"}]));
+        game.enemy_step().unwrap();
+        assert_eq!(game.battle.turn, PLAYER);
+    }
+
+    #[test]
+    fn standard_move_intent_rejects_a_legal_shot_and_a_premature_pass() {
+        let from = Position::new(3, 3);
+        let king = Position::new(3, 6);
+        let mut game = enemy_battle(content::pieces::RIFLEMAN, from, king, 1);
+        game.enemy_intents = vec![ai::IntentSlot {
+            intent: ai::EnemyIntent::Move,
+            boss_movement: None,
+        }];
+        game.dispatch(Command::EndTurn).unwrap();
+        let shot = game
+            .battle
+            .battle_actions(from)
+            .unwrap()
+            .into_iter()
+            .find_map(|action| match action {
+                BattleAction::Ability(ability) if ability.id == ActiveAbilityId::Shoot => {
+                    Some(ability)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let before = game.battle.search_hash();
+        assert!(game
+            .dispatch(Command::EnemyAbilitySelected {
+                from: cell(from),
+                ability: shot.id,
+                targets: shot.targets.into_iter().map(cell).collect(),
+                copied_kind: shot.copied_kind,
+            })
+            .is_err());
+        assert!(game
+            .dispatch(Command::EnemyStepSelected {
+                from: None,
+                index: None
+            })
+            .is_err());
+        assert_eq!(game.battle.search_hash(), before);
+        game.enemy_step().unwrap();
+        assert_ne!(game.battle.piece_position(100).unwrap().0, from);
+        assert_eq!(game.battle.turn, PLAYER);
+    }
+
+    #[test]
+    fn standard_ability_retargets_or_forfeits_without_switching_to_movement() {
+        let from = Position::new(3, 3);
+        let king = Position::new(3, 6);
+        let mut game = enemy_battle(content::pieces::RIFLEMAN, from, king, 1);
+        game.enemy_intents = vec![ai::IntentSlot {
+            intent: ai::EnemyIntent::Ability {
+                ability: ActiveAbilityId::Shoot,
+            },
+            boss_movement: None,
+        }];
+        let announced = intent_snapshot(&game);
+        assert_eq!(announced[0]["ability"], "shoot");
+
+        let mut forfeited = game.clone();
+        let in_range = Position::new(5, 5);
+        relocate(&mut game, king, in_range);
+        game.dispatch(Command::EndTurn).unwrap();
+        assert_eq!(intent_snapshot(&game), announced);
+        assert!(matches!(
+            game.enemy_battle_recommendation().unwrap(),
+            Some(Command::EnemyAbilitySelected { ability: ActiveAbilityId::Shoot, targets, .. })
+                if targets == vec![cell(in_range)]
+        ));
+
+        relocate(&mut forfeited, king, Position::new(7, 6));
+        forfeited.dispatch(Command::EndTurn).unwrap();
+        assert_eq!(intent_snapshot(&forfeited), announced);
+        let index = forfeited
+            .battle
+            .battle_actions(from)
+            .unwrap()
+            .into_iter()
+            .filter(|action| action.legacy_action().is_some())
+            .position(|action| matches!(action, BattleAction::Move(_)))
+            .unwrap();
+        assert!(forfeited
+            .dispatch(Command::EnemyStepSelected {
+                from: Some(cell(from)),
+                index: Some(index),
+            })
+            .is_err());
+        assert!(forfeited.enemy_battle_recommendation().unwrap().is_none());
+        forfeited.enemy_step().unwrap();
+        assert_eq!(forfeited.battle.piece_position(100).unwrap().0, from);
+        assert_eq!(forfeited.battle.turn, PLAYER);
+    }
+
+    #[test]
+    fn each_announced_move_uses_one_standard_action() {
+        let from = Position::new(0, 0);
+        let mut game = enemy_battle(content::pieces::KING, from, Position::new(7, 7), 2);
+        game.plan_enemy_turn();
+        let movement = serde_json::json!({"type":"move"});
+        assert_eq!(
+            intent_snapshot(&game),
+            serde_json::json!([movement, movement])
+        );
+
+        game.dispatch(Command::EndTurn).unwrap();
+        game.enemy_step().unwrap();
+        assert_eq!(game.battle.turn, ENEMY);
+        assert_eq!(game.battle.actions_left, 1);
+        assert_eq!(intent_snapshot(&game), serde_json::json!([movement]));
+        game.enemy_step().unwrap();
+        assert_eq!(game.battle.turn, PLAYER);
+        assert_eq!(game.round, 2);
+        assert_eq!(
+            intent_snapshot(&game),
+            serde_json::json!([movement, movement])
+        );
+    }
+
+    #[test]
+    fn fixed_intents_repeat_by_round_even_when_the_ability_is_unavailable() {
+        const SHOOT: IntentSlot = IntentSlot {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::Shoot,
+            },
+            boss_movement: None,
+        };
+        const WAIT: IntentSlot = IntentSlot {
+            intent: EnemyIntent::Wait,
+            boss_movement: None,
+        };
+        let mut game = enemy_battle(
+            content::pieces::RIFLEMAN,
+            Position::new(3, 3),
+            Position::new(7, 6),
+            1,
+        );
+        game.enemy_intent_policy = Some(IntentPolicy::Fixed(&[&[SHOOT], &[WAIT]]));
+        game.plan_enemy_turn();
+        for (round, slot) in [SHOOT, WAIT, SHOOT, WAIT, SHOOT].into_iter().enumerate() {
+            assert_eq!(game.round, round as u32 + 1);
+            assert_eq!(game.remaining_enemy_intents(), &[slot]);
+            game.dispatch(Command::EndTurn).unwrap();
+            assert!(game.enemy_battle_recommendation().unwrap().is_none());
+            game.enemy_step().unwrap();
+            assert_eq!(game.battle.turn, PLAYER);
+        }
+    }
+
+    #[test]
+    fn ability_intent_retargets_after_removal_and_forfeits_instead_of_switching() {
+        let from = Position::new(3, 3);
+        let king = Position::new(7, 6);
+        let mut game = enemy_battle(content::pieces::KILLER_QUEEN, from, king, 2);
+        let original = game.battle.spawn_pawn(Position::new(2, 2)).unwrap();
+        let reserve = Position::new(5, 5);
+        let other = game.battle.spawn_pawn(reserve).unwrap();
+        game.battle.plant_explosive(from).unwrap();
+        let plant = EnemyIntent::Ability {
+            ability: ActiveAbilityId::PlantExplosive,
+        };
+        let mut opening = game.battle.clone();
+        opening.end_turn().unwrap();
+        assert_eq!(
+            opening
+                .battle_actions(from)
+                .unwrap()
+                .into_iter()
+                .filter(|action| plant.matches(action))
+                .map(|action| action.target())
+                .collect::<Vec<_>>(),
+            [Position::new(2, 2)]
+        );
+        game.enemy_intents = vec![plant.into(), EnemyIntent::Move.into()];
+        game.battle.remove_nonroyals(&[original]).unwrap();
+
+        let mut no_target = game.clone();
+        let replacement = Position::new(4, 4);
+        relocate(&mut game, reserve, replacement);
+        game.dispatch(Command::EndTurn).unwrap();
+        assert!(matches!(
+            game.enemy_battle_recommendation().unwrap(),
+            Some(Command::EnemyAbilitySelected { ability: ActiveAbilityId::PlantExplosive, targets, .. })
+                if targets == vec![cell(replacement)]
+        ));
+        game.enemy_step().unwrap();
+        assert!(game.battle.status(other).explosive);
+
+        no_target.dispatch(Command::EndTurn).unwrap();
+        let ignite = AbilityAction {
+            from,
+            id: ActiveAbilityId::IgniteExplosives,
+            targets: vec![from],
+            copied_kind: None,
+        };
+        assert!(no_target.battle.generated_ability_action(ignite).is_ok());
+        assert!(no_target
+            .dispatch(Command::EnemyAbilitySelected {
+                from: cell(from),
+                ability: ActiveAbilityId::IgniteExplosives,
+                targets: vec![cell(from)],
+                copied_kind: None,
+            })
+            .is_err());
+        assert!(no_target.enemy_battle_recommendation().unwrap().is_none());
+        no_target.enemy_step().unwrap();
+        assert!(no_target.battle.status(100).explosive);
+        assert_eq!(no_target.battle.turn, ENEMY);
+        assert_eq!(no_target.battle.actions_left, 1);
+        assert_eq!(
+            no_target.remaining_enemy_intents(),
+            &[EnemyIntent::Move.into()]
+        );
+    }
+
+    fn enemy_battle(kind: PieceType, from: Position, king: Position, actions_per_turn: u8) -> Game {
+        let mut game = Game::new("avenger", 19).unwrap();
+        let mut players = Battle::standard_roster();
+        for piece in &mut players {
+            piece.position = (piece.kind == content::pieces::KING).then_some(king);
+        }
+        game.battle = Battle::with_options(
+            BattleStart {
+                players,
+                encounter: Encounter {
+                    enemies: vec![EnemyPiece {
+                        id: 100,
+                        kind,
+                        position: from,
+                    }],
+                    royal_id: 100,
+                    additional_royal_ids: vec![],
+                },
+            },
+            BattleOptions {
+                actions_per_turn,
+                ..Default::default()
+            },
+            &mut Rng::new(19),
+        )
+        .unwrap();
+        game.phase = RunPhase::Combat;
+        game
+    }
+
+    fn intent_snapshot(game: &Game) -> serde_json::Value {
+        serde_json::to_value(game.snapshot()).unwrap()["enemy_intents"].clone()
+    }
+
+    fn relocate(game: &mut Game, from: Position, to: Position) {
+        game.battle
+            .apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
+                from,
+                to,
+                to,
+                Effect::Move,
+            )))
+            .unwrap();
     }
 }

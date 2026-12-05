@@ -104,6 +104,7 @@ impl Battle {
         shape: BlastShape,
         attacker: Piece,
         cell_effect: Option<(CellEffectId, &'static str)>,
+        show_center: bool,
     ) -> Result<Vec<Position>, Error> {
         let cells = self.blast_cells(at, shape);
         for &pos in &cells {
@@ -120,9 +121,10 @@ impl Battle {
                 self.execute_effect(EffectCommand::ApplyCellEffect { at, id, source })?;
             }
         }
+        let center = if show_center { square(at) } else { "시야 밖".into() };
         self.events.push(format!(
             "{} 폭발: {}칸 처리{}.",
-            square(at),
+            center,
             cells.len(),
             cell_effect.map_or("", |(_, description)| description)
         ));
@@ -182,9 +184,13 @@ impl Battle {
                 .search_shot_outcome
                 .take()
                 .unwrap_or(roll < usize::from(chance));
+            let hidden = self.record_action_events
+                && is_stealth_enemy(victim)
+                && self.fog_of_war().hides_piece(victim.id);
+            let target = if hidden { "시야 밖".into() } else { square(at) };
             self.events.push(format!(
                 "관통경로 {}: {}% {}.",
-                square(at),
+                target,
                 chance,
                 if hit { "명중" } else { "빗나감" }
             ));
@@ -357,12 +363,16 @@ impl Battle {
             return Ok(ActionImpact::new(ActionResult::Corpse));
         }
 
+        let hide_blast_center = matches!(impact, ShotImpact::Blast(_))
+            && self.record_action_events
+            && is_stealth_enemy(victim)
+            && self.fog_of_war().hides_piece(victim.id);
         self.board.set_piece(to, None)?;
         self.boss_on_death(victim, to);
         self.record_kill(actor, victim)?;
         let area = match impact {
             ShotImpact::Direct => vec![],
-            ShotImpact::Blast(shape) => self.explode(to, shape, actor, None)?,
+            ShotImpact::Blast(shape) => self.explode(to, shape, actor, None, !hide_blast_center)?,
             ShotImpact::Penetration {
                 initial,
                 decay,

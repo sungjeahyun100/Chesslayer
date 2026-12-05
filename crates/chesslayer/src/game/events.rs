@@ -138,8 +138,11 @@ impl Game {
         let (title, description, grade, choices) = match kind {
             Ambush => {
                 self.event_state.ambushed = true;
-                let description = if self.mode == RunMode::FloorOneBeta {
-                    "1층 엘리트 몬스터가 길을 막았습니다. 승리하면 영웅 이상 카드 보상과 45골드를 얻습니다."
+                let description = if self.mode == RunMode::Campaign
+                    && self.campaign_route == CampaignRoute::ThreeFloors
+                    && content::encounters::revised_floor(self.floor).is_some()
+                {
+                    "이 층의 엘리트 몬스터가 길을 막았습니다. 승리하면 영웅 이상 카드 보상과 45골드를 얻습니다."
                 } else {
                     "1층 보스 선봉대가 길을 막았습니다. 승리하면 영웅 이상 카드 보상과 45골드를 얻습니다."
                 };
@@ -370,8 +373,13 @@ impl Game {
         let result = match event.kind {
             Ambush => {
                 next.event_state.ambush_combat = true;
-                let encounter = if next.mode == RunMode::FloorOneBeta {
-                    content::encounters::floor_one_beta::draw_elite(&mut next.rng)
+                let encounter = if next.mode == RunMode::Campaign
+                    && next.campaign_route == CampaignRoute::ThreeFloors
+                {
+                    content::encounters::revised_floor(next.floor)
+                        .map_or(content::encounters::VANGUARD_BOSS, |pool| {
+                            pool.elites[next.rng.index(pool.elites.len())]
+                        })
                 } else {
                     content::encounters::VANGUARD_BOSS
                 };

@@ -49,6 +49,34 @@ impl ActiveAbilityId {
     pub(crate) fn is_native_boss_ability(self) -> bool {
         matches!(self, Self::BossShot | Self::BossReload)
     }
+
+    /// The ability's label shared by all actors and copied kinds.
+    pub(crate) fn intent_name(self) -> &'static str {
+        use ActiveAbilityDefinition as Ability;
+
+        match self {
+            Self::Shoot => "사격",
+            Self::SelfDestruct => "자폭",
+            Self::CorpseThrow => Ability::CORPSE_THROW.name(),
+            Self::Feast => Ability::FEAST.name(),
+            Self::Sacrifice => "희생",
+            Self::TyphoonShift => Ability::TYPHOON_SHIFT.name(),
+            Self::KingReposition => "위치 재배치",
+            Self::BossShot => "샷건 발사",
+            Self::BossReload => Ability::BOSS_RELOAD.name(),
+            Self::PlantExplosive => Ability::PLANT_EXPLOSIVE.name(),
+            Self::IgniteExplosives => Ability::IGNITE_EXPLOSIVES.name(),
+            Self::PositionShift => Ability::POSITION_SHIFT.name(),
+            Self::UnequalExchange => Ability::UNEQUAL_EXCHANGE.name(),
+            Self::Vampirism => Ability::VAMPIRISM.name(),
+            Self::Whirlwind => Ability::WHIRLWIND.name(),
+            Self::Escort => Ability::ESCORT.name(),
+            Self::SpaceExpansion => Ability::SPACE_EXPANSION.name(),
+            Self::TimeStop => Ability::TIME_STOP.name(),
+            Self::SpaceErasure => Ability::SPACE_ERASURE.name(),
+            Self::Annihilation => Ability::ANNIHILATION.name(),
+        }
+    }
 }
 
 impl BattleAction {
@@ -1098,7 +1126,7 @@ impl Battle {
         };
         let spend_as_movement = matches!(definition.action_cost, ActionCost::Standard)
             && !(self.card_movement && self.turn == PLAYER);
-        self.complete_action(actor, spend_as_movement, spend_as_movement)
+        self.complete_action(actor, spend_as_movement, spend_as_movement, false)
     }
 
     pub(super) fn apply_battle_action_effect_only(
@@ -1219,19 +1247,24 @@ impl Battle {
                     shape,
                     actor,
                     fallout.then_some((FALLOUT, " · 방사성 낙진 2라운드")),
+                    true,
                 )?;
                 self.sync_players();
                 self.update_result(ResultReason::RoyalCaptured);
             }
             ActiveAbilityEffect::CorpseThrow => {
+                let hidden_target = self.record_action_events && self.fog_of_war().hides_cell(at);
                 self.execute_effect(EffectCommand::ApplyCellEffect {
                     at,
                     id: PLAGUE,
                     source: actor.into(),
                 })?;
                 impact.area.push(at);
-                self.events
-                    .push(format!("시체 투척: {}에 역병 생성.", square(at)));
+                if hidden_target {
+                    self.events.push("시체 투척: 시야 밖에 역병 생성.".into());
+                } else {
+                    self.events.push(format!("시체 투척: {}에 역병 생성.", square(at)));
+                }
             }
             ActiveAbilityEffect::Feast => {
                 let ids: Vec<_> = self

@@ -27,6 +27,13 @@ test("이전 해금 진행도는 개발자 모드를 켜고 꺼도 보존된다"
   await page.getByRole("button", { name: "새 게임 시작" }).click();
   await expect(page.locator(".floor-selection")).toHaveCount(0);
   await page.getByRole("button", { name: "개발자 모드 켜기" }).click();
+  const floorGroup = page.getByRole("group", { name: "개발자 출발 층 선택" });
+  await expect(floorGroup.getByRole("button")).toHaveCount(4);
+  await expect(floorGroup).toContainText("2층");
+  await expect(floorGroup).toContainText("최종진화체");
+  await expect(floorGroup).toContainText("3층");
+  await expect(floorGroup).toContainText("신성 불사조");
+  await expect(floorGroup).not.toContainText("4층");
   await expect(page.locator(".final-destination")).toBeVisible();
   await page.getByRole("button", { name: "개발자 모드 끄기" }).click();
   await expect(page.locator(".floor-selection")).toHaveCount(0);

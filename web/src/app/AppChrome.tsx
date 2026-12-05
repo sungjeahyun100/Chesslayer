@@ -22,7 +22,7 @@ export function AppChrome({ screen, state, onHome }: { screen: AppScreen; state:
         <PieceImage pieceKey="knight" owner={1} /> CHESSLAYER
       </a>
       <div className="top-right">
-        <span className="edition">v{version} / {screen === "sandbox" ? "SANDBOX" : screen === "game" && state ? (state.mode === "floor_one_beta" ? "1F BETA" : floorLabel(state.floor, state.final_battle)) : "EXPEDITION"}</span>
+        <span className="edition">v{version} / {screen === "sandbox" ? "SANDBOX" : screen === "game" && state ? floorLabel(state.floor, state.final_battle, state.mode) : "EXPEDITION"}</span>
         {screen !== "sandbox" && <button
           className="text-button"
           onClick={() => setHelp(!help)}

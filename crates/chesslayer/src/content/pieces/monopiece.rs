@@ -45,7 +45,7 @@ pub const VAMPIRE_DEFINITION: PieceDefinition = PieceDefinition {
 pub const STEALTH_BISHOP_DEFINITION: PieceDefinition = PieceDefinition {
     starting_stats: Some((1, 1)),
     conceals_position: true,
-    description: "킹과 비숍의 행마를 사용하며 움직임이 보이지 않습니다.",
+    description: "킹과 비숍의 행마를 사용합니다. 플레이어 기물의 시야에 들어오면 모습을 드러냅니다.",
     ..PieceDefinition::new(
         STEALTH_BISHOP,
         "stealth_bishop",

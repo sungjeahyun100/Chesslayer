@@ -105,11 +105,6 @@ pub struct PieceRemoval {
     pub at: Position,
 }
 
-pub(crate) fn conceals_enemy_position(piece: Piece) -> bool {
-    piece.owner == ENEMY
-        && pieces::definition(piece.kind).is_some_and(|definition| definition.conceals_position)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionResult {
@@ -201,8 +196,8 @@ impl MoveResolution {
         }
     }
 
-    pub(super) fn damage_from_concealed_actor(&mut self, actor: Piece, hit: EffectHit) {
-        if self.record && conceals_enemy_position(actor) {
+    pub(super) fn record_stealth_hit(&mut self, actor: Piece, hit: EffectHit) {
+        if self.record && is_stealth_enemy(actor) {
             self.hits.push(hit);
         }
     }
@@ -211,21 +206,14 @@ impl MoveResolution {
         if !self.record {
             return;
         }
-        if conceals_enemy_position(actor) {
-            if !self.targets.is_empty() {
-                let removals = self.targets.iter().filter_map(|&(at, id)| {
-                    let piece_id = id?;
-                    battle.piece_position(piece_id).is_none().then_some(PieceRemoval { at, piece_id })
-                }).collect();
-                battle.combat_events.push(CombatEvent::ConcealedImpact {
-                    targets: self.targets,
-                    result: self.result.unwrap_or(ActionResult::None),
-                    hits: self.hits,
-                    removals,
-                });
-            }
-            return;
-        }
+        let removals = if is_stealth_enemy(actor) {
+            self.targets.iter().filter_map(|&(at, id)| {
+                let piece_id = id?;
+                battle.piece_position(piece_id).is_none().then_some(PieceRemoval { at, piece_id })
+            }).collect()
+        } else {
+            vec![]
+        };
         let from = action.first.from;
         let landed = self.landings.last().copied().unwrap_or(from);
         if self.targets.is_empty() {
@@ -258,10 +246,10 @@ impl MoveResolution {
             result: self.result.unwrap_or(ActionResult::None),
             path,
             area: vec![],
-            hits: vec![],
+            hits: self.hits,
             relocations: vec![],
             corpse_changes: self.corpse_changes,
-            removals: vec![],
+            removals,
         });
     }
 }

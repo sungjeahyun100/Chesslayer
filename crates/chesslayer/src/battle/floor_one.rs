@@ -646,13 +646,9 @@ impl Battle {
                     && self.piece_position(*id).is_none()
             })
             .ok_or(Error::InvalidSetup)?;
-        self.board.set_piece(
+        self.place_new_piece(
             at,
-            Some(Piece {
-                id: piece_id,
-                kind: pieces::CORPSE,
-                owner: 2,
-            }),
+            Piece { id: piece_id, kind: pieces::CORPSE, owner: 2 },
         )?;
         self.mechanics.statuses.entry(piece_id).or_default();
         Ok(Some(CorpseChange {

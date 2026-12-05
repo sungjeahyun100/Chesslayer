@@ -76,6 +76,11 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
     setCachedIgnite({ state, effect: found });
   }, [inspectEnemy, presentationBusy, state, cachedIgnite]);
   useEffect(() => {
+    if (detailId !== null && !boardPieces.some((piece) => piece.id === detailId)) {
+      setDetailId(null);
+    }
+  }, [detailId, boardPieces]);
+  useEffect(() => {
     setHoveredExplosiveSquare(null);
     setHoveredExplosiveBadge(null);
   }, [state, presentationBusy]);
@@ -117,6 +122,8 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
       if (animation.kind === "position_shift" || animation.kind === "space_erasure") return true;
       if (!animation.impactDone) return true;
     }
+    if (animation?.kind === "stealth_hide" && animation.stealthPieces?.some((piece) => piece.id === p.id)) return true;
+    if (animation?.kind === "stealth_reveal" && !animation.impactDone && animation.stealthPieces?.some((piece) => piece.id === p.id)) return true;
     return false;
   };
   return (
@@ -296,7 +303,13 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                 piece={p}
                 subspaceCells={subspaceCells}
                 dragGhost={drag.drag?.kind === "piece" && drag.drag.piece.id === p.id}
-                noTransition={Boolean((animation?.dragged && animation.actor?.id === p.id) || (animation?.impactDone && animation.relocations?.some((rel) => rel.piece.id === p.id)))}
+                noTransition={Boolean(
+                  (animation?.dragged && animation.actor?.id === p.id)
+                  || (animation?.impactDone && (
+                    animation.relocations?.some((rel) => rel.piece.id === p.id)
+                    || animation.stealthPieces?.some((piece) => piece.id === p.id)
+                  ))
+                )}
                 onSelect={() => input.clickSquare(p.cell)}
                 onHoverStatus={(kind) => {
                   if (kind === "explosive" && !presentationBusy) {

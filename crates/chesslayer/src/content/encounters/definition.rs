@@ -18,6 +18,8 @@ pub enum StartRule {
     EnemyDoubleActions,
     WarehouseObjective,
     FinalBoss,
+    AuthoredFormation,
+    Arbiter,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {

@@ -4,6 +4,7 @@ mod analysis;
 mod attrition_tests;
 mod dictator;
 mod evaluation;
+pub(crate) mod intent;
 mod search;
 mod standard;
 #[cfg(test)]
@@ -14,6 +15,8 @@ use crate::{battle::GeneratedBattleAction, Battle, BattleAction, Error};
 use crate::Position;
 use search::{ActionRank, Search};
 use standard::{Classic, Standard};
+pub use intent::EnemyIntent;
+pub(crate) use intent::{announce, IntentPolicy, IntentSeed, IntentSlot};
 const WIN: i32 = 1_000_000;
 
 #[derive(Clone, Copy)]
@@ -50,6 +53,13 @@ pub(crate) enum StandardTier {
 }
 
 impl EnemyPolicy {
+    pub(crate) fn tier(self) -> StandardTier {
+        match self {
+            Self::Standard(tier) => tier,
+            Self::TribalDictator => StandardTier::Boss,
+        }
+    }
+
     pub(crate) fn for_encounter(
         encounter: &crate::Encounter,
         node: crate::map::NodeKind,
@@ -110,6 +120,7 @@ impl StandardTier {
         self,
         battle: &Battle,
         revive_after_player_win: bool,
+        intents: &[IntentSlot],
     ) -> Result<serde_json::Value, Error> {
         let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win);
         let policy = Standard::new(&evaluation);
@@ -117,7 +128,7 @@ impl StandardTier {
         search.enable_diagnostics();
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
-        let selected = search.choose(battle)?;
+        let selected = search.choose_intended(battle, intents)?;
         #[cfg(not(target_arch = "wasm32"))]
         let elapsed_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
         #[cfg(target_arch = "wasm32")]
@@ -125,12 +136,25 @@ impl StandardTier {
         let position = policy.breakdown(battle, None)?;
         Ok(serde_json::json!({
             "policy": "standard",
+            "intent": intents.first().map(|slot| slot.intent),
             "selected": selected.as_ref().map(|action| diagnostic_action(action.action())),
             "position": position,
             "position_score": position.total(),
             "search": search.diagnostics(),
             "elapsed_ms": elapsed_ms,
         }))
+    }
+
+    pub(crate) fn choose_intended(
+        self,
+        battle: &Battle,
+        revive_after_player_win: bool,
+        intents: &[IntentSlot],
+    ) -> Result<Option<BattleAction>, Error> {
+        let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win);
+        Search::new(self.budget(), Standard::new(&evaluation), false)
+            .choose_intended(battle, intents)
+            .map(|choice| choice.map(GeneratedBattleAction::into_action))
     }
 }
 
@@ -212,7 +236,7 @@ trait Policy: Copy {
     ) -> Result<Option<i32>, Error>;
 }
 
-fn legal(battle: &Battle) -> Result<Vec<GeneratedBattleAction<'_>>, Error> {
+pub(crate) fn legal(battle: &Battle) -> Result<Vec<GeneratedBattleAction<'_>>, Error> {
     let mut all = Vec::new();
     for (i, piece) in battle.board.cells().iter().enumerate() {
         if piece.is_some_and(|p| p.owner == battle.turn) {

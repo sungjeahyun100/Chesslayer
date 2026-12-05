@@ -30,12 +30,13 @@ pub use cell_effects::{CellEffectId, CellEffectInstance, CellEffectSource};
 pub use combat_state::{classification, CombatStats, PieceClass};
 pub(crate) use effect_command::{EffectCommand, EffectOutcome};
 mod effects;
+mod fog;
+pub(crate) use fog::is_stealth_enemy;
 mod mechanics;
 mod movement;
 mod phoenix;
 mod presentation;
 use presentation::{ActionImpact, MoveResolution};
-pub(crate) use presentation::conceals_enemy_position;
 pub use presentation::{
     ActionId, ActionResult, CombatEvent, CorpseChange, CorpseChangeKind, EffectHit, PieceRelocation,
     PieceRemoval, ShotgunHit, ShotgunRay, ShotgunResult,
@@ -66,6 +67,7 @@ pub struct BattleOptions {
     pub self_defense: bool,
     pub initiative: bool,
     pub enemy_initiative: bool,
+    pub arbiter: bool,
 }
 impl Default for BattleOptions {
     fn default() -> Self {
@@ -75,6 +77,7 @@ impl Default for BattleOptions {
             self_defense: false,
             initiative: false,
             enemy_initiative: false,
+            arbiter: false,
         }
     }
 }
@@ -229,6 +232,8 @@ pub struct Battle {
     normal_actions_used: u8,
     limiter_turn: bool,
     forced_turn_end: bool,
+    arbiter: bool,
+    pub(crate) legacy_enemy_only_arbiter: bool,
     pub events: Vec<String>,
     pub combat_events: Vec<CombatEvent>,
     record_action_events: bool,
@@ -348,6 +353,8 @@ impl Battle {
         self.normal_actions_used.hash(&mut h);
         self.limiter_turn.hash(&mut h);
         self.forced_turn_end.hash(&mut h);
+        self.arbiter.hash(&mut h);
+        self.legacy_enemy_only_arbiter.hash(&mut h);
         self.initiative_turns_left.hash(&mut h);
         self.enemy_initiative_turns_left.hash(&mut h);
         self.self_defense_target.hash(&mut h);
@@ -582,6 +589,8 @@ impl Battle {
             normal_actions_used: 0,
             limiter_turn: false,
             forced_turn_end: false,
+            arbiter: options.arbiter,
+            legacy_enemy_only_arbiter: false,
             actions_per_turn: options.actions_per_turn,
             board,
             turn: PLAYER,
@@ -608,6 +617,11 @@ impl Battle {
             );
         }
         battle.initialize_statuses();
+        if options.arbiter {
+            for (_, piece) in battle.living(PLAYER).into_iter().chain(battle.living(ENEMY)) {
+                battle.sync_arbiter_status(piece.id, piece.owner)?;
+            }
+        }
         battle.roll_gambler_dice(None);
         crate::content::statuses::resolve_phase(
             &mut battle,
@@ -658,13 +672,14 @@ impl Battle {
         if !self.sandbox
             || owner > ENEMY
             || !valid_kind(kind)
-            || pieces::is_beta_piece(kind)
+            || pieces::is_monopiece(kind)
             || self.board.piece_at(at)?.is_some()
             || self.board.cells().iter().flatten().any(|p| p.id == id)
         {
             return Err(Error::InvalidSetup);
         }
-        self.board.set_piece(at, Some(Piece { id, kind, owner }))?;
+        let piece = Piece { id, kind, owner };
+        self.board.set_piece(at, Some(piece))?;
         if owner == PLAYER {
             self.players.push(PlayerPiece {
                 id,
@@ -678,9 +693,15 @@ impl Battle {
             self.sandbox_ally_added();
         }
         self.mechanics.statuses.insert(id, PieceStatus::default());
-        self.roll_gambler_die(Piece { id, kind, owner });
+        self.sync_arbiter_status(id, owner)?;
+        self.roll_gambler_die(piece);
         Ok(())
     }
+    fn place_new_piece(&mut self, at: Position, piece: Piece) -> Result<(), Error> {
+        self.board.set_piece(at, Some(piece))?;
+        self.sync_arbiter_status(piece.id, piece.owner)
+    }
+
     pub fn sandbox_remove(&mut self, at: Position) -> Result<(), Error> {
         if !self.sandbox {
             return Err(Error::IllegalAction);
@@ -704,7 +725,7 @@ impl Battle {
         Ok(())
     }
     pub fn sandbox_change_kind(&mut self, at: Position, kind: PieceType) -> Result<(), Error> {
-        if !self.sandbox || !valid_kind(kind) || pieces::is_beta_piece(kind) {
+        if !self.sandbox || !valid_kind(kind) || pieces::is_monopiece(kind) {
             return Err(Error::IllegalAction);
         }
         let mut piece = self.board.piece_at(at)?.ok_or(Error::IllegalAction)?;
@@ -1165,6 +1186,7 @@ impl Battle {
         let BattleAction::Move(action) = action else {
             unreachable!()
         };
+        let arbiter_move = piece.owner == self.turn && self.status(piece.id).arbiter;
         let victim = self.warded_victim(action, piece.owner)?;
         let swapped_piece = if action.first.effect == crate::Effect::Shift {
             self.board.piece_at(action.first.take)?
@@ -1185,6 +1207,8 @@ impl Battle {
             )?;
             movement
         };
+        let move_succeeded = victim.is_none()
+            && (movement.last_landing.is_some() || self.legacy_enemy_only_arbiter);
         movement.record(self, action, piece);
         if piece.owner == ENEMY {
             self.en_passant = if action.first.effect != crate::Effect::Shift
@@ -1205,7 +1229,11 @@ impl Battle {
         if boss_actor {
             self.spend_boss_slot(boss_movement);
         }
-        self.complete_action(piece, true, !action.free_move)
+        let end_turn_after_move = arbiter_move
+            && move_succeeded
+            && self.turn == piece.owner
+            && self.phase == Phase::Active;
+        self.complete_action(piece, true, !action.free_move, end_turn_after_move)
     }
 
     fn apply_movement_with_cell_effects(&mut self, action: &DefaultAction) -> Result<MoveResolution, Error> {
@@ -1274,6 +1302,7 @@ impl Battle {
         piece: Piece,
         moved: bool,
         spend_move_right: bool,
+        end_turn_after_move: bool,
     ) -> Result<(), Error> {
         self.expire_piece_statuses(piece.id, crate::content::statuses::Duration::NextAction)?;
         if moved {
@@ -1288,9 +1317,10 @@ impl Battle {
             } else {
                 self.normal_actions_used = self.normal_actions_used.saturating_add(1);
             }
-            self.forced_turn_end = false;
-            return Ok(());
+            self.forced_turn_end = end_turn_after_move;
+            return self.finish_forced_turn();
         }
+        self.forced_turn_end |= end_turn_after_move;
         let limiter_expired = if let Some(state) = self.limiter.get_mut(&piece.id) {
             state.moves_left = state.moves_left.saturating_sub(1);
             state.moves_left == 0
@@ -1334,6 +1364,25 @@ impl Battle {
         }
         Ok(())
     }
+    /// Spend one announced slot without triggering any actor's action effects.
+    pub(crate) fn forfeit_enemy_action(&mut self, boss_movement: Option<bool>) -> Result<(), Error> {
+        if self.turn != ENEMY || self.phase != Phase::Active || self.pending_choice().is_some() {
+            return Err(Error::IllegalAction);
+        }
+        if let Some(movement) = boss_movement {
+            if !self.boss_slot_available(movement) {
+                return Err(Error::IllegalAction);
+            }
+            self.spend_boss_slot(movement);
+        }
+        self.normal_actions_used = self.normal_actions_used.saturating_add(1);
+        self.actions_left = self.actions_left.saturating_sub(1);
+        if self.actions_left == 0 || self.boss_actions_spent() {
+            self.end_turn()?;
+        }
+        Ok(())
+    }
+
     pub fn end_turn(&mut self) -> Result<(), Error> {
         if self.pending_choice().is_some() {
             return Err(Error::IllegalAction);

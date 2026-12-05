@@ -10,6 +10,7 @@ import { useGamePresentation } from "../game/useGamePresentation";
 import type { CompendiumSquad } from "../Compendium";
 import type { Character, Command, EnemyInspection, RestOption, Snapshot, UpgradePath } from "../types";
 import { restoreSettings, saveSettings } from "./settings";
+import { floorLabel } from "../progress";
 import { BuildInfo } from "../BuildInfo";
 
 type Squad = { id: string; deck: string[]; relics: string[]; pieces: FormationPiece[] };
@@ -208,11 +209,11 @@ export function SimulatorApp() {
         <section className="sim-panel" id="sim-encounters"><h2>3 · 전투 상대</h2>
           <div className="sim-filters"><input aria-label="전투 상대 검색" placeholder="이름 검색" value={encounterQuery} onChange={(event) => setEncounterQuery(event.target.value)} />
             <select aria-label="층 필터" value={floorFilter} onChange={(event) => setFloorFilter(event.target.value)}>
-              <option value="all">모든 층</option>{[1, 2, 3, 4].map((floor) => <option key={floor} value={floor}>{floor}층</option>)}<option value="final">최종 결전</option></select></div>
+              <option value="all">모든 층</option>{[1, 2, 3, 4].map((floor) => <option key={floor} value={floor}>{floorLabel(floor)}</option>)}<option value="final">최종 결전</option></select></div>
           <div className="sim-encounter-list">{shownEncounters.map((item) => <button key={item.index} className={item.index === encounterId ? "selected" : ""} onClick={() => setEncounterId(item.index)}>
-            <strong>{item.name}</strong><small>{item.final ? "최종 결전" : `${item.floor}층`} · {encounterTierNames[item.tier]}</small></button>)}</div>
+            <strong>{item.name}</strong><small>{floorLabel(item.floor, item.final)} · {encounterTierNames[item.tier]}</small></button>)}</div>
           {encounter && <div className="sim-enemy-detail"><h3>{encounter.name}</h3><p>{encounter.description}</p>
-            <p>{encounter.final ? "최종 결전" : `${encounter.floor}층`} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
+            <p>{floorLabel(encounter.floor, encounter.final)} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
             <h4>초기 기물 · {encounter.pieces.length}기</h4><div className="sim-lineup">{encounter.pieces.map((piece) => <span key={piece.id}><PieceImage pieceKey={piece.key} owner={1} />{piece.name}
               {(encounter.random_royal || piece.id === encounter.royal_id || encounter.additional_royal_ids.includes(piece.id)) && " ★"}</span>)}</div>
             <p className="muted">{encounter.random_royal ? "로얄: 전투 시작 시 배치된 적 중 무작위 지정" : `로얄: ${encounter.pieces.filter((piece) => piece.id === encounter.royal_id || encounter.additional_royal_ids.includes(piece.id)).map((piece) => piece.name).join(", ")}`}</p></div>}

@@ -69,6 +69,7 @@ pub struct PieceStatus {
     pub dining: bool,
     pub death_threshold: bool,
     pub explosive: bool,
+    pub arbiter: bool,
 }
 #[derive(Clone)]
 pub(super) struct Mechanics {
@@ -441,15 +442,14 @@ impl Battle {
         id: PieceId,
         at: Position,
     ) -> Result<(), Error> {
-        self.board.set_piece(
+        self.place_new_piece(
             at,
-            Some(Piece {
+            Piece {
                 id,
                 kind: PAWN,
                 owner: PLAYER,
-            }),
-        )?;
-        Ok(())
+            },
+        )
     }
     pub(super) fn side_actions(&self, owner: PlayerId) -> u8 {
         if owner == ENEMY {
@@ -1283,6 +1283,220 @@ mod smoke {
             }
         }
     }
+    #[test]
+    fn arbiter_ends_only_successful_moves_after_follow_up_choices_in_live_play_and_search() {
+        let from = Position::new(0, 4);
+        let target = Position::new(0, 6);
+        let royal = Position::new(4, 0);
+        let mut battle = Battle::with_options(
+            BattleStart {
+                players: Battle::standard_roster(),
+                encounter: Encounter {
+                    enemies: vec![
+                        EnemyPiece {
+                            id: 100,
+                            kind: pieces::TYPHOON_KING,
+                            position: royal,
+                        },
+                        EnemyPiece {
+                            id: 101,
+                            kind: ROOK,
+                            position: from,
+                        },
+                    ],
+                    royal_id: 100,
+                    additional_royal_ids: vec![],
+                },
+            },
+            BattleOptions {
+                actions_per_turn: 3,
+                arbiter: true,
+                ..BattleOptions::default()
+            },
+            &mut Rng::new(19),
+        )
+        .unwrap();
+        assert!(battle.status(100).arbiter && battle.status(101).arbiter);
+        assert!(battle.status(5).arbiter);
+
+        let mut ally = battle.clone();
+        ally.enable_card_movement();
+        let ally_at = Position::new(1, 5);
+        let ally_id = ally.spawn_pawn(ally_at).unwrap();
+        assert!(ally.status(ally_id).arbiter);
+        ally.grant_move_rights(ally_id, 2).unwrap();
+        let quiet = ally
+            .generated_battle_actions(ally_at)
+            .unwrap()
+            .into_iter()
+            .find(|candidate| candidate.action().destination() == Position::new(1, 4))
+            .unwrap();
+        let projected = quiet.project(None, None, 0).unwrap();
+        let mut live = ally.clone();
+        live.apply_battle_action(&quiet.into_action()).unwrap();
+        assert_eq!(live.turn, ENEMY);
+        assert_eq!(live.search_hash(), projected.search_hash());
+
+        let mut winning = ally.clone();
+        let royal_target = Position::new(2, 4);
+        winning
+            .relocate_pieces_with_cell_effects(&[(royal, royal_target)])
+            .unwrap();
+        let win = winning
+            .generated_battle_actions(ally_at)
+            .unwrap()
+            .into_iter()
+            .find(|candidate| candidate.action().destination() == royal_target)
+            .unwrap()
+            .into_action();
+        winning.apply_battle_action(&win).unwrap();
+        assert_eq!((winning.phase, winning.turn), (Phase::Finished, PLAYER));
+
+        ally.mechanics.human_wave_left = 1;
+        let capture = ally
+            .generated_battle_actions(ally_at)
+            .unwrap()
+            .into_iter()
+            .find(|candidate| candidate.action().destination() == from)
+            .unwrap();
+        let mut projected = capture.project(None, None, 0).unwrap();
+        ally.apply_battle_action(&capture.into_action()).unwrap();
+        assert!(ally.piece_position(101).is_none());
+        assert_eq!((ally.turn, ally.stats(ally_id).move_rights), (PLAYER, 1));
+        for after_choice in [PLAYER, ENEMY] {
+            let choice = ally.pending_choice().unwrap();
+            assert!(!choice.can_finish);
+            ally.resolve_choice(choice.targets[0]).unwrap();
+            projected.resolve_choice(choice.targets[0]).unwrap();
+            assert_eq!(ally.turn, after_choice);
+            assert_eq!(ally.search_hash(), projected.search_hash());
+        }
+        assert!(ally.pending_choice().is_none());
+
+        let summon_at = Position::new(7, 3);
+        let summoned = Piece {
+            id: 102,
+            kind: PAWN,
+            owner: ENEMY,
+        };
+        battle.place_new_piece(summon_at, summoned).unwrap();
+        battle
+            .execute_effect(EffectCommand::ClearStatuses {
+                target: summoned.id,
+            })
+            .unwrap();
+        let statuses = battle.visible_statuses(summoned.id);
+        assert_eq!(statuses.len(), 1);
+        assert_eq!(statuses[0].id, VisibleStatusId::Status(StatusId::Arbiter));
+        assert_eq!(statuses[0].stacks, 1);
+
+        battle.end_turn().unwrap();
+        let budget = battle.actions_left;
+        assert!(budget > 1);
+        assert_eq!(
+            battle.apply_piece_action(&DefaultAction::one(ActionStep::new(
+                from,
+                Position::new(1, 5),
+                Position::new(1, 5),
+                Effect::Move,
+            ))),
+            Err(Error::IllegalAction)
+        );
+        assert_eq!((battle.turn, battle.actions_left), (ENEMY, budget));
+        assert!(battle
+            .select_and_apply_battle_action(|_| Ok(None))
+            .unwrap()
+            .is_none());
+        assert_eq!((battle.turn, battle.actions_left), (ENEMY, budget));
+
+        let quiet = battle
+            .generated_battle_actions(summon_at)
+            .unwrap()
+            .into_iter()
+            .find(|candidate| matches!(candidate.action(), BattleAction::Move(_)))
+            .unwrap();
+        let projected = quiet.project(None, None, 0).unwrap();
+        let move_action = quiet.into_action();
+        let mut live = battle.clone();
+        live.apply_battle_action(&move_action).unwrap();
+        assert_eq!(live.turn, PLAYER);
+        assert!(live.status(summoned.id).arbiter);
+        assert_eq!(live.search_hash(), projected.search_hash());
+
+        let mut relocated = battle.clone();
+        let forced_destination = Position::new(7, 4);
+        relocated
+            .relocate_pieces_with_cell_effects(&[(summon_at, forced_destination)])
+            .unwrap();
+        assert_eq!(
+            relocated.piece_position(summoned.id).unwrap().0,
+            forced_destination
+        );
+        assert_eq!((relocated.turn, relocated.actions_left), (ENEMY, budget));
+
+        let mut special = battle.clone();
+        let ability = special
+            .generated_battle_actions(royal)
+            .unwrap()
+            .into_iter()
+            .find(|candidate| {
+                matches!(candidate.action(), BattleAction::Ability(a)
+                if a.id == ActiveAbilityId::KingReposition)
+            })
+            .unwrap()
+            .into_action();
+        special.apply_battle_action(&ability).unwrap();
+        assert_eq!((special.turn, special.actions_left), (ENEMY, budget - 1));
+
+        let victim = battle.board.piece_at(target).unwrap().unwrap();
+        let mut warded = battle.clone();
+        warded.grant_ward(victim.id).unwrap();
+        let capture = battle
+            .generated_battle_actions(from)
+            .unwrap()
+            .into_iter()
+            .find(|candidate| candidate.action().destination() == target)
+            .unwrap()
+            .into_action();
+        warded.apply_battle_action(&capture).unwrap();
+        assert_eq!((warded.turn, warded.actions_left), (ENEMY, budget - 1));
+        assert!(warded.piece_position(victim.id).is_some());
+
+        let mut survived = battle.clone();
+        survived.stats_mut(victim.id).health = 3;
+        survived.apply_battle_action(&capture).unwrap();
+        assert_eq!((survived.turn, survived.actions_left), (ENEMY, budget - 1));
+        assert!(survived.piece_position(victim.id).is_some());
+
+        battle.mechanics.relief_ready = true;
+        let candidate = battle
+            .generated_battle_actions(from)
+            .unwrap()
+            .into_iter()
+            .find(|candidate| candidate.action() == &capture)
+            .unwrap();
+        let mut projected = candidate.project(None, None, 0).unwrap();
+        battle.apply_battle_action(&capture).unwrap();
+        assert_eq!(battle.search_hash(), projected.search_hash());
+        assert!(battle.piece_position(victim.id).is_none());
+        assert_eq!((battle.turn, battle.actions_left), (ENEMY, budget - 1));
+
+        let choice = battle.pending_choice().unwrap();
+        assert!(!choice.can_finish);
+        assert!(battle.resolve_choice(0).is_err());
+        assert_eq!(battle.turn, ENEMY);
+        battle.resolve_choice(choice.targets[0]).unwrap();
+        projected.resolve_choice(choice.targets[0]).unwrap();
+        assert_eq!(battle.turn, PLAYER);
+        assert!(battle.pending_choice().is_none());
+        let reserve_cell = (choice.targets[0] - 10000) as usize;
+        let reserve_at = battle.board.position(reserve_cell).unwrap();
+        let reserve = battle.board.piece_at(reserve_at).unwrap().unwrap();
+        assert_eq!(reserve.owner, PLAYER);
+        assert!(battle.status(reserve.id).arbiter);
+        assert_eq!(battle.search_hash(), projected.search_hash());
+    }
+
     #[test]
     fn missed_shot_ends_turn_despite_remaining_actions() {
         let mut b = fixture(pieces::RIFLEMAN);

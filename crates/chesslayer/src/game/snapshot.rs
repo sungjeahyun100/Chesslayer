@@ -71,6 +71,7 @@ impl Game {
             self.phase,
             RunPhase::Rest | RunPhase::Map | RunPhase::Treasure | RunPhase::Event | RunPhase::Shop
         );
+        let fog = self.battle.fog_of_war();
         let concealed_enemies: Vec<_> = self
             .battle
             .board
@@ -78,7 +79,7 @@ impl Game {
             .iter()
             .flatten()
             .copied()
-            .filter(|&piece| !resting && conceals_enemy_position(piece))
+            .filter(|piece| !resting && fog.hides_piece(piece.id))
             .map(|piece| {
                 let definition = pieces::definition(piece.kind).expect("concealed piece definition");
                 ConcealedEnemyView {
@@ -99,7 +100,7 @@ impl Game {
             .iter()
             .enumerate()
             .filter_map(|(i, p)| {
-                p.filter(|&p| (!resting || p.owner == PLAYER) && !conceals_enemy_position(p))
+                p.filter(|&p| (!resting || p.owner == PLAYER) && !fog.hides_piece(p.id))
                     .map(|p| PieceView {
                         id: p.id,
                         kind: p.kind,
@@ -150,8 +151,11 @@ impl Game {
                         .unwrap_or_default()
                         .into_iter()
                         .filter_map(|action| match action {
-                            BattleAction::Move(action) => Some(action),
-                            BattleAction::Ability(_) => None,
+                            BattleAction::Move(action)
+                                if action.steps().all(|step| {
+                                    !fog.hides_cell(step.take) && !fog.hides_cell(step.move_to)
+                                }) => Some(action),
+                            _ => None,
                         })
                         .map(move |a| MoveView {
                             from: p.cell,
@@ -340,9 +344,15 @@ impl Game {
                     let mut abilities = AbilityView::for_piece(&self.battle, p.id, &candidates);
                     if !concealed_enemies.is_empty() {
                         for ability in &mut abilities {
-                            ability.targets.retain(|target| self.public_target_cell(target.cell));
+                            ability.targets.retain(|target| !fog.hides_index(target.cell));
+                            for target in &mut ability.targets {
+                                target.blast.retain(|&cell| fog.sees_index(cell));
+                                for path in &mut target.paths {
+                                    path.retain(|&cell| fog.sees_index(cell));
+                                }
+                            }
                             ability.ordered_targets.retain(|selection| {
-                                selection.iter().all(|&target| self.public_target_cell(target))
+                                selection.iter().all(|&cell| !fog.hides_index(cell))
                             });
                         }
                         abilities.retain(|ability| ability.targets.len() >= ability.min_targets);
@@ -368,6 +378,14 @@ impl Game {
                 .iter()
                 .map(CombatEventView::from)
                 .collect(),
+            enemy_intents: if self.phase == RunPhase::Combat {
+                self.remaining_enemy_intents()
+                    .iter()
+                    .map(|slot| EnemyIntentView::from(slot.intent))
+                    .collect()
+            } else {
+                vec![]
+            },
             boss: if self.phase == RunPhase::Combat {
                 self.battle.boss().map(|state| {
                     let hook = state.hook.and_then(|id| self.battle.piece_position(id));
@@ -393,16 +411,8 @@ impl Game {
                                 description: definition.description,
                             })
                             .collect(),
-                        plan: self
-                            .boss_plans
-                            .get(usize::from(self.boss_sequence_step))
-                            .map(BossPlanView::from),
-                        plans: self
-                            .boss_plans
-                            .iter()
-                            .skip(usize::from(self.boss_sequence_step))
-                            .map(BossPlanView::from)
-                            .collect(),
+                        plan: None,
+                        plans: vec![],
                     }
                 })
             } else {
@@ -412,6 +422,8 @@ impl Game {
             squad_id: self.squad_id.clone(),
             progress: self.progress.clone(),
             final_battle: self.final_battle,
+            campaign_last_floor: (self.mode == RunMode::Campaign && !self.simulator)
+                .then(|| self.campaign_route.last_floor()),
             gold: self.gold,
             burn_cost: self.next_burn_cost(),
             ammo: self.ammo,
@@ -624,19 +636,27 @@ impl Game {
             .board
             .piece_at(from)
             .map_err(|e| engine_error(e.into()))?;
-        let Some(piece) = piece.filter(|&p| p.owner == ENEMY && !conceals_enemy_position(p)) else {
+        let fog = self.battle.fog_of_war();
+        let Some(piece) = piece.filter(|p| p.owner == ENEMY && !fog.hides_piece(p.id)) else {
             return Err("해당 칸에 적 기물이 없습니다.".into());
         };
+        let has_hidden_enemy = fog.has_hidden_enemy();
         let moves = self
             .battle
             .preview_actions(from)
             .map_err(engine_error)?
             .into_iter()
+            .filter(|preview| {
+                !fog.hides_cell(preview.destination)
+                    && preview.captures.iter().all(|&at| !fog.hides_cell(at))
+            })
             .map(|preview| {
                 let route = preview
                     .route
                     .filter(|points| {
                         points.len() > 2
+                            && (!has_hidden_enemy
+                                || points.iter().all(|&at| fog.sees_index(battle_cell(at))))
                             && (points.windows(2).any(|pair| {
                                 (pair[1].file - pair[0].file).abs() > 1
                                     || (pair[1].rank - pair[0].rank).abs() > 1
@@ -684,21 +704,21 @@ impl Game {
                         ));
                     }
                     _ if candidate.is_floor_one() => {
-                        let mut effect = EffectPreviewView::for_floor_one(&self.battle, &candidate);
-                        effect.ordered_targets.retain(|selection| {
-                            selection.iter().all(|&cell| self.public_target_cell(cell))
-                        });
-                        if candidate.id == ActiveAbilityId::Whirlwind {
-                            effect.area.retain(|&cell| self.public_target_cell(cell));
-                        }
-                        effects.push(effect);
+                        effects.push(EffectPreviewView::for_floor_one(&self.battle, &candidate));
                     }
                     _ => {}
                 }
             }
         }
         for effect in &mut effects {
-            effect.targets.retain(|&cell| self.public_target_cell(cell));
+            effect.targets.retain(|&cell| !fog.hides_index(cell));
+            if has_hidden_enemy {
+                effect.area.retain(|&cell| fog.sees_index(cell));
+                effect.possible_hits.retain(|&cell| fog.sees_index(cell));
+            }
+            effect.ordered_targets.retain(|selection| {
+                selection.iter().all(|&cell| !fog.hides_index(cell))
+            });
         }
         Ok(EnemyInspectionView {
             piece_id: piece.id,
@@ -706,12 +726,6 @@ impl Game {
             moves,
             effects,
         })
-    }
-
-    fn public_target_cell(&self, index: usize) -> bool {
-        battle_position(index)
-            .and_then(|at| self.battle.board.piece_at(at).ok().flatten())
-            .is_none_or(|piece| !conceals_enemy_position(piece))
     }
 }
 
@@ -893,17 +907,6 @@ pub struct BossPlanView {
     pub area: Vec<usize>,
     pub targets: Vec<BossTargetView>,
 }
-impl From<&BossPlan> for BossPlanView {
-    fn from(plan: &BossPlan) -> Self {
-        Self {
-            name: plan.name.clone(),
-            from: battle_cell(plan.action.from()),
-            to: battle_cell(plan.action.destination()),
-            area: plan.area.clone(),
-            targets: plan.targets.clone(),
-        }
-    }
-}
 #[derive(Serialize)]
 pub struct BossView {
     pub hp: i32,
@@ -920,6 +923,30 @@ pub struct BossView {
 pub struct BossAbilityView {
     pub name: &'static str,
     pub description: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EnemyIntentView {
+    Move,
+    Ability {
+        ability: ActiveAbilityId,
+        name: &'static str,
+    },
+    Wait,
+}
+
+impl From<EnemyIntent> for EnemyIntentView {
+    fn from(intent: EnemyIntent) -> Self {
+        match intent {
+            EnemyIntent::Move => Self::Move,
+            EnemyIntent::Ability { ability } => Self::Ability {
+                ability,
+                name: ability.intent_name(),
+            },
+            EnemyIntent::Wait => Self::Wait,
+        }
+    }
 }
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -1219,6 +1246,7 @@ pub struct Snapshot {
     pub bosses_defeated: u32,
     pub event: Option<EventView>,
     pub combat_events: Vec<CombatEventView>,
+    pub enemy_intents: Vec<EnemyIntentView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subspace: Option<SubspaceSnapshotView>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1228,6 +1256,8 @@ pub struct Snapshot {
     pub squad_id: String,
     pub progress: Progress,
     pub final_battle: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub campaign_last_floor: Option<u8>,
     pub gold: u32,
     pub burn_cost: u32,
     pub ammo: Option<u32>,

@@ -28,18 +28,38 @@ test("status catalog covers active battle badges without duplicate entries", () 
 
 test("compendium status list opens details and filters by name", async ({ page }) => {
   await page.goto("/");
+  const encounterStatuses = await page.evaluate(async () => {
+    const { default: init, encounter_status_catalog } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    return JSON.parse(encounter_status_catalog()) as {
+      kind: string; name: string; icon: string; effect: string; duration: string; stacking: string; removal: string;
+    }[];
+  });
+  const arbiter = encounterStatuses.find((status) => status.kind === "arbiter")!;
+  expect(arbiter.effect).toContain("아군과 적군 모든 기물");
+  expect(arbiter.effect).toContain("행마한 기물의 진영 턴");
+
   await page.getByRole("button", { name: /도감 보기/ }).click();
   await page.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: /상태이상/ }).click();
   const list = page.getByRole("navigation", { name: "상태이상 선택" });
-  await expect(list.getByRole("button")).toHaveCount(statusCatalog.length);
-  for (const name of ["폭발물", "아공간", "시간정지", "은신"]) {
+  await expect(list.getByRole("button")).toHaveCount(statusCatalog.length + encounterStatuses.length);
+  for (const name of ["폭발물", "아공간", "시간정지", "은신", arbiter.name]) {
     await expect(list.getByRole("button", { name, exact: true })).toBeVisible();
   }
+  await list.getByRole("button", { name: arbiter.name, exact: true }).click();
+  await expect(page.locator(".compendium-status-detail h3")).toHaveText(arbiter.name);
+  await expect(page.locator(".compendium-status-detail dd")).toHaveText([
+    arbiter.effect, arbiter.duration, arbiter.stacking, arbiter.removal,
+  ]);
   for (const stage of hungerStages) {
     await list.getByRole("button", { name: stage.name, exact: true }).click();
     await expect(page.locator(".compendium-status-detail h3")).toHaveText(stage.name);
     await expect(page.locator(".compendium-status-detail dd").first()).toHaveText(stage.description);
   }
+  await page.getByRole("searchbox", { name: "상태이상 찾기" }).fill("아비터");
+  await expect(list.getByRole("button")).toHaveCount(1);
+  await expect(page.locator(".compendium-status-detail h3")).toHaveText(arbiter.name);
+
   await page.getByRole("searchbox", { name: "상태이상 찾기" }).fill("호신");
   await expect(list.getByRole("button")).toHaveCount(1);
   await expect(page.locator(".compendium-status-detail h3")).toHaveText("호신용품");

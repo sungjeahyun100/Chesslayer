@@ -1,4 +1,4 @@
-//! Stable piece IDs and definitions for the standard catalog and isolated beta.
+//! Stable piece IDs and definitions for the standard catalog and campaign monsters.
 
 pub(crate) fn expansion_upgrade_allowed(target: crate::PieceType, legacy_expansion: bool) -> bool {
     !legacy_expansion || !matches!(target, TYPHOON_PAWN | ELASTIC_BODY)
@@ -20,7 +20,7 @@ pub(crate) mod divine_egg;
 mod double_king;
 mod elastic_body;
 mod emperor;
-mod floor_one_beta;
+mod monopiece;
 mod gambler;
 mod hill_king;
 mod hook;
@@ -170,7 +170,7 @@ pub use divine_egg::DIVINE_EGG;
 pub use double_king::DOUBLE_KING;
 pub use elastic_body::ELASTIC_BODY;
 pub use emperor::EMPEROR;
-pub use floor_one_beta::{
+pub use monopiece::{
     DIMENSIONAL_GUERRILLA, PREGNANT_GHOST, STEALTH_BISHOP, TELEPORTER, THE_HAND, THE_WORLD,
     TYPHOON, VAMPIRE,
 };
@@ -270,6 +270,8 @@ pub struct PieceDefinition {
     pub(crate) boss: Option<fn() -> crate::BossState>,
     /// Overrides the encounter tier when this piece is the designated enemy royal.
     pub(crate) enemy_policy: Option<crate::ai::EnemyPolicy>,
+    /// Supplies the action table when this piece is the designated enemy royal.
+    pub(crate) enemy_intents: Option<crate::ai::IntentPolicy>,
     pub active_abilities: &'static [crate::ActiveAbilityDefinition],
     pub abilities: &'static [crate::AbilityDefinition],
     /// Optional variant-specific class and game score, independent of royal status and AI value.
@@ -280,6 +282,7 @@ pub struct PieceDefinition {
     pub movement: fn() -> String,
     pub native_movement: Option<NativeMovement>,
     pub leaves_corpse_on_move: bool,
+    /// Enables player-facing fog and the position-free enemy move command.
     pub conceals_position: bool,
     /// Eligible allied pieces can pass through this piece with their jump moves.
     pub allows_ally_jump_over: bool,
@@ -317,7 +320,7 @@ pub fn owned_matches_kind(piece: &crate::battle::PlayerPiece, kind: PieceType) -
 }
 /// Pieces outside the player roster stay available to encounters and the compendium.
 pub fn is_monster_only(kind: PieceType) -> bool {
-    is_beta_piece(kind) || matches!(
+    is_monopiece(kind) || matches!(
         kind,
         VANGUARD_COMMANDER
             | MOUNTED_COMMANDER
@@ -348,6 +351,7 @@ impl PieceDefinition {
             starting_bonuses: crate::battle::KindPassive::NONE,
             boss: None,
             enemy_policy: None,
+            enemy_intents: None,
             on_defeat: None,
             movement_goal: None,
             rolled_movement: None,
@@ -485,27 +489,27 @@ pub(crate) fn shot_profile(kind: PieceType) -> Option<crate::ShotProfile> {
     definition(kind)?.active_abilities.iter().find_map(crate::ActiveAbilityDefinition::shot_profile)
 }
 
-// Keep experimental definitions available to the engine and out of standard content pools.
-pub const FLOOR_ONE_BETA: &[PieceDefinition] = &[
+// Monopiece enemies can fight in encounters and have no permanent roster upgrades.
+pub const MONOPIECE: &[PieceDefinition] = &[
     killer_queen::DEFINITION,
     nova_phoenix::DEFINITION,
     divine_egg::DEFINITION,
-    floor_one_beta::TELEPORTER_DEFINITION,
-    floor_one_beta::PREGNANT_GHOST_DEFINITION,
-    floor_one_beta::VAMPIRE_DEFINITION,
-    floor_one_beta::STEALTH_BISHOP_DEFINITION,
-    floor_one_beta::TYPHOON_DEFINITION,
-    floor_one_beta::DIMENSIONAL_GUERRILLA_DEFINITION,
-    floor_one_beta::THE_WORLD_DEFINITION,
-    floor_one_beta::THE_HAND_DEFINITION,
+    monopiece::TELEPORTER_DEFINITION,
+    monopiece::PREGNANT_GHOST_DEFINITION,
+    monopiece::VAMPIRE_DEFINITION,
+    monopiece::STEALTH_BISHOP_DEFINITION,
+    monopiece::TYPHOON_DEFINITION,
+    monopiece::DIMENSIONAL_GUERRILLA_DEFINITION,
+    monopiece::THE_WORLD_DEFINITION,
+    monopiece::THE_HAND_DEFINITION,
 ];
 
 pub(crate) fn battle_definitions() -> impl Iterator<Item = &'static PieceDefinition> {
-    ALL.iter().chain(FLOOR_ONE_BETA)
+    ALL.iter().chain(MONOPIECE)
 }
 
-pub fn is_beta_piece(kind: PieceType) -> bool {
-    FLOOR_ONE_BETA.iter().any(|piece| piece.kind == kind)
+pub fn is_monopiece(kind: PieceType) -> bool {
+    MONOPIECE.iter().any(|piece| piece.kind == kind)
 }
 
 // Combat and AI inspect living pieces' rules at every checkpoint. Keep registration

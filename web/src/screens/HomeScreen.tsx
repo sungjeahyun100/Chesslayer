@@ -2,10 +2,9 @@ import { PieceImage } from "../PieceImage";
 import { version } from "../../package.json";
 import type { RunMode } from "../types";
 import { formatEndlessRecord, type EndlessRecord } from "../endless";
-import { isExperimentalBuild } from "../buildEnv";
 
-export function HomeScreen({ ready, hasSave, hasEndlessSave, hasBetaSave = false, experimental = isExperimentalBuild, endlessBest, resume, onStart, onNavigate }: {
-  ready: boolean; hasSave: boolean; hasEndlessSave: boolean; hasBetaSave?: boolean; experimental?: boolean; endlessBest: EndlessRecord;
+export function HomeScreen({ ready, hasSave, hasEndlessSave, endlessBest, resume, onStart, onNavigate }: {
+  ready: boolean; hasSave: boolean; hasEndlessSave: boolean; endlessBest: EndlessRecord;
   resume: (mode: RunMode) => void; onStart: (mode: RunMode) => void;
   onNavigate: (screen: "compendium" | "sandbox") => void;
 }) {
@@ -18,12 +17,12 @@ export function HomeScreen({ ready, hasSave, hasEndlessSave, hasBetaSave = false
         <p className="intro">
           길을 선택하고, 카드로 판을 바꾸세요.
           <br />
-          복수귀 부대가 펼치는 네 층의 원정.
+          복수귀 부대가 펼치는 세 층과 최종 결전의 원정.
         </p>
         <div className="expedition-modes">
           <section className="expedition-mode" aria-label="일반 원정">
             <h2>일반 원정</h2>
-            <p>네 층을 지나 마지막 왕관까지.</p>
+            <p>세 층을 지나 마지막 왕관까지.</p>
             <button className="primary large" disabled={!ready} onClick={() => onStart("campaign")}>
               {ready ? "새 게임 시작" : "엔진 불러오는 중…"} <span>↗</span>
             </button>
@@ -37,12 +36,6 @@ export function HomeScreen({ ready, hasSave, hasEndlessSave, hasBetaSave = false
             <button className="primary large" disabled={!ready} onClick={() => onStart("endless")}>무한 원정 시작 <span>↗</span></button>
             {ready && hasEndlessSave && <button className="resume-button" onClick={() => resume("endless")}>무한 원정 이어하기 →</button>}
           </section>
-          {experimental && <section className="expedition-mode expedition-mode-beta" aria-label="1층 리워크 베타">
-            <h2>1층 리워크 베타 <span className="beta-tag">실험</span></h2>
-            <p>일반 전투와 엘리트, 보물·휴식·상점·이벤트를 거쳐 신성 불사조에게 도전합니다.</p>
-            <button className="primary large" disabled={!ready} onClick={() => onStart("floor_one_beta")}>1층 리워크 베타 시작 <span>↗</span></button>
-            {ready && hasBetaSave && <button className="resume-button" onClick={() => resume("floor_one_beta")}>1층 리워크 베타 이어하기 →</button>}
-          </section>}
         </div>
         <button className="resume-button" disabled={!ready} onClick={() => onNavigate("compendium")}>도감 보기 →</button>
         <button className="resume-button" disabled={!ready} onClick={() => onNavigate("sandbox")}>기물 테스트장 →</button>
