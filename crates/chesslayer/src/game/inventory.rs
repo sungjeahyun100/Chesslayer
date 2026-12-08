@@ -218,6 +218,7 @@ mod tests {
             target,
         };
         assert!(game.inventory_view().is_empty());
+        assert!(game.snapshot().capabilities.has_inventory);
 
         execute(&mut game, Command::SelectNode { id: 0 }).unwrap();
         execute(
@@ -230,7 +231,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(game.phase, RunPhase::Reward);
-        let offers = game.snapshot().reward_offers;
+        let reward = game.snapshot();
+        assert!(!reward.capabilities.can_end_turn);
+        assert_eq!(reward.reward_continuation, Some(RewardContinuation::Map));
+        let offers = reward.reward_offers;
         assert_eq!(offers.len(), 2);
         execute(&mut game, Command::ClaimRewardOffer { id: offers[0].id }).unwrap();
         execute(&mut game, Command::ClaimRewardOffer { id: offers[1].id }).unwrap();

@@ -1,5 +1,5 @@
 use super::*;
-use pieces::{LayerDefeatReaction, PieceLayer, PieceTurnEndReaction};
+use pieces::{LayerDefeatReaction, PassiveAbility, PieceLayer, PieceTurnEndReaction};
 
 impl Battle {
     /// Layer IDs are local to a kind and follow the piece across relocations.
@@ -43,6 +43,32 @@ impl Battle {
             .movement_source(self.active_layer(piece))
     }
 
+    pub(crate) fn piece_active_abilities(&self, piece: Piece) -> &'static [ActiveAbilityDefinition] {
+        self.piece_definition(piece.kind).map_or(&[], |definition| {
+            definition.active_abilities_on_layer(self.active_layer(piece))
+        })
+    }
+
+    pub(super) fn piece_abilities(&self, piece: Piece) -> &'static [AbilityDefinition] {
+        self.piece_definition(piece.kind).map_or(&[], |definition| {
+            definition.abilities_on_layer(self.active_layer(piece))
+        })
+    }
+
+    pub(super) fn piece_has_passive(&self, piece: Piece, ability: PassiveAbility) -> bool {
+        self.piece_definition(piece.kind).is_some_and(|definition| {
+            definition
+                .passive_abilities_on_layer(self.active_layer(piece))
+                .contains(&ability)
+        })
+    }
+
+    pub(super) fn piece_shot_profile(&self, piece: Piece) -> Option<ShotProfile> {
+        self.piece_active_abilities(piece)
+            .iter()
+            .find_map(ActiveAbilityDefinition::shot_profile)
+    }
+
     pub(super) fn active_capture_condition(&self, piece: Piece) -> CaptureCondition {
         self.layer_definition(piece)
             .and_then(|layer| layer.capture_condition)
@@ -57,31 +83,45 @@ impl Battle {
         self.layer_definition(piece)?.on_defeat
     }
 
-    fn piece_enemy_turn_end_reaction(&self, piece: Piece) -> Option<PieceTurnEndReaction> {
+    fn piece_turn_end_reaction(&self, piece: Piece) -> Option<PieceTurnEndReaction> {
         self.layer_definition(piece)
-            .and_then(|layer| layer.on_enemy_turn_end)
-            .or_else(|| self.piece_definition(piece.kind)?.on_enemy_turn_end)
+            .and_then(|layer| layer.on_turn_end)
+            .or_else(|| self.piece_definition(piece.kind)?.on_turn_end)
+    }
+
+    pub(super) fn enemy_royal_locks_objective(&self, id: PieceId) -> bool {
+        self.is_enemy_royal(id)
+            && self
+                .piece_position(id)
+                .filter(|(_, piece)| piece.owner == ENEMY)
+                .and_then(|(_, piece)| self.piece_definition(piece.kind))
+                .is_some_and(|definition| definition.locks_royal_objective)
     }
 
     pub(super) fn enemy_royal_objective_locked(&self) -> bool {
-        self.piece_position(self.royal_id)
-            .and_then(|(_, piece)| self.piece_definition(piece.kind))
-            .is_some_and(|definition| definition.locks_royal_objective)
+        std::iter::once(self.royal_id)
+            .chain(self.additional_royal_ids.iter().copied())
+            .any(|id| self.enemy_royal_locks_objective(id))
     }
 
-    pub(super) fn advance_enemy_turn_end_layers(&mut self) -> Result<(), Error> {
+    pub(super) fn advance_turn_end_layers(&mut self, owner: PlayerId) -> Result<(), Error> {
         let scheduled: Vec<_> = self
-            .living(ENEMY)
-            .into_iter()
-            .filter(|(_, piece)| self.piece_enemy_turn_end_reaction(*piece).is_some())
-            .map(|(_, piece)| piece.id)
+            .board
+            .cells()
+            .iter()
+            .flatten()
+            .filter(|piece| piece.owner == owner && self.piece_turn_end_reaction(**piece).is_some())
+            .map(|piece| piece.id)
             .collect();
         for id in scheduled {
+            if self.phase != Phase::Active {
+                break;
+            }
             if let Some((at, piece)) = self
                 .piece_position(id)
-                .filter(|(_, piece)| piece.owner == ENEMY)
+                .filter(|(_, piece)| piece.owner == owner)
             {
-                if let Some(react) = self.piece_enemy_turn_end_reaction(piece) {
+                if let Some(react) = self.piece_turn_end_reaction(piece) {
                     react(self, piece, at)?;
                 }
             }
@@ -146,11 +186,27 @@ mod tests {
     static LAYERS: &[PieceLayer] = &[PieceLayer {
         image_key: Some("rook"),
         movement: Some(LayerMovement::Program(pieces::rook::DEFINITION.movement)),
+        active_abilities: Some(&[ActiveAbilityDefinition::self_destruct(
+            BlastShape::Cross,
+            false,
+            "자폭",
+        )]),
+        abilities: Some(&[AbilityDefinition {
+            id: AbilityId("test_layer_ward"),
+            trigger: AbilityTrigger::AfterPieceAction,
+            condition: AbilityCondition::Always,
+            target: AbilityTargeting::Actor,
+            effects: &[AbilityEffect::GrantStatus(StatusId::Ward, 1)],
+            limit: AbilityLimit::Unlimited,
+            presentation: None,
+        }]),
+        passive_abilities: Some(&[]),
         ..PieceLayer::new(ROOK_LAYER)
     }];
     static DEFINITIONS: &[PieceDefinition] = &[PieceDefinition {
         initial_layer: ROOK_LAYER,
         layers: LAYERS,
+        passive_abilities: &[PassiveAbility::MealImmunity],
         ..pieces::king::DEFINITION
     }];
     static CATALOG: LazyLock<PieceCatalog> = LazyLock::new(|| PieceCatalog::new(DEFINITIONS, &[]));
@@ -178,6 +234,7 @@ mod tests {
             BattleOptions::default(),
             &mut Rng::new(1),
             &CATALOG,
+            crate::modes::UpgradeTree::EMPTY,
             BattleRules::default(),
         )
         .unwrap();
@@ -193,7 +250,15 @@ mod tests {
         assert_eq!(projected.board.piece_at(to).unwrap(), Some(piece));
         assert_eq!(projected.active_layer(piece), ROOK_LAYER);
         let action = candidate.into_action();
+        let destruct = BattleAction::Ability(AbilityAction {
+            from,
+            id: ActiveAbilityId::SelfDestruct,
+            targets: vec![from],
+            copied_kind: None,
+        });
         assert_eq!(battle.piece_image_key(piece), Some("rook"));
+        assert!(!battle.piece_has_passive(piece, PassiveAbility::MealImmunity));
+        assert!(battle.battle_actions(from).unwrap().contains(&destruct));
         assert_eq!(
             battle.transition_piece_layer(from, 1),
             Err(Error::IllegalAction)
@@ -205,6 +270,12 @@ mod tests {
         assert_eq!(battle.player_pieces()[0].origin, from);
         assert!(battle.is_royal_piece(piece.id));
         assert_eq!(battle.piece_image_key(piece), Some("king"));
+        assert!(battle.piece_has_passive(piece, PassiveAbility::MealImmunity));
+        assert!(battle.ability_candidates(from).unwrap().is_empty());
+        assert_eq!(
+            battle.apply_battle_action(&destruct),
+            Err(Error::IllegalAction)
+        );
         assert_ne!(battle.search_hash(), opening_hash);
         assert_eq!(
             battle.apply_battle_action(&action),
@@ -214,6 +285,7 @@ mod tests {
         battle.transition_piece_layer(from, ROOK_LAYER).unwrap();
         assert_eq!(battle.search_hash(), opening_hash);
         battle.apply_battle_action(&action).unwrap();
+        assert!(battle.has_ward(piece.id));
         assert_eq!(battle.search_hash(), projected.search_hash());
     }
 }

@@ -1,7 +1,7 @@
 use chesslayer::game::{CampaignRoute, Command, ExpeditionDebugConfig, Game, Progress, RunMode, SimulatorConfig};
 use chesslayer::map::NodeKind;
 use chesslayer::modes;
-use chesslayer::{ActiveAbilityId, Encounter, Position};
+use chesslayer::{ActiveAbilityId, Encounter, PlayerMovement, Position};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -151,6 +151,7 @@ impl WebGame {
         let game = Game::new_run_with_mode(game_mode, seed, floor, progress.clone(), mode)
             .map_err(|e| JsValue::from_str(&e))?;
         let game_mode = game.mode_id();
+        let campaign_route = (mode == RunMode::Campaign).then_some(game.campaign_route());
         Ok(Self {
             game,
             developer_mode: false,
@@ -161,7 +162,7 @@ impl WebGame {
                 seed,
                 floor,
                 mode,
-                campaign_route: (mode == RunMode::Campaign).then_some(CampaignRoute::ThreeFloors),
+                campaign_route,
                 progress,
                 commands: vec![],
                 legacy_boss_commands: 0,
@@ -223,6 +224,7 @@ impl WebGame {
             .map_err(|e| JsValue::from_str(&format!("원정 디버거 설정 오류: {e}")))?;
         let game = Game::new_expedition_debugger(&config).map_err(|e| JsValue::from_str(&e))?;
         let game_mode = game.mode_id();
+        let campaign_route = game.campaign_route();
         Ok(Self {
             game,
             developer_mode: true,
@@ -233,7 +235,7 @@ impl WebGame {
                 seed: config.seed,
                 floor: config.floor,
                 mode: RunMode::Campaign,
-                campaign_route: Some(CampaignRoute::ThreeFloors),
+                campaign_route: Some(campaign_route),
                 progress: Progress::default(),
                 commands: vec![],
                 legacy_boss_commands: 0,
@@ -559,7 +561,28 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
 }
 #[wasm_bindgen]
 pub fn catalog() -> String {
-    let characters: Vec<_> = modes::MODES.iter().map(|mode| mode.character).collect();
+    #[derive(Serialize)]
+    struct ModeCatalogEntry {
+        #[serde(flatten)]
+        character: modes::ModeInfo,
+        supports_endless: bool,
+        campaign_floors: u8,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tactics: Option<&'static str>,
+    }
+    let characters: Vec<_> = modes::MODES
+        .iter()
+        .map(|mode| ModeCatalogEntry {
+            character: mode.character,
+            supports_endless: mode.supports_endless(),
+            campaign_floors: mode.campaign_floors(),
+            tactics: match mode.player_movement() {
+                PlayerMovement::MoveRights => Some("카드 행마권 · 연속 이동 · 수동 턴 종료"),
+                PlayerMovement::Mana(_) => Some("마나로 이동 · 수동 턴 종료"),
+                PlayerMovement::ActionBudget => None,
+            },
+        })
+        .collect();
     serde_json::to_string(&characters).expect("catalog is serializable")
 }
 
@@ -575,13 +598,12 @@ pub fn encounter_status_catalog() -> String {
         .expect("encounter status catalog is serializable")
 }
 
-fn formation_pieces(lineup: &Encounter) -> Vec<serde_json::Value> {
-    use chesslayer::content::pieces;
+fn formation_pieces(mode: &modes::ModeDefinition, lineup: &Encounter) -> Vec<serde_json::Value> {
     lineup
         .enemies
         .iter()
         .map(|piece| {
-            let definition = pieces::definition(piece.kind).expect("registered enemy piece");
+            let definition = mode.piece_catalog().definition(piece.kind).expect("registered enemy piece");
             serde_json::json!({
                 "id": piece.id, "kind": piece.kind, "key": definition.key, "name": definition.name,
                 "cell": piece.position.rank * 8 + piece.position.file,
@@ -591,6 +613,7 @@ fn formation_pieces(lineup: &Encounter) -> Vec<serde_json::Value> {
 }
 
 fn encounter_entries<'a>(
+    mode: &modes::ModeDefinition,
     definitions: impl Iterator<Item = &'a chesslayer::content::encounters::EncounterDefinition>,
     preview_occupied: Option<&[Position]>,
 ) -> Vec<serde_json::Value> {
@@ -621,21 +644,20 @@ fn encounter_entries<'a>(
                 } else {
                     vec![lineup.royal_id]
                 };
-                let kind = definition.tier.into();
                 let mut formations = Vec::with_capacity(royal_ids.len());
                 for royal_id in royal_ids {
                     let mut deployed = lineup.clone();
                     deployed.royal_id = royal_id;
-                    definition.deploy(&mut deployed, kind, occupied, None);
+                    mode.deploy_encounter_preview(definition, &mut deployed, occupied);
                     formations.push(serde_json::json!({
-                        "pieces": formation_pieces(&deployed),
+                        "pieces": formation_pieces(mode, &deployed),
                         "royal_id": deployed.royal_id,
                         "additional_royal_ids": deployed.additional_royal_ids,
                     }));
                 }
                 entry["formations"] = serde_json::Value::Array(formations);
             } else {
-                entry["pieces"] = serde_json::Value::Array(formation_pieces(&lineup));
+                entry["pieces"] = serde_json::Value::Array(formation_pieces(mode, &lineup));
                 entry["royal_id"] = lineup.royal_id.into();
                 entry["additional_royal_ids"] = serde_json::json!(lineup.additional_royal_ids);
             }
@@ -646,25 +668,34 @@ fn encounter_entries<'a>(
 
 #[wasm_bindgen]
 pub fn encounter_catalog() -> String {
-    let occupied: Vec<_> = chesslayer::content::characters::roster("avenger")
+    modes::MODES.first().map_or_else(|| "[]".into(), |mode| mode_encounter_catalog(mode))
+}
+
+#[wasm_bindgen]
+pub fn encounter_catalog_for_mode(mode_id: &str) -> Result<String, JsValue> {
+    let mode = modes::definition(mode_id).ok_or_else(|| JsValue::from_str("등록되지 않은 부대입니다."))?;
+    Ok(mode_encounter_catalog(mode))
+}
+
+fn mode_encounter_catalog(mode: &modes::ModeDefinition) -> String {
+    let occupied: Vec<_> = mode.starting_roster()
         .iter()
         .filter_map(|piece| piece.position)
         .collect();
-    let definitions = chesslayer::content::encounters::campaign_definitions();
-    serde_json::Value::Array(encounter_entries(definitions, Some(&occupied))).to_string()
+    serde_json::Value::Array(encounter_entries(mode, mode.campaign_encounters(), Some(&occupied))).to_string()
 }
 
 #[wasm_bindgen]
 pub fn simulator_catalog() -> String {
-    use chesslayer::content::{cards, characters, encounters, pieces};
-    let squads: Vec<_> = characters::ALL
+    let squads: Vec<_> = modes::MODES
         .iter()
-        .map(|character| {
-            let roster: Vec<_> = characters::roster(character.id)
+        .map(|mode| {
+            let character = mode.character;
+            let roster: Vec<_> = mode.starting_roster()
                 .iter()
                 .map(|piece| {
-                    let definition =
-                        pieces::definition(piece.kind).expect("registered starting piece");
+                    let definition = mode.piece_catalog().definition(piece.kind)
+                        .expect("registered starting piece");
                     serde_json::json!({
                         "id": piece.id, "kind": piece.kind, "key": definition.key,
                         "name": definition.name, "cell": piece.origin.rank * 8 + piece.origin.file,
@@ -672,13 +703,14 @@ pub fn simulator_catalog() -> String {
                 })
                 .collect();
             serde_json::json!({
-                "id": character.id, "deck": cards::starting_deck(character.id)
-                    .iter().map(|card| card.kind).collect::<Vec<_>>(),
-                "relics": [character.relic], "pieces": roster,
+                "id": character.id, "deck": mode.starting_deck(),
+                "relics": character.relic.into_iter().collect::<Vec<_>>(), "pieces": roster,
             })
         })
         .collect();
-    let entries = encounter_entries(encounters::ENCOUNTERS.iter(), None);
+    let entries = modes::MODES.first().map_or_else(Vec::new, |mode| {
+        encounter_entries(mode, mode.encounters().iter(), None)
+    });
     serde_json::json!({"squads": squads, "encounters": entries}).to_string()
 }
 
@@ -693,6 +725,12 @@ impl WebSandbox {
     pub fn new() -> Result<WebSandbox, JsValue> {
         Ok(Self {
             sandbox: chesslayer::sandbox::Sandbox::new().map_err(|e| JsValue::from_str(&e))?,
+        })
+    }
+    pub fn for_mode(mode_id: &str) -> Result<WebSandbox, JsValue> {
+        Ok(Self {
+            sandbox: chesslayer::sandbox::Sandbox::for_mode(mode_id)
+                .map_err(|e| JsValue::from_str(&e))?,
         })
     }
     pub fn snapshot(&self, selected: Option<usize>) -> String {
@@ -799,6 +837,21 @@ fn parse_ability_id(id: &str) -> Result<ActiveAbilityId, JsValue> {
 #[cfg(test)]
 mod save_tests {
     use super::*;
+
+    #[test]
+    fn automatic_campaign_saves_the_selected_catalog_length_and_restores_commands() {
+        let original = modes::definition("avenger").unwrap().encounters().len();
+        let mut web = WebGame::start_game_mode("avenger", 29, 2, "{}", "campaign").unwrap();
+        let node = web.game.available_nodes()[0];
+        let command = serde_json::json!({"type": "select_node", "id": node});
+        web.dispatch(&command.to_string()).unwrap();
+        let serialized = web.save();
+        let value: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(value["campaign_route"]["automatic"]["encounter_count"], original);
+        let restored = WebGame::restore(&serialized).unwrap();
+        assert_eq!(restored.game.campaign_route(), CampaignRoute::Automatic { encounter_count: original });
+        assert_eq!(restored.snapshot(), web.snapshot());
+    }
 
     #[test]
     fn legacy_phoenix_history_restores_egg_then_replays_hatch_captures() {
@@ -1009,7 +1062,13 @@ mod save_tests {
         use chesslayer::map::ActMap;
         use serde_json::{json, Value};
 
-        let mut current = WebGame::start_run("avenger", 19, 2, "{}").unwrap();
+        let automatic_route = json!({"automatic": {"encounter_count": 63}});
+        let mut current = WebGame::restore(&json!({
+            "version": 32, "character": "avenger", "game_mode": "avenger",
+            "seed": 19, "floor": 2, "progress": {}, "commands": [],
+            "enemy_intent_history": "patterns", "legacy_arbiter_steps": 0,
+            "campaign_route": automatic_route
+        }).to_string()).unwrap();
         let id = current.game.available_nodes()[0];
         let node = json!({"type": "select_node", "id": id});
         let combat = current.dispatch(&node.to_string()).unwrap();
@@ -1065,7 +1124,7 @@ mod save_tests {
         let saved = current.save();
         assert_eq!(
             serde_json::from_str::<Value>(&saved).unwrap()["campaign_route"],
-            "three_floors"
+            automatic_route
         );
         assert_eq!(
             WebGame::restore(&saved).unwrap().snapshot(),
@@ -1222,7 +1281,9 @@ mod save_tests {
         use chesslayer::content::encounters::{ENCOUNTERS, DICTATOR_BOSS};
         use serde_json::{json, Value};
 
+        let avenger = modes::definition("avenger").unwrap();
         let entries: Vec<Value> = serde_json::from_str(&encounter_catalog()).unwrap();
+        let entries: Vec<_> = entries.into_iter().filter(|entry| entry["index"].as_u64().unwrap() < 63).collect();
         assert_eq!(entries.len(), 8 + 16 + 10 + 1);
         for (floor, prefix, expected_tiers) in [
             (2, "plain-2F-", [5, 10, 1]),
@@ -1243,7 +1304,7 @@ mod save_tests {
                 let statuses = if floor == 2 { json!(["arbiter"]) } else { json!([]) };
                 assert_eq!(entry["battle_statuses"], statuses);
                 assert_eq!(entry["formations"], json!([{
-                    "pieces": formation_pieces(&definition.encounter()),
+                    "pieces": formation_pieces(avenger, &definition.encounter()),
                     "royal_id": definition.royal_id,
                     "additional_royal_ids": definition.additional_royal_ids,
                 }]));

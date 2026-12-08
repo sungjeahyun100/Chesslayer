@@ -34,13 +34,14 @@ export function SubspaceRing({
         const piece = state.pieces.find((candidate) => candidate.cell === entry.cell);
         const enemyCapture = !!inspectedEnemy && enemyCaptures.has(entry.cell);
         const enemyMove = !!inspectedEnemy && !piece && enemyMoves.has(entry.cell);
+        const itemTarget = input.itemTargetsAt(entry.cell).length > 0;
         const selectedEnemy = inspectedEnemy?.cell === entry.cell;
         const canInspect = input.policy.board
           && state.phase === "combat"
           && !input.promotion
           && !state.effect_choice
           && (piece?.owner === 1 || (!piece && !!inspectedEnemy) || turn);
-        const label = `${cellSquareName(entry.cell, cells)}${piece ? ` ${piece.name}` : " 아공간 빈 칸"}`;
+        const label = `${cellSquareName(entry.cell, cells)}${piece ? ` ${piece.name}` : " 아공간 빈 칸"}${itemTarget ? " 소모품 대상" : ""}`;
         return (
           <button
             key={entry.cell}
@@ -50,9 +51,10 @@ export function SubspaceRing({
             data-subspace-cell={entry.cell}
             data-enemy-move={enemyMove || undefined}
             data-enemy-capture={enemyCapture || undefined}
+            data-item-target={itemTarget || undefined}
             aria-label={label}
             title={piece ? `${piece.name} · 아공간(플레이어 공격 불가)` : "아공간 외곽 칸"}
-            disabled={!canInspect}
+            disabled={input.activeItem ? !itemTarget : !canInspect}
             onClick={() => input.clickSquare(entry.cell)}
           >
             {enemyMove && <span className="enemy-move-dot" />}

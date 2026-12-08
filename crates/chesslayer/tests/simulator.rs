@@ -1,5 +1,6 @@
-use chesslayer::content::{cards, characters, encounters::ENCOUNTERS, pieces};
+use chesslayer::content::{cards, characters, pieces};
 use chesslayer::game::{CardUpgradeChoice, Game, SimulatorConfig};
+use chesslayer::modes::MODES;
 
 fn assert_snapshot_board_sync(game: &Game) {
     let engine: Vec<_> = game
@@ -320,22 +321,22 @@ fn setup(squad: &str, encounter: usize) -> SimulatorConfig {
             .into_iter()
             .map(|card| card.kind)
             .collect(),
-        relics: vec![characters::definition(squad).unwrap().character.relic],
+        relics: characters::definition(squad).unwrap().character.relic.into_iter().collect(),
         upgrades: vec![],
     }
 }
 
 #[test]
 fn every_registered_encounter_and_squad_can_enter_real_combat() {
-    for (index, encounter) in ENCOUNTERS.iter().enumerate() {
-        let game = Game::new_simulator(&setup("avenger", index))
-            .unwrap_or_else(|error| panic!("encounter {index}: {error}"));
-        assert_eq!(game.snapshot().encounter, encounter.name);
-    }
-    for squad in characters::ALL {
-        let game = Game::new_simulator(&setup(squad.id, 0))
-            .unwrap_or_else(|error| panic!("squad {}: {error}", squad.id));
-        assert_eq!(game.snapshot().squad_id, squad.id);
+    for mode in MODES {
+        let squad = mode.character.id;
+        for encounter in mode.encounters() {
+            let game = Game::new_simulator(&setup(squad, encounter.index))
+                .unwrap_or_else(|error| panic!("{squad}/{}: {error}", encounter.id));
+            let snapshot = game.snapshot();
+            assert_eq!(snapshot.encounter, encounter.name);
+            assert_eq!(snapshot.squad_id, squad);
+        }
     }
 }
 
@@ -345,7 +346,8 @@ fn same_kind_starters_keep_independent_permanent_lineage() {
         .into_iter()
         .find(|piece| piece.id == 9)
         .unwrap();
-    let target = pieces::definition(root.kind).unwrap().upgrades[0].target;
+    let mode = chesslayer::modes::definition("avenger").unwrap();
+    let target = mode.upgrades().permanent_from(root.kind).next().unwrap().to;
     let mut config = setup("avenger", 0);
     config.upgrades = vec![CardUpgradeChoice { id: 9, target }];
     let game = Game::new_simulator(&config).unwrap();
@@ -358,7 +360,8 @@ fn same_kind_starters_keep_independent_permanent_lineage() {
         roster.iter().find(|piece| piece.id == 10).unwrap().kind,
         root.kind
     );
-    assert!(pieces::owned_matches_kind(
+    assert!(mode.upgrades().owned_matches_kind(
+        mode.piece_catalog(),
         roster.iter().find(|piece| piece.id == 9).unwrap(),
         root.kind
     ));

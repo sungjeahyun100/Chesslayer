@@ -134,10 +134,7 @@ pub(crate) fn announce(
     };
     if policy.is_none()
         && !projected.board.cells().iter().flatten().any(|piece| {
-            piece.owner == ENEMY
-                && projected
-                    .piece_definition(piece.kind)
-                    .is_some_and(|def| !def.active_abilities.is_empty())
+            piece.owner == ENEMY && !projected.piece_active_abilities(*piece).is_empty()
         })
     {
         return Ok(vec![

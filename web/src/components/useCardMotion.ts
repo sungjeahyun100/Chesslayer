@@ -57,7 +57,7 @@ export function useCardMotion(root: RefObject<HTMLElement | null>, state: Snapsh
     const entering = next.hand.filter((card) => !oldHand.has(card.id));
     const leaving = before.hand.filter((card) => !newHand.has(card.id));
     const reshuffled = before.discard_count > next.discard_count &&
-      (before.draw_count === 0 || (before.game_mode === "avenger" && entering.length > before.draw_count));
+      (before.draw_count === 0 || entering.length > before.draw_count);
     if (!entering.length && !leaving.length && !reshuffled) return;
 
     const layer = document.createElement("div");

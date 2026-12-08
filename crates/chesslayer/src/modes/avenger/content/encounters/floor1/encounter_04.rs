@@ -1,5 +1,5 @@
 //! 1F-E01: 마하라자.
-use super::super::{EncounterDefinition, EncounterTier, Placement, RoyalSelection};
+use super::super::{EncounterDefinition, EncounterTier, Placement, RoyalSelection, StartRule};
 use super::super::super::pieces::*;
 
 pub const DEFINITION: EncounterDefinition = EncounterDefinition {
@@ -13,5 +13,5 @@ pub const DEFINITION: EncounterDefinition = EncounterDefinition {
     royal_id: 100,
     additional_royal_ids: &[],
     royal_selection: RoyalSelection::Fixed,
-    start_rules: &[],
+    start_rules: &[StartRule::DoubleEncounterWeight],
 };

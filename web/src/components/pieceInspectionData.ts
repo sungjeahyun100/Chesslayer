@@ -3,13 +3,6 @@ import { isSubspaceCell } from "../board/boardCoords";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
 import { statusDefinitions, statusVisuals, type StatusKind } from "../game/statusVisuals";
 import type { BossState, EnemyInspection, Piece, Snapshot } from "../types";
-import {
-  ACTIVE_ABILITY_META,
-  MOVEMENT_ARCHETYPE_BY_KEY,
-  MOVEMENT_NOTES_BY_KEY,
-  PASSIVE_ABILITIES_BY_KEY,
-  PURE_MOVEMENT_KEYS,
-} from "./pieceAbilityCatalog";
 
 export type FactionKey = "ally" | "enemy" | "neutral";
 
@@ -72,9 +65,6 @@ export interface PieceInspectionData {
   abilities: InspectedAbility[];
   statuses: InspectedStatus[];
 }
-
-const DICE_NAMES = ["폰", "나이트", "비숍", "룩", "퀸", "킹"] as const;
-const DICE_KEYS = ["pawn", "knight", "bishop", "rook", "queen", "king"] as const;
 
 const CLASS_LABELS: Record<NonNullable<Piece["class"]>, string> = {
   pawn: "폰",
@@ -202,68 +192,34 @@ function computeUpgradeTier(
 function resolveDicePiece(
   piece: Piece,
   basePiece: CompendiumPiece | null,
-  compendiumByKey: Map<string, CompendiumPiece>,
+  compendiumByKind: Map<number, CompendiumPiece>,
 ): { activePiece: CompendiumPiece | null; diceLabel: string | null } {
-  if (!piece.dice_roll || (piece.key !== "gambler" && piece.key !== "jockey")) {
-    return { activePiece: basePiece, diceLabel: null };
-  }
-  const idx = piece.dice_roll - 1;
-  const rolledKey = DICE_KEYS[idx];
-  const rolledName = DICE_NAMES[idx];
-  const rolledEntry = rolledKey ? compendiumByKey.get(rolledKey) : undefined;
-  const kingEntry = compendiumByKey.get("king");
+  const rolled = piece.rolled_movement;
+  if (!rolled || !piece.dice_roll) return { activePiece: basePiece, diceLabel: null };
 
-  if (!rolledEntry) {
-    return { activePiece: basePiece, diceLabel: rolledName ? `🎲 ${piece.dice_roll} · ${rolledName}` : null };
-  }
-  if (piece.key === "jockey" && kingEntry && basePiece) {
-    const mergedMoves = Array.from(new Set([...kingEntry.moves, ...rolledEntry.moves]));
-    const mergedCaptures = Array.from(new Set([...kingEntry.captures, ...rolledEntry.captures]));
-    return {
-      activePiece: {
-        ...basePiece,
-        kind: rolledEntry.kind,
-        moves: mergedMoves,
-        captures: mergedCaptures,
-      },
-      diceLabel: `🎲 ${piece.dice_roll} · 킹 + ${rolledName}`,
-    };
-  }
+  const diceLabel = `🎲 ${piece.dice_roll} · ${rolled.additional_name ? `${rolled.additional_name} + ` : ""}${rolled.name}`;
+  const rolledEntry = compendiumByKind.get(rolled.kind);
+  const additionalEntry = rolled.additional === null ? undefined : compendiumByKind.get(rolled.additional);
+  if (!rolledEntry) return { activePiece: basePiece, diceLabel };
   return {
     activePiece: {
       ...rolledEntry,
       key: piece.key,
       name: piece.name,
+      moves: [...new Set([...(additionalEntry?.moves ?? []), ...rolledEntry.moves])],
+      captures: [...new Set([...(additionalEntry?.captures ?? []), ...rolledEntry.captures])],
     },
-    diceLabel: `🎲 ${piece.dice_roll} · ${rolledName}`,
+    diceLabel,
   };
 }
 
-function enemyEffectStatusText(effectId: string, effects: EnemyInspection["effects"]): string | undefined {
-  const match = effects?.find((effect) => effect.effect_id === effectId);
+function enemyEffectStatusText(id: string, effectId: string, effects: EnemyInspection["effects"]): string | undefined {
+  const match = effects?.find((effect) =>
+    effect.ability_id === id || (effect.ability_id === undefined && effect.effect_id === effectId));
   if (!match) return undefined;
   if (match.targets.length > 0) return `현재 대상 ${match.targets.length}곳`;
   if (match.area.length > 0) return `영향 범위 ${match.area.length}칸`;
   return "현재 발동 가능";
-}
-
-function matchesEnemyEffect(abilityName: string, effects: EnemyInspection["effects"]): string | undefined {
-  if (!effects?.length) return undefined;
-  const nameToEffectId: Record<string, string> = {
-    "제1의 폭탄": "plant_explosive",
-    "점화": "ignite_explosives",
-    "위치 쉬프트": "position_shift",
-    "불평등 교환": "unequal_exchange",
-    "흡혈": "vampirism",
-    "소용돌이": "whirlwind",
-    "연행": "escort",
-    "공간 팽창": "space_expansion",
-    "시간정지": "time_stop",
-    "공간 삭제": "space_erasure",
-    "소멸": "annihilation",
-  };
-  const mappedId = nameToEffectId[abilityName];
-  return mappedId ? enemyEffectStatusText(mappedId, effects) : undefined;
 }
 
 export function buildPieceInspectionData({
@@ -282,10 +238,12 @@ export function buildPieceInspectionData({
   initiativeRemaining: number;
 }): PieceInspectionData {
   const compendiumByKind = new Map(compendiumPieces.map((entry) => [entry.kind, entry]));
-  const compendiumByKey = new Map(compendiumPieces.map((entry) => [entry.key, entry]));
-  const compendiumByName = new Map(compendiumPieces.map((entry) => [entry.name, entry]));
-  const baseCompendiumPiece = compendiumByKind.get(piece.kind) ?? compendiumByKey.get(piece.key) ?? null;
-  const presentationKey = piece.hatch_turns_remaining !== undefined ? "divine_egg" : piece.key;
+  const definition = compendiumByKind.get(piece.kind) ?? null;
+  const layer = definition?.layer_previews?.find((form) => form.id === piece.layer);
+  const baseCompendiumPiece = definition && layer ? {
+    ...definition, key: layer.image_key, moves: layer.moves, captures: layer.captures, shots: layer.shots,
+  } : definition;
+  const presentation = piece.presentation ?? definition?.presentation;
 
   const faction =
     piece.owner === 0
@@ -295,14 +253,14 @@ export function buildPieceInspectionData({
         : { key: "neutral" as const, label: "중립" };
 
   const baseName =
-    baseCompendiumPiece && baseCompendiumPiece.name !== piece.name
-      ? baseCompendiumPiece.name
+    definition && definition.name !== piece.name
+      ? definition.name
       : null;
 
   const inSubspace = isSubspaceCell(piece.cell);
   const upgradeTier = computeUpgradeTier(piece, compendiumPieces, state);
 
-  const boss: BossState | null = piece.key === "tribal_dictator" ? state.boss : null;
+  const boss: BossState | null = state.boss?.actor_id === piece.id ? state.boss : null;
   const bossStats = boss
     ? {
         hp: boss.hp,
@@ -312,82 +270,57 @@ export function buildPieceInspectionData({
       }
     : null;
 
-  // Movement data
-  const movementGodActive = piece.statuses.some((status) => status.id === "movement_god");
-  const movementGodPiece = compendiumByKey.get("movement_god") ?? null;
-  const { activePiece: activeCompendiumPiece, diceLabel } = resolveDicePiece(
-    piece,
-    presentationKey === piece.key ? baseCompendiumPiece : compendiumByKey.get(presentationKey) ?? null,
-    compendiumByKey,
-  );
-
-  const summary = movementGodActive
-    ? `${MOVEMENT_ARCHETYPE_BY_KEY.movement_god} (행마의 신)`
-    : diceLabel ?? MOVEMENT_ARCHETYPE_BY_KEY[presentationKey] ?? baseCompendiumPiece?.name ?? piece.name;
-
-  const auxiliaryNote = PURE_MOVEMENT_KEYS.has(presentationKey)
-    ? (piece.description || null)
-    : (MOVEMENT_NOTES_BY_KEY[presentationKey] ?? null);
-
-  const absorbedNames = piece.key === "tribal_dictator" && boss?.learned.length
-    ? boss.learned
-    : piece.absorbed_moves;
-  const absorbedPieces = absorbedNames.map((name) => ({
-    name,
-    piece: compendiumByName.get(name) ?? null,
+  const override = piece.movement_override;
+  const movementGodPiece = override ? compendiumByKind.get(override.kind) ?? null : null;
+  const { activePiece: activeCompendiumPiece, diceLabel } = resolveDicePiece(piece, baseCompendiumPiece, compendiumByKind);
+  const summary = override
+    ? `${override.summary} (${override.name})`
+    : diceLabel ?? presentation?.movement_archetype ?? definition?.name ?? piece.name;
+  const auxiliaryNote = presentation?.movement_only ? (piece.description || null) : presentation?.movement_note ?? null;
+  const absorbedPieces = piece.absorbed_moves.map((name, index) => ({
+    name, piece: compendiumByKind.get(piece.absorbed_move_kinds?.[index] ?? -1) ?? null,
   }));
 
-  // Abilities (deduplicated strictly by structural IDs, never by text comparison)
   const abilities: InspectedAbility[] = [];
   const livePieceAbilities = state.abilities?.filter((ability) => ability.piece_id === piece.id) ?? [];
-  const liveByName = new Map(livePieceAbilities.map((ability) => [ability.name, ability]));
-  const representedActiveNames = new Set<string>();
-
-  for (const active of baseCompendiumPiece?.abilities ?? []) {
-    representedActiveNames.add(active.name);
-    const meta = ACTIVE_ABILITY_META[active.name];
-    const live = liveByName.get(active.name);
-    let availability: string | undefined;
-    if (piece.owner === 0 && state.phase === "combat" && state.turn === 0 && live) {
-      availability = live.targets.length > 0 ? `현재 대상 ${live.targets.length}곳` : "현재 대상 없음";
-    } else if (piece.owner === 1) {
-      availability = matchesEnemyEffect(active.name, enemyEffects);
-    }
+  const isPlayerTurn = state.phase === "combat" && state.turn === 0;
+  const liveStatus = (targetCount: number) => targetCount ? `현재 대상 ${targetCount}곳` : "현재 대상 없음";
+  const seenActive = new Set<string>();
+  for (const active of piece.active_ability_info ?? definition?.abilities ?? []) {
+    if (seenActive.has(active.id)) continue;
+    seenActive.add(active.id);
+    const live = livePieceAbilities.find((candidate) => candidate.id === active.id && candidate.copied_kind == null);
     abilities.push({
-      id: `active:${piece.key}:${active.name}`,
+      id: `active:${active.id}`,
       kind: "active",
-      icon: meta?.icon ?? "✦",
+      icon: active.icon,
       name: active.name,
       description: active.description,
-      condition: meta?.condition,
-      availability,
+      condition: active.condition,
+      availability: piece.owner === 1
+        ? enemyEffectStatusText(active.id, active.effect_id, enemyEffects)
+        : piece.owner === 0 && isPlayerTurn && live ? liveStatus(live.targets.length) : undefined,
     });
   }
-
   for (const live of livePieceAbilities) {
-    if (representedActiveNames.has(live.name)) continue;
-    representedActiveNames.add(live.name);
-    const meta = ACTIVE_ABILITY_META[live.name];
+    const key = live.copied_kind == null ? live.id : `${live.copied_kind}:${live.id}`;
+    if (seenActive.has(key)) continue;
+    seenActive.add(key);
     abilities.push({
-      id: `live-active:${live.id}`,
+      id: `live-active:${key}`,
       kind: "active",
-      icon: meta?.icon ?? "✦",
+      icon: live.icon ?? "✦",
       name: live.name,
       description: live.description,
-      condition: meta?.condition,
-      availability:
-        state.phase === "combat" && state.turn === 0
-          ? live.targets.length > 0
-            ? `현재 대상 ${live.targets.length}곳`
-            : "현재 대상 없음"
-          : undefined,
+      condition: live.condition,
+      availability: isPlayerTurn ? liveStatus(live.targets.length) : undefined,
     });
   }
 
-  for (const passive of PASSIVE_ABILITIES_BY_KEY[presentationKey] ?? []) {
-    if (piece.key === "king" && piece.owner !== 0) continue;
+  for (const passive of presentation?.passive_abilities ?? []) {
+    if (passive.allied_only && piece.owner !== 0) continue;
     abilities.push({
-      id: `passive:${presentationKey}:${passive.id}`,
+      id: `passive:${passive.id}`,
       kind: "passive",
       icon: passive.icon,
       name: passive.name,
@@ -396,23 +329,20 @@ export function buildPieceInspectionData({
     });
   }
 
-  if (piece.key === "tribal_dictator" && boss?.learned_abilities.length) {
-    for (const learned of boss.learned_abilities) {
-      abilities.push({
-        id: `learned:${learned.name}`,
-        kind: "passive",
-        icon: "♛",
-        name: `제왕학 · ${learned.name}`,
-        description: learned.description,
-        condition: "습득한 능력",
-      });
-    }
+  for (const [index, learned] of (boss?.learned_abilities ?? []).entries()) {
+    abilities.push({
+      id: `learned:${index}`,
+      kind: "passive",
+      icon: "♛",
+      name: `제왕학 · ${learned.name}`,
+      description: learned.description,
+      condition: "습득한 능력",
+    });
   }
 
-  // Fallback for any non-pure piece whose abilities were not cataloged
-  if (!PURE_MOVEMENT_KEYS.has(piece.key) && abilities.length === 0 && piece.description) {
+  if (!presentation?.movement_only && abilities.length === 0 && piece.description) {
     abilities.push({
-      id: `piece-desc:${piece.key}`,
+      id: "piece-description",
       kind: "passive",
       icon: "✦",
       name: "고유 특성",
@@ -585,7 +515,7 @@ export function buildPieceInspectionData({
       baseCompendiumPiece,
       activeCompendiumPiece,
       diceLabel,
-      movementGodActive,
+      movementGodActive: Boolean(override),
       movementGodPiece,
       absorbedPieces,
     },

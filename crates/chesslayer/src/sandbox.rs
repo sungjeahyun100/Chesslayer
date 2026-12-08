@@ -6,6 +6,7 @@ use crate::{
         pieces, Rng, BASE_MANA, HAND_LIMIT,
     },
     game::{AbilityView, CardUpgradeChoice, CellEffectView},
+    modes,
     AbilityAction, ActiveAbilityId, Battle, BattleAction, BattleRules, CombatStats, Effect,
     ManaPolicy, ManaRecovery, PieceId, PieceType, PlayerId, PlayerMovement, Position, ENEMY, PLAYER,
 };
@@ -13,6 +14,7 @@ use serde::Serialize;
 
 const SANDBOX_RULES: BattleRules = BattleRules {
     player_movement: PlayerMovement::ActionBudget,
+    ability_mana_cost: None,
     mana: Some(ManaPolicy {
         initial: BASE_MANA,
         turn_start: ManaRecovery::Reset(BASE_MANA),
@@ -139,9 +141,16 @@ pub struct Sandbox {
 }
 impl Sandbox {
     pub fn new() -> Result<Self, String> {
+        let mode = modes::MODES.first().ok_or("등록된 부대가 없습니다.")?;
+        Self::for_mode(mode.character.id)
+    }
+
+    pub fn for_mode(mode_id: &str) -> Result<Self, String> {
+        let mode = modes::definition(mode_id).ok_or("등록되지 않은 부대입니다.")?;
         let mut rng = Rng::new(0);
         let cards = CardCombat::start(&[], &mut rng);
-        let mut battle = Battle::sandbox_with_rules(SANDBOX_RULES).map_err(battle_error)?;
+        let mut battle = Battle::sandbox_with_catalog(mode.piece_catalog(), mode.upgrades(), SANDBOX_RULES)
+            .map_err(battle_error)?;
         battle.set_ammunition(10);
         Ok(Self {
             battle,
@@ -155,7 +164,9 @@ impl Sandbox {
     }
     pub fn clear(&mut self) -> Result<(), String> {
         let mana = self.battle.mana().expect("sandbox mana");
-        self.battle = Battle::sandbox_with_rules(SANDBOX_RULES).map_err(battle_error)?;
+        let catalog = self.battle.piece_catalog();
+        self.battle = Battle::sandbox_with_catalog(catalog, self.battle.upgrade_tree(), SANDBOX_RULES)
+            .map_err(battle_error)?;
         self.battle.set_mana(mana).map_err(battle_error)?;
         self.ammo = 10;
         self.battle.set_ammunition(self.ammo);
@@ -367,7 +378,7 @@ impl Sandbox {
             .enumerate()
             .filter_map(|(at, piece)| {
                 let piece = (*piece)?;
-                let definition = pieces::definition(piece.kind)?;
+                let definition = self.battle.piece_definition(piece.kind)?;
                 Some(SandboxPiece {
                     id: piece.id,
                     kind: piece.kind,
@@ -441,9 +452,9 @@ impl Sandbox {
                             view.target = cell(movement.first.take);
                         }
                         view.promotion = last.transition.as_deref().and_then(|key| {
-                            pieces::ALL
-                                .iter()
-                                .find(|definition| definition.key == key)
+                            self.battle
+                                .piece_catalog()
+                                .definition_for_key(key)
                                 .map(|definition| definition.kind)
                         });
                         view.route = movement
@@ -573,10 +584,10 @@ impl Sandbox {
                 .battle
                 .player_pieces()
                 .iter()
-                .filter(|p| p.position.is_none() && pieces::is_pawn(p.kind))
+                .filter(|p| p.position.is_none() && self.battle.piece_catalog().is_pawn(p.kind))
                 .map(|p| SandboxDeadPawn {
                     id: p.id,
-                    name: crate::piece_name(p.kind),
+                    name: self.battle.piece_name(p.kind),
                 })
                 .collect(),
         }
@@ -586,6 +597,21 @@ impl Sandbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sandbox_preserves_the_global_registry_and_mode_tree_on_clear() {
+        let mut sandbox = Sandbox::for_mode("cardless_test").unwrap();
+        for _ in 0..2 {
+            assert!(std::ptr::eq(sandbox.battle.piece_catalog(), pieces::registry()));
+            sandbox.place(pieces::ROOK, PLAYER, 36).unwrap();
+            sandbox.place(pieces::PAWN, PLAYER, 35).unwrap();
+            let view = sandbox.snapshot(Some(35));
+            let pawn = view.pieces.iter().find(|piece| piece.kind == pieces::PAWN).unwrap();
+            assert_eq!(sandbox.battle.temporary_upgrade_options(pawn.id), [pieces::AMAZON]);
+            assert!(!view.actions.is_empty());
+            sandbox.clear().unwrap();
+        }
+    }
 
     #[test]
     fn fallout_snapshot_shares_the_overlay_cells_and_tracks_the_creator() {

@@ -6,6 +6,7 @@ import { BattleHeading, TurnPill } from "../components/BattleHeading";
 import { ActionHint } from "../components/ActionHint";
 import { CardHand } from "../components/CardHand";
 import { CombatResources } from "../components/CombatResources";
+import { InventoryPanel } from "../components/InventoryPanel";
 import { EnemyIntentPanel } from "../components/EnemyIntentPanel";
 import { PieceInspector } from "../components/PieceInspector";
 import { RelicList } from "../components/RelicList";
@@ -22,6 +23,14 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
   const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
   const concealedEnemies = state.phase === "combat" ? (state.concealed_enemies ?? []) : [];
   const cardResources = state.mode_state?.cards;
+  const mana = state.resources.mana;
+  const manaAmount = mana?.amount ?? cardResources?.mana ?? null;
+  const recovery = mana?.policy.turn_start;
+  const manaRule = cardResources?.mana_rule ?? (recovery && (recovery.kind === "add"
+    ? `내 턴 시작 시 남은 마나에 ${recovery.amount}를 더합니다.`
+    : `내 턴 시작 시 마나가 ${recovery.amount}로 회복됩니다.`));
+  const moveCosts = [...new Set(state.moves.flatMap((move) =>
+    move.from === selectedPiece?.cell && move.mana_cost !== null ? [move.mana_cost] : []))];
   return <>
     <aside className="battle-hud-left">
       <div className="battle-hud-left-top">
@@ -30,16 +39,17 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         {state.relics.some(r => r.id === "omnipotence") && <p className="battle-rule-note">전능: 적 로얄의 1랭크 도착을 막으세요.</p>}
         <EnemyIntentPanel state={state} />
       </div>
-      {state.phase === "combat" && (cardResources || state.ammo !== null) && (
+      {state.phase === "combat" && (manaAmount !== null || state.ammo !== null) && (
         <div className="battle-hud-left-resources">
           <CombatResources
-            mana={cardResources?.mana ?? null}
+            mana={manaAmount}
+            baseMana={mana?.policy.initial}
             ammo={state.ammo}
             ammoCapacity={state.ammo_capacity}
             round={state.round}
             turn={state.turn}
             encounter={state.encounter}
-            manaRule={cardResources?.mana_rule}
+            manaRule={manaRule}
           />
         </div>
       )}
@@ -55,8 +65,10 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         <RelicList relics={state.relics} />
       </div>
       <div className="battle-hud-right-context">
+        {state.phase === "combat" && <InventoryPanel state={state} input={input} />}
         {selectedPiece && <PieceInspector piece={selectedPiece} enemy={!!inspectedEnemy} abilities={selectedAbilities}
           activeAbility={activeAbility} canUseAbility={state.turn === 0} inputEnabled={input.policy.act} onAbility={input.chooseAbility}
+          usesMoveRights={state.capabilities.uses_move_rights} moveCosts={moveCosts}
           boss={state.boss} initiativeRemaining={initiativeRemaining} enemyEffects={inspectedEnemy ? enemyInspection?.effects : undefined}
           subspace={state.subspace} timeStop={state.time_stop} corpseCount={corpseCount} />}
         {concealedEnemies.map((concealed) => (
@@ -77,7 +89,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
           </section>
         ))}
       </div>
-      {state.phase === "combat" && state.game_mode === "avenger" && (
+      {state.phase === "combat" && state.capabilities.can_end_turn && (
         <div className="battle-hud-right-actions" data-time-stop={timeStopped ? "active" : undefined}>
           <button
             className="primary turn-end-button"
@@ -89,7 +101,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         </div>
       )}
     </aside>
-    {state.phase === "combat" && cardState.mode_state?.cards && <CardHand state={cardState} movement={cardMovement} selectedCardId={targetCard?.id} selectedCount={input.stagedCount}
+    {state.phase === "combat" && cardState.capabilities.has_cards && <CardHand state={cardState} movement={cardMovement} selectedCardId={targetCard?.id} selectedCount={input.stagedCount}
       onChoose={input.chooseCard} onDragStart={drag.startCard} draggingCard={drag.drag} disabled={!input.policy.act} />}
   </>;
 }

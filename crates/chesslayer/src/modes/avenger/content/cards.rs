@@ -972,7 +972,7 @@ fn divinity(
         .filter_map(|id| {
             let mut options = battle.temporary_upgrade_options(id);
             options.retain(|&kind| {
-                pieces::expansion_upgrade_allowed(kind, ctx.legacy_expansion_content)
+                crate::modes::avenger::expansion_upgrade_allowed(kind, ctx.legacy_expansion_content)
             });
             (!options.is_empty()).then(|| (id, options[ctx.rng.index(options.len())]))
         })

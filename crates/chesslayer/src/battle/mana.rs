@@ -1,4 +1,4 @@
-use super::{Battle, Error, Piece, PieceClass, PlayerMovement, PLAYER};
+use super::{ActiveAbilityId, Battle, Error, Piece, PieceClass, PlayerMovement, PLAYER};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -83,6 +83,18 @@ impl Battle {
             PlayerMovement::Mana(cost) if piece.owner == PLAYER => Some(cost(self, piece)),
             _ => None,
         }
+    }
+
+    pub fn ability_mana_cost(&self, piece: Piece, ability: ActiveAbilityId) -> Option<u32> {
+        self.rules
+            .ability_mana_cost
+            .filter(|_| piece.owner == PLAYER)
+            .map(|cost| cost(self, piece, ability))
+    }
+
+    pub(super) fn can_afford_ability_mana(&self, piece: Piece, ability: ActiveAbilityId) -> bool {
+        self.ability_mana_cost(piece, ability)
+            .is_none_or(|cost| self.can_afford_mana(cost))
     }
 
     pub(crate) fn can_afford_mana(&self, amount: u32) -> bool {

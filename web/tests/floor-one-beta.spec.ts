@@ -105,17 +105,18 @@ test("킬러 퀸과 신성 불사조 연출 계획은 몬스터 이름이 아니
   expect(blastSteps[0].plan).toMatchObject({ kind: "form_change", effectId: "divine_egg_blast", toPiece: undefined });
 });
 
-test("정규 3층의 15단계 지도와 신성 불사조 보스 노드가 저장되고 이어진다", async ({ page }) => {
+test("정규 3층의 15단계 지도와 보스 노드가 저장되고 이어진다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  const floorThreeSave = await page.evaluate(async () => {
+  const { saved: floorThreeSave, bossName } = await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
     const game = WebGame.start_run_with_mode("avenger", 19, 3, "{}", "campaign");
     const saved = game.save();
+    const bossName = (JSON.parse(game.snapshot()) as Snapshot).map.nodes.find((node) => node.kind === "boss")!.name;
     game.free();
-    return saved;
+    return { saved, bossName };
   });
 
   await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, floorThreeSave]);
@@ -125,7 +126,8 @@ test("정규 3층의 15단계 지도와 신성 불사조 보스 노드가 저장
   await expect(page.locator(".map-heading .eyebrow")).toContainText("3층");
   await expect(page.locator('.map-node[data-row="8"][data-kind="treasure"]').first()).toBeAttached();
   await expect(page.locator('.map-node[data-row="14"][data-kind="rest"]').first()).toBeAttached();
-  const boss = page.getByRole("button", { name: /별도 보스 노드.*신성 불사조/ });
+  const boss = page.getByRole("button", { name: /별도 보스 노드/ });
+  await expect(boss).toHaveAccessibleName(`별도 보스 노드 · 보스 · ${bossName} · 아직 선택 불가`);
   await expect(boss).toHaveAttribute("data-row", "15");
   await expect(boss).toBeDisabled();
   await expect(page.locator(".map-progress")).toContainText("/ 16개 지점 완료");
@@ -158,37 +160,37 @@ test("정규 3층 킬러 퀸 표식 미리보기와 점화 연출이 동작한�
   const planted = await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    for (let seed = 1; seed <= 200; seed++) {
-      const sim = WebGame.start_simulator(JSON.stringify({
-        squad: "avenger", encounter: 54, seed, deck: [], relics: [], upgrades: [],
-      }));
-      const send = (cmd: object) => JSON.parse(sim.dispatch(JSON.stringify(cmd)));
-      let snap = JSON.parse(sim.snapshot());
-      if (snap.enemy_intents[0]?.type !== "move") { sim.free(); continue; }
+    // Node 2 on this campaign seed announces move, plant, move, then ignite.
+    const game = WebGame.restore(JSON.stringify({
+      version: 32, character: "avenger", game_mode: "avenger", seed: 51, floor: 3,
+      campaign_route: "three_floors", progress: {}, commands: [], legacy_arbiter_steps: 0,
+      enemy_intent_history: "patterns",
+    }));
+    try {
+      const send = (cmd: object) => game.dispatch(JSON.stringify(cmd));
+      const { map } = JSON.parse(game.snapshot()) as Snapshot;
+      const node = map.nodes.find((node) => node.id === 2 && node.available && node.name === "킬러 퀸");
+      if (!node) throw new Error("Could not find the opening Killer Queen encounter");
+      send({ type: "select_node", id: node.id });
+
+      const moveEnemy = (from: number, to: number) => {
+        send({ type: "end_turn" });
+        const moves = JSON.parse(game.inspect_enemy(from)).moves as { to: number }[];
+        const index = moves.findIndex((move) => move.to === to);
+        if (index < 0) throw new Error(`Missing Killer Queen move ${from} -> ${to}`);
+        send({ type: "enemy_step_selected", from, index });
+      };
+      moveEnemy(3, 43);
       send({ type: "end_turn" });
-      const movesFrom3 = JSON.parse(sim.inspect_enemy(3)).moves as { to: number }[];
-      const idx43 = movesFrom3.findIndex((move) => move.to === 43);
-      snap = send({ type: "enemy_step_selected", from: 3, index: idx43 });
-      if (snap.enemy_intents[0]?.type !== "ability" || snap.enemy_intents[0]?.ability !== "plant_explosive") {
-        sim.free(); continue;
-      }
-      send({ type: "end_turn" });
-      snap = send({ type: "enemy_ability_selected", from: 43, ability: "plant_explosive", targets: [51] });
-      if (snap.enemy_intents[0]?.type !== "move") { sim.free(); continue; }
-      send({ type: "end_turn" });
-      const movesFrom43 = JSON.parse(sim.inspect_enemy(43)).moves as { to: number }[];
-      const idx36 = movesFrom43.findIndex((move) => move.to === 36);
-      snap = send({ type: "enemy_step_selected", from: 43, index: idx36 });
-      if (snap.enemy_intents[0]?.type !== "ability" || snap.enemy_intents[0]?.ability !== "ignite_explosives") {
-        sim.free(); continue;
-      }
-      const saved = sim.save();
-      const marked = JSON.parse(sim.inspect_enemy(36));
+      send({ type: "enemy_ability_selected", from: 43, ability: "plant_explosive", targets: [51] });
+      moveEnemy(43, 36);
+
+      const marked = JSON.parse(game.inspect_enemy(36));
       const ignite = marked.effects?.find((effect: { effect_id: string }) => effect.effect_id === "ignite_explosives");
-      sim.free();
-      return { saved, ignite };
+      return { saved: game.save(), ignite };
+    } finally {
+      game.free();
     }
-    throw new Error("Could not find Killer Queen intent seed within 200 seeds");
   });
 
   expect(planted.ignite?.area).toEqual([43, 50, 51, 52, 59]);

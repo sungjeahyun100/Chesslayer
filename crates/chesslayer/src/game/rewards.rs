@@ -125,20 +125,21 @@ impl Game {
             .position(|p| p.id == id && p.position.is_some())
             .ok_or("살아 있는 아군 기물을 선택하세요.")?;
         let previous_kind = roster[index].kind;
-        if self.battle.piece_catalog().is_monster_only(previous_kind)
-            || self.battle.piece_catalog().is_monster_only(target)
+        let tree = self.definition.upgrades();
+        let catalog = self.definition.piece_catalog();
+        if !tree.has_permanent_path(previous_kind) || !tree.has_permanent_path(target)
         {
-            return Err("몬스터 전용 기물은 영구 강화할 수 없습니다.".into());
+            return Err("이 부대에서 영구 강화할 수 없는 기물입니다.".into());
         }
-        let upgrade = self.battle.piece_catalog().definition(previous_kind)
-            .and_then(|d| d.upgrades.iter().find(|u| u.target == target))
+        let upgrade = tree.permanent_from(previous_kind)
+            .find(|edge| edge.to == target)
             .ok_or("이 기물에 정의된 강화 경로가 없습니다.")?;
-        let missing: Vec<_> = self.battle.piece_catalog().required_owned(target)
+        let missing: Vec<_> = upgrade.required_owned
             .iter()
             .filter(|&&kind| {
                 !roster
                     .iter()
-                    .any(|p| self.battle.piece_catalog().owned_matches_kind(p, kind))
+                    .any(|p| tree.owned_matches_kind(catalog, p, kind))
             })
             .map(|&kind| self.battle.piece_name(kind))
             .collect();
@@ -149,7 +150,7 @@ impl Game {
             ));
         }
         let p = &mut roster[index];
-        p.kind = upgrade.target;
+        p.kind = upgrade.to;
         p.upgrades.push(upgrade.key.into());
         self.battle
             .replace_roster_at_rest(roster)
@@ -175,25 +176,19 @@ impl Game {
             .find(|p| p.id == id)
             .ok_or("아군 기물을 선택하세요.")?;
         let previous_kind = piece.kind;
-        if self.battle.piece_catalog().is_monster_only(previous_kind)
-            || self.battle.piece_catalog().is_monster_only(target)
+        let tree = self.definition.upgrades();
+        let catalog = self.definition.piece_catalog();
+        if !tree.has_permanent_path(previous_kind) || !tree.has_permanent_path(target)
         {
-            return Err("몬스터 전용 기물은 영구 강화할 수 없습니다.".into());
+            return Err("이 부대에서 영구 강화할 수 없는 기물입니다.".into());
         }
         // Upgrade keys are shared by families. Resolve each recorded edge from
         // its destination, then search only this piece's actual family tree.
         let mut root = previous_kind;
         for key in piece.upgrades.iter().rev() {
-            let edge = self.battle.piece_catalog().all()
-                .iter()
-                .flat_map(|d| d.upgrades.iter().map(move |u| (d.kind, u)))
-                .find(|(_, upgrade)| {
-                    upgrade.target == root
-                        && (upgrade.key == key
-                            || self.battle.piece_catalog().definition(root).is_some_and(|d| d.key == key))
-                })
+            let edge = tree.recorded_edge(catalog, root, key)
                 .ok_or("기물의 기존 강화 경로를 찾을 수 없습니다.")?;
-            root = edge.0;
+            root = edge.from;
         }
         let mut queue = VecDeque::from([(root, Vec::new())]);
         let mut visited = HashSet::new();
@@ -207,12 +202,10 @@ impl Game {
             if !visited.insert(kind) {
                 continue;
             }
-            if let Some(definition) = self.battle.piece_catalog().definition(kind) {
-                for upgrade in definition.upgrades {
-                    let mut next = path.clone();
-                    next.push(upgrade.key.to_string());
-                    queue.push_back((upgrade.target, next));
-                }
+            for upgrade in tree.permanent_from(kind) {
+                let mut next = path.clone();
+                next.push(upgrade.key.to_string());
+                queue.push_back((upgrade.to, next));
             }
         };
         let board_matches = piece.position.is_none_or(|at| {
@@ -357,7 +350,7 @@ mod upgrade_tests {
             .find(|p| p.id == bishop)
             .unwrap();
         assert_eq!(
-            upgrade_lineage(owned.kind, &owned.upgrades),
+            game.definition.upgrades().upgrade_lineage(game.definition.piece_catalog(), owned.kind, &owned.upgrades),
             vec![SNIPER, RIFLEMAN, BISHOP]
         );
         game.developer_set_upgrade(bishop, BISHOP).unwrap();
@@ -369,7 +362,7 @@ mod upgrade_tests {
             .find(|p| p.id == bishop)
             .unwrap();
         assert_eq!(
-            upgrade_lineage(owned.kind, &owned.upgrades),
+            game.definition.upgrades().upgrade_lineage(game.definition.piece_catalog(), owned.kind, &owned.upgrades),
             vec![MARKSMAN, SNIPER, RIFLEMAN, BISHOP]
         );
         assert!(game.developer_set_upgrade(bishop, SCOUT).is_err());

@@ -94,7 +94,8 @@ pub(crate) fn revised_floor(floor: u32) -> Option<FloorEncounters> {
 }
 
 pub(crate) const LEGACY_ENCOUNTER_COUNT: usize = 37;
-pub const ENCOUNTERS: [EncounterDefinition; 63] = [
+// Append new definitions so previously recorded catalog lengths still identify the same pool.
+pub const ENCOUNTERS: &[EncounterDefinition] = &[
     floor1::encounter_00::DEFINITION,
     floor1::encounter_01::DEFINITION,
     floor1::encounter_02::DEFINITION,
@@ -162,23 +163,26 @@ pub const ENCOUNTERS: [EncounterDefinition; 63] = [
 
 /// Encounters on the current campaign route, including the final battle.
 pub fn campaign_definitions() -> impl Iterator<Item = &'static EncounterDefinition> {
-    ENCOUNTERS.iter().filter(|definition| {
-        let index = definition.index;
-        floor_normals(1).contains(&index)
-            || floor_elites(1).contains(&index)
-            || index == VANGUARD_BOSS
-            || revised_floor(u32::from(definition.floor)).is_some_and(|pool| {
-                pool.normals.contains(&index) || pool.elites.contains(&index) || pool.boss == index
-            })
-            || definition.has_start_rule(StartRule::FinalBoss)
-    })
+    ENCOUNTERS.iter().filter(|definition| is_campaign_encounter(definition))
+}
+
+pub(in crate::modes::avenger) fn is_campaign_encounter(definition: &EncounterDefinition) -> bool {
+    let index = definition.index;
+    index >= LEGACY_ENCOUNTER_COUNT
+        || (definition.floor == 1 && !matches!(index, HORDE | HOOK_BOSS))
+        || definition.has_start_rule(StartRule::FinalBoss)
 }
 
 /// Older simulator configurations can still resolve their original opponent.
 pub fn simulator_definition(index: usize) -> Option<&'static EncounterDefinition> {
     ENCOUNTERS
-        .get(index)
-        .or_else(|| legacy_monopiece::definition(index))
+        .iter()
+        .find(|definition| definition.index == index)
+        .or_else(|| archived_simulator_definition(index))
+}
+
+pub(in crate::modes::avenger) fn archived_simulator_definition(index: usize) -> Option<&'static EncounterDefinition> {
+    legacy_monopiece::definition(index)
 }
 
 /// Build a fresh roster without consuming RNG. The first placement retains enemy ID 100.

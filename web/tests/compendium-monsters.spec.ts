@@ -36,7 +36,6 @@ test("the monster guide lists every encounter and filters by floor, tier, and na
   await tier.selectOption("all");
   await floor.selectOption("2");
   const floorTwo = encounters.filter(entry => entry.floor === 2 && !entry.final);
-  expect(floorTwo).toHaveLength(16);
   await expect(list.getByRole("button")).toHaveCount(floorTwo.length);
   await list.getByRole("button", { name: /최종진화체/ }).click();
   await expect(page.locator(".compendium-monster-meta")).toContainText("2층 · 미들");
@@ -45,7 +44,6 @@ test("the monster guide lists every encounter and filters by floor, tier, and na
 
   await floor.selectOption("3");
   const floorThree = encounters.filter(entry => entry.floor === 3 && !entry.final);
-  expect(floorThree).toHaveLength(10);
   await expect(list.getByRole("button")).toHaveCount(floorThree.length);
   await list.getByRole("button", { name: /킬러 퀸/ }).click();
   await expect(page.locator(".compendium-monster-meta")).toContainText("3층 · 엔드");

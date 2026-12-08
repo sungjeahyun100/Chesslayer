@@ -54,12 +54,9 @@ fn king_tree_has_requested_branches_and_royal_kinds() {
         (pieces::ROYAL_KNIGHT, pieces::DOUBLE_KING),
         (pieces::DOUBLE_KING, pieces::TRIPLE_KING),
     ];
+    let tree = chesslayer::modes::definition("avenger").unwrap().upgrades();
     for (parent, child) in edges {
-        assert!(pieces::definition(parent)
-            .unwrap()
-            .upgrades
-            .iter()
-            .any(|upgrade| upgrade.target == child));
+        assert!(tree.permanent_from(parent).any(|edge| edge.to == child));
         assert!(pieces::is_royal(child));
     }
 }

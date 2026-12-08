@@ -1,12 +1,13 @@
-//! Piece definitions and per-battle catalogs shared by the game systems.
+//! The global piece registry and shared piece definitions.
 use crate::{Board, CaptureCondition, DefaultAction, PieceType, Position};
 use chessembly::Error as MovementError;
 mod catalog;
 pub use catalog::PieceCatalog;
+mod presentation;
+pub use presentation::{PassivePresentation, PiecePresentation, PiecePresentationView};
 
 pub mod movement;
 
-// The six base definitions can be reused with a mode's own upgrades and effects.
 pub mod bishop;
 pub mod king;
 pub mod knight;
@@ -14,78 +15,353 @@ pub mod pawn;
 pub mod queen;
 pub mod rook;
 
-// Compatibility for the original Avenger content API.
-pub use crate::modes::avenger::content::pieces::*;
+mod amazon;
+pub(crate) mod bouncing_bishop;
+pub(crate) mod bouncing_knightrider;
+mod bouncing_pawn;
+pub(crate) mod bouncing_queen;
+pub(crate) mod bouncing_rook;
+pub(crate) mod bouncing_tempest_bishop;
+pub(crate) mod bouncing_tempest_queen;
+pub(crate) mod bouncing_tempest_rook;
+pub(crate) mod cardinal;
+mod centaur;
+pub(crate) mod divine_egg;
+pub(crate) mod double_king;
+pub(crate) mod elastic_body;
+mod emperor;
+pub(crate) mod gambler;
+pub(crate) mod hill_king;
+pub(crate) mod hook;
+pub(crate) mod jockey;
+pub(crate) mod killer_queen;
+pub(crate) mod knightrider;
+mod lobster;
+mod monopiece;
+pub(crate) mod movement_god;
+pub(crate) mod nova_phoenix;
+pub(crate) mod racing_king;
+pub(crate) mod royal_knight;
+pub(crate) mod tempest_bishop;
+pub(crate) mod tempest_king;
+pub(crate) mod tempest_knight;
+mod tempest_pawn;
+pub(crate) mod tempest_queen;
+pub(crate) mod tempest_rook;
+pub(crate) mod tengu;
+pub(crate) mod triple_king;
+pub(crate) mod typhoon_bishop;
+pub(crate) mod typhoon_king;
+pub(crate) mod typhoon_knight;
+pub(crate) mod typhoon_pawn;
+pub(crate) mod typhoon_queen;
+pub(crate) mod typhoon_rook;
+pub(crate) mod unicorn;
 
-pub(crate) fn default_catalog() -> &'static PieceCatalog {
+pub(crate) mod axe_infantry;
+pub use axe_infantry::AXE_INFANTRY;
+mod spear_infantry;
+pub use spear_infantry::SPEAR_INFANTRY;
+mod sword_infantry;
+pub use sword_infantry::SWORD_INFANTRY;
+mod halberd_infantry;
+pub use halberd_infantry::HALBERD_INFANTRY;
+mod pistol_infantry;
+pub use pistol_infantry::PISTOL_INFANTRY;
+mod vanguard_officer;
+pub use vanguard_officer::VANGUARD_OFFICER;
+mod mounted_officer;
+pub use mounted_officer::MOUNTED_OFFICER;
+mod vanguard_commander;
+pub use vanguard_commander::VANGUARD_COMMANDER;
+mod mounted_commander;
+pub use mounted_commander::MOUNTED_COMMANDER;
+pub(crate) mod smiling_king;
+pub use smiling_king::SMILING_KING;
+mod toast_lord;
+pub use toast_lord::TOAST_LORD;
+mod ecstatic_lord;
+pub use ecstatic_lord::ECSTATIC_LORD;
+pub(crate) mod masked_lady;
+pub use masked_lady::MASKED_LADY;
+mod red_lady;
+pub use red_lady::RED_LADY;
+mod banquet_lady;
+pub use banquet_lady::BANQUET_LADY;
+mod inviting_lady;
+pub use inviting_lady::INVITING_LADY;
+pub(crate) mod butcher_cart;
+pub use butcher_cart::BUTCHER_CART;
+mod funeral_cart;
+pub use funeral_cart::FUNERAL_CART;
+mod slaughter_cart;
+pub use slaughter_cart::SLAUGHTER_CART;
+mod feast_cart;
+pub use feast_cart::FEAST_CART;
+pub(crate) mod intoxicated_priest;
+pub use intoxicated_priest::INTOXICATED_PRIEST;
+mod feast_priest;
+pub use feast_priest::FEAST_PRIEST;
+mod locust_high_priest;
+pub use locust_high_priest::LOCUST_HIGH_PRIEST;
+mod hunger_priest;
+pub use hunger_priest::HUNGER_PRIEST;
+pub(crate) mod frenzied_dancer;
+pub use frenzied_dancer::FRENZIED_DANCER;
+mod masked_dancer;
+pub use masked_dancer::MASKED_DANCER;
+mod ecstatic_dancer;
+pub use ecstatic_dancer::ECSTATIC_DANCER;
+mod tempting_dancer;
+pub use tempting_dancer::TEMPTING_DANCER;
+pub(crate) mod procession_follower;
+pub use procession_follower::PROCESSION_FOLLOWER;
+mod hungry_follower;
+pub use hungry_follower::HUNGRY_FOLLOWER;
+mod glutton_follower;
+pub use glutton_follower::GLUTTON_FOLLOWER;
+mod inviting_follower;
+pub use inviting_follower::INVITING_FOLLOWER;
+mod corpse;
+pub use corpse::CORPSE;
+pub(crate) mod eternal_guest;
+pub use eternal_guest::ETERNAL_GUEST;
+mod warehouse;
+pub use warehouse::WAREHOUSE;
+pub(crate) mod rifleman;
+pub use rifleman::RIFLEMAN;
+pub(crate) mod mortar;
+pub use mortar::MORTAR;
+pub(crate) mod drone;
+pub use drone::{C4_DRONE, DRONE, GRENADE_LAUNCHER_DRONE, MACHINE_GUN_DRONE, TACTICAL_NUKE_DRONE};
+pub(crate) mod tank;
+pub use tank::{AP_TANK, DOUBLE_BARREL, FRAGMENT_TANK, HE_TANK, TANK};
+pub(crate) mod commando;
+pub use commando::COMMANDO;
+mod elite_commando;
+pub use elite_commando::ELITE_COMMANDO;
+mod scout;
+pub use scout::SCOUT;
+mod phantom_scout;
+pub use phantom_scout::PHANTOM_SCOUT;
+pub(crate) mod sniper;
+pub use sniper::SNIPER;
+mod marksman;
+pub use marksman::MARKSMAN;
+pub(crate) mod special_commander;
+pub use special_commander::SPECIAL_COMMANDER;
+mod shadow_commander;
+pub use shadow_commander::SHADOW_COMMANDER;
+pub(crate) mod tribal_dictator;
+pub use tribal_dictator::TRIBAL_DICTATOR;
+
+use std::sync::LazyLock;
+
+const BOUNCING_WALLS: &str = "wall-piece(bouncing_pawn) free-wall-piece(elastic_body)";
+
+pub use amazon::AMAZON;
+pub use bishop::BISHOP;
+pub use bouncing_bishop::BOUNCING_BISHOP;
+pub use bouncing_knightrider::BOUNCING_KNIGHTRIDER;
+pub use bouncing_pawn::BOUNCING_PAWN;
+pub use bouncing_queen::BOUNCING_QUEEN;
+pub use bouncing_rook::BOUNCING_ROOK;
+pub use bouncing_tempest_bishop::BOUNCING_TEMPEST_BISHOP;
+pub use bouncing_tempest_queen::BOUNCING_TEMPEST_QUEEN;
+pub use bouncing_tempest_rook::BOUNCING_TEMPEST_ROOK;
+pub use cardinal::CARDINAL;
+pub use centaur::CENTAUR;
+pub use divine_egg::DIVINE_EGG;
+pub use double_king::DOUBLE_KING;
+pub use elastic_body::ELASTIC_BODY;
+pub use emperor::EMPEROR;
+pub use gambler::GAMBLER;
+pub use hill_king::HILL_KING;
+pub use hook::HOOK;
+pub use jockey::JOCKEY;
+pub use killer_queen::KILLER_QUEEN;
+pub use king::KING;
+pub use knight::KNIGHT;
+pub use knightrider::KNIGHTRIDER;
+pub use lobster::LOBSTER;
+pub use monopiece::{
+    DIMENSIONAL_GUERRILLA, PREGNANT_GHOST, STEALTH_BISHOP, TELEPORTER, THE_HAND, THE_WORLD,
+    TYPHOON, VAMPIRE,
+};
+pub use movement_god::MOVEMENT_GOD;
+pub use nova_phoenix::{NOVA_PHOENIX, NOVA_PHOENIX_BODY_LAYER, NOVA_PHOENIX_EGG_LAYER};
+pub use pawn::PAWN;
+pub use queen::QUEEN;
+pub use racing_king::RACING_KING;
+pub use rook::ROOK;
+pub use royal_knight::ROYAL_KNIGHT;
+pub use tempest_bishop::TEMPEST_BISHOP;
+pub use tempest_king::TEMPEST_KING;
+pub use tempest_knight::TEMPEST_KNIGHT;
+pub use tempest_pawn::TEMPEST_PAWN;
+pub use tempest_queen::TEMPEST_QUEEN;
+pub use tempest_rook::TEMPEST_ROOK;
+pub use tengu::TENGU;
+pub use triple_king::TRIPLE_KING;
+pub use typhoon_bishop::TYPHOON_BISHOP;
+pub use typhoon_king::TYPHOON_KING;
+pub use typhoon_knight::TYPHOON_KNIGHT;
+pub use typhoon_pawn::TYPHOON_PAWN;
+pub use typhoon_queen::TYPHOON_QUEEN;
+pub use typhoon_rook::TYPHOON_ROOK;
+pub use unicorn::UNICORN;
+
+pub const ALL: &[PieceDefinition] = &[
+    pawn::DEFINITION,
+    knight::DEFINITION,
+    bishop::DEFINITION,
+    rook::DEFINITION,
+    queen::DEFINITION,
+    king::DEFINITION,
+    racing_king::DEFINITION,
+    gambler::DEFINITION,
+    jockey::DEFINITION,
+    hill_king::DEFINITION,
+    royal_knight::DEFINITION,
+    double_king::DEFINITION,
+    triple_king::DEFINITION,
+    typhoon_king::DEFINITION,
+    amazon::DEFINITION,
+    tempest_pawn::DEFINITION,
+    tempest_rook::DEFINITION,
+    tempest_bishop::DEFINITION,
+    tempest_knight::DEFINITION,
+    tempest_queen::DEFINITION,
+    bouncing_pawn::DEFINITION,
+    bouncing_rook::DEFINITION,
+    bouncing_bishop::DEFINITION,
+    bouncing_queen::DEFINITION,
+    hook::DEFINITION,
+    knightrider::DEFINITION,
+    unicorn::DEFINITION,
+    bouncing_knightrider::DEFINITION,
+    tengu::DEFINITION,
+    cardinal::DEFINITION,
+    movement_god::DEFINITION,
+    bouncing_tempest_queen::DEFINITION,
+    bouncing_tempest_rook::DEFINITION,
+    bouncing_tempest_bishop::DEFINITION,
+    typhoon_queen::DEFINITION,
+    typhoon_rook::DEFINITION,
+    typhoon_bishop::DEFINITION,
+    typhoon_knight::DEFINITION,
+    emperor::DEFINITION,
+    centaur::DEFINITION,
+    lobster::DEFINITION,
+    tempest_king::DEFINITION,
+    axe_infantry::DEFINITION,
+    spear_infantry::DEFINITION,
+    sword_infantry::DEFINITION,
+    halberd_infantry::DEFINITION,
+    pistol_infantry::DEFINITION,
+    vanguard_officer::DEFINITION,
+    mounted_officer::DEFINITION,
+    vanguard_commander::DEFINITION,
+    mounted_commander::DEFINITION,
+    smiling_king::DEFINITION,
+    toast_lord::DEFINITION,
+    ecstatic_lord::DEFINITION,
+    masked_lady::DEFINITION,
+    red_lady::DEFINITION,
+    banquet_lady::DEFINITION,
+    inviting_lady::DEFINITION,
+    butcher_cart::DEFINITION,
+    funeral_cart::DEFINITION,
+    slaughter_cart::DEFINITION,
+    feast_cart::DEFINITION,
+    intoxicated_priest::DEFINITION,
+    feast_priest::DEFINITION,
+    locust_high_priest::DEFINITION,
+    hunger_priest::DEFINITION,
+    frenzied_dancer::DEFINITION,
+    masked_dancer::DEFINITION,
+    ecstatic_dancer::DEFINITION,
+    tempting_dancer::DEFINITION,
+    procession_follower::DEFINITION,
+    hungry_follower::DEFINITION,
+    glutton_follower::DEFINITION,
+    inviting_follower::DEFINITION,
+    corpse::DEFINITION,
+    eternal_guest::DEFINITION,
+    warehouse::DEFINITION,
+    rifleman::DEFINITION,
+    mortar::DEFINITION,
+    drone::DEFINITION,
+    drone::C4_DEFINITION,
+    drone::MACHINE_GUN_DEFINITION,
+    drone::TACTICAL_NUKE_DEFINITION,
+    drone::GRENADE_LAUNCHER_DEFINITION,
+    tank::DEFINITION,
+    tank::HE_DEFINITION,
+    tank::AP_DEFINITION,
+    tank::DOUBLE_BARREL_DEFINITION,
+    tank::FRAGMENT_DEFINITION,
+    commando::DEFINITION,
+    elite_commando::DEFINITION,
+    scout::DEFINITION,
+    phantom_scout::DEFINITION,
+    sniper::DEFINITION,
+    marksman::DEFINITION,
+    special_commander::DEFINITION,
+    shadow_commander::DEFINITION,
+    tribal_dictator::DEFINITION,
+    typhoon_pawn::DEFINITION,
+    elastic_body::DEFINITION,
+];
+
+// Monopiece enemies can fight in encounters and have no permanent roster upgrades.
+pub const MONOPIECE: &[PieceDefinition] = &[
+    killer_queen::DEFINITION,
+    nova_phoenix::DEFINITION,
+    divine_egg::DEFINITION,
+    monopiece::TELEPORTER_DEFINITION,
+    monopiece::PREGNANT_GHOST_DEFINITION,
+    monopiece::VAMPIRE_DEFINITION,
+    monopiece::STEALTH_BISHOP_DEFINITION,
+    monopiece::TYPHOON_DEFINITION,
+    monopiece::DIMENSIONAL_GUERRILLA_DEFINITION,
+    monopiece::THE_WORLD_DEFINITION,
+    monopiece::THE_HAND_DEFINITION,
+];
+
+pub(crate) static CATALOG: LazyLock<PieceCatalog> =
+    LazyLock::new(|| PieceCatalog::new(ALL, MONOPIECE));
+
+pub fn registry() -> &'static PieceCatalog {
     &CATALOG
 }
 
 pub fn definition(kind: PieceType) -> Option<&'static PieceDefinition> {
-    default_catalog().definition(kind)
-}
-
-pub(crate) fn battle_definitions() -> impl Iterator<Item = &'static PieceDefinition> {
-    default_catalog().battle_definitions()
-}
-
-pub(crate) fn catalog() -> Vec<String> {
-    default_catalog().catalog()
+    registry().definition(kind)
 }
 
 pub fn piece_name(kind: PieceType) -> &'static str {
-    default_catalog().piece_name(kind)
+    registry().piece_name(kind)
 }
 
 pub fn has_passive(kind: PieceType, ability: PassiveAbility) -> bool {
-    default_catalog().has_passive(kind, ability)
-}
-
-pub(crate) fn shot_profile(kind: PieceType) -> Option<crate::ShotProfile> {
-    default_catalog().shot_profile(kind)
+    registry().has_passive(kind, ability)
 }
 
 pub fn is_royal(kind: PieceType) -> bool {
-    default_catalog().is_royal(kind)
+    registry().is_royal(kind)
 }
 
 pub fn is_pawn(kind: PieceType) -> bool {
-    default_catalog().is_pawn(kind)
+    registry().is_pawn(kind)
 }
 
 pub fn is_monster_only(kind: PieceType) -> bool {
-    default_catalog().is_monster_only(kind)
+    registry().is_monster_only(kind)
 }
 
 pub fn is_monopiece(kind: PieceType) -> bool {
-    default_catalog().is_monopiece(kind)
-}
-
-pub fn required_owned(target: PieceType) -> &'static [PieceType] {
-    default_catalog().required_owned(target)
-}
-
-pub fn upgrade_lineage(kind: PieceType, upgrades: &[String]) -> Vec<PieceType> {
-    default_catalog().upgrade_lineage(kind, upgrades)
-}
-
-pub fn owned_matches_kind(piece: &crate::PlayerPiece, kind: PieceType) -> bool {
-    default_catalog().owned_matches_kind(piece, kind)
-}
-
-pub fn previous_upgrade(kind: PieceType) -> Option<PieceType> {
-    default_catalog().previous_upgrade(kind)
-}
-
-pub fn is_infantry(kind: PieceType) -> bool {
-    default_catalog().is_infantry(kind)
-}
-
-pub struct UpgradeDefinition {
-    pub target: PieceType,
-    pub key: &'static str,
-    pub effect: &'static str,
-    pub requirement: &'static str,
+    registry().is_monopiece(kind)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,13 +414,19 @@ pub struct PieceLayer {
     pub image_key: Option<&'static str>,
     pub name: Option<&'static str>,
     pub description: Option<&'static str>,
+    pub presentation: Option<PiecePresentation>,
     pub movement: Option<LayerMovement>,
     pub can_act: Option<bool>,
     /// HP and attack applied on entry. The definition's spawn stats take priority at setup.
     pub starting_stats: Option<(i32, i32)>,
     pub capture_condition: Option<CaptureCondition>,
     pub on_defeat: Option<LayerDefeatReaction>,
-    pub on_enemy_turn_end: Option<PieceTurnEndReaction>,
+    /// Runs when the piece's side ends its turn.
+    pub on_turn_end: Option<PieceTurnEndReaction>,
+    /// An empty override removes the base definition's abilities for this form.
+    pub active_abilities: Option<&'static [crate::ActiveAbilityDefinition]>,
+    pub abilities: Option<&'static [crate::AbilityDefinition]>,
+    pub passive_abilities: Option<&'static [PassiveAbility]>,
 }
 
 impl PieceLayer {
@@ -154,12 +436,16 @@ impl PieceLayer {
             image_key: None,
             name: None,
             description: None,
+            presentation: None,
             movement: None,
             can_act: None,
             starting_stats: None,
             capture_condition: None,
             on_defeat: None,
-            on_enemy_turn_end: None,
+            on_turn_end: None,
+            active_abilities: None,
+            abilities: None,
+            passive_abilities: None,
         }
     }
 }
@@ -174,7 +460,7 @@ pub struct PieceDefinition {
     /// Role flags are specific to the definition selected for this battle.
     pub royal: bool,
     pub pawn: bool,
-    pub infantry_root: bool,
+    pub infantry: bool,
     pub monster_only: bool,
     pub can_act: bool,
     pub initial_layer: LayerId,
@@ -183,7 +469,8 @@ pub struct PieceDefinition {
     /// Explicit HP and attack for pieces that do not start with ordinary combat stats.
     pub starting_stats: Option<(i32, i32)>,
     pub on_defeat: Option<DefeatReaction>,
-    pub on_enemy_turn_end: Option<PieceTurnEndReaction>,
+    /// Runs when the piece's side ends its turn.
+    pub on_turn_end: Option<PieceTurnEndReaction>,
     pub(crate) locks_royal_objective: bool,
     pub(crate) resolves_zero_health_immediately: bool,
     pub movement_goal: Option<MovementGoal>,
@@ -212,10 +499,8 @@ pub struct PieceDefinition {
     pub allows_ally_jump_over: bool,
     pub value: i32,
     pub description: &'static str,
-    pub upgrades: &'static [UpgradeDefinition],
+    pub presentation: PiecePresentation,
     pub promotions: &'static [PieceType],
-    /// Permanent-roster prerequisites for entering this upgrade.
-    pub required_owned: &'static [PieceType],
     pub initial_double_step: bool,
     pub family: PieceFamily,
 }
@@ -229,7 +514,7 @@ impl PieceDefinition {
         Self {
             royal: false,
             pawn: false,
-            infantry_root: false,
+            infantry: false,
             monster_only: false,
             can_act: true,
             initial_layer: 0,
@@ -243,7 +528,7 @@ impl PieceDefinition {
             enemy_policy: None,
             enemy_intents: None,
             on_defeat: None,
-            on_enemy_turn_end: None,
+            on_turn_end: None,
             locks_royal_objective: false,
             resolves_zero_health_immediately: false,
             movement_goal: None,
@@ -261,9 +546,8 @@ impl PieceDefinition {
             combat_profile: None,
             value: 10,
             description: "",
-            upgrades: &[],
+            presentation: PiecePresentation::EMPTY,
             promotions: &[],
-            required_owned: &[],
             initial_double_step: false,
             family: PieceFamily::Other,
         }
@@ -296,6 +580,39 @@ impl PieceDefinition {
             .unwrap_or(self.description)
     }
 
+    pub fn presentation(&self, id: LayerId) -> PiecePresentation {
+        self.layer(id)
+            .and_then(|layer| layer.presentation)
+            .unwrap_or(self.presentation)
+    }
+
+    pub fn presentation_view(&self, id: LayerId) -> PiecePresentationView {
+        let base = self.presentation(id);
+        let declared = self
+            .abilities_on_layer(id)
+            .iter()
+            .filter_map(|ability| ability.presentation);
+        let mut passive_abilities = Vec::new();
+        for &listed in base.passive_abilities {
+            if let Some(current) = declared.clone().find(|ability| ability.id == listed.id) {
+                passive_abilities.push(current);
+            } else if !self
+                .abilities
+                .iter()
+                .filter_map(|ability| ability.presentation)
+                .any(|ability| ability.id == listed.id)
+            {
+                passive_abilities.push(listed);
+            }
+        }
+        for ability in declared {
+            if !passive_abilities.iter().any(|listed| listed.id == ability.id) {
+                passive_abilities.push(ability);
+            }
+        }
+        PiecePresentationView { base, passive_abilities }
+    }
+
     pub fn movement_source(&self, id: LayerId) -> Option<String> {
         match self.layer(id).and_then(|layer| layer.movement) {
             Some(LayerMovement::Native(_)) => None,
@@ -308,6 +625,27 @@ impl PieceDefinition {
         self.layer(id)
             .and_then(|layer| layer.can_act)
             .unwrap_or(self.can_act)
+    }
+
+    pub(crate) fn active_abilities_on_layer(
+        &self,
+        id: LayerId,
+    ) -> &'static [crate::ActiveAbilityDefinition] {
+        self.layer(id)
+            .and_then(|layer| layer.active_abilities)
+            .unwrap_or(self.active_abilities)
+    }
+
+    pub(crate) fn abilities_on_layer(&self, id: LayerId) -> &'static [crate::AbilityDefinition] {
+        self.layer(id)
+            .and_then(|layer| layer.abilities)
+            .unwrap_or(self.abilities)
+    }
+
+    pub(crate) fn passive_abilities_on_layer(&self, id: LayerId) -> &'static [PassiveAbility] {
+        self.layer(id)
+            .and_then(|layer| layer.passive_abilities)
+            .unwrap_or(self.passive_abilities)
     }
 
     pub(crate) fn initial_stats(&self) -> Option<(i32, i32)> {

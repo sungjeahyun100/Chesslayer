@@ -96,7 +96,7 @@ impl Game {
         let mut battle =
             Battle::with_mode(
                 BattleStart { players, encounter }, options, &mut self.rng,
-                self.definition.piece_catalog(), battle_rules,
+                self.definition.piece_catalog(), self.definition.upgrades(), battle_rules,
             ).map_err(engine_error)?;
         battle
             .set_legacy_arbiter_replay(self.battle.legacy_enemy_only_arbiter)

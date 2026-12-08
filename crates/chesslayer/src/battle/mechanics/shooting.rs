@@ -56,7 +56,7 @@ impl Battle {
             .piece_definition(kind)
             .and_then(|piece| {
                 piece
-                    .active_abilities
+                    .active_abilities_on_layer(piece.initial_layer)
                     .iter()
                     .find_map(|ability| match ability.effect {
                         ActiveAbilityEffect::SelfDestruct { shape, .. } => Some(shape),
@@ -72,8 +72,17 @@ impl Battle {
         from: Position,
         to: Position,
     ) -> (Vec<Position>, Vec<Vec<Position>>) {
-        self.piece_catalog
-            .shot_profile(kind)
+        let actor = self
+            .board
+            .piece_at(from)
+            .ok()
+            .flatten()
+            .filter(|p| p.kind == kind);
+        actor
+            .map_or_else(
+                || self.piece_catalog.shot_profile(kind),
+                |p| self.piece_shot_profile(p),
+            )
             .map(|profile| self.shot_profile_effect_preview(profile, from, to))
             .unwrap_or_default()
     }
@@ -223,7 +232,7 @@ impl Battle {
 
     pub fn hit_chance(&self, from: Position, to: Position) -> Option<u8> {
         let p = self.board.piece_at(from).ok().flatten()?;
-        self.shot_hit_chance(from, to, self.piece_catalog.shot_profile(p.kind)?)
+        self.shot_hit_chance(from, to, self.piece_shot_profile(p)?)
     }
     pub(in crate::battle) fn shot_hit_chance(
         &self,
@@ -354,20 +363,22 @@ impl Battle {
         if !self.piece_catalog.has_boss_rules(victim.kind) {
             let damage = self.stats(actor.id).attack.max(0);
             let stats = self.stats_mut(victim.id);
-            stats.health = stats.health.saturating_sub(damage);
-            health_after = stats.health;
+            let before = stats.health;
+            stats.health = before.saturating_sub(damage);
+            health_after = self.resolve_piece_damage(victim, to, before, origin.id)?;
         }
         let leaves_corpse = impact == ShotImpact::Direct
             && self.status(victim.id).ingredient
             && !self.is_royal_piece(victim.id);
-        if !self.boss_hit(victim, Some(actor.id))
+        if !self.boss_hit(victim, to, Some(actor.id), origin)?
+            || self.board.piece_at(to)? != Some(victim)
             || !self.can_resolve_capture(to, victim, health_after, leaves_corpse && health_after <= 0, origin)?
         {
             return Ok(ActionImpact::new(ActionResult::Hit));
         }
         if leaves_corpse {
             self.make_corpse(to)?;
-            self.record_capture(victim, origin);
+            self.record_capture(victim, to, origin)?;
             self.record_kill(actor, victim)?;
             if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
                 self.resolve_capture_retaliation(actor.id, victim)?;
@@ -380,7 +391,7 @@ impl Battle {
             && self.is_stealth_enemy(victim)
             && self.fog_of_war().hides_piece(victim.id);
         self.board.set_piece(to, None)?;
-        self.record_capture(victim, origin);
+        self.record_capture(victim, to, origin)?;
         self.boss_on_death(victim, to);
         self.record_kill(actor, victim)?;
         let area = match impact {

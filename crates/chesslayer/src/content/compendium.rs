@@ -1,7 +1,7 @@
 //! Read-only views assembled from the same definitions used by a run.
-use super::{cards, characters, pieces, relics, statuses::StatusId, Relic};
+use super::{cards, pieces, statuses::StatusId, Relic};
 use crate::battle::shooting_profile::compendium_shots;
-use crate::{Board, Effect, Piece, PieceType, Position};
+use crate::{ActiveAbilityDefinition, ActiveAbilityId, Board, Effect, Piece, PieceType, Position};
 use chessembly::Program;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -54,8 +54,35 @@ pub struct RelicEntry {
 
 #[derive(Serialize)]
 pub struct AbilityEntry {
+    pub id: ActiveAbilityId,
+    pub effect_id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
+    pub icon: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<&'static str>,
+}
+
+impl From<&ActiveAbilityDefinition> for AbilityEntry {
+    fn from(ability: &ActiveAbilityDefinition) -> Self {
+        Self {
+            id: ability.id(),
+            effect_id: ability.effect_id(),
+            name: ability.name(),
+            description: ability.description(),
+            icon: ability.icon(),
+            condition: ability.presentation_condition(),
+        }
+    }
+}
+
+impl AbilityEntry {
+    pub(crate) fn for_layer(
+        definition: &pieces::PieceDefinition,
+        layer: pieces::LayerId,
+    ) -> Vec<Self> {
+        definition.active_abilities_on_layer(layer).iter().map(Self::from).collect()
+    }
 }
 
 #[derive(Serialize)]
@@ -74,6 +101,19 @@ pub struct PieceEntry {
     pub sandbox_available: bool,
     pub starting_stats: Option<(i32, i32)>,
     pub abilities: Vec<AbilityEntry>,
+    pub presentation: pieces::PiecePresentationView,
+    pub initial_layer: pieces::LayerId,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layer_previews: Vec<LayerPreview>,
+}
+
+#[derive(Serialize)]
+pub struct LayerPreview {
+    pub id: pieces::LayerId,
+    pub image_key: &'static str,
+    pub moves: Vec<usize>,
+    pub captures: Vec<usize>,
+    pub shots: Vec<ShotEntry>,
 }
 
 #[derive(Serialize)]
@@ -101,8 +141,12 @@ pub struct RequiredPiece {
     pub name: &'static str,
 }
 
-fn movement_preview(kind: PieceType) -> (Vec<usize>, Vec<usize>) {
-    let Some(def) = pieces::definition(kind) else {
+fn movement_preview(
+    catalog: &pieces::PieceCatalog,
+    kind: PieceType,
+    layer: pieces::LayerId,
+) -> (Vec<usize>, Vec<usize>) {
+    let Some(def) = catalog.definition(kind) else {
         return (vec![], vec![]);
     };
     let Ok(mut board) = Board::new(8, 8) else {
@@ -110,7 +154,7 @@ fn movement_preview(kind: PieceType) -> (Vec<usize>, Vec<usize>) {
     };
     if board
         .set_catalog(
-            pieces::catalog(),
+            catalog.catalog(),
             vec!["player".into(), "enemy".into()],
             vec![1, -1],
         )
@@ -132,22 +176,34 @@ fn movement_preview(kind: PieceType) -> (Vec<usize>, Vec<usize>) {
     {
         return (vec![], vec![]);
     }
-    let Ok(program) = Program::parse(&(def.movement)()) else {
-        return (vec![], vec![]);
+    let native = match def.layer(layer).and_then(|layer| layer.movement) {
+        Some(pieces::LayerMovement::Native(movement)) => Some(movement),
+        Some(pieces::LayerMovement::Program(_)) => None,
+        None => def.native_movement,
     };
+    let program = def.movement_source(layer)
+        .filter(|_| native.is_none())
+        .and_then(|source| Program::parse(&source).ok());
     let actions = |board: &Board| -> Vec<crate::DefaultAction> {
-        (if let Some(native) = def.native_movement {
+        let result = if let Some(native) = native {
             native(board, origin)
-        } else {
+        } else if let Some(program) = &program {
             program.execute(board, origin)
-        })
-        .unwrap_or_default()
+        } else {
+            return vec![];
+        };
+        result.unwrap_or_default()
     };
     let moves: BTreeSet<usize> = actions(&board)
         .into_iter()
         .filter_map(|action| board.index(action.steps().last()?.move_to))
         .collect();
     let mut captures = BTreeSet::new();
+    let target_kind = if catalog.definition(pieces::PAWN).is_some() {
+        pieces::PAWN
+    } else {
+        kind
+    };
     for cell in 0..64 {
         if cell == 4 * 8 + 3 {
             continue;
@@ -157,7 +213,7 @@ fn movement_preview(kind: PieceType) -> (Vec<usize>, Vec<usize>) {
             .set_piece(
                 target,
                 Some(Piece {
-                    kind: pieces::PAWN,
+                    kind: target_kind,
                     owner: 1,
                     id: 2,
                 }),
@@ -182,8 +238,12 @@ fn movement_preview(kind: PieceType) -> (Vec<usize>, Vec<usize>) {
     (moves.into_iter().collect(), captures.into_iter().collect())
 }
 
-fn shooting_preview(kind: PieceType) -> Vec<ShotEntry> {
-    compendium_shots(kind, Position::new(3, 4))
+fn shooting_preview(
+    catalog: &pieces::PieceCatalog,
+    kind: PieceType,
+    layer: pieces::LayerId,
+) -> Vec<ShotEntry> {
+    compendium_shots(catalog, kind, layer, Position::new(3, 4))
         .into_iter()
         .flatten()
         .map(|(cell, chance)| ShotEntry { cell, chance })
@@ -191,29 +251,29 @@ fn shooting_preview(kind: PieceType) -> Vec<ShotEntry> {
 }
 
 pub fn catalog() -> Vec<SquadEntry> {
-    characters::ALL
+    crate::modes::MODES
         .iter()
-        .map(|character| {
-            let starter: BTreeSet<_> = cards::starting_deck(character.id)
-                .iter()
-                .map(|c| c.kind)
-                .collect();
+        .map(|mode| {
+            let character = mode.character;
+            let starter: BTreeSet<_> = mode.starting_deck().iter().copied().collect();
+            let card_pool = mode.card_reward_pool();
             let card_kinds: BTreeSet<_> = starter
                 .iter()
                 .copied()
-                .chain(cards::reward_pool(character.id).iter().copied())
+                .chain(card_pool.iter().copied())
                 .collect();
             let cards = card_kinds
                 .into_iter()
                 .map(|kind| CardEntry {
                     definition: kind.definition(),
                     starting: starter.contains(&kind),
-                    available: starter.contains(&kind)
-                        || cards::reward_pool(character.id).contains(&kind),
+                    available: starter.contains(&kind) || card_pool.contains(&kind),
                 })
                 .collect();
-            let relic_kinds: BTreeSet<_> = std::iter::once(character.relic)
-                .chain(relics::reward_pool(character.id).iter().copied())
+            let relic_kinds: BTreeSet<_> = character
+                .relic
+                .into_iter()
+                .chain(mode.relic_reward_pool().iter().copied())
                 .collect();
             let relics = relic_kinds
                 .into_iter()
@@ -222,89 +282,72 @@ pub fn catalog() -> Vec<SquadEntry> {
                     rarity: relic.rarity(),
                     name: relic.name(),
                     description: relic.description(),
-                    starting: relic == character.relic,
+                    starting: Some(relic) == character.relic,
                 })
                 .collect();
-            let initial: BTreeSet<_> = characters::roster(character.id)
-                .iter()
-                .map(|p| p.kind)
-                .collect();
-            // Pieces are shared content, independent of the playable squad.
-            let kinds: BTreeSet<_> = pieces::battle_definitions()
+            let initial: BTreeSet<_> = mode.starting_roster().iter().map(|p| p.kind).collect();
+            let catalog = mode.piece_catalog();
+            let kinds: BTreeSet<_> = catalog
+                .battle_definitions()
                 .map(|definition| definition.kind)
                 .collect();
-            let upgrades: Vec<_> = pieces::ALL
-                .iter()
-                .filter(|d| kinds.contains(&d.kind))
-                .flat_map(|definition| {
-                    definition.upgrades.iter().filter_map(move |upgrade| {
-                        let target = pieces::definition(upgrade.target)?;
-                        Some(UpgradeEntry {
-                            from: definition.kind,
-                            from_key: definition.key,
-                            from_name: definition.name,
-                            to: target.kind,
-                            to_key: target.key,
-                            to_name: target.name,
-                            effect: upgrade.effect,
-                            requirement: upgrade.requirement,
-                            required_pieces: pieces::required_owned(target.kind)
-                                .iter()
-                                .map(|kind| RequiredPiece {
-                                    kind: *kind,
-                                    name: pieces::piece_name(*kind),
-                                })
-                                .collect(),
-                        })
-                    })
-                })
-                .collect();
+            let tree = mode.upgrades();
             let pieces = kinds
                 .into_iter()
                 .filter_map(|kind| {
-                    let definition = pieces::definition(kind)?;
-                    let (moves, captures) = movement_preview(kind);
+                    let definition = catalog.definition(kind)?;
+                    let layer = definition.initial_layer;
+                    let (moves, captures) = movement_preview(catalog, kind, layer);
                     Some(PieceEntry {
                         kind,
                         key: definition.key,
-                        name: definition.name,
-                        description: definition.description,
-                        movement: (definition.movement)(),
+                        name: definition.display_name(layer),
+                        description: definition.description(layer),
+                        movement: definition.movement_source(layer).unwrap_or_default(),
                         moves,
                         captures,
-                        shots: shooting_preview(kind),
-                        upgrades: upgrades
-                            .iter()
-                            .filter(|edge| edge.from == kind)
-                            .map(|edge| UpgradeEntry {
-                                from: edge.from,
-                                from_key: edge.from_key,
-                                from_name: edge.from_name,
-                                to: edge.to,
-                                to_key: edge.to_key,
-                                to_name: edge.to_name,
-                                effect: edge.effect,
-                                requirement: edge.requirement,
-                                required_pieces: edge
-                                    .required_pieces
-                                    .iter()
-                                    .map(|piece| RequiredPiece {
-                                        kind: piece.kind,
-                                        name: piece.name,
-                                    })
-                                    .collect(),
+                        shots: shooting_preview(catalog, kind, layer),
+                        upgrades: tree.edges_from(kind)
+                            .filter_map(|edge| {
+                                let target = catalog.definition(edge.to)?;
+                                Some(UpgradeEntry {
+                                    from: kind,
+                                    from_key: definition.key,
+                                    from_name: definition.name,
+                                    to: target.kind,
+                                    to_key: target.key,
+                                    to_name: target.name,
+                                    effect: edge.effect,
+                                    requirement: edge.requirement,
+                                    required_pieces: edge.required_owned.iter().map(|&kind| RequiredPiece {
+                                        kind,
+                                        name: catalog.piece_name(kind),
+                                    }).collect(),
+                                })
                             })
                             .collect(),
                         starting: initial.contains(&kind),
-                        monster_only: pieces::is_monster_only(kind),
-                        sandbox_available: !pieces::is_monopiece(kind),
+                        monster_only: catalog.is_monster_only(kind)
+                            && !initial.contains(&kind)
+                            && !tree.has_permanent_path(kind),
+                        sandbox_available: !catalog.is_monopiece(kind),
                         starting_stats: definition.starting_stats,
-                        abilities: definition
-                            .active_abilities
-                            .iter()
-                            .map(|ability| AbilityEntry {
-                                name: ability.name(),
-                                description: ability.description(),
+                        abilities: AbilityEntry::for_layer(definition, layer),
+                        presentation: definition.presentation_view(layer),
+                        initial_layer: layer,
+                        layer_previews: std::iter::once(0)
+                            .filter(|_| definition.layer(0).is_none())
+                            .chain(definition.layers.iter().map(|form| form.id))
+                            .filter(|&id| id != layer)
+                            .map(|id| {
+                                let (moves, captures) = movement_preview(catalog, kind, id);
+                                LayerPreview {
+                                    id,
+                                    image_key: definition.image_key(id),
+                                    moves,
+                                    captures,
+                                    shots: shooting_preview(catalog, kind, id),
+                                }
                             })
                             .collect(),
                     })

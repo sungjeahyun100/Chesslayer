@@ -159,7 +159,7 @@ impl Battle {
                     return Ok(EffectOutcome::Prevented);
                 }
                 self.make_corpse(at)?;
-                self.record_capture(victim, origin);
+                self.record_capture(victim, at, origin)?;
             }
             EffectCommand::ApplyCellEffect { at, id, source } => {
                 self.apply_cell_effect(at, id, source)?;

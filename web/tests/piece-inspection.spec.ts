@@ -4,16 +4,17 @@ import { startSimulator } from "./helpers/uiRuns";
 test("아군과 적군 기물 우클릭 시 비대칭 인스펙션 화면이 열리고 중복 설명 없이 정보를 분리 표시한다", async ({ page }) => {
   await startSimulator(page, { encounter: 0 });
 
-  // 1) Pure-movement ally knight (b1 -> cell 57): no duplicate description, no fake abilities.
-  const allyKnight = page.locator('.piece.owner-0[data-cell="57"]');
+  // Self-Defense picks a random ally, so inspect the unguarded starting knight.
+  const allyKnight = page.locator('.board .square:is([data-square="b1"], [data-square="g1"]):not([aria-label*="호신용품"])').first();
   await expect(allyKnight).toBeVisible();
-  await page.locator(".board .square").nth(57).click({ button: "right" });
+  const square = await allyKnight.getAttribute("data-square");
+  await allyKnight.click({ button: "right" });
 
   const dialog = page.getByRole("dialog", { name: /상세정보/ });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("data-faction", "ally");
   await expect(dialog.locator(".inspection-telemetry")).toContainText("아군");
-  await expect(dialog.locator(".inspection-telemetry")).toContainText("B1");
+  await expect(dialog.locator(".inspection-telemetry")).toContainText(square!.toUpperCase());
   await expect(dialog.locator(".inspection-mini-board [data-origin=\"true\"]")).toHaveCount(1);
   await expect(dialog.locator('.inspection-mini-board [data-move-kind="both"]')).toHaveCount(8);
   await expect(dialog.getByRole("heading", { name: "행마법" })).toBeVisible();
@@ -30,7 +31,7 @@ test("아군과 적군 기물 우클릭 시 비대칭 인스펙션 화면이 열
   await dialog.click({ button: "right", position: { x: 24, y: 24 } });
   await expect(dialog).toHaveCount(0);
 
-  // 2) Ally pawn with self_defense status shows status without duplicating movement prose.
+  // 2) The guarded ally shows its status separately from movement and abilities.
   const guardedSquare = page.locator('.board .square[aria-label*="호신용품"]').first();
   await expect(guardedSquare).toBeVisible();
   await guardedSquare.click({ button: "right" });

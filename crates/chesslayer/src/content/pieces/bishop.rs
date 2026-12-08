@@ -1,9 +1,14 @@
 use super::{movement, PieceDefinition};
+use crate::content::pieces::PiecePresentation;
 use crate::PieceType;
 
 pub const BISHOP: PieceType = 3;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    presentation: PiecePresentation {
+        movement_only: true,
+        ..PiecePresentation::new("비숍")
+    },
     combat_profile: Some((crate::PieceClass::Minor, 3)),
     family: super::PieceFamily::Bishop,
     value: 30,

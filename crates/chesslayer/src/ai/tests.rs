@@ -236,7 +236,7 @@ fn encounter_policy_respects_tier_doctrine_and_royal_override() {
         (NodeKind::Boss, StandardTier::Boss),
     ] {
         assert_eq!(
-            EnemyPolicy::for_encounter(&normal, node, None, pieces::default_catalog()),
+            EnemyPolicy::for_encounter(&normal, node, None, pieces::registry()),
             EnemyPolicy::Standard(tier)
         );
     }
@@ -247,7 +247,7 @@ fn encounter_policy_respects_tier_doctrine_and_royal_override() {
             &normal,
             NodeKind::Elite,
             Some(&scaling),
-            pieces::default_catalog()
+            pieces::registry()
         ),
         EnemyPolicy::Standard(StandardTier::Boss)
     );
@@ -257,7 +257,7 @@ fn encounter_policy_respects_tier_doctrine_and_royal_override() {
             &dictator,
             NodeKind::Combat,
             Some(&scaling),
-            pieces::default_catalog()
+            pieces::registry()
         ),
         EnemyPolicy::TribalDictator
     );

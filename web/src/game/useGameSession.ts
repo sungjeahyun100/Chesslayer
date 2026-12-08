@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import init, { WebGame, catalog, compendium, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
+import init, { WebGame, catalog, compendium, encounter_catalog_for_mode, encounter_status_catalog } from "../wasm/chesslayer_web";
 import type { Character, Command, EnemyInspection, GameModeId, RunMode, Snapshot } from "../types";
 import type { CompendiumSquad } from "../Compendium";
 import type { EncounterEntry } from "../encounters";
@@ -15,7 +15,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
   const [ready, setReady] = useState(false);
   const [choices, setChoices] = useState<Character[]>([]);
   const [entries, setEntries] = useState<CompendiumSquad[]>([]);
-  const [encounters, setEncounters] = useState<EncounterEntry[]>([]);
+  const [encountersByMode, setEncountersByMode] = useState<Record<GameModeId, EncounterEntry[]>>({});
   const [encounterStatuses, setEncounterStatuses] = useState<StatusCatalogEntry[]>([]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [cardMovement, setCardMovement] = useState<{ sequence: number; before: Snapshot; next: Snapshot } | null>(null);
@@ -31,9 +31,11 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     let mounted = true;
     init().then(() => {
       if (!mounted) return;
-      setChoices(JSON.parse(catalog()));
+      const characters: Character[] = JSON.parse(catalog());
+      setChoices(characters);
       setEntries(JSON.parse(compendium()));
-      setEncounters(JSON.parse(encounter_catalog()));
+      setEncountersByMode(Object.fromEntries(characters.map(({ id }) =>
+        [id, JSON.parse(encounter_catalog_for_mode(id)) as EncounterEntry[]])));
       setEncounterStatuses(JSON.parse(encounter_status_catalog()));
       setReady(true);
       load();
@@ -98,5 +100,5 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       return inspection;
     } catch (cause) { setError(String(cause)); return null; }
   }
-  return { ready, choices, entries, encounters, encounterStatuses, snapshot, cardMovement, runId, error, setError, send, start, resume, inspectEnemy, storage, presentation };
+  return { ready, choices, entries, encountersByMode, encounterStatuses, snapshot, cardMovement, runId, error, setError, send, start, resume, inspectEnemy, storage, presentation };
 }

@@ -1,5 +1,6 @@
 //! snapshot rules. The call sites retain their original ordering.
 use super::*;
+use crate::content::compendium::AbilityEntry;
 
 impl Game {
     pub(super) fn map_view(&self) -> MapView {
@@ -64,6 +65,7 @@ impl Game {
     }
     pub fn snapshot(&self) -> Snapshot {
         let catalog = self.battle.piece_catalog();
+        let upgrade_tree = self.definition.upgrades();
         let time_stop = (self.phase == RunPhase::Combat).then(|| self.battle.time_stop()).flatten();
         let player_can_act = self.phase == RunPhase::Combat
             && self.battle.turn == PLAYER
@@ -108,10 +110,14 @@ impl Game {
                 p.filter(|&p| (!resting || p.owner == PLAYER) && !fog.hides_piece(p.id))
                     .map(|p| {
                         let definition = catalog.definition(p.kind).expect("board piece definition");
+                        let layer = self.battle.active_layer(p);
+                        let statuses = self.battle.visible_statuses(p.id);
+                        let dice_roll = self.battle.gambler_die(p.id);
+                        let absorbed_move_kinds = self.battle.absorbed_kinds(p.id);
                         PieceView {
                             id: p.id,
                             kind: p.kind,
-                            layer: self.battle.active_layer(p),
+                            layer,
                             name: self
                                 .battle
                                 .stats(p.id)
@@ -123,6 +129,32 @@ impl Game {
                             key: definition.key,
                             image_key: self.battle.piece_image_key(p).unwrap_or(definition.key),
                             movement: self.battle.piece_movement(p),
+                            presentation: definition.presentation_view(layer),
+                            active_ability_info: AbilityEntry::for_layer(definition, layer),
+                            movement_override: statuses.iter()
+                                .any(|status| status.id == crate::battle::VisibleStatusId::MovementGod)
+                                .then(|| catalog.definition(pieces::MOVEMENT_GOD))
+                                .flatten().map(|movement| {
+                                    let display = movement.presentation(movement.initial_layer);
+                                    MovementOverrideView {
+                                        kind: movement.kind,
+                                        name: movement.name,
+                                        summary: display.movement_archetype.unwrap_or(movement.name),
+                                        quick: display.quick_movement.unwrap_or(movement.name),
+                                    }
+                                }),
+                            rolled_movement: dice_roll.zip(definition.rolled_movement).and_then(|(roll, rolled)| {
+                                let kind = *rolled.faces.get(usize::from(roll.checked_sub(1)?))?;
+                                if definition.layer(layer).is_some_and(|layer| layer.movement.is_some()) {
+                                    return None;
+                                }
+                                Some(RolledMovementView {
+                                    kind,
+                                    name: catalog.piece_name(kind),
+                                    additional: rolled.additional,
+                                    additional_name: rolled.additional.map(|kind| catalog.piece_name(kind)),
+                                })
+                            }),
                             can_act: self.battle.can_act(p),
                             description: self
                                 .battle
@@ -139,15 +171,13 @@ impl Game {
                                 .battle
                                 .limiter_status(p.id)
                                 .map(|(active, moves_left)| LimiterView { active, moves_left }),
-                            statuses: self.battle.visible_statuses(p.id),
+                            statuses,
                             hatch_turns_remaining: self.battle.hatch_turns_remaining(p),
-                            dice_roll: self.battle.gambler_die(p.id),
-                            absorbed_moves: self
-                                .battle
-                                .absorbed_kinds(p.id)
-                                .into_iter()
-                                .map(|kind| catalog.piece_name(kind))
+                            dice_roll,
+                            absorbed_moves: absorbed_move_kinds.iter()
+                                .map(|&kind| catalog.piece_name(kind))
                                 .collect(),
+                            absorbed_move_kinds,
                         }
                     })
             })
@@ -229,6 +259,7 @@ impl Game {
                     }
                 })
                 .collect();
+            let (shop_offers, shop_bought) = self.legacy_card_shop();
             CardModeView {
                 mana: self.battle.mana().unwrap_or_default(),
                 mana_rule: if relics_enable(&self.relics, RunRule::CarryMana) {
@@ -250,11 +281,15 @@ impl Game {
                     definition: card.kind.definition(),
                 }).collect(),
                 burn_cost: self.next_burn_cost(),
-                shop_offers: state.shop_offers.iter().map(|kind| kind.definition()).collect(),
-                shop_bought: state.shop_bought.clone(),
+                shop_offers: shop_offers.into_iter().map(CardKind::definition).collect(),
+                shop_bought,
             }
         });
-        let mode_state = mode_cards.clone().map(|cards| ModeStateView { cards });
+        let custom = self.mode_state().cloned();
+        let mode_state = (mode_cards.is_some() || custom.is_some()).then(|| ModeStateView {
+            cards: mode_cards.clone(),
+            custom,
+        });
         let cards = mode_cards.unwrap_or_default();
         let mana_policy = if self.phase == RunPhase::Combat || self.simulator {
             self.battle.mana_policy()
@@ -291,6 +326,10 @@ impl Game {
                                     key: definition.key,
                                     image_key: definition.image_key(layer),
                                     movement: definition.movement_source(layer),
+                                    presentation: definition.presentation_view(layer),
+                                    active_ability_info: AbilityEntry::for_layer(definition, layer),
+                                    movement_override: None,
+                                    rolled_movement: None,
                                     can_act: definition.can_act_on_layer(layer),
                                     description: definition.description(layer),
                                     owner: PLAYER,
@@ -302,6 +341,7 @@ impl Game {
                                     temporary_upgrade: false,
                                     limiter: None,
                                     absorbed_moves: vec![],
+                                    absorbed_move_kinds: vec![],
                                     statuses: self.battle.visible_statuses(p.id),
                                     hatch_turns_remaining: None,
                                     dice_roll: None,
@@ -335,18 +375,8 @@ impl Game {
                     square: p.position.or(origin).map(square).unwrap_or_default(),
                     can_upgrade: (self.phase == RunPhase::Rest || can_claim_upgrade)
                         && p.position.is_some()
-                        && definition
-                            .upgrades
-                            .iter()
-                            .any(|u| {
-                                catalog.required_owned(u.target)
-                                    .iter()
-                                    .all(|&kind| {
-                                        roster.iter().any(|owned| {
-                                            catalog.owned_matches_kind(owned, kind)
-                                        })
-                                    })
-                            }),
+                        && upgrade_tree.permanent_from(p.kind)
+                            .any(|edge| upgrade_tree.has_requirements(catalog, &roster, edge)),
                     can_revive: self.phase == RunPhase::Rest
                         && origin.is_some()
                         && p.position.is_none()
@@ -427,8 +457,16 @@ impl Game {
         } else {
             vec![]
         };
+        let movement = self.definition.battle_rules.player_movement;
         Snapshot {
             game_mode: self.mode_id(),
+            capabilities: CapabilitiesView {
+                has_cards: self.card_state().is_some(),
+                can_end_turn: self.phase == RunPhase::Combat && self.battle.phase == Phase::Active,
+                uses_mana_movement: matches!(movement, PlayerMovement::Mana(_)),
+                uses_move_rights: matches!(movement, PlayerMovement::MoveRights),
+                has_inventory: !self.definition.items().is_empty(),
+            },
             mode_state,
             inventory: self.inventory_view(),
             relic_exchange_available: self.mode == RunMode::Endless
@@ -448,7 +486,7 @@ impl Game {
             enemy_intents: if self.phase == RunPhase::Combat {
                 self.remaining_enemy_intents()
                     .iter()
-                    .map(|slot| EnemyIntentView::from(slot.intent))
+                    .map(|slot| EnemyIntentView::for_battle(&self.battle, slot.intent))
                     .collect()
             } else {
                 vec![]
@@ -457,6 +495,7 @@ impl Game {
                 self.battle.boss().map(|state| {
                     let hook = state.hook.and_then(|id| self.battle.piece_position(id));
                     BossView {
+                        actor_id: self.battle.boss_id,
                         hp: state.hp,
                         ammo: state.ammo,
                         max_ammo: 2,
@@ -497,6 +536,7 @@ impl Game {
             ammo_capacity: self.ammo_capacity(),
             shop_offers: cards.shop_offers,
             shop_bought: cards.shop_bought,
+            shop_products: self.shop_products(),
             reinforcement_options,
             hunger_protection_options,
             ppongtta_options,
@@ -626,44 +666,38 @@ impl Game {
                 })
                 .collect(),
             can_continue_reward: reward_available && self.can_continue_reward(),
+            reward_continuation: self.reward_continuation(),
             can_claim_upgrade,
             reward_upgrades_claimed: self.reward_upgrades_claimed(),
             rest_options,
-            upgrade_paths: catalog.all()
+            upgrade_paths: self.definition.tech_tree
                 .iter()
-                .filter(|d| !catalog.is_monster_only(d.kind))
-                .flat_map(|d| {
-                    d.upgrades
+                .map(|edge| {
+                    let from = catalog.definition(edge.from).unwrap();
+                    let to = catalog.definition(edge.to).unwrap();
+                    let required_pieces: Vec<_> = edge.required_owned
                         .iter()
-                        .filter(|u| !catalog.is_monster_only(u.target))
-                        .map(|u| UpgradeView {
-                            key: u.key,
-                            from: d.kind,
-                            from_key: d.key,
-                            from_name: d.name,
-                            to: u.target,
-                            to_key: catalog.definition(u.target).unwrap().key,
-                            to_name: catalog.piece_name(u.target),
-                            effect: u.effect,
-                            requirement: u.requirement,
-                            required_pieces: catalog.required_owned(u.target)
+                        .map(|&kind| RequiredPieceView {
+                            kind,
+                            name: catalog.piece_name(kind),
+                            owned: roster
                                 .iter()
-                                .map(|&kind| RequiredPieceView {
-                                    kind,
-                                    name: catalog.piece_name(kind),
-                                    owned: roster
-                                        .iter()
-                                        .any(|p| catalog.owned_matches_kind(p, kind)),
-                                })
-                                .collect(),
-                            unlocked: catalog.required_owned(u.target).iter().all(
-                                |&kind| {
-                                    roster
-                                        .iter()
-                                        .any(|p| catalog.owned_matches_kind(p, kind))
-                                },
-                            ),
+                                .any(|p| upgrade_tree.owned_matches_kind(catalog, p, kind)),
                         })
+                        .collect();
+                    UpgradeView {
+                        key: edge.key,
+                        from: from.kind,
+                        from_key: from.key,
+                        from_name: from.name,
+                        to: to.kind,
+                        to_key: to.key,
+                        to_name: to.name,
+                        effect: edge.effect,
+                        requirement: edge.requirement,
+                        unlocked: required_pieces.iter().all(|piece| piece.owned),
+                        required_pieces,
+                    }
                 })
                 .collect(),
             royal_name: self
@@ -757,7 +791,7 @@ impl Game {
                 match candidate.id {
                     ActiveAbilityId::PlantExplosive => effects.push(EffectPreviewView::new(
                         candidate.effect_id(), candidate.targets, vec![],
-                    )),
+                    ).with_ability(candidate.id)),
                     ActiveAbilityId::IgniteExplosives => {
                         let centers = self.battle.explosive_centers();
                         let area = self.battle.ignition_area(&centers);
@@ -765,10 +799,10 @@ impl Game {
                             candidate.effect_id(),
                             centers.into_iter().map(|(at, _)| at).collect(),
                             area,
-                        ));
+                        ).with_ability(candidate.id));
                     }
-                    _ if candidate.is_floor_one() => {
-                        effects.push(EffectPreviewView::for_floor_one(&self.battle, &candidate));
+                    _ if candidate.is_floor_one() || candidate.id.is_custom() => {
+                        effects.push(EffectPreviewView::for_ability(&self.battle, &candidate));
                     }
                     _ => {}
                 }
@@ -789,6 +823,10 @@ impl Game {
             cell: index,
             moves,
             effects,
+            active_ability_info: AbilityEntry::for_layer(
+                self.battle.piece_definition(piece.kind).expect("inspected piece definition"),
+                self.battle.active_layer(piece),
+            ),
         })
     }
 }
@@ -803,6 +841,10 @@ pub struct AbilityView {
     pub copied_kind: Option<PieceType>,
     pub name: &'static str,
     pub description: &'static str,
+    pub effect_id: &'static str,
+    pub icon: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<&'static str>,
     pub targets: Vec<AbilityTarget>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ordered_targets: Vec<Vec<usize>>,
@@ -829,6 +871,9 @@ impl AbilityView {
                 copied_kind: candidate.copied_kind,
                 name: candidate.name(),
                 description: candidate.description(),
+                effect_id: candidate.effect_id(),
+                icon: candidate.icon(),
+                condition: candidate.presentation_condition(),
                 ordered_targets: candidate.ordered_targets.iter().map(|selection| {
                     selection.iter().copied().map(battle_cell).collect()
                 }).collect(),
@@ -894,6 +939,7 @@ pub struct EnemyInspectionView {
     pub moves: Vec<EnemyMoveView>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<EffectPreviewView>,
+    pub active_ability_info: Vec<AbilityEntry>,
 }
 #[derive(Serialize)]
 pub struct EffectPreviewView {
@@ -912,6 +958,11 @@ pub struct EffectPreviewView {
     pub possible_hits: Vec<usize>,
 }
 impl EffectPreviewView {
+    fn with_ability(mut self, id: ActiveAbilityId) -> Self {
+        self.ability_id = Some(id);
+        self
+    }
+
     fn new(effect_id: &'static str, targets: Vec<Position>, area: Vec<Position>) -> Self {
         Self {
             effect_id,
@@ -925,7 +976,7 @@ impl EffectPreviewView {
         }
     }
 
-    fn for_floor_one(battle: &Battle, candidate: &AbilityCandidate) -> Self {
+    fn for_ability(battle: &Battle, candidate: &AbilityCandidate) -> Self {
         let selection = candidate.ordered_targets.first().cloned().unwrap_or_else(|| {
             candidate.targets.iter().take(candidate.min_targets).copied().collect()
         });
@@ -973,6 +1024,7 @@ pub struct BossPlanView {
 }
 #[derive(Serialize)]
 pub struct BossView {
+    pub actor_id: PieceId,
     pub hp: i32,
     pub ammo: u8,
     pub max_ammo: u8,
@@ -1000,13 +1052,17 @@ pub enum EnemyIntentView {
     Wait,
 }
 
-impl From<EnemyIntent> for EnemyIntentView {
-    fn from(intent: EnemyIntent) -> Self {
+impl EnemyIntentView {
+    fn for_battle(battle: &Battle, intent: EnemyIntent) -> Self {
         match intent {
             EnemyIntent::Move => Self::Move,
             EnemyIntent::Ability { ability } => Self::Ability {
                 ability,
-                name: ability.intent_name(),
+                name: if ability.is_custom() {
+                    battle.enemy_active_ability_name(ability).unwrap_or_else(|| ability.intent_name())
+                } else {
+                    ability.intent_name()
+                },
             },
             EnemyIntent::Wait => Self::Wait,
         }
@@ -1306,6 +1362,7 @@ impl From<&CombatEvent> for CombatEventView {
 #[derive(Serialize)]
 pub struct Snapshot {
     pub game_mode: &'static str,
+    pub capabilities: CapabilitiesView,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode_state: Option<ModeStateView>,
     pub inventory: Vec<InventoryItemView>,
@@ -1332,6 +1389,8 @@ pub struct Snapshot {
     pub ammo_capacity: Option<u32>,
     pub shop_offers: Vec<CardDefinition>,
     pub shop_bought: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shop_products: Vec<ShopOfferView>,
     pub reinforcement_options: Vec<RestOption>,
     pub hunger_protection_options: Vec<RestOption>,
     pub ppongtta_options: Vec<RestOption>,
@@ -1374,6 +1433,7 @@ pub struct Snapshot {
     pub rewards: Vec<RewardView>,
     pub reward_offers: Vec<RewardOfferView>,
     pub can_continue_reward: bool,
+    pub reward_continuation: Option<RewardContinuation>,
     pub can_claim_upgrade: bool,
     pub reward_upgrades_claimed: usize,
     pub rest_options: Vec<RestOption>,
@@ -1386,8 +1446,29 @@ pub struct Snapshot {
     pub cleared_stages: u64,
 }
 #[derive(Serialize)]
+pub struct CapabilitiesView {
+    pub has_cards: bool,
+    pub can_end_turn: bool,
+    pub uses_mana_movement: bool,
+    pub uses_move_rights: bool,
+    pub has_inventory: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RewardContinuation {
+    Map,
+    NextFloor,
+    Finale,
+    Victory,
+}
+
+#[derive(Serialize)]
 pub struct ModeStateView {
-    pub cards: CardModeView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cards: Option<CardModeView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom: Option<serde_json::Value>,
 }
 #[derive(Clone, Default, Serialize)]
 pub struct CardModeView {
@@ -1453,6 +1534,12 @@ pub struct PieceView {
     pub key: &'static str,
     pub image_key: &'static str,
     pub movement: Option<String>,
+    pub presentation: pieces::PiecePresentationView,
+    pub active_ability_info: Vec<AbilityEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub movement_override: Option<MovementOverrideView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rolled_movement: Option<RolledMovementView>,
     pub can_act: bool,
     pub description: &'static str,
     pub owner: u16,
@@ -1464,6 +1551,22 @@ pub struct PieceView {
     pub temporary_upgrade: bool,
     pub limiter: Option<LimiterView>,
     pub absorbed_moves: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub absorbed_move_kinds: Vec<PieceType>,
+}
+#[derive(Serialize)]
+pub struct RolledMovementView {
+    pub kind: PieceType,
+    pub name: &'static str,
+    pub additional: Option<PieceType>,
+    pub additional_name: Option<&'static str>,
+}
+#[derive(Serialize)]
+pub struct MovementOverrideView {
+    pub kind: PieceType,
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub quick: &'static str,
 }
 #[derive(Serialize)]
 pub struct ConcealedEnemyView {

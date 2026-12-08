@@ -67,7 +67,7 @@ pub struct CaptureRecord {
 #[derive(Clone, Copy)]
 pub(crate) struct CaptureOrigin {
     pub(super) cause: CaptureCause,
-    id: Option<PieceId>,
+    pub(super) id: Option<PieceId>,
     owner: Option<PlayerId>,
 }
 
@@ -102,6 +102,10 @@ impl CaptureOrigin {
             id: source.piece_id,
             owner: Some(source.owner),
         }
+    }
+
+    pub(super) fn cell_source(self, owner: PlayerId) -> CellEffectSource {
+        CellEffectSource { piece_id: self.id, owner: self.owner.unwrap_or(owner) }
     }
 }
 
@@ -169,23 +173,40 @@ impl Battle {
     }
 
     /// Call after the board mutation succeeds, before following defeat effects.
-    pub(super) fn record_capture(&mut self, victim: Piece, origin: CaptureOrigin) {
+    pub(super) fn record_capture(
+        &mut self,
+        victim: Piece,
+        at: Position,
+        origin: CaptureOrigin,
+    ) -> Result<(), Error> {
         let kind = self
             .copied_piece_kind
             .filter(|(id, _)| *id == victim.id)
             .map_or(victim.kind, |(_, original)| original);
         let victim = Piece { kind, ..victim };
         if victim.kind != pieces::CORPSE {
+            let layer = self.active_layer(victim);
             self.capture_records.push(CaptureRecord {
                 victim_id: victim.id,
                 victim_kind: victim.kind,
-                victim_layer: self.active_layer(victim),
+                victim_layer: layer,
                 victim_owner: victim.owner,
                 captor_id: origin.id,
                 captor_owner: origin.owner,
                 cause: origin.cause,
             });
             self.active_layers.remove(&victim.id);
+            if let Some((_, captor)) = origin.id.and_then(|id| self.piece_position(id)) {
+                if captor.owner != victim.owner && origin.owner == Some(captor.owner) {
+                    self.resolve_battle_event(BattleEvent::PieceCaptured {
+                        captor, victim: victim.id, at,
+                    })?;
+                }
+            }
+            self.resolve_battle_event(BattleEvent::PieceDefeated {
+                piece: victim, at, layer, source: origin.id,
+            })?;
         }
+        Ok(())
     }
 }

@@ -63,7 +63,7 @@ export function RestPanel({ state, choice, onChoose, onCancel, send, history, on
     return (
       <section className="rest-panel rest-workshop" ref={panel} aria-label={reward ? "보상 기물 강화" : "쉼터 기물 관리"}>
         <div className="rest-detail-heading">
-          <h2>기물 강화</h2><span className="rest-budget">{reward ? "보상 1회" : "행동 1회"}</span>
+          <h2>기물 강화</h2>{!reward && <span className="rest-budget">행동 1회</span>}
           <button className="text-button" onClick={onCancel} aria-label="기물 선택 닫기">닫기 ×</button>
         </div>
         <div className="rest-detail rest-workshop-layout">
@@ -100,7 +100,7 @@ export function RestPanel({ state, choice, onChoose, onCancel, send, history, on
 
   return (
     <section className="rest-panel" aria-label={reward ? "보상 기물 강화" : "쉼터 기물 관리"}>
-      <div className="section-label">{reward ? "기물 강화" : "쉼터"} <span className="rest-budget">{reward ? "보상 1회" : "행동 1회"}</span></div>
+      <div className="section-label">{reward ? "기물 강화" : "쉼터"} {!reward && <span className="rest-budget">행동 1회</span>}</div>
       {!piece ? (
         <div className="rest-intro">
           <h2>{reward ? "강화할 기물 선택" : "기물 선택"}</h2>

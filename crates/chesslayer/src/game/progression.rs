@@ -59,17 +59,42 @@ impl Game {
             && (self.current_node.is_some_and(|id| self.completed.contains(&id))
                 || (self.definition.rewards.can_continue)(self))
     }
+    pub(super) fn reward_continuation(&self) -> Option<RewardContinuation> {
+        if !self.reward_is_active() {
+            return None;
+        }
+        let id = self.current_node.expect("reward requires a selected node");
+        Some(if self.completed.contains(&id) || self.map.nodes[id].kind != NodeKind::Boss {
+            RewardContinuation::Map
+        } else {
+            self.boss_reward_continuation()
+        })
+    }
+
+    fn boss_reward_continuation(&self) -> RewardContinuation {
+        if self.final_battle {
+            RewardContinuation::Victory
+        } else if self.mode != RunMode::Campaign || self.floor != u32::from(self.campaign_last_floor()) {
+            RewardContinuation::NextFloor
+        } else if self.definition.route.finale.is_some() {
+            RewardContinuation::Finale
+        } else {
+            RewardContinuation::Victory
+        }
+    }
+
     pub(super) fn finish_reward_stage(&mut self) -> Result<(), String> {
         if !self.can_continue_reward() {
             return Err("지금은 다음으로 진행할 수 없습니다.".into());
         }
         self.debug_event("reward_continue_before", None, None, "보상 화면 종료 전");
+        let continuation = self.reward_continuation().expect("active reward has a destination");
         let id = self.current_node.expect("reward requires a selected node");
         if self.completed.contains(&id) {
             self.phase = RunPhase::Map;
         } else {
             self.complete_node();
-            if self.map.nodes[id].kind == NodeKind::Boss {
+            if continuation != RewardContinuation::Map {
                 self.finish_boss()?;
             }
         }
@@ -122,14 +147,13 @@ impl Game {
         self.battle
             .replace_roster_at_rest(roster)
             .map_err(engine_error)?;
-        if self.mode == RunMode::Campaign && self.floor == u32::from(self.campaign_last_floor()) {
-            if self.definition.route.finale.is_none() {
-                self.phase = RunPhase::Victory;
-                self.log("원정을 완수했습니다.");
-                return Ok(());
-            }
-            self.final_battle = true;
+        let continuation = self.boss_reward_continuation();
+        if continuation == RewardContinuation::Victory {
+            self.phase = RunPhase::Victory;
+            self.log("원정을 완수했습니다.");
+            return Ok(());
         }
+        self.final_battle = continuation == RewardContinuation::Finale;
         if !self.final_battle {
             self.floor += 1;
         }
@@ -309,6 +333,10 @@ mod tests {
                 .all(|piece| game.battle.status(piece.id).arbiter == (floor == 2)));
             if floor < 3 {
                 game.debug_finish_battle(PLAYER).unwrap();
+                assert_eq!(
+                    game.snapshot().reward_continuation,
+                    Some(RewardContinuation::NextFloor)
+                );
                 game.dispatch(Command::ContinueReward).unwrap();
                 assert_eq!(
                     (game.phase, game.floor),
@@ -343,6 +371,10 @@ mod tests {
             game.battle.force_remove(&[royal]).unwrap();
             game.check_finish().unwrap();
             assert_eq!(game.phase, RunPhase::Reward);
+            assert_eq!(
+                game.snapshot().reward_continuation,
+                Some(RewardContinuation::Finale)
+            );
             assert_eq!(game.capture_records().last().unwrap().victim_id, royal);
             assert_eq!(
                 game.capture_records().last().unwrap().victim_layer,

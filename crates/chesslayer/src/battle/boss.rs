@@ -11,7 +11,7 @@ pub struct BossState {
 }
 
 // The dictator definition owns its state factory and staged-board reactions.
-pub(super) use pieces::tribal_dictator::{death_near_boss, hit_boss};
+use pieces::tribal_dictator::{death_near_boss, hit_boss};
 
 impl Battle {
     pub fn boss(&self) -> Option<&BossState> {
@@ -162,7 +162,7 @@ impl Battle {
     ) -> (Vec<Position>, Vec<Position>) {
         let profile = self
             .piece_position(self.boss_id)
-            .and_then(|(_, piece)| self.piece_catalog.shot_profile(piece.kind));
+            .and_then(|(_, piece)| self.piece_shot_profile(piece));
         let Some((directions, profile)) = Self::boss_shot_directions(from, toward).zip(profile)
         else {
             return (vec![], vec![]);
@@ -181,19 +181,26 @@ impl Battle {
         (area, targets)
     }
 
-    pub(super) fn boss_hit(&mut self, victim: Piece, attacker: Option<PieceId>) -> bool {
+    pub(super) fn boss_hit(&mut self, victim: Piece, at: Position, attacker: Option<PieceId>, origin: CaptureOrigin) -> Result<bool, Error> {
         if victim.id != self.boss_id {
-            return true;
+            return Ok(true);
         }
         let damage = attacker.map(|id| self.stats(id).attack).unwrap_or(1);
-        hit_boss(
+        self.damage_boss(victim, at, attacker, damage, origin)
+    }
+
+    pub(super) fn damage_boss(&mut self, victim: Piece, at: Position, attacker: Option<PieceId>, damage: i32, origin: CaptureOrigin) -> Result<bool, Error> {
+        let before = self.stats(victim.id).health;
+        let allowed = hit_boss(
             &mut self.boss,
             &mut self.events,
             &self.board,
             victim,
             attacker,
             damage,
-        )
+        );
+        let health = self.resolve_piece_damage(victim, at, before, origin.id)?;
+        Ok(if self.boss.is_some() { health <= 0 } else { allowed })
     }
 
     pub(super) fn boss_on_death(&mut self, victim: Piece, at: Position) {
@@ -381,9 +388,12 @@ impl Battle {
                             ));
                         } else {
                             let damage = self.stats(actor.id).attack.max(0);
-                            let stats = self.stats_mut(victim.id);
-                            stats.health = stats.health.saturating_sub(damage);
-                            if stats.health <= 0 || victim.kind == pieces::CORPSE {
+                            let before = self.stats(victim.id).health;
+                            self.stats_mut(victim.id).health = before.saturating_sub(damage);
+                            let health = self.resolve_piece_damage(victim, target, before, Some(actor.id))?;
+                            if (health <= 0 || victim.kind == pieces::CORPSE)
+                                && self.board.piece_at(target)? == Some(victim)
+                            {
                                 let cause = self.capture_origin_or(CaptureCause::Ability).cause;
                                 let origin = CaptureOrigin::from_piece(cause, actor);
                                 self.kill_at_by(target, false, None, origin)?;

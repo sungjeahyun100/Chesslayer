@@ -170,7 +170,7 @@ pub struct EventPieceKind {
 
 impl From<PieceType> for EventPieceKind {
     fn from(kind: PieceType) -> Self {
-        Self::with_catalog(kind, content::pieces::default_catalog())
+        Self::with_catalog(kind, content::pieces::registry())
     }
 }
 
@@ -197,7 +197,7 @@ pub struct EventPiece {
 
 impl From<&PlayerPiece> for EventPiece {
     fn from(piece: &PlayerPiece) -> Self {
-        Self::with_catalog(piece, content::pieces::default_catalog())
+        Self::with_catalog(piece, content::pieces::registry())
     }
 }
 

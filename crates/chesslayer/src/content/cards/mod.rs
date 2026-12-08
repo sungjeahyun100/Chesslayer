@@ -194,12 +194,12 @@ pub fn starter_deck() -> Vec<Card> {
 }
 
 pub fn reward_pool(character: &str) -> &'static [CardKind] {
-    crate::content::characters::definition(character).map_or(&[], |squad| squad.card_pool)
+    crate::modes::definition(character).map_or(&[], |mode| mode.card_reward_pool())
 }
 
 pub fn starting_deck(character: &str) -> Vec<Card> {
-    let kinds = crate::content::characters::definition(character)
-        .map_or(&[][..], |squad| squad.starting_deck);
+    let kinds = crate::modes::definition(character)
+        .map_or(&[][..], |mode| mode.starting_deck());
     kinds
         .iter()
         .enumerate()

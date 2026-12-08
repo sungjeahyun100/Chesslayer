@@ -4,6 +4,7 @@ use crate::{
     PieceId, PieceType, PlayerId, Position, ResultReason,
 };
 use chessembly::{Error as DslError, Program};
+use crate::modes::{avenger::DEFINITION as AVENGER, UpgradeTree};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -17,6 +18,7 @@ mod active_abilities;
 mod floor_one;
 pub use active_abilities::{
     AbilityAction, AbilityCandidate, ActiveAbilityDefinition, ActiveAbilityId, BattleAction,
+    CustomActiveAbility, CustomActiveAbilityId,
 };
 mod avenger;
 mod boss;
@@ -109,6 +111,8 @@ pub enum PlayerMovement {
 pub struct BattleRules {
     pub player_movement: PlayerMovement,
     pub mana: Option<ManaPolicy>,
+    /// Additional shared mana cost for an allied piece's active ability.
+    pub ability_mana_cost: Option<fn(&Battle, Piece, ActiveAbilityId) -> u32>,
 }
 
 enum BattleSetup {
@@ -246,6 +250,7 @@ impl From<ActionError> for Error {
 pub struct Battle {
     pub board: Board,
     piece_catalog: &'static PieceCatalog,
+    upgrade_tree: UpgradeTree,
     rules: BattleRules,
     mana: u32,
     combat_stats: BTreeMap<PieceId, CombatStats>,
@@ -400,7 +405,10 @@ impl Battle {
         self.timed_effects.hash(&mut h);
         self.combat_stats.hash(&mut h);
         self.uses_move_rights().hash(&mut h);
-        if self.uses_mana_movement() {
+        if self.uses_mana_movement()
+            || self.rules.ability_mana_cost.is_some()
+            || self.piece_catalog.has_ability_mana_cost()
+        {
             self.rules.mana.hash(&mut h);
             self.mana.hash(&mut h);
         }
@@ -484,7 +492,8 @@ impl Battle {
             start,
             options,
             rng,
-            pieces::default_catalog(),
+            pieces::registry(),
+            AVENGER.upgrades(),
             BattleRules::default(),
         )
     }
@@ -493,14 +502,16 @@ impl Battle {
         options: BattleOptions,
         rng: &mut Rng,
         piece_catalog: &'static PieceCatalog,
+        upgrade_tree: UpgradeTree,
         rules: BattleRules,
     ) -> Result<Self, Error> {
-        Self::build(start, options, rng, piece_catalog, rules, BattleSetup::Combat)
+        Self::build(start, options, rng, piece_catalog, upgrade_tree, rules, BattleSetup::Combat)
     }
 
     pub(crate) fn for_roster(
         players: Vec<PlayerPiece>,
         piece_catalog: &'static PieceCatalog,
+        upgrade_tree: UpgradeTree,
         rules: BattleRules,
     ) -> Result<Self, Error> {
         Self::build(
@@ -511,12 +522,16 @@ impl Battle {
             BattleOptions::default(),
             &mut Rng::new(0),
             piece_catalog,
+            upgrade_tree,
             rules,
             BattleSetup::Roster,
         )
     }
     pub fn piece_catalog(&self) -> &'static PieceCatalog {
         self.piece_catalog
+    }
+    pub(crate) fn upgrade_tree(&self) -> UpgradeTree {
+        self.upgrade_tree
     }
     pub fn piece_definition(&self, kind: PieceType) -> Option<&'static PieceDefinition> {
         self.piece_catalog.definition(kind)
@@ -529,13 +544,14 @@ impl Battle {
         options: BattleOptions,
         rng: &mut Rng,
         piece_catalog: &'static PieceCatalog,
+        upgrade_tree: UpgradeTree,
         rules: BattleRules,
         setup: BattleSetup,
     ) -> Result<Self, Error> {
         let sandbox = matches!(setup, BattleSetup::Sandbox);
-        if options.actions_per_turn == 0
-            || (matches!(rules.player_movement, PlayerMovement::Mana(_)) && rules.mana.is_none())
-        {
+        let requires_mana = matches!(rules.player_movement, PlayerMovement::Mana(_))
+            || rules.ability_mana_cost.is_some();
+        if options.actions_per_turn == 0 || (requires_mana && rules.mana.is_none()) {
             return Err(Error::InvalidSetup);
         }
         let mut events = vec![];
@@ -660,6 +676,7 @@ impl Battle {
         let moved_ids = players.iter().filter(|p| p.moved).map(|p| p.id).collect();
         let mut battle = Self {
             piece_catalog,
+            upgrade_tree,
             rules,
             mana: if matches!(setup, BattleSetup::Roster) {
                 0
@@ -789,14 +806,21 @@ impl Battle {
                 battle.piece_name(target.kind)
             ));
         }
+        if battle.phase == Phase::Active {
+            battle.resolve_turn_abilities(true)?;
+        }
         Ok(battle)
     }
     /// Isolated board using the normal movement and mechanics pipeline.
     pub fn sandbox() -> Result<Self, Error> {
-        Self::sandbox_with_rules(BattleRules::default())
+        Self::sandbox_with_catalog(pieces::registry(), AVENGER.upgrades(), BattleRules::default())
     }
 
-    pub(crate) fn sandbox_with_rules(rules: BattleRules) -> Result<Self, Error> {
+    pub(crate) fn sandbox_with_catalog(
+        catalog: &'static PieceCatalog,
+        upgrade_tree: UpgradeTree,
+        rules: BattleRules,
+    ) -> Result<Self, Error> {
         Self::build(
             BattleStart {
                 players: vec![],
@@ -808,7 +832,8 @@ impl Battle {
             },
             BattleOptions::default(),
             &mut Rng::new(0),
-            pieces::default_catalog(),
+            catalog,
+            upgrade_tree,
             rules,
             BattleSetup::Sandbox,
         )
@@ -1525,7 +1550,7 @@ impl Battle {
         piece: Piece,
         moved: bool,
         spend_move_right: bool,
-        mana_move: bool,
+        uses_mana_budget: bool,
         end_turn_after_move: bool,
     ) -> Result<(), Error> {
         self.expire_piece_statuses(piece.id, crate::content::statuses::Duration::NextAction)?;
@@ -1548,7 +1573,7 @@ impl Battle {
         let limiter_expired = if let Some(state) = self.limiter.get_mut(&piece.id) {
             state.moves_left = state.moves_left.saturating_sub(1);
             state.moves_left == 0
-        } else if !mana_move {
+        } else if !uses_mana_budget {
             if self.normal_actions_used >= self.side_actions(piece.owner)
                 && self.agility(piece.id) > 0
             {
@@ -1565,7 +1590,7 @@ impl Battle {
                 p.moved = true;
             }
         }
-        if !mana_move {
+        if !uses_mana_budget {
             self.actions_left = self.actions_left.saturating_sub(1);
         }
         if self.is_boss_actor(piece) && self.boss_actions_spent() {
@@ -1665,7 +1690,7 @@ impl Battle {
             self.settle_mana();
             self.recover_mana(policy.turn_start);
         }
-        Ok(())
+        self.resolve_turn_abilities(true)
     }
     pub(crate) fn finish_forced_turn(&mut self) -> Result<(), Error> {
         if self.forced_turn_end && self.phase == Phase::Active && self.pending_choice().is_none() {
@@ -1733,7 +1758,7 @@ pub fn square(p: Position) -> String {
 #[cfg(test)]
 mod mode_tests {
     use super::*;
-    use crate::content::pieces::UpgradeDefinition;
+    use crate::modes::UpgradeEdge;
     use std::sync::LazyLock;
 
     fn knight_movement() -> String {
@@ -1750,20 +1775,23 @@ mod mode_tests {
                 3,
                 ShotPath::Orthogonal,
             ))],
-            upgrades: &[UpgradeDefinition {
-                target: KNIGHT,
-                key: "test_upgrade",
-                effect: "",
-                requirement: "",
-            }],
             ..PieceDefinition::new(ROOK, "rook", "룩", knight_movement)
         },
     ];
     static TEST_CATALOG: LazyLock<PieceCatalog> =
         LazyLock::new(|| PieceCatalog::new(TEST_PIECES, &[]));
 
+    const TEST_TREE: &[UpgradeEdge] = &[UpgradeEdge {
+        from: ROOK,
+        to: KNIGHT,
+        key: "test_upgrade",
+        effect: "",
+        requirement: "",
+        required_owned: &[],
+    }];
+
     #[test]
-    fn battles_with_the_same_piece_ids_use_their_own_movement_abilities_and_growth() {
+    fn isolated_battle_fixture_uses_its_configured_actions_and_growth() {
         let from = Position::new(3, 4);
         let jump = Position::new(5, 5);
         let slide = Position::new(3, 5);
@@ -1796,6 +1824,7 @@ mod mode_tests {
             BattleOptions::default(),
             &mut Rng::new(0),
             &TEST_CATALOG,
+            UpgradeTree::new(TEST_TREE, &[]),
             BattleRules {
                 player_movement: PlayerMovement::MoveRights,
                 ..BattleRules::default()

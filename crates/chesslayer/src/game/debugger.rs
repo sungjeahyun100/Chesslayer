@@ -33,7 +33,8 @@ pub struct ExpeditionDebugConfig {
 
 impl Game {
     pub fn new_expedition_debugger(config: &ExpeditionDebugConfig) -> Result<Self, String> {
-        Self::new_expedition_debugger_with_route(config, CampaignRoute::ThreeFloors)
+        let mode = modes::definition(&config.squad).ok_or("등록되지 않은 부대입니다.")?;
+        Self::new_expedition_debugger_with_route(config, mode.current_campaign_route())
     }
 
     pub fn new_expedition_debugger_with_route(
@@ -46,9 +47,8 @@ impl Game {
             return Err(format!("시작 층은 1~{last_floor}여야 합니다."));
         }
         Self::validate_config(mode, &config.deck, &config.relics)?;
-        let mut game = Self::from_definition(mode, config.seed)?;
+        let mut game = Self::from_definition(mode, config.seed, campaign_route)?;
         game.expedition_debugger = true;
-        game.campaign_route = campaign_route;
         game.floor = config.floor.into();
         game.map = game.generate_map(config.seed)?;
         game.assign_map_relics();
@@ -91,11 +91,11 @@ impl Game {
             return Err(format!("층은 1~{last_floor}여야 합니다."));
         }
         if self.phase == RunPhase::Combat { return Err("전투 중에는 강제 이동할 수 없습니다.".into()); }
-        let map = (self.definition.route.campaign)(
+        let map = self.definition.campaign_map(
             self.campaign_route,
             self.seed ^ u32::from(floor).wrapping_mul(0x9e37_79b9),
             floor,
-        );
+        )?;
         if row >= map.rows { return Err("해당 진행 단계가 없습니다.".into()); }
         self.floor = floor.into();
         self.final_battle = false;
@@ -183,6 +183,7 @@ impl Game {
     pub fn debug_inspect(&self) -> serde_json::Value {
         let card_state = self.card_state();
         let cards = card_state.map(|state| &state.combat);
+        let (shop_offers, shop_bought) = self.legacy_card_shop();
         let ice_cream = serde_json::json!({
             "carried_health": self.carried_health,
             "carried_attack": self.carried_attack,
@@ -206,7 +207,7 @@ impl Game {
                 "next_battle_penalty": self.event_state.next_battle_penalty},
             "reward_choice": self.reward_state.legacy_choice(),
             "upgrade_claimed": self.reward_upgrades_claimed() > 0,
-            "shop_offers": card_state.map(|state| &state.shop_offers), "shop_bought": card_state.map(|state| &state.shop_bought),
+            "shop_offers": card_state.map(|_| shop_offers), "shop_bought": card_state.map(|_| shop_bought),
             "next_card_id": card_state.map(|state| state.next_card_id), "enemy_intent_step": self.enemy_intent_step,
             "endless_scaling": self.endless_scaling,
             "rewards": self.snapshot().rewards,

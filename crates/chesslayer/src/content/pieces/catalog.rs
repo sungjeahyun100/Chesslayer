@@ -1,12 +1,13 @@
 use super::{PassiveAbility, PieceDefinition};
-use crate::{PieceType, PlayerPiece, ShotProfile};
+use crate::{PieceType, ShotProfile};
 use std::collections::BTreeSet;
 
-/// The piece IDs, action definitions and upgrade graph of a single game mode.
+/// The global piece IDs and action definitions.
 pub struct PieceCatalog {
     all: &'static [PieceDefinition],
     monopieces: &'static [PieceDefinition],
     by_kind: Vec<Option<&'static PieceDefinition>>,
+    has_ability_mana_cost: bool,
 }
 
 impl PieceCatalog {
@@ -21,6 +22,7 @@ impl PieceCatalog {
             .unwrap_or(0);
         let mut by_kind = vec![None; usize::from(max) + 1];
         let mut keys = BTreeSet::new();
+        let mut has_ability_mana_cost = false;
         for definition in definitions {
             assert_ne!(definition.kind, 0, "piece kind zero is reserved");
             let entry = &mut by_kind[usize::from(definition.kind)];
@@ -47,13 +49,21 @@ impl PieceCatalog {
                     definition.key,
                 );
             }
+            has_ability_mana_cost |= definition.active_abilities.iter()
+                .chain(definition.layers.iter().flat_map(|layer| layer.active_abilities.unwrap_or_default()))
+                .any(|ability| ability.mana_cost() > 0);
             *entry = Some(definition);
         }
         Self {
             all,
             monopieces,
             by_kind,
+            has_ability_mana_cost,
         }
+    }
+
+    pub(crate) fn has_ability_mana_cost(&self) -> bool {
+        self.has_ability_mana_cost
     }
 
     pub fn all(&self) -> &'static [PieceDefinition] {
@@ -90,13 +100,17 @@ impl PieceCatalog {
     }
 
     pub fn has_passive(&self, kind: PieceType, ability: PassiveAbility) -> bool {
-        self.definition(kind)
-            .is_some_and(|piece| piece.passive_abilities.contains(&ability))
+        self.definition(kind).is_some_and(|piece| {
+            piece
+                .passive_abilities_on_layer(piece.initial_layer)
+                .contains(&ability)
+        })
     }
 
     pub(crate) fn shot_profile(&self, kind: PieceType) -> Option<ShotProfile> {
-        self.definition(kind)?
-            .active_abilities
+        let piece = self.definition(kind)?;
+        piece
+            .active_abilities_on_layer(piece.initial_layer)
             .iter()
             .find_map(crate::ActiveAbilityDefinition::shot_profile)
     }
@@ -119,66 +133,7 @@ impl PieceCatalog {
         self.monopieces.iter().any(|piece| piece.kind == kind)
     }
 
-    /// Permanent-roster prerequisites. The source piece still has to be alive at rest.
-    pub fn required_owned(&self, target: PieceType) -> &'static [PieceType] {
-        self.definition(target)
-            .map_or(&[], |piece| piece.required_owned)
-    }
-
-    /// The exact upgrade path recorded on a permanent player piece, newest first.
-    /// Invalid legacy paths stop at the last verifiable edge.
-    pub fn upgrade_lineage(&self, kind: PieceType, upgrades: &[String]) -> Vec<PieceType> {
-        let mut lineage = vec![kind];
-        let mut current = kind;
-        for key in upgrades.iter().rev() {
-            let current_key = self.definition(current).map(|piece| piece.key);
-            let Some(parent) = self.all.iter().find(|definition| {
-                definition.upgrades.iter().any(|edge| {
-                    edge.target == current && (edge.key == key || current_key == Some(key.as_str()))
-                })
-            }) else {
-                break;
-            };
-            current = parent.kind;
-            lineage.push(current);
-        }
-        lineage
-    }
-
-    pub fn owned_matches_kind(&self, piece: &PlayerPiece, kind: PieceType) -> bool {
-        self.upgrade_lineage(piece.kind, &piece.upgrades)
-            .contains(&kind)
-    }
-
-    /// One permanent step down for shared weakening. Branches return to their parent.
-    pub fn previous_upgrade(&self, kind: PieceType) -> Option<PieceType> {
-        self.all
-            .iter()
-            .find(|definition| {
-                definition.kind != kind
-                    && definition
-                        .upgrades
-                        .iter()
-                        .any(|upgrade| upgrade.target == kind)
-            })
-            .map(|definition| definition.kind)
-    }
-
     pub fn is_infantry(&self, kind: PieceType) -> bool {
-        let mut current = kind;
-        // Keep the walk bounded even if a custom upgrade graph has a cycle.
-        for _ in 0..=self.all.len() {
-            if self
-                .definition(current)
-                .is_some_and(|piece| piece.infantry_root)
-            {
-                return true;
-            }
-            let Some(parent) = self.previous_upgrade(current) else {
-                break;
-            };
-            current = parent;
-        }
-        false
+        self.definition(kind).is_some_and(|piece| piece.infantry)
     }
 }

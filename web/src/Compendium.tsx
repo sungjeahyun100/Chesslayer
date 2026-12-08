@@ -8,7 +8,7 @@ import { UpgradeTree } from "./UpgradeTree";
 import type { EncounterEntry } from "./encounters";
 import { mergeStatusCatalog, statusCatalog, type StatusCatalogEntry } from "./game/statusCatalog";
 import { rarityNames } from "./rarity";
-import type { CardDefinition, Character, Rarity, RestOption, UpgradePath } from "./types";
+import type { ActiveAbilityInfo, CardDefinition, Character, PiecePresentation, Rarity, RestOption, UpgradePath } from "./types";
 
 export interface CompendiumSquad {
   id: string;
@@ -29,14 +29,17 @@ export interface CompendiumPiece {
   monster_only: boolean;
   sandbox_available: boolean;
   starting_stats?: [number, number] | null;
-  abilities?: { name: string; description: string }[];
+  abilities?: ActiveAbilityInfo[];
+  presentation?: PiecePresentation;
+  initial_layer?: number;
+  layer_previews?: ({ id: number; image_key: string } & Pick<CompendiumPiece, "moves" | "captures" | "shots">)[];
   upgrades: { from: number; from_key: string; from_name: string; to: number; to_key: string; to_name: string; effect: string; requirement: string; required_pieces: { kind: number; name: string }[] }[];
 }
 
 function pieceRoleLabel(piece: CompendiumPiece): string {
   if (piece.key === "corpse") return "중립 기물";
   if (piece.monster_only) return "몬스터 전용";
-  if (piece.starting) return "복수귀 시작 기물";
+  if (piece.starting) return "시작 기물";
   return "기물 정의";
 }
 
@@ -52,17 +55,19 @@ function ShootingBoard({ piece }: { piece: CompendiumPiece }) {
   return <MovementMiniBoard piece={piece} mode="shots" variant="compendium" />;
 }
 
-export function Compendium({ choices, entries, encounters, encounterStatuses = [], onBack }: {
-  choices: Character[]; entries: CompendiumSquad[]; encounters: EncounterEntry[]; encounterStatuses?: StatusCatalogEntry[]; onBack: () => void;
+export function Compendium({ choices, entries, encountersByMode, encounterStatuses = [], onBack }: {
+  choices: Character[]; entries: CompendiumSquad[]; encountersByMode: Record<string, EncounterEntry[]>; encounterStatuses?: StatusCatalogEntry[]; onBack: () => void;
 }) {
-  const squadId = "avenger";
+  const [selectedSquad, setSelectedSquad] = useState("");
+  const squad = entries.find((entry) => entry.id === selectedSquad) ?? entries[0];
+  const squadId = squad?.id ?? "";
+  const encounters = encountersByMode[squadId] ?? [];
   const [category, setCategory] = useState<Category>("cards");
   const [pieceKind, setPieceKind] = useState<number | null>(null);
   const [pieceTab, setPieceTab] = useState<"playable" | "monster">("playable");
   const [pieceQuery, setPieceQuery] = useState("");
   const [statusKind, setStatusKind] = useState<string>(statusCatalog[0].kind);
   const [statusQuery, setStatusQuery] = useState("");
-  const squad = entries.find((entry) => entry.id === squadId);
   const sortedCards = useMemo(() => squad?.cards.slice().sort((a, b) =>
     rarityOrder[a.definition.rarity ?? "common"] - rarityOrder[b.definition.rarity ?? "common"]) ?? [], [squad]);
   const sortedRelics = useMemo(() => squad?.relics.slice().sort((a, b) =>
@@ -71,6 +76,12 @@ export function Compendium({ choices, entries, encounters, encounterStatuses = [
     piece.monster_only === (pieceTab === "monster") && piece.name.includes(pieceQuery.trim())) ?? [], [squad, pieceTab, pieceQuery]);
   const character = choices.find((choice) => choice.id === squadId);
   const selectedPiece = visiblePieces.find((piece) => piece.kind === pieceKind) ?? visiblePieces[0];
+  const selectedAbilities = [
+    ...(selectedPiece?.abilities ?? []).map((ability) => ({ ...ability, key: `active:${ability.id}` })),
+    ...(selectedPiece?.presentation?.passive_abilities ?? [])
+      .filter((ability) => ability.show_in_compendium)
+      .map((ability) => ({ ...ability, key: `passive:${ability.id}` })),
+  ];
   const allStatuses = useMemo(() => mergeStatusCatalog(encounterStatuses), [encounterStatuses]);
   const visibleStatuses = allStatuses.filter((status) => status.name.includes(statusQuery.trim()));
   const selectedStatus = visibleStatuses.find((status) => status.kind === statusKind) ?? visibleStatuses[0];
@@ -96,9 +107,17 @@ export function Compendium({ choices, entries, encounters, encounterStatuses = [
     <button className="text-button" onClick={onBack}>← 처음으로</button>
     <p className="eyebrow">CHESSLAYER / FIELD GUIDE</p>
     <h1>도감</h1>
-    <p className="muted">복수귀 카드와 유물, 기물, 몬스터, 상태이상을 열람할 수 있습니다.</p>
+    <p className="muted">부대별 카드와 유물, 기물, 몬스터, 상태이상을 열람할 수 있습니다.</p>
+    {entries.length > 1 && <label>부대 <select value={squadId} onChange={(event) => {
+      setSelectedSquad(event.target.value);
+      setPieceKind(null);
+    }}>
+      {entries.map((entry) => <option key={entry.id} value={entry.id}>
+        {choices.find((choice) => choice.id === entry.id)?.name ?? entry.id}
+      </option>)}
+    </select></label>}
     <section className="compendium-head">
-      {category === "pieces" && <><p className="eyebrow">공용 게임 데이터</p><h2>전체 기물</h2><p>플레이 가능 부대와 관계없이 모든 기물의 정의와 강화 경로를 열람할 수 있습니다.</p></>}
+      {category === "pieces" && <><h2>전체 기물</h2><p>{character?.name}의 기물과 강화 경로를 열람할 수 있습니다.</p></>}
       {category === "monsters" && <><h2>몬스터</h2><p>전투가 등록된 층을 기준으로 표시합니다. 무한 모드에서는 층과 관계없이 등장할 수 있습니다.</p></>}
       {category === "statuses" && <><p className="eyebrow">전투 효과</p><h2>상태이상</h2><p>기물에 적용되는 효과와 해제 시점을 확인할 수 있습니다.</p></>}
       {(category === "cards" || category === "relics") && <><p className="eyebrow">{character?.title}</p><h2>{character?.name}</h2><p>{character?.description}</p></>}
@@ -140,10 +159,10 @@ export function Compendium({ choices, entries, encounters, encounterStatuses = [
         <div className="compendium-piece-intro"><PieceImage pieceKey={selectedPiece.key} name={selectedPiece.name} /><div><p className="eyebrow">{pieceRoleLabel(selectedPiece)}</p><h3>{selectedPiece.name}</h3><p>{selectedPiece.description}</p>
           {selectedPiece.starting_stats && <p className="compendium-piece-stats">기본 능력치 · 체력 {selectedPiece.starting_stats[0]} / 공격력 {selectedPiece.starting_stats[1]}</p>}
         </div></div>
-        {selectedPiece.abilities && selectedPiece.abilities.length > 0 && <>
+        {selectedAbilities.length > 0 && <>
           <h4>특수 능력</h4>
           <ul className="compendium-piece-abilities">
-            {selectedPiece.abilities.map((ability) => <li key={ability.name}><strong>{ability.name}</strong><span>{ability.description}</span></li>)}
+            {selectedAbilities.map((ability) => <li key={ability.key}><strong>{ability.name}</strong><span>{ability.description}</span></li>)}
           </ul>
         </>}
         <h4>이동과 포획</h4><MovementBoard piece={selectedPiece} />
@@ -153,7 +172,7 @@ export function Compendium({ choices, entries, encounters, encounterStatuses = [
           <p className="muted">정의된 영구 강화 경로가 없습니다.</p>}
       </article>}
     </div>}
-    {category === "monsters" && <EncounterCompendium encounters={encounters} encounterStatuses={encounterStatuses} />}
+    {category === "monsters" && <EncounterCompendium key={squadId} encounters={encounters} encounterStatuses={encounterStatuses} />}
     {category === "statuses" && <div className="compendium-statuses">
       <div className="compendium-status-index">
         <label htmlFor="compendium-status-search">상태이상 찾기</label>

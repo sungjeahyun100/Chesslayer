@@ -20,6 +20,7 @@ mod expansion;
 mod inventory;
 mod progression;
 mod rewards;
+mod roster;
 mod shop;
 mod snapshot;
 pub use snapshot::*;
@@ -28,6 +29,7 @@ mod expansion_tests;
 pub use debugger::ExpeditionDebugConfig;
 pub use events::*;
 pub use inventory::{Inventory, InventoryItemView, ItemDefinition, ItemTarget};
+pub use shop::{ShopOffer, ShopOfferView, ShopProduct};
 #[cfg(test)]
 pub(crate) use inventory::TEST_ITEM;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -46,6 +48,8 @@ pub enum RunMode {
 pub enum CampaignRoute {
     Legacy,
     ThreeFloors,
+    /// Existing entries stay in order. New entries are appended for future runs.
+    Automatic { encounter_count: usize },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -263,8 +267,6 @@ pub struct CardRunState {
     pub deck: Vec<Card>,
     next_card_id: u32,
     cards_burned: u32,
-    shop_offers: Vec<CardKind>,
-    shop_bought: Vec<usize>,
 }
 
 impl CardRunState {
@@ -277,8 +279,6 @@ impl CardRunState {
             deck,
             next_card_id: starting_deck.len() as u32 + 1,
             cards_burned: 0,
-            shop_offers: vec![],
-            shop_bought: vec![],
         }
     }
 }
@@ -294,7 +294,10 @@ pub struct Game {
     pub bosses_defeated: u32,
     pub battle: Battle,
     definition: &'static ModeDefinition,
+    mode_state: Option<serde_json::Value>,
+    next_recruit_id: PieceId,
     card_state: Option<CardRunState>,
+    shop_state: shop::ShopState,
     inventory: Inventory,
     /// Acquisition order, including the starter. Existing relics are never reordered.
     pub relics: Vec<Relic>,
@@ -361,6 +364,15 @@ impl Game {
         self.definition.character.id
     }
 
+    pub fn mode_state(&self) -> Option<&serde_json::Value> {
+        self.mode_state.as_ref()
+    }
+
+    /// Change custom state from a recorded command or its effects so replay restores it.
+    pub fn mode_state_mut(&mut self) -> Option<&mut serde_json::Value> {
+        self.mode_state.as_mut()
+    }
+
     pub fn card_state(&self) -> Option<&CardRunState> {
         self.card_state.as_ref()
     }
@@ -393,31 +405,38 @@ impl Game {
         state.combat.discard.retain(|card| !retired(card.kind));
         state.combat.exhausted.retain(|card| !retired(card.kind));
         state.combat.cost_overrides.retain(|id, _| !removed_ids.contains(id));
-        state.shop_offers.retain(|kind| !retired(*kind));
+        self.shop_state.retain_offers(|offer| {
+            !matches!(offer.product, ShopProduct::Card { kind } if retired(kind))
+        });
     }
 
     pub fn new(character: &str, seed: u32) -> Result<Self, String> {
         let definition = modes::definition(character).ok_or("캐릭터를 선택하세요.")?;
-        Self::from_definition(definition, seed)
+        Self::from_definition(definition, seed, definition.current_campaign_route())
     }
 
-    fn from_definition(definition: &'static ModeDefinition, seed: u32) -> Result<Self, String> {
+    fn from_definition(
+        definition: &'static ModeDefinition,
+        seed: u32,
+        campaign_route: CampaignRoute,
+    ) -> Result<Self, String> {
         let players = (definition.starting_roster)();
         let catalog = definition.piece_catalog();
         let mut battle = if let Some(index) = definition.legacy_setup_encounter {
-            let encounter = definition.encounters.get(index).ok_or("등록된 전투 상대가 없습니다.")?;
+            let encounter = definition.encounter(index).ok_or("등록된 전투 상대가 없습니다.")?;
             Battle::with_mode(
                 BattleStart { players, encounter: encounter.encounter() },
                 BattleOptions::default(),
                 &mut Rng::new(0),
                 catalog,
+                definition.upgrades(),
                 BattleRules {
                     mana: definition.battle_rules.mana,
                     ..BattleRules::default()
                 },
             )
         } else {
-            Battle::for_roster(players, catalog, definition.battle_rules)
+            Battle::for_roster(players, catalog, definition.upgrades(), definition.battle_rules)
         }.map_err(engine_error)?;
         if battle.mana().is_some() {
             battle.set_mana(0).map_err(engine_error)?;
@@ -433,21 +452,24 @@ impl Game {
             bosses_defeated: 0,
             battle,
             definition,
+            mode_state: definition.starting_mode_state.map(|initialize| initialize(seed)),
+            next_recruit_id: roster::FIRST_RECRUIT_ID,
             card_state: definition.cards.as_ref().map(|rules| CardRunState::new(rules.starting_deck)),
+            shop_state: shop::ShopState::default(),
             inventory: Inventory::default(),
             relics: definition.character.relic.into_iter().collect(),
             carried_health: BTreeMap::new(),
             carried_attack: BTreeMap::new(),
             ppongtta_piece: None,
             phase: RunPhase::Map,
-            map: (definition.route.campaign)(CampaignRoute::ThreeFloors, seed, 1),
+            map: definition.campaign_map(campaign_route, seed, 1)?,
             current_node: None,
             path: vec![],
             completed: vec![],
             seed,
             floor: 1,
             mode: RunMode::Campaign,
-            campaign_route: CampaignRoute::ThreeFloors,
+            campaign_route,
             cleared_stages: 0,
             last_counted_node: None,
             progress: Progress::default(),
@@ -489,10 +511,10 @@ impl Game {
     }
     pub fn new_simulator(config: &SimulatorConfig) -> Result<Self, String> {
         let mode = modes::definition(&config.squad).ok_or("등록되지 않은 부대입니다.")?;
-        let definition = (mode.simulator_encounter)(config.encounter)
+        let definition = mode.simulator_encounter(config.encounter)
             .ok_or("등록되지 않은 전투 상대입니다.")?;
         Self::validate_config(mode, &config.deck, &config.relics)?;
-        let mut game = Self::from_definition(mode, config.seed)?;
+        let mut game = Self::from_definition(mode, config.seed, mode.current_campaign_route())?;
         game.simulator = true;
         game.configure_deck(&config.deck, 0);
         game.relics = config.relics.clone();
@@ -530,13 +552,14 @@ impl Game {
         progress: Progress,
         mode: RunMode,
     ) -> Result<Self, String> {
+        let definition = modes::definition(character).ok_or("등록되지 않은 부대입니다.")?;
         Self::new_run_with_route(
             character,
             seed,
             floor,
             progress,
             mode,
-            CampaignRoute::ThreeFloors,
+            definition.current_campaign_route(),
         )
     }
 
@@ -556,9 +579,8 @@ impl Game {
         if mode == RunMode::Endless && floor != 1 {
             return Err("무한 원정은 1층에서 시작합니다.".into());
         }
-        let mut game = Self::from_definition(definition, seed)?;
+        let mut game = Self::from_definition(definition, seed, campaign_route)?;
         game.mode = mode;
-        game.campaign_route = campaign_route;
         game.progress = progress;
         game.final_battle = floor == 0;
         game.floor = u32::from(if game.final_battle { last_floor } else { floor });
@@ -571,6 +593,10 @@ impl Game {
         (self.definition.route.last_floor)(self.campaign_route)
     }
 
+    pub fn campaign_route(&self) -> CampaignRoute {
+        self.campaign_route
+    }
+
     fn generate_map(&self, seed: u32) -> Result<ActMap, String> {
         let route = &self.definition.route;
         if self.mode == RunMode::Endless {
@@ -581,7 +607,7 @@ impl Game {
             return route.finale.as_ref().map(|finale| ActMap::single_boss(finale.encounter))
                 .ok_or_else(|| "이 게임 모드에 최종 결전이 없습니다.".into());
         }
-        Ok((route.campaign)(self.campaign_route, seed, self.floor as u8))
+        self.definition.campaign_map(self.campaign_route, seed, self.floor as u8)
     }
 
     fn scaling_for_node(&self, stage: u64, kind: NodeKind) -> Option<content::endless::Scaling> {
@@ -594,9 +620,9 @@ impl Game {
 
     fn encounter_definition(&self, index: usize) -> Option<&'static content::encounters::EncounterDefinition> {
         if self.simulator {
-            (self.definition.simulator_encounter)(index)
+            self.definition.simulator_encounter(index)
         } else {
-            self.definition.encounters.get(index)
+            self.definition.encounter(index)
         }
     }
 
@@ -976,39 +1002,8 @@ impl Game {
                 self.log("마지막 접시: 선택한 아군의 허기 악화를 방지했습니다.");
             }
             Command::EventChoice { choice, instance_id } => self.choose_event(&choice, instance_id)?,
-            Command::ShopBuy { index } => {
-                if self.phase != RunPhase::Shop || self.card_state().is_some_and(|state| state.shop_bought.contains(&index)) {
-                    return Err("구입할 수 없는 상품입니다.".into());
-                }
-                let kind = *self.card_state().and_then(|state| state.shop_offers.get(index)).ok_or("상품이 없습니다.")?;
-                if self.gold < 20 {
-                    return Err("금화가 부족합니다.".into());
-                }
-                self.gold -= 20;
-                self.card_state_mut().expect("product requires card state").shop_bought.push(index);
-                self.add_card(kind);
-                self.log(format!("상점: {} 구입 · 금화 20", kind.definition().name));
-            }
-            Command::ShopBurn { id } => {
-                if self.phase != RunPhase::Shop {
-                    return Err("상점에 있지 않습니다.".into());
-                }
-                if !self.deck().iter().any(|card| card.id == id) {
-                    return Err("소각할 카드가 없습니다.".into());
-                }
-                let cost = self.next_burn_cost();
-                if self.gold < cost {
-                    return Err("금화가 부족합니다.".into());
-                }
-                self.gold -= cost;
-                let state = self.card_state_mut().expect("burning requires a card");
-                state.cards_burned = state.cards_burned.saturating_add(1);
-                let card = self.burn_card(id)?;
-                self.log(format!(
-                    "상점: {} 소각 · 금화 {cost}",
-                    card.kind.definition().name
-                ));
-            }
+            Command::ShopBuy { index } => self.buy_shop_offer(index)?,
+            Command::ShopBurn { id } => self.burn_shop_card(id)?,
             Command::ShopLeave => {
                 if self.phase != RunPhase::Shop {
                     return Err("상점에 있지 않습니다.".into());
@@ -1231,8 +1226,12 @@ mod save_tests {
             state.combat.discard.push(card.clone());
             state.combat.exhausted.push(card.clone());
             state.combat.cost_overrides.insert(card.id, 0);
-            state.shop_offers.push(kind);
         }
+        game.shop_state.offers = [retired[0], CardKind::PawnOrder, retired[1]]
+            .into_iter()
+            .map(|kind| ShopOffer { product: ShopProduct::Card { kind }, price: 20 })
+            .collect();
+        game.shop_state.bought = vec![2, 1];
         game.remove_retired_cards();
         let state = game.card_state().unwrap();
         assert!(state.deck.iter().all(|card| !retired.contains(&card.kind)));
@@ -1244,7 +1243,7 @@ mod save_tests {
             .chain(&state.combat.exhausted)
             .all(|card| !retired.contains(&card.kind)));
         assert!(state.combat.cost_overrides.is_empty());
-        assert!(state.shop_offers.iter().all(|kind| !retired.contains(kind)));
+        assert_eq!(game.legacy_card_shop(), (vec![CardKind::PawnOrder], vec![0]));
     }
 }
 #[cfg(test)]

@@ -15,6 +15,7 @@ import { ActMap, nodeTypes } from "../ActMap";
 import { BattleRewards } from "../BattleRewards";
 import { ExpeditionStatus } from "../ExpeditionStatus";
 import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
+import { InventoryPanel } from "../components/InventoryPanel";
 import { PieceImage } from "../PieceImage";
 import { floorLabel } from "../progress";
 import { BattleScreen } from "./BattleScreen";
@@ -103,7 +104,8 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
     if (accepted && command.type === "claim_upgrade") setRewardUpgradeOpen(false);
     return accepted;
   }
-  const input = useGameInput({ state: snapshot, gate: { modalOpen: statusOpen || rewardOpen || ppongttaChoice || Boolean(inspectedPiece), presentationBusy },
+  const input = useGameInput({ state: snapshot, gate: { modalOpen: statusOpen || rewardOpen || ppongttaChoice || Boolean(inspectedPiece),
+    presentationBusy, inventoryInModal: rewardOpen && !statusOpen && !inspectedPiece },
     rewardUpgradeOpen, send, inspectEnemy, setError, closeRewardUpgrade,
     returnToBoard: () => {
       if (window.matchMedia("(max-width: 1000px)").matches) boardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -125,6 +127,8 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
   const restView = state.phase === "rest" || rewardUpgradeOpen;
   const restPiece = state.rest_options.find((piece) => piece.id === input.restChoice?.id);
   const upgradeOpen = restView && !!restPiece && !restPiece.dead;
+  const inventory = state.phase !== "combat" && !rewardUpgradeOpen
+    ? <InventoryPanel state={state} input={input} /> : null;
   const board = <RunBoard state={state} input={input} drag={drag} rewardUpgradeOpen={rewardUpgradeOpen}
     lastEnemyMove={lastEnemyMove} boardRevision={boardRevision} boardRef={boardRef} animation={animation} statusEffects={statusEffects}
     inspectEnemy={inspectEnemy} presentationBusy={presentationBusy}
@@ -134,13 +138,15 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
       <span className="expedition-gold" aria-label={`보유 금화 ${state.gold}`}><span aria-hidden="true">🪙</span>{state.gold}</span>
       {!presentationBusy && <button className="primary expedition-status-trigger" onClick={() => setStatusOpen(true)} aria-haspopup="dialog" aria-expanded={statusOpen}>원정 현황</button>}
     </div>, document.body)}
-    {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} /> : (
-      <main className="game-layout" data-phase={state.phase} data-mode={state.mode} data-game-mode={state.game_mode} data-upgrade-open={upgradeOpen || undefined}>
+    {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} inventory={rewardOpen ? null : inventory} /> : (
+      <main className="game-layout" data-phase={state.phase} data-mode={state.mode} data-game-mode={state.game_mode}
+        data-has-cards={state.capabilities.has_cards} data-upgrade-open={upgradeOpen || undefined}>
         <nav className="node-navigation" aria-label="원정 위치">
           <span>{simulator ? `전투 시뮬레이터 · ${state.encounter}` : <>{floorLabel(state.floor, state.final_battle, state.mode)} / {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
             · {state.node_kind && nodeTypes[state.node_kind].label}
             {state.mode === "endless" && ` · 무한 원정 · 누적 ${state.cleared_stages}단계 클리어`}</>}</span>
         </nav>
+        {!rewardOpen && inventory}
         {!["treasure", "event", "shop", "victory", "defeat"].includes(state.phase) && (restView
           ? <RestScreen state={state} input={input} board={board} reward={rewardUpgradeOpen}
               history={rewardUpgradeOpen ? rewardUpgradeHistory : upgradeHistory}
@@ -164,7 +170,7 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
     )}
     {statusOpen && <ExpeditionStatus state={state} onClose={closeStatus} developerMode={developerMode}
       onUpgrade={(id, target) => { if (developerMode && !presentationBusy) dispatchCommand({ type: "developer_set_upgrade", id, target }); }} />}
-    {rewardOpen && <BattleRewards state={state} send={send} revisit={!!rewardRevisit} embedded={debuggerMode}
+    {rewardOpen && <BattleRewards state={state} send={send} revisit={!!rewardRevisit} embedded={debuggerMode} inventory={inventory}
       onUpgrade={() => { input.reset(); setRewardUpgradeOpen(true); }} />}
     {ppongttaChoice && !presentationBusy && <PpongttaChoice pieces={snapshot.ppongtta_options} send={send} />}
     {inspectedPiece && inspection && (

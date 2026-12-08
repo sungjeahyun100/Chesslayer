@@ -4,6 +4,7 @@ const MAX_VISIBLE_ORBS = 6;
 
 export function CombatResources({
   mana: manaResource,
+  baseMana = 3,
   ammo,
   ammoCapacity,
   round,
@@ -12,6 +13,7 @@ export function CombatResources({
   manaRule,
 }: {
   mana: number | null;
+  baseMana?: number;
   ammo: number | null;
   ammoCapacity: number | null;
   round: number;
@@ -22,19 +24,18 @@ export function CombatResources({
   const mana = manaResource ?? 0;
   const turnKey = `${encounter}:${round}:${turn}`;
   const prevTurnKey = useRef(turnKey);
-  const [turnPeakMana, setTurnPeakMana] = useState(() => Math.max(3, mana));
+  const [turnPeakMana, setTurnPeakMana] = useState(() => Math.max(baseMana, mana));
 
   useEffect(() => {
     if (prevTurnKey.current !== turnKey) {
       prevTurnKey.current = turnKey;
-      setTurnPeakMana(Math.max(3, mana));
+      setTurnPeakMana(Math.max(baseMana, mana));
       return;
     }
     setTurnPeakMana((current) => Math.max(current, mana));
-  }, [turnKey, mana]);
+  }, [turnKey, mana, baseMana]);
 
-  const activePeak = prevTurnKey.current === turnKey ? Math.max(turnPeakMana, mana) : Math.max(3, mana);
-  const maxMana = Math.max(3, activePeak);
+  const maxMana = Math.max(baseMana, mana, prevTurnKey.current === turnKey ? turnPeakMana : 0);
   const visibleSlots = Math.min(MAX_VISIBLE_ORBS, maxMana);
   const visibleAvailable = Math.min(visibleSlots, Math.max(0, mana));
   const overflowMana = Math.max(0, mana - MAX_VISIBLE_ORBS);

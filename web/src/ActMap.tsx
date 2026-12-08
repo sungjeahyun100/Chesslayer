@@ -71,12 +71,14 @@ export function ActMap({
   state,
   send,
   onClose,
+  inventory,
   coveredByReward = false,
   overlay = false,
 }: {
   state: Snapshot;
   send: (command: Command) => void;
   onClose?: () => void;
+  inventory?: ReactNode;
   coveredByReward?: boolean;
   overlay?: boolean;
 }) {
@@ -128,6 +130,7 @@ export function ActMap({
           )}
         </div>
       </div>
+      {inventory}
       <div className="map-content">
         <section className="map-chart" aria-label={`${floorLabel(state.floor, state.final_battle, state.mode)} 전체 경로`} style={{ height: chartHeight }}>
           <div className="map-direction">보스를 향해 ↑</div>

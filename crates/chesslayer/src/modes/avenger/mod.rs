@@ -1,40 +1,48 @@
 //! The existing card-driven expedition and its historical replay rules.
 pub(crate) mod content;
 pub(crate) mod floors;
+mod tech_tree;
 
-use super::{CardRules, Finale, ModeDefinition, ModeInfo, RewardRules, RouteRules};
+use super::{CardRules, Finale, ModeDefinition, ModeInfo, RewardRules, RouteRules, ShopRules};
 use crate::cards::CardTurnRule;
 use crate::content::cards::avenger::{Rarity, LEGACY_REWARD_POOL, REWARD_POOL};
 use crate::content::encounters::{EncounterDefinition, StartRule};
 use crate::content::endless::Scaling;
-use crate::content::pieces::WAREHOUSE;
+use crate::content::pieces::{ELASTIC_BODY, TYPHOON_PAWN, WAREHOUSE};
 use crate::game::{CardUpgradeChoice, Command, Game, Reward, RunMode};
 use crate::map::NodeKind;
-use crate::{Battle, BattleRules, PlayerMovement};
+use crate::{Battle, BattleRules, PieceType, PlayerMovement};
 use serde::Deserialize;
 
 pub(crate) const AMBUSH_GOLD: u32 = 45;
 pub(crate) const AMBUSH_CARD_RARITY: Rarity = Rarity::Epic;
 pub(crate) const AMBUSH_CARD_OFFERS: usize = 3;
 
+pub(crate) fn expansion_upgrade_allowed(target: PieceType, legacy_expansion: bool) -> bool {
+    !legacy_expansion || !matches!(target, TYPHOON_PAWN | ELASTIC_BODY)
+}
+
 pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     character: ModeInfo {
-        id: content::CHARACTER.id,
-        name: content::CHARACTER.name,
-        title: content::CHARACTER.title,
-        description: content::CHARACTER.description,
-        relic: Some(content::CHARACTER.relic),
-        unlock_floor: content::CHARACTER.unlock_floor,
+        id: "avenger",
+        name: "복수귀 부대",
+        title: "카드로 지휘하는 복수",
+        description: "행마권을 카드로 부여하고 같은 기물을 여러 번 움직입니다. 턴 종료 버튼으로 적에게 차례를 넘깁니다.",
+        relic: Some(crate::content::Relic::SelfDefense),
+        unlock_floor: 0,
     },
     starting_roster: Battle::standard_roster,
-    encounters: &content::encounters::ENCOUNTERS,
+    encounters: content::encounters::ENCOUNTERS,
+    campaign_encounter_visible: Some(content::encounters::is_campaign_encounter),
     // Earlier histories start from this staging board.
     legacy_setup_encounter: Some(0),
-    simulator_encounter: content::encounters::simulator_definition,
+    archived_simulator_encounter: Some(content::encounters::archived_simulator_definition),
     deploy: Some(EncounterDefinition::deploy),
-    pieces: || &content::pieces::CATALOG,
+    tech_tree: tech_tree::TECH_TREE,
+    combat_only_upgrades: tech_tree::TEMPORARY_UPGRADES,
     battle_rules: BattleRules {
         player_movement: PlayerMovement::MoveRights,
+        ability_mana_cost: None,
         mana: Some(crate::ManaPolicy {
             initial: crate::content::BASE_MANA,
             turn_start: crate::ManaRecovery::Reset(crate::content::BASE_MANA),
@@ -47,6 +55,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
             && encounter.has_start_rule(StartRule::Arbiter);
     }),
     on_battle_finished: None,
+    starting_mode_state: None,
     cards: Some(CardRules {
         starting_deck: content::STARTING_DECK,
         pool: |legacy_content, legacy_expansion| {
@@ -60,6 +69,10 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         },
         turn: CardTurnRule::FreshFive,
     }),
+    shop: ShopRules {
+        offers: |game| game.card_shop_stock(3, 20),
+        card_burn_cost: Some(|burned| burned.saturating_add(1).saturating_mul(100)),
+    },
     items: &[],
     ammo_capacity: Some(|battle| {
         10 + battle
@@ -134,7 +147,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         can_continue: |_| true,
     },
     route: RouteRules {
-        campaign: floors::campaign,
+        campaign: Some(floors::campaign),
         last_floor: floors::last_floor,
         endless: Some(floors::endless),
         endless_scaling: Some(Scaling::for_node),

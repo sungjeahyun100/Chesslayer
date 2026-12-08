@@ -135,10 +135,13 @@ impl Battle {
                                 },
                             );
                         }
+                        health_after = self.resolve_piece_damage(victim, step.take, hp_before, origin.id)?;
                     }
                     let leaves_corpse =
                         self.status(victim.id).ingredient && !self.is_royal_piece(victim.id);
-                    if !self.boss_hit(victim, Some(captor.id))
+                    if !self.boss_hit(victim, step.take, Some(captor.id), origin)?
+                        || self.board.piece_at(step.take)? != Some(victim)
+                        || self.board.piece_at(step.from)? != Some(captor)
                         || !self.can_resolve_capture(
                             step.take, victim, health_after, leaves_corpse && health_after <= 0, origin,
                         )?
@@ -148,12 +151,12 @@ impl Battle {
                     }
                     if leaves_corpse {
                         self.make_corpse(step.take)?;
-                        self.record_capture(victim, origin);
+                        self.record_capture(victim, step.take, origin)?;
                         movement.contact(step.take, victim, ActionResult::Corpse);
                     } else {
                         movement.contact(step.take, victim, ActionResult::Hit);
                         apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
-                        self.record_capture(victim, origin);
+                        self.record_capture(victim, step.take, origin)?;
                         self.boss_on_death(victim, step.take);
                     }
                     self.record_kill(captor, victim)?;
@@ -299,7 +302,8 @@ impl Battle {
             && self.status(p.id).ingredient
             && p.kind != pieces::CORPSE
             && !self.is_royal_piece(p.id);
-        if !self.boss_hit(p, attacker)
+        if !self.boss_hit(p, at, attacker, origin)?
+            || self.board.piece_at(at)? != Some(p)
             || !self.can_resolve_capture(at, p, 0, leaves_corpse, origin)?
         {
             return Ok(false);
@@ -310,7 +314,7 @@ impl Battle {
             self.boss_on_death(p, at);
             self.board.set_piece(at, None)?;
         }
-        self.record_capture(p, origin);
+        self.record_capture(p, at, origin)?;
         if p.kind == pieces::CORPSE {
             self.forced_turn_end = true;
         }

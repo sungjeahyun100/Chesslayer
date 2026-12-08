@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { WebSandbox } from "./wasm/chesslayer_web";
 import { ChessBoard, BoardSquare, squareName } from "./board/ChessBoard";
 import { PieceImage } from "./PieceImage";
@@ -6,7 +6,7 @@ import { PromotionPicker } from "./PromotionPicker";
 import { SandboxCardCatalog, SandboxCardHand } from "./SandboxCards";
 import { buildUpgradeTree } from "./upgradeTree";
 import type { CompendiumPiece, CompendiumSquad } from "./Compendium";
-import type { Ability, Card, CellEffect, Piece, PileCard, RestOption, UpgradePath } from "./types";
+import type { Ability, Card, CellEffect, Character, Piece, PileCard, RestOption, UpgradePath } from "./types";
 
 type BoardPiece = { id: number; kind: number; key: string; image_key?: string; name: string; description: string; owner: number; cell: number; statuses: Piece["statuses"]; dice_roll: number | null; ward: boolean; stats: NonNullable<Piece["stats"]> };
 type BoardAction = { index: number; target: number; capture: boolean; special: boolean; promotion: number | null; route: number[] | null };
@@ -19,26 +19,57 @@ type BoardSnapshot = {
 type CardSelection = { target?: number; targets?: number[]; upgrades?: [number, number][]; name?: string };
 type CardChoice = { id: number; targets: number[]; upgrades: [number, number][]; upgradeFocus: number | null; name: string };
 
-function rootsFor(entries: CompendiumSquad[], kind: number, preferred: string) {
-  for (const entry of [...entries].sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))) {
-    for (const root of entry.pieces.filter((piece) => piece.starting)) {
-      const seen = new Set([root.kind]);
-      let size = -1;
-      while (size !== seen.size) {
-        size = seen.size;
-        for (const piece of entry.pieces) if (seen.has(piece.kind)) piece.upgrades.forEach((edge) => seen.add(edge.to));
-      }
-      if (seen.has(kind)) return { squadId: entry.id, rootKind: root.kind };
+function rootFor(squad: CompendiumSquad, kind: number) {
+  for (const root of squad.pieces.filter((piece) => piece.starting)) {
+    const seen = new Set([root.kind]);
+    let size = -1;
+    while (size !== seen.size) {
+      size = seen.size;
+      for (const piece of squad.pieces) if (seen.has(piece.kind)) piece.upgrades.forEach((edge) => seen.add(edge.to));
     }
+    if (seen.has(kind)) return root.kind;
   }
-  return { squadId: "avenger", rootKind: kind };
+  return kind;
 }
 
-export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; onBack: () => void }) {
-  const engine = useRef<WebSandbox | null>(null);
-  if (!engine.current) engine.current = new WebSandbox();
-  const origins = useRef(new Map<number, { squadId: string; rootKind: number }>());
-  const squadId = "avenger";
+export function PieceSandbox({ choices, entries, onBack }: {
+  choices: Character[]; entries: CompendiumSquad[]; onBack: () => void;
+}) {
+  const [selectedSquad, setSelectedSquad] = useState("");
+  const squad = entries.find((entry) => entry.id === selectedSquad) ?? entries[0];
+  return <main className="sandbox-page sandbox-v2">
+    <div className="sandbox-heading">
+      <div><button className="text-button" onClick={onBack}>← 처음으로</button><h1>기물 테스트장</h1></div>
+      {entries.length > 1
+        ? <label>부대 <select value={squad?.id} onChange={(event) => setSelectedSquad(event.target.value)}>
+          {entries.map((entry) => <option key={entry.id} value={entry.id}>
+            {choices.find((choice) => choice.id === entry.id)?.name ?? entry.id}
+          </option>)}
+        </select></label>
+        : <span className="sandbox-note">원정 기록과 분리된 실험 보드</span>}
+    </div>
+    {squad && <SandboxSession key={squad.id} squad={squad} />}
+  </main>;
+}
+
+function SandboxSession({ squad }: { squad: CompendiumSquad }) {
+  const [engine, setEngine] = useState<WebSandbox | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    try {
+      const sandbox = WebSandbox.for_mode(squad.id);
+      setEngine(sandbox);
+      return () => sandbox.free();
+    } catch (cause) {
+      setError(String(cause));
+    }
+  }, [squad.id]);
+  if (error) return <p className="sandbox-v2-error" role="alert">{error}</p>;
+  return engine ? <SandboxBoard engine={engine} squad={squad} /> : null;
+}
+
+function SandboxBoard({ engine, squad }: { engine: WebSandbox; squad: CompendiumSquad }) {
+  const origins = useRef(new Map<number, number>());
   const [rootKind, setRootKind] = useState<number | null>(null);
   const [kind, setKind] = useState<number | null>(null);
   const [owner, setOwner] = useState(0);
@@ -51,9 +82,8 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
   const [cardChoice, setCardChoice] = useState<CardChoice | null>(null);
   const [actionChoice, setActionChoice] = useState<{ from: number; actions: BoardAction[] } | null>(null);
   const [promotion, setPromotion] = useState<{ from: number; actions: BoardAction[] } | null>(null);
-  const snapshot: BoardSnapshot = useMemo(() => JSON.parse(engine.current!.snapshot(selected ?? undefined)), [revision, selected]);
-  const squad = entries.find((entry) => entry.id === squadId);
-  const starters = squad?.pieces.filter((piece) => piece.sandbox_available) ?? [];
+  const snapshot: BoardSnapshot = useMemo(() => JSON.parse(engine.snapshot(selected ?? undefined)), [engine, revision, selected]);
+  const starters = squad.pieces.filter((piece) => piece.sandbox_available);
   const root = starters.find((piece) => piece.kind === rootKind) ?? starters[0];
   const chosen = starters.find((piece) => piece.kind === kind) ?? root;
   const boardPiece = snapshot.pieces.find((piece) => piece.cell === selected);
@@ -61,10 +91,10 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
   const activeAbility = snapshot.abilities.find((ability) => ability.id === abilityChoice?.id);
   const abilityPreview = activeAbility?.targets.find((target) => target.cell === hoveredAction)
     ?? (activeAbility?.targets.length === 1 ? activeAbility.targets[0] : undefined);
-  const paths: UpgradePath[] = useMemo(() => squad?.pieces.flatMap((piece) => piece.upgrades.map((edge) => ({
+  const paths: UpgradePath[] = useMemo(() => squad.pieces.flatMap((piece) => piece.upgrades.map((edge) => ({
     ...edge, key: `${edge.from}-${edge.to}`, unlocked: true,
     required_pieces: edge.required_pieces.map((required) => ({ ...required, owned: true })),
-  }))) ?? [], [squad]);
+  }))), [squad]);
   const restPiece: RestOption | null = root ? { id: 0, kind: root.kind, key: root.key, name: root.name,
     description: root.description, cell: null, origin: null, square: "", upgrades: [], ward: false,
     can_upgrade: false, can_revive: false, dead: false, statuses: [] } : null;
@@ -83,21 +113,20 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
   }
   function selectBoardPiece(piece: BoardPiece) {
     setSelected(piece.cell); setPlacing(false); setAbilityChoice(null); setError("");
-    const origin = origins.current.get(piece.id) ?? rootsFor(entries, piece.kind, squadId);
-    if (origin) { setRootKind(origin.rootKind); setKind(piece.kind); }
+    setRootKind(origins.current.get(piece.id) ?? rootFor(squad, piece.kind)); setKind(piece.kind);
   }
   function chooseRoot(piece: CompendiumPiece) {
     setRootKind(piece.kind); setKind(piece.kind); setSelected(null); setPlacing(true); setAbilityChoice(null); setCardChoice(null);
   }
   function chooseVersion(next: number) {
     if (boardPiece) {
-      if (!run(() => engine.current!.change_kind(boardPiece.cell, next), true)) return;
+      if (!run(() => engine.change_kind(boardPiece.cell, next), true)) return;
       setPlacing(false); setAbilityChoice(null);
     } else setPlacing(true);
     setKind(next);
   }
   function useCard(id: number, selection: CardSelection = {}) {
-    run(() => engine.current!.play_card(id, JSON.stringify(selection)));
+    run(() => engine.play_card(id, JSON.stringify(selection)));
   }
   function chooseCard(card: Card) {
     if (card.disabled_reason) return;
@@ -122,13 +151,13 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
     else useCard(card.id, { target: choice.targets[0], name: choice.name });
   }
   function useAbility(from: number, ability: Ability, targets: number[]) {
-    run(() => engine.current!.use_ability(from, ability.id, JSON.stringify(targets)));
+    run(() => engine.use_ability(from, ability.id, JSON.stringify(targets)));
   }
   function clickCell(cell: number) {
     const piece = snapshot.pieces.find((piece) => piece.cell === cell);
     const targetId = piece?.id ?? 10000 + cell;
     if (snapshot.choice) {
-      if (snapshot.choice.targets.includes(targetId)) run(() => engine.current!.resolve_choice(targetId));
+      if (snapshot.choice.targets.includes(targetId)) run(() => engine.resolve_choice(targetId));
       else setError("강조된 효과 대상을 선택하세요.");
       return;
     }
@@ -147,21 +176,20 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
       if (actions.length) {
         if (actions.length > 1 && actions.some((action) => action.promotion !== null)) setPromotion({ from: selected, actions });
         else if (actions.length > 1) setActionChoice({ from: selected, actions });
-        else run(() => engine.current!.act(selected, actions[0].index));
+        else run(() => engine.act(selected, actions[0].index));
         return;
       }
     }
     if (piece) { selectBoardPiece(piece); return; }
     if (placing && chosen) {
-      if (run(() => engine.current!.place(chosen.kind, owner, cell), true)) {
-        const placed = (JSON.parse(engine.current!.snapshot(undefined)) as BoardSnapshot).pieces.find((piece) => piece.cell === cell);
-        if (placed && root) origins.current.set(placed.id, { squadId, rootKind: root.kind });
+      if (run(() => engine.place(chosen.kind, owner, cell), true)) {
+        const placed = (JSON.parse(engine.snapshot(undefined)) as BoardSnapshot).pieces.find((piece) => piece.cell === cell);
+        if (placed && root) origins.current.set(placed.id, root.kind);
         setSelected(cell); setPlacing(false);
       }
     } else { setSelected(null); setAbilityChoice(null); }
   }
-  return <main className="sandbox-page sandbox-v2">
-    <div className="sandbox-heading"><div><button className="text-button" onClick={onBack}>← 처음으로</button><h1>기물 테스트장</h1></div><span className="sandbox-note">원정 기록과 분리된 실험 보드</span></div>
+  return <>
     <div className="sandbox-v2-layout">
       <aside className="sandbox-v2-pieces">
         <h2>기물 · 강화</h2>
@@ -182,8 +210,8 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
         <div className="sandbox-v2-toolbar"><div role="group" aria-label="배치 진영"><button className={owner === 0 ? "selected" : ""} onClick={() => { setOwner(0); setPlacing(true); setSelected(null); setAbilityChoice(null); setCardChoice(null); }}>백 배치</button><button className={owner === 1 ? "selected" : ""} onClick={() => { setOwner(1); setPlacing(true); setSelected(null); setAbilityChoice(null); setCardChoice(null); }}>흑 배치</button></div>
           <span className="sandbox-resources">마나 {snapshot.mana} · 포탄량 {snapshot.ammo} / 10</span>
           <button className={placing ? "selected" : ""} onClick={() => { setPlacing(true); setSelected(null); setAbilityChoice(null); setCardChoice(null); }}>기물 배치</button>
-          <button onClick={() => run(() => engine.current!.progress_effects(), true)}>효과 진행</button>
-          <button onClick={() => { if (run(() => engine.current!.clear())) origins.current.clear(); }}>보드 초기화</button></div>
+          <button onClick={() => run(() => engine.progress_effects(), true)}>효과 진행</button>
+          <button onClick={() => { if (run(() => engine.clear())) origins.current.clear(); }}>보드 초기화</button></div>
         <ChessBoard className="sandbox-v2-board" role="group" aria-label="기물 테스트 체스판"
           renderSquare={(cell) => {
             const piece = snapshot.pieces.find((piece) => piece.cell === cell);
@@ -211,7 +239,7 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
           }}
         />
         <div className="sandbox-v2-selection">
-          {snapshot.choice ? <><strong>{snapshot.choice.name}</strong>{snapshot.choice.can_finish && <button onClick={() => run(() => engine.current!.resolve_choice(0))}>능력 완료</button>}</> :
+          {snapshot.choice ? <><strong>{snapshot.choice.name}</strong>{snapshot.choice.can_finish && <button onClick={() => run(() => engine.resolve_choice(0))}>능력 완료</button>}</> :
             targetCard && cardChoice ? <><strong>{targetCard.definition.name}</strong><span>강조된 카드 대상을 선택하세요.</span>
               {targetCard.definition.requires_name && <label>이번 턴 이름 <input value={cardChoice.name} onChange={(event) => setCardChoice({ ...cardChoice, name: event.target.value })} /></label>}
               {targetCard.upgrade_options.filter(({ id }) => id === cardChoice.upgradeFocus).map(({ id, target }) => <button key={target} type="button" onClick={() => setCardChoice({ ...cardChoice, upgradeFocus: null, upgrades: [...cardChoice.upgrades.filter(([other]) => id !== other), [id, target]] })}>{starters.find((piece) => piece.kind === target)?.name ?? target}</button>)}
@@ -226,27 +254,27 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
               </button>)}
               {activeAbility && abilityChoice && activeAbility.max_targets > 1 && <button type="button"
                 disabled={abilityChoice.targets.length < activeAbility.min_targets} onClick={() => useAbility(boardPiece.cell, activeAbility, abilityChoice.targets)}>능력 확정</button>}
-              <button onClick={() => run(() => engine.current!.remove(boardPiece.cell))}>기물 제거</button></> :
+              <button onClick={() => run(() => engine.remove(boardPiece.cell))}>기물 제거</button></> :
               <span>{placing ? `${chosen?.name ?? "기물"}을 배치할 빈 칸을 선택하세요.` : "기물을 선택하면 합법적인 행동이 표시됩니다."}</span>}
         </div>
         {error && <p className="sandbox-v2-error" role="alert">{error}</p>}
         {snapshot.events.length > 0 && <p className="sandbox-v2-event" role="status">{snapshot.events.at(-1)}</p>}
-        <SandboxCardHand hand={snapshot.hand} selected={targetCard?.id ?? null} mana={snapshot.mana}
+        {squad.cards.length > 0 && <SandboxCardHand hand={snapshot.hand} selected={targetCard?.id ?? null} mana={snapshot.mana}
           drawCount={snapshot.draw_count} discardCount={snapshot.discard_count} exhaustedCount={snapshot.exhausted_count}
-          drawCard={() => run(() => engine.current!.draw_card(), true)} setMana={(amount) => { if (amount !== snapshot.mana) run(() => engine.current!.set_mana(amount), true); }} chooseCard={chooseCard} />
+          drawCard={() => run(() => engine.draw_card(), true)} setMana={(amount) => { if (amount !== snapshot.mana) run(() => engine.set_mana(amount), true); }} chooseCard={chooseCard} />}
       </section>
-      <SandboxCardCatalog squad={squad} deck={snapshot.deck} relics={snapshot.relics}
-        addToHand={(kind) => run(() => engine.current!.add_to_hand(kind), true)} addToDeck={(kind) => run(() => engine.current!.add_card(kind), true)}
-        removeFromDeck={(id) => run(() => engine.current!.remove_card(id), true)} clearDeck={() => run(() => engine.current!.clear_deck(), true)}
-        setRelic={(id, enabled) => run(() => engine.current!.set_relic(id, enabled), true)} />
+      {(squad.cards.length > 0 || squad.relics.length > 0) && <SandboxCardCatalog squad={squad} deck={snapshot.deck} relics={snapshot.relics}
+        addToHand={(kind) => run(() => engine.add_to_hand(kind), true)} addToDeck={(kind) => run(() => engine.add_card(kind), true)}
+        removeFromDeck={(id) => run(() => engine.remove_card(id), true)} clearDeck={() => run(() => engine.clear_deck(), true)}
+        setRelic={(id, enabled) => run(() => engine.set_relic(id, enabled), true)} />}
     </div>
     {promotion && <div className="sandbox-promotion"><PromotionPicker square={squareName(promotion.actions[0].target)} options={promotion.actions.filter((action) => action.promotion !== null).map((action) => {
-      const piece = entries.flatMap((entry) => entry.pieces).find((piece) => piece.kind === action.promotion);
+      const piece = squad.pieces.find((piece) => piece.kind === action.promotion);
       return { kind: action.promotion!, key: piece?.key ?? "pawn", name: piece?.name ?? "승격", description: piece?.description ?? "" };
     })} onChoose={(next) => { const action = promotion.actions.find((action) => action.promotion === next)!;
-      run(() => engine.current!.act(promotion.from, action.index)); setPromotion(null); }} onCancel={() => setPromotion(null)} /></div>}
+      run(() => engine.act(promotion.from, action.index)); setPromotion(null); }} onCancel={() => setPromotion(null)} /></div>}
     {actionChoice && <div className="sandbox-promotion"><section className="sandbox-action-picker" role="dialog" aria-label="행동 선택"><div><strong>{squareName(actionChoice.actions[0].target)} · 행동 선택</strong><button onClick={() => setActionChoice(null)}>취소</button></div>
-      {actionChoice.actions.map((action, order) => <button key={action.index} onClick={() => { run(() => engine.current!.act(actionChoice.from, action.index)); setActionChoice(null); }}>{order + 1}. {action.capture ? "이동·포획" : "이동"}{action.route?.length ? ` · ${action.route.map(squareName).join(" → ")}` : ""}</button>)}
+      {actionChoice.actions.map((action, order) => <button key={action.index} onClick={() => { run(() => engine.act(actionChoice.from, action.index)); setActionChoice(null); }}>{order + 1}. {action.capture ? "이동·포획" : "이동"}{action.route?.length ? ` · ${action.route.map(squareName).join(" → ")}` : ""}</button>)}
     </section></div>}
-  </main>;
+  </>;
 }

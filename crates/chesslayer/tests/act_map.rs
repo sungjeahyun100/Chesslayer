@@ -119,12 +119,15 @@ fn floor_encounters_use_their_registered_pools() {
 
 #[test]
 fn revised_campaign_maps_draw_from_the_new_pools_without_changing_the_graph() {
-    use chesslayer::game::{Game, Progress};
+    use chesslayer::game::{CampaignRoute, Game, Progress, RunMode};
 
     for (floor, prefix, pool_sizes) in [(2, "plain-2F-", [5, 10, 1]), (3, "mono-3F-", [5, 4, 1])] {
         let mut seen: [HashSet<usize>; 3] = Default::default();
         for seed in 0..32 {
-            let game = Game::new_run("avenger", seed, floor, Progress::default()).unwrap();
+            let game = Game::new_run_with_route(
+                "avenger", seed, floor, Progress::default(), RunMode::Campaign,
+                CampaignRoute::Automatic { encounter_count: 63 },
+            ).unwrap();
             let legacy = ActMap::generate_for_floor(seed, floor);
             assert_eq!(game.map.nodes.len(), legacy.nodes.len());
             for (node, old) in game.map.nodes.iter().zip(legacy.nodes) {

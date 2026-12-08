@@ -6,8 +6,7 @@ use pieces::PassiveAbility;
 impl Battle {
     pub(in crate::battle) fn has_ingredient_lord(&self) -> bool {
         self.board.cells().iter().flatten().any(|p| {
-            self.piece_catalog
-                .has_passive(p.kind, PassiveAbility::IngredientAura)
+            self.piece_has_passive(*p, PassiveAbility::IngredientAura)
         })
     }
 
@@ -16,7 +15,7 @@ impl Battle {
             .cells()
             .iter()
             .flatten()
-            .any(|p| p.owner == owner && self.piece_catalog.has_passive(p.kind, ability))
+            .any(|p| p.owner == owner && self.piece_has_passive(*p, ability))
     }
 
     pub(in crate::battle) fn refresh_ingredient_aura(&mut self) {

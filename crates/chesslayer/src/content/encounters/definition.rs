@@ -20,6 +20,10 @@ pub enum StartRule {
     FinalBoss,
     AuthoredFormation,
     Arbiter,
+    /// Avenger's first row uses the encounters marked for its opening.
+    OpeningOnly,
+    OpeningEligible,
+    DoubleEncounterWeight,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {
@@ -45,7 +49,7 @@ pub struct EncounterDefinition {
     pub royal_id: u32,
     pub additional_royal_ids: &'static [u32],
     pub royal_selection: RoyalSelection,
-    /// Metadata for entry rules; the corresponding piece rules still run in Battle.
+    /// Metadata for routing and entry rules; piece rules still run in Battle.
     pub start_rules: &'static [StartRule],
 }
 impl EncounterDefinition {

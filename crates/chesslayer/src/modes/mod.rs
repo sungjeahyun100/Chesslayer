@@ -1,13 +1,18 @@
 //! Selects the rules and content for an expedition. Campaign and endless are route formats.
 pub(crate) mod avenger;
+mod tech_tree;
+pub use tech_tree::{UpgradeEdge, UpgradeTree};
 
 use crate::cards::{CardKind, CardTurnRule};
 use crate::content::{
-    encounters::EncounterDefinition, endless::Scaling, pieces::PieceCatalog, Relic,
+    encounters::{EncounterDefinition, FloorPool}, endless::Scaling, pieces::{self, PieceCatalog}, Relic,
 };
-use crate::game::{CampaignRoute, Game, ItemDefinition, Reward, RewardOffer};
+use crate::game::{CampaignRoute, Game, ItemDefinition, Reward, RewardOffer, ShopOffer};
 use crate::map::{ActMap, NodeKind};
-use crate::{Battle, BattleOptions, BattleRules, Encounter, PieceId, PieceType, PlayerPiece, Position};
+use crate::{
+    Battle, BattleOptions, BattleRules, Encounter, PieceId, PieceType, PlayerMovement, PlayerPiece,
+    Position,
+};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Serialize)]
@@ -24,15 +29,21 @@ pub struct ModeDefinition {
     pub character: ModeInfo,
     pub(crate) starting_roster: fn() -> Vec<PlayerPiece>,
     pub(crate) encounters: &'static [EncounterDefinition],
+    /// Filters historical encounters that remain available for replay and simulation.
+    pub(crate) campaign_encounter_visible: Option<fn(&EncounterDefinition) -> bool>,
     pub(crate) legacy_setup_encounter: Option<usize>,
-    pub(crate) simulator_encounter: fn(usize) -> Option<&'static EncounterDefinition>,
+    pub(crate) archived_simulator_encounter: Option<fn(usize) -> Option<&'static EncounterDefinition>>,
     pub(crate) deploy: Option<EncounterDeployment>,
-    pub(crate) pieces: fn() -> &'static PieceCatalog,
+    pub tech_tree: &'static [UpgradeEdge],
+    pub(crate) combat_only_upgrades: &'static [UpgradeEdge],
     pub(crate) battle_rules: BattleRules,
     pub(crate) configure_battle: Option<fn(&Game, &EncounterDefinition, &mut BattleOptions)>,
     /// Receives the expedition's finished battle before roster cleanup.
     pub(crate) on_battle_finished: Option<fn(&mut Game)>,
+    /// Constructs the mode's private expedition state from the recorded run seed.
+    pub(crate) starting_mode_state: Option<fn(u32) -> serde_json::Value>,
     pub(crate) cards: Option<CardRules>,
+    pub(crate) shop: ShopRules,
     pub(crate) items: &'static [ItemDefinition],
     pub(crate) ammo_capacity: Option<fn(&Battle) -> u32>,
     pub(crate) rewards: RewardRules,
@@ -48,12 +59,98 @@ impl ModeDefinition {
         self.encounters
     }
 
+    pub fn campaign_encounters(&self) -> impl Iterator<Item = &'static EncounterDefinition> + '_ {
+        self.encounters
+            .iter()
+            .filter(|encounter| self.is_campaign_encounter(encounter))
+    }
+
+    fn is_campaign_encounter(&self, encounter: &EncounterDefinition) -> bool {
+        self.campaign_encounter_visible.is_none_or(|visible| visible(encounter))
+    }
+
+    pub fn campaign_pool(&self, floor: u8) -> FloorPool {
+        FloorPool::for_floor(self.campaign_encounters(), floor)
+    }
+
+    pub(crate) fn encounter(&self, index: usize) -> Option<&'static EncounterDefinition> {
+        self.encounters.iter().find(|encounter| encounter.index == index)
+    }
+
+    pub(crate) fn simulator_encounter(&self, index: usize) -> Option<&'static EncounterDefinition> {
+        self.encounter(index)
+            .or_else(|| self.archived_simulator_encounter.and_then(|find| find(index)))
+    }
+
+    pub fn deploy_encounter_preview(
+        &self,
+        definition: &EncounterDefinition,
+        encounter: &mut Encounter,
+        occupied: &[Position],
+    ) {
+        if let Some(deploy) = self.deploy {
+            deploy(definition, encounter, definition.tier.into(), occupied, None);
+        }
+    }
+
+    pub fn supports_endless(&self) -> bool {
+        self.route.endless.is_some()
+    }
+
+    pub fn campaign_floors(&self) -> u8 {
+        (self.route.last_floor)(self.current_campaign_route())
+    }
+
+    pub(crate) fn current_campaign_route(&self) -> CampaignRoute {
+        CampaignRoute::Automatic { encounter_count: self.encounters.len() }
+    }
+
+    pub(crate) fn campaign_map(&self, route: CampaignRoute, seed: u32, floor: u8) -> Result<ActMap, String> {
+        let encounters = match route {
+            CampaignRoute::Automatic { encounter_count } => self.encounters.get(..encounter_count)
+                .ok_or("저장된 원정의 조우 목록을 불러올 수 없습니다.")?,
+            _ => self.encounters,
+        };
+        if let Some(generate) = self.route.campaign {
+            return generate(encounters, route, seed, floor);
+        }
+        let pool = FloorPool::for_floor(
+            encounters.iter().filter(|encounter| self.is_campaign_encounter(encounter)),
+            floor,
+        );
+        pool.generate(seed, floor, self.relic_reward_pool())
+    }
+
+    pub fn player_movement(&self) -> PlayerMovement {
+        self.battle_rules.player_movement
+    }
+
     pub fn piece_catalog(&self) -> &'static PieceCatalog {
-        (self.pieces)()
+        pieces::registry()
+    }
+
+    pub fn upgrades(&self) -> UpgradeTree {
+        UpgradeTree::new(self.tech_tree, self.combat_only_upgrades)
     }
 
     pub fn items(&self) -> &'static [ItemDefinition] {
         self.items
+    }
+
+    pub fn starting_roster(&self) -> Vec<PlayerPiece> {
+        (self.starting_roster)()
+    }
+
+    pub fn starting_deck(&self) -> &'static [CardKind] {
+        self.cards.as_ref().map_or(&[], |cards| cards.starting_deck)
+    }
+
+    pub fn card_reward_pool(&self) -> &'static [CardKind] {
+        self.cards.as_ref().map_or(&[], |cards| (cards.pool)(false, false))
+    }
+
+    pub fn relic_reward_pool(&self) -> &'static [Relic] {
+        (self.rewards.relics)(false)
     }
 }
 
@@ -61,6 +158,26 @@ pub(crate) struct CardRules {
     pub starting_deck: &'static [CardKind],
     pub pool: fn(legacy_content: bool, legacy_expansion: bool) -> &'static [CardKind],
     pub turn: CardTurnRule,
+}
+
+pub(crate) struct ShopRules {
+    /// Stock is generated once per visit, in the order used by purchase commands.
+    pub offers: fn(&mut Game) -> Vec<ShopOffer>,
+    /// Receives the number of cards previously burned at shops.
+    pub card_burn_cost: Option<fn(u32) -> u32>,
+}
+
+impl ShopRules {
+    pub(crate) const NONE: Self = Self {
+        offers: |_| vec![],
+        card_burn_cost: None,
+    };
+}
+
+impl Default for ShopRules {
+    fn default() -> Self {
+        Self::NONE
+    }
 }
 
 pub(crate) struct RewardRules {
@@ -94,8 +211,11 @@ impl Default for RewardRules {
     }
 }
 
+type CampaignGenerator = fn(&[EncounterDefinition], CampaignRoute, u32, u8) -> Result<ActMap, String>;
+
 pub(crate) struct RouteRules {
-    pub campaign: fn(CampaignRoute, u32, u8) -> ActMap,
+    /// Avenger's historical map layouts and opening draws. New modes use metadata routing.
+    pub campaign: Option<CampaignGenerator>,
     pub last_floor: fn(CampaignRoute) -> u8,
     pub endless: Option<fn(u32, u32) -> ActMap>,
     pub endless_scaling: Option<fn(u32, u64, NodeKind) -> Scaling>,

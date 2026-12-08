@@ -1,5 +1,5 @@
 use super::*;
-use crate::modes::{avenger::DEFINITION, ModeInfo, RewardRules, RouteRules};
+use crate::modes::{avenger::DEFINITION, ModeInfo, RewardRules, RouteRules, ShopRules, UpgradeEdge};
 use content::pieces::{BISHOP, RIFLEMAN, SNIPER};
 
 fn custom_reward(kind: &'static str) -> Reward {
@@ -19,10 +19,15 @@ static GATED: ModeDefinition = ModeDefinition {
     },
     starting_roster: DEFINITION.starting_roster,
     encounters: DEFINITION.encounters,
+    campaign_encounter_visible: DEFINITION.campaign_encounter_visible,
     legacy_setup_encounter: DEFINITION.legacy_setup_encounter,
-    simulator_encounter: DEFINITION.simulator_encounter,
+    archived_simulator_encounter: DEFINITION.archived_simulator_encounter,
     deploy: DEFINITION.deploy,
-    pieces: DEFINITION.pieces,
+    tech_tree: &[
+        UpgradeEdge { from: BISHOP, to: RIFLEMAN, key: "rifleman", effect: "", requirement: "", required_owned: &[] },
+        UpgradeEdge { from: RIFLEMAN, to: SNIPER, key: "sniper", effect: "", requirement: "", required_owned: &[] },
+    ],
+    combat_only_upgrades: &[],
     battle_rules: DEFINITION.battle_rules,
     configure_battle: DEFINITION.configure_battle,
     on_battle_finished: Some(|game| {
@@ -32,7 +37,9 @@ static GATED: ModeDefinition = ModeDefinition {
             game.gold += 1;
         }
     }),
+    starting_mode_state: None,
     cards: None,
+    shop: ShopRules::NONE,
     items: &[],
     ammo_capacity: None,
     rewards: RewardRules {
@@ -78,7 +85,7 @@ static GATED: ModeDefinition = ModeDefinition {
 
 #[test]
 fn mode_receives_the_final_capture_before_survivors_return_to_origin() {
-    let mut game = Game::from_definition(&GATED, 7).unwrap();
+    let mut game = Game::from_definition(&GATED, 7, GATED.current_campaign_route()).unwrap();
     game.debug_enter_node(NodeKind::Combat, Some(0)).unwrap();
     let from = game.battle.player_pieces().iter().find_map(|piece| piece.position).unwrap();
     let to = game.battle.board.cells().iter().position(Option::is_none).unwrap();
@@ -98,8 +105,26 @@ fn mode_receives_the_final_capture_before_survivors_return_to_origin() {
 }
 
 #[test]
+fn mode_can_disable_an_existing_upgrade_path() {
+    use content::pieces::{PAWN, TEMPEST_PAWN};
+
+    let mut game = Game::from_definition(&GATED, 7, GATED.current_campaign_route()).unwrap();
+    game.debug_enter_node(NodeKind::Combat, Some(0)).unwrap();
+    game.debug_finish_battle(PLAYER).unwrap();
+    let pawn = game.battle.player_pieces().iter().find(|p| p.kind == PAWN).unwrap().id;
+    assert!(DEFINITION.upgrades().permanent_from(PAWN).any(|edge| edge.to == TEMPEST_PAWN));
+    assert!(game.dispatch(Command::ClaimUpgrade { id: pawn, target: TEMPEST_PAWN }).is_err());
+    assert!(game.developer_set_upgrade(pawn, TEMPEST_PAWN).is_err());
+    let snapshot = game.snapshot();
+    assert!(snapshot.upgrade_paths.iter().all(|upgrade| upgrade.from != PAWN));
+    let option = snapshot.rest_options.iter().find(|option| option.id == pawn).unwrap();
+    assert!(!option.can_upgrade);
+    assert_eq!(game.reward_upgrades_claimed(), 0);
+}
+
+#[test]
 fn reward_claims_and_legacy_continuation_use_the_active_mode_policy() {
-    let mut game = Game::from_definition(&GATED, 7).unwrap();
+    let mut game = Game::from_definition(&GATED, 7, GATED.current_campaign_route()).unwrap();
     let win = |game: &mut Game| {
         game.debug_enter_node(NodeKind::Combat, Some(0)).unwrap();
         game.debug_finish_battle(PLAYER).unwrap();

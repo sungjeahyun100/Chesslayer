@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { combatPresentationSteps, disclosedEnemyMove } from "../src/game/combatPlan";
 import { idleInput, inputPolicy } from "../src/game/inputState";
+import type { CompendiumSquad } from "../src/Compendium";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
 import { startSimulator } from "./helpers/uiRuns";
 
@@ -453,7 +454,7 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
   await page.waitForSelector('select[aria-label="플레이어 부대"]');
 
   await page.evaluate(async () => {
-    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+    const { default: init, WebGame, compendium } = await import("/src/wasm/chesslayer_web.js");
     await init();
 
     const sim = WebGame.start_simulator(JSON.stringify({
@@ -468,12 +469,17 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
       description: "킹과 비숍의 행마를 사용합니다. 플레이어 기물의 시야에 들어오면 모습을 드러냅니다.",
       royal: true, effect_id: "conceal_position",
     };
+    const entries: CompendiumSquad[] = JSON.parse(compendium());
+    const definition = entries.find((mode) => mode.id === template.game_mode)
+      ?.pieces.find((piece) => piece.kind === concealedMeta.kind);
+    if (!definition?.presentation) throw new Error("은신비숍 표시 데이터가 없습니다.");
     const bishopPiece = (cell: number, square: string): Piece => ({
       id: concealedMeta.id,
       kind: concealedMeta.kind,
       key: concealedMeta.key,
       name: concealedMeta.name,
       description: concealedMeta.description,
+      presentation: definition.presentation,
       owner: 1,
       cell,
       square,
@@ -721,21 +727,42 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
 
-    // 1) 시뮬레이터에서 공간 팽창 -> 아공간(69) 진입 저장 상태 생성
-    const sim = WebGame.start_simulator(JSON.stringify({
-      squad: "avenger", encounter: 59, seed: 17, deck: [], relics: [], upgrades: [],
+    // 3층 첫 전투를 끝내고 연결된 4차원 게릴라 노드에 진입한다.
+    const campaign = WebGame.restore(JSON.stringify({
+      version: 32, character: "avenger", game_mode: "avenger", seed: 7, floor: 3,
+      campaign_route: "three_floors", progress: {}, commands: [], legacy_arbiter_steps: 0,
+      enemy_intent_history: "patterns",
     }));
-    const subspaceClosedSave = sim.save();
-    const send = (cmd: object) => JSON.parse(sim.dispatch(JSON.stringify(cmd)));
+    campaign.set_developer_mode(true);
+    const send = (cmd: object) => JSON.parse(campaign.dispatch(JSON.stringify(cmd)));
+    const moveEnemy = (from: number, to: number) => {
+      const { moves } = JSON.parse(campaign.inspect_enemy(from));
+      const index = moves.findIndex((move: { to: number }) => move.to === to);
+      return send({ type: "enemy_step_selected", from, index });
+    };
+    send({ type: "developer_set_upgrade", id: 2, target: 85 });
+    const opening: Snapshot = send({ type: "select_node", id: 3 });
+    const order = opening.hand.find((card) => card.definition.kind === "major_order")!;
+    send({ type: "play_card", id: order.id, target: 2 });
+    send({ type: "move", from: 57, to: 42 });
     send({ type: "end_turn" });
-    const afterOpen = send({ type: "enemy_ability_selected", from: 4, ability: "space_expansion", targets: [] });
-    const subspaceOpenSave = sim.save();
+    moveEnemy(3, 27);
+    send({ type: "use_ability", from: 42, ability: "self_destruct", targets: [42] });
+    send({ type: "continue_reward" });
+    send({ type: "select_node", id: 7 });
 
     send({ type: "end_turn" });
-    const insp = JSON.parse(sim.inspect_enemy(4));
-    const outerIdx = insp.moves.findIndex((m: { to: number }) => m.to === 69);
-    const afterMove = send({ type: "enemy_step_selected", from: 4, index: outerIdx });
-    sim.free();
+    moveEnemy(4, 3);
+    send({ type: "end_turn" });
+    moveEnemy(3, 4);
+    const subspaceClosedSave = campaign.save();
+    send({ type: "end_turn" });
+    const afterOpen = send({ type: "enemy_ability_selected", from: 4, ability: "space_expansion", targets: [] });
+    const subspaceOpenSave = campaign.save();
+
+    send({ type: "end_turn" });
+    const afterMove = moveEnemy(4, 69);
+    campaign.free();
 
     // 2) 정규 3층 일반전 1단계에서 은신비숍(stealth_bishop) 시드 저장 상태 생성
     let stealthSave: string | null = null;
@@ -795,29 +822,30 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
 
 test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우를 멈추며 3수 후 정상 복원된다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/expedition-debugger.html");
 
   const timeStopSave = await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const sim = WebGame.start_simulator(JSON.stringify({
-      squad: "avenger", encounter: 1008, seed: 11,
+    const game = WebGame.start_expedition_debugger(JSON.stringify({
+      squad: "avenger", seed: 11, floor: 3, gold: 0,
       deck: ["pawn_order", "pawn_order", "pawn_order", "pawn_order", "pot_of_greed", "pot_of_greed"],
       relics: [], upgrades: [],
     }));
-    const send = (cmd: object) => JSON.parse(sim.dispatch(JSON.stringify(cmd)));
+    game.debug_enter_node("elite", 60);
+    const send = (cmd: object) => JSON.parse(game.dispatch(JSON.stringify(cmd)));
     send({ type: "end_turn" });
     const afterStop = send({ type: "enemy_ability_selected", from: 4, ability: "time_stop", targets: [] });
-    const saved = sim.save();
-    sim.free();
-    return { saved, afterStop };
+    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.save());
+    game.free();
+    return afterStop;
   });
 
-  expect(timeStopSave.afterStop.time_stop).toEqual({ actor_id: 100, remaining: 3 });
+  expect(timeStopSave.time_stop).toEqual({ actor_id: 100, remaining: 3 });
 
-  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, timeStopSave.saved]);
   await page.reload();
-  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+  await page.getByText("스냅샷 · 재현", { exact: true }).click();
+  await page.getByRole("button", { name: "자동 저장 불러오기" }).click();
 
   await expect(page.getByTestId("time-stop-status")).toContainText("남은 3수");
   await expect(page.locator('.battle-area[data-time-stop="active"]')).toBeVisible();

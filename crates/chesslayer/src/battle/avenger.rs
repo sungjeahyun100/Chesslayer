@@ -114,8 +114,9 @@ impl Battle {
                     });
                 let mut path = player.upgrades.clone();
                 if let Some(edge) = self
-                    .piece_definition(player.kind)
-                    .and_then(|d| d.upgrades.iter().find(|u| u.target == target))
+                    .upgrade_tree
+                    .edges_from(player.kind)
+                    .find(|edge| edge.to == target)
                 {
                     path.push(edge.key.into());
                 }

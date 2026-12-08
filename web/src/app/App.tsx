@@ -17,7 +17,7 @@ export function App() {
   const [mode, setMode] = useState<RunMode>("campaign");
   const enterGame = useCallback(() => setScreen("game"), []);
   const session = useGameSession(screen === "game", enterGame);
-  const { ready, choices, entries, encounters, encounterStatuses, snapshot, error, setError, storage, presentation } = session;
+  const { ready, choices, entries, encountersByMode, encounterStatuses, snapshot, error, setError, storage, presentation } = session;
   const { progress, developerMode, hasSave, saveNotice } = storage;
   const { displayState, floorTransition, skipFloorTransition } = presentation;
   function choose(nextMode: RunMode) {
@@ -34,13 +34,14 @@ export function App() {
     {screen === "home" && <HomeScreen ready={ready} hasSave={hasSave} hasEndlessSave={storage.hasEndlessSave}
       endlessBest={storage.endlessBest} resume={session.resume} onNavigate={setScreen}
       onStart={choose} />}
-    {screen === "choose" && <SquadSelection choices={choices} encounters={encounters} character={gameMode} onCharacter={setGameMode}
+    {screen === "choose" && <SquadSelection choices={choices} encountersByMode={encountersByMode} character={gameMode}
+      onCharacter={(id) => { if (id !== (gameMode ?? choices[0]?.id)) setStartFloor(1); setGameMode(id); }}
       floor={startFloor} onFloor={setStartFloor} progress={developerMode ? developerProgress(progress, choices.map((choice) => choice.id)) : progress}
       mode={mode} developerMode={developerMode} onBack={() => setScreen("home")}
       onStart={() => { if (gameMode !== null) session.start(gameMode, startFloor, mode); }}
       onToggleDeveloperMode={() => { if (developerMode) setStartFloor(1); storage.toggleDeveloperMode(); }} ready={ready} />}
-    {screen === "compendium" && <Compendium choices={choices} entries={entries} encounters={encounters} encounterStatuses={encounterStatuses} onBack={() => setScreen("home")} />}
-    {screen === "sandbox" && <PieceSandbox entries={entries} onBack={() => setScreen("home")} />}
+    {screen === "compendium" && <Compendium choices={choices} entries={entries} encountersByMode={encountersByMode} encounterStatuses={encounterStatuses} onBack={() => setScreen("home")} />}
+    {screen === "sandbox" && <PieceSandbox choices={choices} entries={entries} onBack={() => setScreen("home")} />}
     {screen === "game" && snapshot && displayState && <GameScreen key={session.runId} snapshot={snapshot} displayState={displayState}
       cardMovement={session.cardMovement}
       send={session.send} inspectEnemy={session.inspectEnemy} setError={setError} developerMode={developerMode}
@@ -54,7 +55,7 @@ export function App() {
       battleNotice={presentation.battleNotice}
       compendiumPieces={entries.find((entry) => entry.id === snapshot.game_mode)?.pieces}
       encounterStatuses={encounterStatuses}
-      encounters={encounters}
+      encounters={encountersByMode[snapshot.game_mode]}
       onRestart={() => { setError(""); choose(snapshot.mode); }} />}
     <footer>CHESSLAYER <span>원정 진행은 이 브라우저에 저장됩니다.</span></footer>
   </>;

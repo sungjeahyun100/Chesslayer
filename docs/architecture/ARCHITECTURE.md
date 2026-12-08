@@ -8,8 +8,8 @@
 | [`Battle`](../../crates/chesslayer/src/battle.rs) | 보드, 기물의 활성 레이어·전투 능력치·상태, 칸 효과, 난수·행동 예산·마나, 후속 선택, 합법 행동과 전투 결과·확정 포획 기록. 여기에 기물 ID·시작 칸·강화·생존 여부를 담는 아군 원정 로스터도 있다. |
 | [`CardCombat`](../../crates/chesslayer/src/cards.rs) | 전투 한 판의 카드 더미, 카드 사용 검증과 턴 수명. 카드 시스템을 쓰는 세션은 영구 덱과 전투 카드 상태를 `CardRunState`에 둔다. 카드 사용은 `Battle`의 마나를 읽고 차감한다. |
 | [`Game`](../../crates/chesslayer/src/game.rs) | 선택한 모드 정의, 원정 단계와 명령 디스패치, 노드 방문·전투·보상 전환, 수령 기록, 인벤토리와 원정 자원을 관리한다. |
-| [`content/*`](../../crates/chesslayer/src/content/) | 공용 콘텐츠 타입과 카탈로그 조회, 여섯 표준 기물 정의, 공유 상태·칸 효과·유물 처리 및 기존 도감과 테스트장용 조회 경로. |
-| [`modes/*`](../../crates/chesslayer/src/modes/) | 부대별 로스터, 기물·강화·조우 카탈로그, 층과 원정 형식, 전투 설정과 보상 규칙을 등록한다. 복수귀의 카드·이벤트 정의도 이곳에 있다. |
+| [`content/*`](../../crates/chesslayer/src/content/) | 전역 기물 레지스트리, 공용 콘텐츠 타입, 공유 상태·칸 효과·유물 처리 및 도감과 테스트장용 조회 경로. |
+| [`modes/*`](../../crates/chesslayer/src/modes/) | 부대별 로스터, 강화 테크트리, 조우, 층과 원정 형식, 전투 설정과 보상 규칙을 등록한다. 복수귀의 카드·이벤트 정의도 이곳에 있다. |
 | [`ai/*`](../../crates/chesslayer/src/ai/) | 조우별 적 정책, 탐색 예산과 평가. 현재 `Battle`에서 생성한 후보를 복제한 상태에 적용한다. |
 | [`chesslayer-web`](../../crates/chesslayer-web/src/lib.rs)와 [React](FRONTEND-ARCHITECTURE.md) | WASM은 JSON 명령·조회·재생 어댑터다. React는 입력과 화면 상태, 애니메이션, 브라우저 저장 슬롯과 Worker 수명을 관리한다. |
 
@@ -24,11 +24,11 @@
 
 `modes::MODES`에 등록하는 `ModeDefinition`은 안정적인 문자열 ID를 가진다. `Game::new_run_with_mode`는 시작 요청의 부대 ID로 정의를 선택하고, `Game::mode_id()`는 세션의 게임 모드 ID를 반환한다. `RunMode`의 `campaign`과 `endless`는 각 부대가 지원하는 원정 형식이다. 복수귀는 기존 캠페인 경로와 무한 원정을 사용한다. [등록과 시작](../../crates/chesslayer/src/modes/mod.rs) · [복수귀 정의](../../crates/chesslayer/src/modes/avenger/mod.rs)
 
-신규 모드는 아군 로스터로 시작 보드를 구성한다. 복수귀는 기존 리플레이의 시작 상태를 재현하기 위해 종전 시작 보드를 등록한다. 전투가 시작되면 `Game`은 선택한 모드의 로스터, 조우, `PieceCatalog`, `BattleRules`를 넘긴다. `Battle`과 AI는 그 전투의 카탈로그에서 행마·능력·기물 특성과 강화 계보를 읽는다. 모드별로 같은 기물 키와 표시 이름에 독립된 정의를 둘 수 있다. 복수귀는 카드로 얻은 행마권을 사용하며, 카드 없는 모드는 공용 행동 예산 또는 마나 기반 행마를 선택할 수 있다. [기물 카탈로그](../../crates/chesslayer/src/content/pieces/catalog.rs) · [전투 생성](../../crates/chesslayer/src/game/battle_flow.rs)
+신규 모드는 아군 로스터로 시작 보드를 구성한다. 복수귀는 기존 리플레이의 시작 상태를 재현하기 위해 종전 시작 보드를 등록한다. 전투가 시작되면 `Game`은 전역 기물 레지스트리와 선택한 부대의 로스터, 조우, 테크트리, `BattleRules`를 전달한다. `Battle`과 AI는 레지스트리에서 행마·능력·기물 특성을, 부대 테크트리에서 강화 계보를 읽는다. 복수귀는 카드로 얻은 행마권을 사용하며, 카드 없는 모드는 공용 행동 예산 또는 마나 기반 행마를 선택할 수 있다. [기물 레지스트리](../../crates/chesslayer/src/content/pieces/mod.rs) · [전투 생성](../../crates/chesslayer/src/game/battle_flow.rs)
 
 ### 영웅 모드 구현 접점
 
-- `modes/hero`에 콘텐츠와 `ModeDefinition`을 작성한 뒤 `MODES`에 추가한다. `starting_roster`, `encounters`, `pieces`, `route`가 시작 배치와 층 진행을 제공한다. `deploy`와 `route.endless_scaling`은 모드가 필요할 때 등록한다. 복수귀는 이 접점으로 기존 일반 조우의 수비 기물 추가와 무한 원정 강화를 적용한다. 영웅이 공유하는 표준 기물은 기존 기본 정의를 재사용할 수 있고, 전용 강화는 영웅의 카탈로그에 등록한다. [복수귀 등록 예시](../../crates/chesslayer/src/modes/avenger/mod.rs) · [카드 없는 테스트 모드](../../crates/chesslayer/src/modes/tests.rs)
+- `modes/hero`에 `ModeDefinition`을 작성한 뒤 `MODES`에 추가한다. `starting_roster`, `encounters`, `route`가 시작 배치와 층 진행을 제공한다. `deploy`와 `route.endless_scaling`은 모드가 필요할 때 등록한다. 복수귀는 이 접점으로 기존 일반 조우의 수비 기물 추가와 무한 원정 강화를 적용한다. 표준 기물과 몬스터는 전역 기물 ID를 공유하며, 부대 전용 강화는 `tech_tree`에 선언한다. [복수귀 등록 예시](../../crates/chesslayer/src/modes/avenger/mod.rs) · [카드 없는 테스트 모드](../../crates/chesslayer/src/modes/tests.rs)
 - `BattleRules`로 행마와 마나 정책을 등록하고, 조우마다 초기 전투 설정을 조정할 때 `configure_battle`을 사용한다. `cards: None`과 마나 기반 행마를 함께 사용할 수 있다. [모드 정의 구성](../../crates/chesslayer/src/modes/mod.rs) · [전투와 효과 처리](BATTLE_ENGINE.md)
 - `RewardRules`에서 승전 골드, 보상 생성·지급, 수령 한도, 강화 처리, 보상 종료 조건을 결정한다. 기물 영입이나 소모품처럼 모드가 정의하는 보상은 `Reward::Custom`의 종류 키와 데이터를 사용한다. `ModeDefinition.items`에 등록한 소모품은 정책에서 `Game::grant_item`으로 지급한다. [모드 개발 가이드](../game-design/adding-characters.md)
 - 영입 후보는 `Game::capture_records()`에서 조회한다. 정리 전 최종 보드가 필요한 모드는 `ModeDefinition::on_battle_finished`를 등록한다. 모드가 영입에 인정하는 포획 원인과 진영을 결정하며, 포획 기물의 `victim_kind`로 카탈로그 정의와 초기 레이어를 조회한다. [영입 구현 접점](../game-design/adding-characters.md#포획-결과와-영입)

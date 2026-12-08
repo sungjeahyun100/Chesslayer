@@ -1,6 +1,6 @@
 use super::{evaluation::Evaluation, StandardTier};
 use crate::{
-    content::{pieces::DIVINE_EGG, Rng},
+    content::{pieces::WAREHOUSE, Rng},
     Battle, BattleOptions, BattleStart, Encounter, EnemyPiece, GameResult, PieceType, PlayerPiece,
     Position, KING, KNIGHT, PAWN, PLAYER, QUEEN, ROOK,
 };
@@ -83,7 +83,8 @@ fn standard_values_permanent_attrition_when_its_royal_cannot_escape() {
         ],
         &[
             (PAWN, b7),
-            (DIVINE_EGG, Position::new(1, 2)),
+            // This immobile ally blocks the royal pawn's advance.
+            (WAREHOUSE, Position::new(1, 2)),
             (KNIGHT, Position::new(3, 4)),
         ],
     );

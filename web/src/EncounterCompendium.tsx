@@ -77,7 +77,7 @@ function EncounterDetail({ encounter, encounterStatuses }: { encounter: Encounte
         {targets.length > 0 && <p className="muted">★ 승리 목표</p>}
         <p className="muted">{encounter.authored_formation
           ? "지정된 진형으로 시작합니다."
-          : "복수귀 기본 배치 기준입니다. 아군 시작 위치와 무한 모드 증원에 따라 배치가 달라질 수 있습니다."}</p>
+          : "선택한 부대의 기본 진형을 기준으로 표시합니다."}</p>
       </div>
       <div>
         <h4>구성 기물 · {formation.pieces.length}기</h4>

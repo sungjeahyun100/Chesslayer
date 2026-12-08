@@ -406,9 +406,7 @@ impl Battle {
             actions.extend(extra);
         }
         if !movement_override
-            && (definition
-                .passive_abilities
-                .contains(&pieces::PassiveAbility::AbsorbCapturedMovement)
+            && (self.piece_has_passive(piece, pieces::PassiveAbility::AbsorbCapturedMovement)
                 || definition.boss.is_some())
         {
             if let Some(absorbed) = self.absorbed.get(&piece.id) {
@@ -517,13 +515,15 @@ impl Battle {
                 BattleAction::Ability(_) => piece.owner == PLAYER && self.normal_actions_used == 0,
             });
         }
-        if enforce_turn && self.player_uses_mana_movement() {
+        if enforce_turn
+            && (self.player_uses_mana_movement() || self.rules.ability_mana_cost.is_some())
+        {
             let can_move = self
                 .move_mana_cost(piece)
-                .is_some_and(|cost| self.can_afford_mana(cost));
+                .is_none_or(|cost| self.can_afford_mana(cost));
             result.retain(|action| match action {
                 BattleAction::Move(_) => can_move,
-                BattleAction::Ability(_) => !action_budget_exhausted,
+                BattleAction::Ability(ability) => self.can_afford_ability_mana(piece, ability.id),
             });
         }
         if enforce_turn && self.is_boss_actor(piece) {
@@ -779,26 +779,16 @@ impl Battle {
         else {
             return vec![];
         };
-        self.piece_definition(piece.kind)
-            .map_or_else(Vec::new, |definition| {
-                definition
-                    .upgrades
-                    .iter()
-                    .filter(|upgrade| self.can_temporary_upgrade(piece, upgrade.target))
-                    .map(|upgrade| upgrade.target)
-                    .collect()
-            })
+        self.upgrade_tree.edges_from(piece.kind)
+            .filter(|edge| self.can_temporary_upgrade(piece, edge.to))
+            .map(|edge| edge.to)
+            .collect()
     }
     pub(in crate::battle) fn can_temporary_upgrade(&self, piece: Piece, target: PieceType) -> bool {
         piece.owner == PLAYER
-            && self.piece_definition(piece.kind).is_some_and(|definition| {
-                definition
-                    .upgrades
-                    .iter()
-                    .any(|upgrade| upgrade.target == target)
-            })
-            && self.piece_definition(target).is_some_and(|definition| {
-                definition.required_owned.iter().all(|&kind| {
+            && self.piece_definition(target).is_some()
+            && self.upgrade_tree.edges_from(piece.kind).any(|edge| {
+                edge.to == target && edge.required_owned.iter().all(|&kind| {
                     self.players.iter().any(|owned| owned.kind == kind)
                         || self.board.cells().iter().flatten().any(|donor| {
                             donor.owner == PLAYER

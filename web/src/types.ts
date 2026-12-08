@@ -16,11 +16,40 @@ export interface Character {
   description: string;
   relic?: string | null;
   unlock_floor: number;
+  supports_endless?: boolean;
+  campaign_floors?: number;
+  tactics?: string;
 }
 export interface PieceStatus {
   id: string;
   stacks: number;
   label: string;
+}
+export interface PassivePresentation {
+  id: string;
+  icon: string;
+  name: string;
+  description: string;
+  condition?: string;
+  allied_only?: boolean;
+  show_in_compendium?: boolean;
+}
+export interface ActiveAbilityInfo {
+  id: string;
+  effect_id: string;
+  icon: string;
+  name: string;
+  description: string;
+  condition?: string;
+}
+export interface PiecePresentation {
+  movement_archetype?: string;
+  movement_note?: string;
+  movement_only?: boolean;
+  quick_movement?: string;
+  quick_special?: string;
+  quick_special_from_description?: boolean;
+  passive_abilities?: PassivePresentation[];
 }
 export interface Piece {
   stats?: { health: number; max_health: number; attack: number; move_rights: number; disarmed: boolean; name: string | null };
@@ -33,6 +62,10 @@ export interface Piece {
   key: string;
   image_key?: string;
   movement?: string | null;
+  presentation?: PiecePresentation;
+  active_ability_info?: ActiveAbilityInfo[];
+  movement_override?: { kind: number; name: string; summary: string; quick: string };
+  rolled_movement?: { kind: number; name: string; additional: number | null; additional_name: string | null };
   can_act?: boolean;
   description: string;
   owner: number;
@@ -44,6 +77,7 @@ export interface Piece {
   temporary_upgrade: boolean;
   limiter: { active: boolean; moves_left: number } | null;
   absorbed_moves: string[];
+  absorbed_move_kinds?: number[];
   statuses: PieceStatus[];
   hatch_turns_remaining?: number;
   dice_roll: number | null;
@@ -54,6 +88,10 @@ export interface Ability {
   id: string;
   name: string;
   description: string;
+  effect_id?: string;
+  icon?: string;
+  condition?: string;
+  copied_kind?: number | null;
   min_targets: number;
   max_targets: number;
   ordered_targets?: number[][];
@@ -70,6 +108,7 @@ export interface EnemyInspection {
   piece_id: number;
   cell: number;
   moves: { to: number; captures: number[]; route: number[] | null }[];
+  active_ability_info?: ActiveAbilityInfo[];
   effects?: {
     effect_id: string;
     ability_id?: string;
@@ -89,6 +128,7 @@ export interface BossActionPlan {
   targets: { cell: number; chance: number; name: string }[];
 }
 export interface BossState {
+  actor_id?: number;
   hp: number;
   ammo: number;
   max_ammo: number;
@@ -285,7 +325,14 @@ export interface EventView {
 
 export interface Snapshot {
   game_mode: GameModeId;
-  mode_state?: { cards?: CardModeState };
+  capabilities: {
+    has_cards: boolean;
+    can_end_turn: boolean;
+    uses_mana_movement: boolean;
+    uses_move_rights: boolean;
+    has_inventory: boolean;
+  };
+  mode_state?: { cards?: CardModeState; custom?: unknown };
   relic_exchange_available?: boolean;
   bosses_defeated?: number;
   endless_scaling?: { stage: number; extra_pieces: number; health: number; attack: number; modifiers: string[]; special: string } | null;
@@ -336,6 +383,7 @@ export interface Snapshot {
   rewards: Reward[];
   reward_offers: RewardOffer[];
   can_continue_reward: boolean;
+  reward_continuation: "map" | "next_floor" | "finale" | "victory" | null;
   can_claim_upgrade: boolean;
   reward_upgrades_claimed: number;
   inventory: InventoryItem[];
@@ -354,6 +402,7 @@ export interface Snapshot {
   burn_cost: number;
   shop_offers: CardDefinition[];
   shop_bought: number[];
+  shop_products?: ShopOffer[];
   reinforcement_options: RestOption[];
   hunger_protection_options: RestOption[];
   ppongtta_options: RestOption[];
@@ -362,6 +411,16 @@ export interface Snapshot {
   abilities: Ability[];
   cell_effects: CellEffect[];
   effect_choice: { name: string; targets: number[]; can_finish: boolean } | null;
+}
+export interface ShopOffer {
+  index: number;
+  price: number;
+  purchased: boolean;
+  product:
+    | { type: "card"; kind: CardDefinition["kind"] }
+    | { type: "item"; id: string; quantity: number }
+    | { type: "relic"; relic: RelicId }
+    | { type: "upgrade"; id: number; target: number };
 }
 export type CardModeState = Pick<Snapshot,
   | "mana" | "mana_rule" | "hand" | "draw_count" | "discard_count" | "exhausted_count"
@@ -374,7 +433,7 @@ export type AvengerCommand =
   | { type: "play_card"; id: number; target?: number }
   | { type: "play_card_selection"; id: number; targets?: number[]; upgrades?: { id: number; target: number }[] };
 
-export type ModeCommand = { type: "mode"; game_mode: "avenger"; command: AvengerCommand };
+export type ModeCommand<Payload = unknown> = { type: "mode"; game_mode: GameModeId; command: Payload };
 
 export type Command =
   | ModeCommand

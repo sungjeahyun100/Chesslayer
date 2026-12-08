@@ -470,7 +470,7 @@ fn rewards_and_shops_offer_distinct_registered_cards() {
             kinds.len()
         );
         game.generate_shop_offers();
-        let offers = &game.card_state().unwrap().shop_offers;
+        let (offers, _) = game.legacy_card_shop();
         assert!(!offers.is_empty());
         assert!(offers
             .iter()

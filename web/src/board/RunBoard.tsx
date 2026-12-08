@@ -31,6 +31,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
   const { selected, enemyInspection, activeAbility, abilityTargets, hoveredAbilityTarget, restChoice, promotion, targetCard, cardTargets, cardUpgrades } = input;
   const draggedPiece = drag.drag?.kind === "piece" && !drag.drag.returning ? drag.drag.piece : null;
   const draggedCard = drag.drag?.kind === "card" && !drag.drag.returning ? drag.drag.card : null;
+  const moveFrom = draggedPiece?.cell ?? selected;
   const turn = state.turn === 0;
   const restView = state.phase === "rest" || rewardUpgradeOpen;
   const boardPieces = rewardUpgradeOpen ? state.next_battle_pieces : state.pieces;
@@ -182,12 +183,11 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
           }}
           renderSquare={(i) => {
             const piece = boardPieces.find((p) => p.cell === i);
-            const legal =
-              !activeAbility &&
-              (selected !== null || draggedPiece !== null) &&
-              state.moves.some(
-                (m) => m.from === (draggedPiece?.cell ?? selected) && m.to === i,
-              );
+            const move = !activeAbility && moveFrom !== null
+              ? state.moves.find((candidate) => candidate.from === moveFrom && candidate.to === i)
+              : undefined;
+            const legal = Boolean(move);
+            const manaCost = move?.mana_cost ?? null;
             const enemyCapture = !!inspectedEnemy && enemyCaptures.has(i);
             const enemyMove = !!inspectedEnemy && !piece && enemyMoves.has(i);
             const abilityTarget = activeAbility?.targets.find((target) => target.cell === i);
@@ -200,7 +200,8 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
             const cardTarget = draggedCard
               ? !draggedCard.disabled_reason && draggedCard.definition.targeted && draggedCard.targets.includes(targetId)
               : targetCard?.targets.includes(targetId);
-            const target = cardTarget || !!abilityTarget || effectTarget;
+            const itemTarget = input.itemTargetsAt(i).length > 0;
+            const target = cardTarget || !!abilityTarget || effectTarget || itemTarget;
             const dropCandidate = !!drag.drag && drag.drag.cell === i;
             const dropValid = dropCandidate && !!drag.drag?.valid;
             const staged = cardTargets.includes(targetId) || abilityTargets.includes(i) || (piece && cardUpgrades.some((u) => u.id === piece.id));
@@ -234,11 +235,47 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
               : undefined;
             const lastEnemyHighlight = !concealedActive && state.phase === "combat" && (lastEnemyMove?.from === i || lastEnemyMove?.to === i);
             const timeStopTooltip = timeStopped && piece?.owner === 0 ? "시간정지 중에는 턴 종료만 할 수 있습니다." : undefined;
+            const hatchCountdown = typeof piece?.hatch_turns_remaining === "number"
+              ? `부화까지 ${piece.owner === 0 ? "내" : "적"} 턴 종료 ${piece.hatch_turns_remaining}회`
+              : "";
+            const squareTooltip = abilityTarget
+              ? `${activeAbility?.name}${abilityTarget.chance !== null ? ` · 명중률 ${abilityTarget.chance}%` : ""}`
+              : plague ? `역병 · 남은 ${plague.remaining}라운드 · 진입 시 식재료와 페스트 3`
+              : fallout ? `방사성 낙진 · 남은 ${fallout.remaining}라운드 · 턴 종료 시 제거`
+              : timeStopTooltip ?? (piece ? [
+                hatchCountdown,
+                ...statusVisuals(piece).map((status) => `${status.label}: ${status.description}`),
+                piece.self_defense ? "호신용품: 적에게 직접 포획되어 사망하면 포획한 적도 사망합니다." : "",
+              ].filter(Boolean).join("\n") : undefined);
+            const occupant = piece ? [
+              `${piece.owner === 0 ? "백" : piece.owner === 1 ? "흑" : "중립"} ${piece.name}`,
+              piece.stats && `체력 ${piece.stats.health} 공격력 ${piece.stats.attack}`,
+              piece.stats && state.capabilities.uses_move_rights && `행마권 ${piece.stats.move_rights}`,
+              piece.royal && "로얄",
+              hatchCountdown,
+              pieceHasExplosive && "폭발물",
+              piece.dice_roll && `주사위 ${piece.dice_roll}`,
+              piece.ward && "가호",
+              piece.self_defense && "호신용품 보호 대상",
+              piece.limiter && `리미터 해제 남은 이동 ${piece.limiter.moves_left}회 0회가 되면 사망하고 턴 종료`,
+            ].filter(Boolean).join(" ") : "빈 칸";
+            const squareLabel = [
+              square, occupant,
+              fallout && `방사성 낙진 ${fallout.remaining}라운드`,
+              (previewArea || previewAnnihilation) && "효과 예정 범위",
+              bossRisk.has(i) && "보스 예고 위험 범위",
+              state.boss?.hook_target === i && "갈고리 반격 대상",
+              legal && "이동 가능", manaCost !== null && `마나 ${manaCost}`, itemTarget && "소모품 대상",
+              enemyMove && "적 이동 가능", enemyCapture && "적 포획 가능",
+              abilityTargets.includes(i) ? "능력 선택됨" : cardTargets.includes(targetId) && "카드 선택됨",
+            ].filter(Boolean).join(" ");
             return (
               <BoardSquare cell={i}
                 key={i}
                 data-square={square}
                 data-legal={legal || undefined}
+                data-mana-cost={manaCost ?? undefined}
+                data-item-target={itemTarget || undefined}
                 data-drop={dropCandidate ? (dropValid ? "valid" : "invalid") : undefined}
                 data-enemy-move={enemyMove || undefined}
                 data-enemy-capture={enemyCapture || undefined}
@@ -246,7 +283,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                 data-effect-preview-center={previewCenter || undefined}
                 data-last-enemy-move={lastEnemyHighlight || undefined}
                 className={`${lastEnemyHighlight ? "last-enemy-move" : ""} ${(restView ? restChoice?.cell : selected) === i ? "selected" : ""} ${inspectedEnemy?.cell === i ? "enemy-selected" : ""} ${restView && restChoice?.cell === i ? "rest-selected" : ""} ${legal ? "legal" : ""} ${target ? "targetable" : ""} ${staged ? "card-staged" : ""} ${dropCandidate ? dropValid ? "drop-valid" : "drop-invalid" : ""} ${fallout ? "fallout-cell" : ""} ${plague ? "plague-cell" : ""} ${preview?.blast.includes(i) ? "blast-preview" : ""} ${previewArea ? "effect-preview-area" : ""} ${previewCenter ? "effect-preview-center" : ""} ${previewPlant ? "effect-preview-plant" : ""} ${previewSwap ? "effect-preview-swap" : ""} ${previewCorpse ? "effect-preview-corpse" : ""} ${previewRisk ? "effect-preview-risk" : ""} ${previewVamp ? "effect-preview-vampirism" : ""} ${previewWhirl ? "effect-preview-whirlwind" : ""} ${previewPullTarget ? "effect-preview-pull-target" : ""} ${previewPullDest ? "effect-preview-pull-dest" : ""} ${previewErasureTarget ? "effect-preview-erasure-target" : ""} ${previewErasureDest ? "effect-preview-erasure-dest" : ""} ${previewAnnihilation ? "effect-preview-annihilation" : ""} ${pathIndex >= 0 ? `pierce-path path-${pathIndex}` : ""} ${bossRisk.has(i) ? "boss-risk" : ""} ${bossTargets.has(i) ? "boss-target" : ""} ${state.boss?.hook_target === i ? "boss-hook-target" : ""}`}
-                title={abilityTarget ? `${activeAbility?.name}${abilityTarget.chance !== null ? ` · 명중률 ${abilityTarget.chance}%` : ""}` : plague ? `역병 · 남은 ${plague.remaining}라운드 · 진입 시 식재료와 페스트 3` : fallout ? `방사성 낙진 · 남은 ${fallout.remaining}라운드 · 턴 종료 시 제거` : timeStopTooltip ? timeStopTooltip : piece ? [typeof piece.hatch_turns_remaining === "number" ? `부화까지 적 턴 종료 ${piece.hatch_turns_remaining}회` : "", ...statusVisuals(piece).map((status) => `${status.label}: ${status.description}`), piece.self_defense ? "호신용품: 적에게 직접 포획되어 사망하면 포획한 적도 사망합니다." : ""].filter(Boolean).join("\n") || undefined : undefined}
+                title={[manaCost === null ? "" : `행마 마나 ${manaCost}`, squareTooltip].filter(Boolean).join("\n") || undefined}
                 onMouseEnter={() => {
                   if (abilityTarget) input.hoverAbility(i);
                   if (pieceHasExplosive && !presentationBusy) {
@@ -271,10 +308,10 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                 onDragStart={(event) => event.preventDefault()}
                 onClick={() => input.clickSquare(i)}
                 disabled={
-                  !input.policy.board || (!restView &&
+                  !input.policy.board || (!!input.activeItem && !itemTarget) || (!restView &&
                   (state.phase !== "combat" || !!promotion || (!!state.effect_choice && !effectTarget) || (!state.effect_choice && !turn && piece?.owner !== 1 && !(!piece && inspectedEnemy))))
                 }
-                aria-label={`${square}${piece ? ` ${piece.owner === 0 ? "백" : piece.owner === 1 ? "흑" : "중립"} ${piece.name}${piece.stats ? ` 체력 ${piece.stats.health} 공격력 ${piece.stats.attack} 행마권 ${piece.stats.move_rights}` : ""}${piece.royal ? " 로얄" : ""}${typeof piece.hatch_turns_remaining === "number" ? ` 부화까지 적 턴 종료 ${piece.hatch_turns_remaining}회` : ""}${pieceHasExplosive ? " 폭발물" : ""}${piece.dice_roll ? ` 주사위 ${piece.dice_roll}` : ""}${piece.ward ? " 가호" : ""}${piece.self_defense ? " 호신용품 보호 대상" : ""}${piece.limiter ? ` 리미터 해제 남은 이동 ${piece.limiter.moves_left}회 0회가 되면 사망하고 턴 종료` : ""}` : " 빈 칸"}${fallout ? ` 방사성 낙진 ${fallout.remaining}라운드` : ""}${previewArea || previewAnnihilation ? " 효과 예정 범위" : ""}${bossRisk.has(i) ? " 보스 예고 위험 범위" : ""}${state.boss?.hook_target === i ? " 갈고리 반격 대상" : ""}${legal ? " 이동 가능" : ""}${enemyMove ? " 적 이동 가능" : ""}${enemyCapture ? " 적 포획 가능" : ""}${abilityTargets.includes(i) ? " 능력 선택됨" : cardTargets.includes(targetId) ? " 카드 선택됨" : ""}`}
+                aria-label={squareLabel}
                 aria-pressed={abilityTargets.includes(i) || (restView
                   ? restChoice?.cell
                   : inspectedEnemy?.cell ?? selected) === i}
@@ -284,6 +321,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                   abilityTarget={abilityTarget} fallout={fallout} staged={!!staged}
                   effectPreviewCenter={previewCenter} effectPreviewPlant={previewPlant}
                   selectionNumber={abilityTargets.includes(i) ? abilityTargets.indexOf(i) + 1 : cardTargets.indexOf(targetId) + 1 || "✓"} />
+                {manaCost !== null && <span className="move-mana-cost" aria-hidden="true">마나 {manaCost}</span>}
               </BoardSquare>
             );
           }}

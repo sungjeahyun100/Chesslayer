@@ -1,5 +1,6 @@
 //! Synchronous reactions to resolved battle events.
 use super::*;
+use crate::content::pieces::{LayerId, PassivePresentation};
 use crate::content::statuses::StatusId;
 
 /// A rules event at a resolution point in a piece action.
@@ -12,15 +13,238 @@ pub enum BattleEvent {
         from: Position,
         at: Position,
     },
+    PieceCaptured {
+        captor: Piece,
+        victim: PieceId,
+        at: Position,
+    },
+    PieceDamaged {
+        piece: Piece,
+        at: Position,
+        source: Option<PieceId>,
+    },
+    PieceDefeated {
+        piece: Piece,
+        at: Position,
+        layer: LayerId,
+        source: Option<PieceId>,
+    },
+    PieceTurnStarted {
+        piece: Piece,
+        at: Position,
+    },
+    PieceTurnEnded {
+        piece: Piece,
+        at: Position,
+    },
     /// A piece captured a corpse. The captor and its square are recorded before
     /// the consequences of the meal, which may include switching sides.
-    CorpseCaptured { captor: Piece, at: Position },
+    CorpseCaptured {
+        captor: Piece,
+        at: Position,
+    },
     /// A piece arrived at a resolved cell-effect checkpoint.
-    CellEntered { piece: Piece, at: Position },
+    CellEntered {
+        piece: Piece,
+        at: Position,
+    },
     /// A piece left at a resolved cell-effect checkpoint.
-    CellExited { piece: Piece, at: Position },
+    CellExited {
+        piece: Piece,
+        at: Position,
+    },
     /// An occupant was on the board at the start of its side's turn-end effects.
-    CellOccupantTurnEnded { piece: Piece, at: Position },
+    CellOccupantTurnEnded {
+        piece: Piece,
+        at: Position,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::{cell_effects::PLAGUE, pieces::PieceLayer};
+    use std::sync::LazyLock;
+
+    #[test]
+    fn a_piece_definition_can_supply_the_full_reaction_chain() {
+        const MOVER: PieceType = 249;
+        const VICTIM: PieceType = 250;
+        const MOVER_ID: PieceId = 1;
+        const FROM: Position = Position::new(1, 6);
+        const TO: Position = Position::new(1, 5);
+        const SUMMONED_AT: Position = Position::new(2, 5);
+        const ATTACKER_AT: Position = Position::new(1, 0);
+
+        const fn reaction(
+            id: &'static str,
+            trigger: AbilityTrigger,
+            effects: &'static [AbilityEffect],
+        ) -> AbilityDefinition {
+            AbilityDefinition {
+                id: AbilityId(id),
+                trigger,
+                condition: AbilityCondition::Always,
+                target: AbilityTargeting::Actor,
+                effects,
+                limit: AbilityLimit::Unlimited,
+                presentation: None,
+            }
+        }
+
+        static DEFINITIONS: &[PieceDefinition] = &[
+            pieces::king::DEFINITION,
+            pieces::pawn::DEFINITION,
+            pieces::rook::DEFINITION,
+            PieceDefinition {
+                key: "reaction_rook",
+                kind: MOVER,
+                starting_stats: Some((3, 1)),
+                layers: &[PieceLayer::new(1)],
+                abilities: &[
+                    reaction(
+                        "awaken",
+                        AbilityTrigger::OnTurnStart,
+                        &[
+                            AbilityEffect::GrantStatus(StatusId::Madness, 1),
+                            AbilityEffect::Resources {
+                                draw: 0,
+                                mana: 2,
+                                ammo: 0,
+                            },
+                        ],
+                    ),
+                    reaction(
+                        "shape",
+                        AbilityTrigger::OnMove,
+                        &[AbilityEffect::TransitionLayer(1)],
+                    )
+                    .with_presentation(
+                        PassivePresentation::new(
+                            "shape", "↻", "형태 전환", "행마 후 형태가 바뀝니다.", Some("이동 시"),
+                        )
+                        .in_compendium(),
+                    ),
+                    reaction(
+                        "marked_capture",
+                        AbilityTrigger::OnCapture,
+                        &[AbilityEffect::GrantMoveRights(1), AbilityEffect::Damage(1)],
+                    ),
+                    reaction(
+                        "repair",
+                        AbilityTrigger::OnDamaged,
+                        &[
+                            AbilityEffect::Damage(1),
+                            AbilityEffect::Heal(2),
+                            AbilityEffect::Resources {
+                                draw: 0,
+                                mana: 0,
+                                ammo: 1,
+                            },
+                        ],
+                    ),
+                    reaction(
+                        "settle",
+                        AbilityTrigger::OnTurnEnd,
+                        &[AbilityEffect::ReduceStatus(StatusId::Madness, 1)],
+                    ),
+                ],
+                ..pieces::rook::DEFINITION
+            },
+            PieceDefinition {
+                key: "reaction_victim",
+                kind: VICTIM,
+                abilities: &[reaction(
+                    "last_gift",
+                    AbilityTrigger::OnDefeat,
+                    &[
+                        AbilityEffect::Summon {
+                            kind: PAWN,
+                            offset: (1, 0),
+                        },
+                        AbilityEffect::ApplyCellEffect(PLAGUE),
+                    ],
+                )],
+                ..pieces::pawn::DEFINITION
+            },
+        ];
+        static CATALOG: LazyLock<PieceCatalog> =
+            LazyLock::new(|| PieceCatalog::new(DEFINITIONS, &[]));
+
+        let player = |id, kind, origin| PlayerPiece {
+            id,
+            kind,
+            origin,
+            position: Some(origin),
+            moved: false,
+            upgrades: vec![],
+            persistent: BTreeMap::new(),
+        };
+        let enemy = |id, kind, position| EnemyPiece { id, kind, position };
+        let mut battle = Battle::with_mode(
+            BattleStart {
+                players: vec![
+                    player(MOVER_ID, MOVER, FROM),
+                    player(2, KING, Position::new(7, 7)),
+                ],
+                encounter: Encounter {
+                    enemies: vec![
+                        enemy(100, KING, Position::new(7, 0)),
+                        enemy(101, VICTIM, TO),
+                        enemy(102, ROOK, ATTACKER_AT),
+                    ],
+                    royal_id: 100,
+                    additional_royal_ids: vec![],
+                },
+            },
+            BattleOptions {
+                actions_per_turn: 2,
+                ..BattleOptions::default()
+            },
+            &mut crate::content::Rng::new(1),
+            &CATALOG,
+            crate::modes::UpgradeTree::EMPTY,
+            BattleRules::default(),
+        )
+        .unwrap();
+        assert_eq!(battle.status(MOVER_ID).madness, 1);
+        assert_eq!(battle.take_resource_effects(), (0, 2, 0));
+
+        let action = |battle: &Battle, from| {
+            battle
+                .battle_actions(from)
+                .unwrap()
+                .into_iter()
+                .find(|action| action.destination() == TO)
+                .unwrap()
+        };
+        battle.apply_battle_action(&action(&battle, FROM)).unwrap();
+        let mover = battle.board.piece_at(TO).unwrap().unwrap();
+        assert_eq!(mover.id, MOVER_ID);
+        assert_eq!(battle.active_layer(mover), 1);
+        let presentation = CATALOG.definition(MOVER).unwrap().presentation_view(1);
+        assert_eq!(presentation.passive_abilities.len(), 1);
+        assert_eq!(presentation.passive_abilities[0].id, "shape");
+        assert!(presentation.passive_abilities[0].show_in_compendium);
+        assert_eq!(battle.stats(MOVER_ID).move_rights, 1);
+        assert_eq!(battle.stats(MOVER_ID).health, 3);
+        assert_eq!(battle.take_resource_effects(), (0, 0, 1));
+        assert!(battle
+            .cell_effects_at(TO)
+            .any(|(effect, _)| effect.id == PLAGUE));
+        let summoned = battle.board.piece_at(SUMMONED_AT).unwrap().unwrap();
+        assert_eq!((summoned.kind, summoned.owner), (PAWN, ENEMY));
+        assert_eq!(battle.capture_records().last().unwrap().victim_id, 101);
+
+        battle.end_turn().unwrap();
+        assert_eq!(battle.status(MOVER_ID).madness, 0);
+        battle
+            .apply_battle_action(&action(&battle, ATTACKER_AT))
+            .unwrap();
+        assert_eq!(battle.board.piece_at(TO).unwrap(), Some(mover));
+        assert_eq!(battle.stats(MOVER_ID).health, 3);
+        assert_eq!(battle.take_resource_effects(), (0, 0, 1));
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
@@ -31,6 +255,12 @@ pub enum AbilityTrigger {
     AfterPieceAction,
     AfterCorpseCapture,
     AfterAlliedCorpseCapture,
+    OnMove,
+    OnCapture,
+    OnDamaged,
+    OnTurnStart,
+    OnTurnEnd,
+    OnDefeat,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +280,8 @@ pub enum AutomaticTargetOrder {
 pub enum AbilityTargeting {
     /// The piece that performed the action, even when an allied observer owns the ability.
     Actor,
+    /// Capture victim or damage/defeat instigator, if it can be identified.
+    Other,
     RandomAlly,
     Ally {
         player_prompt: &'static str,
@@ -68,8 +300,25 @@ pub enum AbilityEffect {
     RemovePiece,
     GrantStatus(StatusId, u8),
     ReduceStatus(StatusId, u8),
-    PlayerResources { draw: u32, mana: i32 },
+    PlayerResources {
+        draw: u32,
+        mana: i32,
+    },
     CurrentPlayerResource(i32),
+    Damage(i32),
+    Heal(i32),
+    /// Place a temporary ally relative to the target's current or last known cell.
+    Summon {
+        kind: PieceType,
+        offset: (i32, i32),
+    },
+    ApplyCellEffect(CellEffectId),
+    TransitionLayer(LayerId),
+    Resources {
+        draw: u32,
+        mana: i32,
+        ammo: i32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +337,16 @@ pub struct AbilityDefinition {
     pub target: AbilityTargeting,
     pub effects: &'static [AbilityEffect],
     pub limit: AbilityLimit,
+    pub presentation: Option<PassivePresentation>,
+}
+
+#[derive(Clone, Copy)]
+struct Reaction {
+    source: Piece,
+    source_at: Position,
+    actor: Piece,
+    at: Position,
+    other: Option<PieceId>,
 }
 
 /// A relic is owned once by the expedition. Piece abilities are owned by the
@@ -119,7 +378,13 @@ impl AbilityDefinition {
             target,
             effects,
             limit: AbilityLimit::Unlimited,
+            presentation: None,
         }
+    }
+
+    pub const fn with_presentation(mut self, presentation: PassivePresentation) -> Self {
+        self.presentation = Some(presentation);
+        self
     }
 }
 
@@ -167,12 +432,71 @@ impl Battle {
         event: BattleEvent,
         eligible_cell_effects: Option<&[CellEffectId]>,
     ) -> Result<(), Error> {
-        let (trigger, actor, at) = match event {
-            BattleEvent::PieceActionResolved { actor, at, .. } => {
-                (AbilityTrigger::AfterPieceAction, actor, at)
+        let (trigger, actor, at, other) = match event {
+            BattleEvent::PieceActionResolved { actor, from, at } => {
+                self.resolve_piece_abilities(
+                    AbilityTrigger::AfterPieceAction,
+                    actor,
+                    at,
+                    actor,
+                    at,
+                )?;
+                if from != at {
+                    if let Some((at, current)) = self.piece_position(actor.id) {
+                        if self
+                            .piece_abilities(current)
+                            .iter()
+                            .any(|ability| ability.trigger == AbilityTrigger::OnMove)
+                        {
+                            self.resolve_piece_abilities(
+                                AbilityTrigger::OnMove,
+                                current,
+                                at,
+                                current,
+                                at,
+                            )?;
+                            self.sync_players();
+                            self.update_result(ResultReason::RoyalCaptured);
+                        }
+                    }
+                }
+                return Ok(());
             }
             BattleEvent::CorpseCaptured { captor, at } => {
-                (AbilityTrigger::AfterCorpseCapture, captor, at)
+                (AbilityTrigger::AfterCorpseCapture, captor, at, None)
+            }
+            BattleEvent::PieceCaptured { captor, victim, at } => {
+                (AbilityTrigger::OnCapture, captor, at, Some(victim))
+            }
+            BattleEvent::PieceDamaged { piece, at, source } => {
+                (AbilityTrigger::OnDamaged, piece, at, source)
+            }
+            BattleEvent::PieceDefeated {
+                piece,
+                at,
+                layer,
+                source,
+            } => {
+                if let Some(definition) = self.piece_definition(piece.kind) {
+                    self.resolve_ability_reactions(
+                        AbilityTrigger::OnDefeat,
+                        definition.abilities_on_layer(layer),
+                        Reaction {
+                            source: piece,
+                            source_at: at,
+                            actor: piece,
+                            at,
+                            other: source,
+                        },
+                    )?;
+                }
+                return Ok(());
+            }
+            BattleEvent::PieceTurnStarted { piece, at } => {
+                (AbilityTrigger::OnTurnStart, piece, at, None)
+            }
+            BattleEvent::PieceTurnEnded { piece, at } => {
+                (AbilityTrigger::OnTurnEnd, piece, at, None)
             }
             BattleEvent::CellEntered { .. }
             | BattleEvent::CellExited { .. }
@@ -180,7 +504,23 @@ impl Battle {
                 return self.resolve_cell_event(event, eligible_cell_effects);
             }
         };
-        self.resolve_piece_abilities(trigger, actor, at, actor, at)?;
+        let source_at = if trigger == AbilityTrigger::OnCapture {
+            self.piece_position(actor.id)
+                .map_or(at, |(position, _)| position)
+        } else {
+            at
+        };
+        self.resolve_ability_reactions(
+            trigger,
+            self.piece_abilities(actor),
+            Reaction {
+                source: actor,
+                source_at,
+                actor,
+                at,
+                other,
+            },
+        )?;
         if trigger == AbilityTrigger::AfterCorpseCapture {
             // Apply the captor's own reactions first. Then visit allied observers on the
             // resulting board in row order, using the original captor side after defection.
@@ -205,11 +545,33 @@ impl Battle {
         actor: Piece,
         at: Position,
     ) -> Result<(), Error> {
-        let Some(definition) = self.piece_definition(source.kind) else {
-            return Ok(());
-        };
-        for ability in definition
-            .abilities
+        self.resolve_ability_reactions(
+            trigger,
+            self.piece_abilities(source),
+            Reaction {
+                source,
+                source_at,
+                actor,
+                at,
+                other: None,
+            },
+        )
+    }
+
+    fn resolve_ability_reactions(
+        &mut self,
+        trigger: AbilityTrigger,
+        abilities: &'static [AbilityDefinition],
+        context: Reaction,
+    ) -> Result<(), Error> {
+        let Reaction {
+            source,
+            source_at,
+            actor,
+            at,
+            ..
+        } = context;
+        for ability in abilities
             .iter()
             .filter(|ability| ability.trigger == trigger)
         {
@@ -222,12 +584,21 @@ impl Battle {
                     mechanics::distance(source_at, at) <= range
                 }
             };
-            if eligible && self.use_piece_ability(source.id, ability.id, ability.limit) {
+            // A declaration cannot call itself through chained effects, even
+            // if the nested event involves a newly summoned instance.
+            let reaction = (source.kind, ability.id);
+            if eligible
+                && !self.mechanics.reacting.contains(&reaction)
+                && self.use_piece_ability(source.id, ability.id, ability.limit)
+            {
                 // Uses are spent on the triggering event, including an empty choice.
                 let origin = CaptureOrigin::from_piece(CaptureCause::FollowUp, source);
-                self.with_capture_origin(origin, |battle| {
-                    battle.resolve_ability_targets(ability, source, actor, at)
-                })?;
+                self.mechanics.reacting.insert(reaction);
+                let result = self.with_capture_origin(origin, |battle| {
+                    battle.resolve_ability_targets(ability, context)
+                });
+                self.mechanics.reacting.remove(&reaction);
+                result?;
             }
         }
         Ok(())
@@ -236,12 +607,23 @@ impl Battle {
     fn resolve_ability_targets(
         &mut self,
         ability: &'static AbilityDefinition,
-        source: Piece,
-        actor: Piece,
-        at: Position,
+        context: Reaction,
     ) -> Result<(), Error> {
+        let Reaction {
+            source,
+            actor,
+            at,
+            other,
+            ..
+        } = context;
         let target = match ability.target {
             AbilityTargeting::Actor => actor.id,
+            AbilityTargeting::Other => {
+                let Some(other) = other else {
+                    return Ok(());
+                };
+                other
+            }
             AbilityTargeting::RandomAlly => {
                 let candidates = self.living(actor.owner);
                 if candidates.is_empty() {
@@ -255,7 +637,11 @@ impl Battle {
                     self.enqueue(
                         player_prompt,
                         candidates.into_iter().map(|(_, p)| p.id).collect(),
-                        mechanics::ChoiceEffect::Ability { actor, source, ability },
+                        mechanics::ChoiceEffect::Ability {
+                            actor,
+                            source,
+                            ability,
+                        },
                         false,
                     );
                     return Ok(());
@@ -283,7 +669,11 @@ impl Battle {
                     self.enqueue(
                         player_prompt,
                         targets,
-                        mechanics::ChoiceEffect::Ability { actor, source, ability },
+                        mechanics::ChoiceEffect::Ability {
+                            actor,
+                            source,
+                            ability,
+                        },
                         false,
                     );
                     return Ok(());
@@ -300,7 +690,7 @@ impl Battle {
                 piece.id
             }
         };
-        self.apply_ability_effects(actor.owner, ability.effects, target, false)
+        self.apply_effect_blocks(actor.owner, ability.effects, target, Some(at), false)
     }
 
     fn is_ability_opponent(&self, actor: Piece, target: Piece) -> bool {
@@ -335,9 +725,15 @@ impl Battle {
             return Ok(());
         }
         let origin = CaptureOrigin::from_piece(CaptureCause::FollowUp, source);
-        self.with_capture_origin(origin, |battle| {
+        let reaction = (source.kind, ability.id);
+        if !self.mechanics.reacting.insert(reaction) {
+            return Ok(());
+        }
+        let result = self.with_capture_origin(origin, |battle| {
             battle.apply_ability_effects(actor.owner, ability.effects, target, true)
-        })
+        });
+        self.mechanics.reacting.remove(&reaction);
+        result
     }
 
     pub(super) fn apply_ability_effects(
@@ -345,6 +741,17 @@ impl Battle {
         owner: PlayerId,
         effects: &[AbilityEffect],
         target: PieceId,
+        queued: bool,
+    ) -> Result<(), Error> {
+        self.apply_effect_blocks(owner, effects, target, None, queued)
+    }
+
+    fn apply_effect_blocks(
+        &mut self,
+        owner: PlayerId,
+        effects: &[AbilityEffect],
+        target: PieceId,
+        event_at: Option<Position>,
         queued: bool,
     ) -> Result<(), Error> {
         let status_effect = |change| {
@@ -390,8 +797,147 @@ impl Battle {
                         ammo: 0,
                     }
                 }
+                AbilityEffect::Resources { draw, mana, ammo } => {
+                    if owner != PLAYER {
+                        continue;
+                    }
+                    EffectCommand::GrantResources { draw, mana, ammo }
+                }
+                AbilityEffect::Damage(amount) => {
+                    if amount > 0 {
+                        if let Some((at, _)) = self.piece_position(target) {
+                            self.damage_area(&[at], amount)?;
+                        }
+                    }
+                    continue;
+                }
+                AbilityEffect::Heal(amount) => {
+                    if self.piece_position(target).is_none() {
+                        continue;
+                    }
+                    let stats = self.stats(target);
+                    EffectCommand::SetHealth {
+                        target,
+                        health: stats
+                            .health
+                            .saturating_add(amount.max(0))
+                            .min(stats.max_health),
+                        max_health: stats.max_health,
+                    }
+                }
+                AbilityEffect::Summon {
+                    kind,
+                    offset: (file, rank),
+                } => {
+                    let Some(at) = self.piece_position(target).map(|(at, _)| at).or(event_at)
+                    else {
+                        continue;
+                    };
+                    let at =
+                        Position::new(at.file.saturating_add(file), at.rank.saturating_add(rank));
+                    self.summon_reaction_piece(owner, kind, at)?;
+                    continue;
+                }
+                AbilityEffect::ApplyCellEffect(id) => {
+                    let Some(at) = self.piece_position(target).map(|(at, _)| at).or(event_at)
+                    else {
+                        continue;
+                    };
+                    if !self.board.contains_base(at) {
+                        continue;
+                    }
+                    let source = self
+                        .capture_origin_or(CaptureCause::FollowUp)
+                        .cell_source(owner);
+                    EffectCommand::ApplyCellEffect { at, id, source }
+                }
+                AbilityEffect::TransitionLayer(layer) => {
+                    let Some((at, piece)) = self.piece_position(target) else {
+                        continue;
+                    };
+                    if self
+                        .piece_definition(piece.kind)
+                        .is_some_and(|definition| definition.has_layer(layer))
+                    {
+                        self.transition_piece_layer(at, layer)?;
+                    }
+                    continue;
+                }
             };
             self.execute_effect_follow_up(command)?;
+        }
+        Ok(())
+    }
+
+    fn summon_reaction_piece(
+        &mut self,
+        owner: PlayerId,
+        kind: PieceType,
+        at: Position,
+    ) -> Result<(), Error> {
+        if !self.board.contains_base(at) || self.board.piece_at(at)?.is_some() {
+            return Ok(());
+        }
+        let id = (2_000_000..)
+            .find(|id| {
+                self.piece_position(*id).is_none()
+                    && !self.mechanics.temporary_pieces.contains(id)
+                    && !self.mechanics.statuses.contains_key(id)
+                    && !self.combat_stats.contains_key(id)
+                    && !self.players.iter().any(|piece| piece.id == *id)
+            })
+            .ok_or(Error::InvalidSetup)?;
+        self.place_new_piece(at, Piece { id, kind, owner })?;
+        if let Some((health, attack)) = self
+            .piece_definition(kind)
+            .filter(|definition| definition.layers.is_empty())
+            .and_then(PieceDefinition::initial_stats)
+        {
+            self.apply_layer_entry_stats(id, health, attack);
+        }
+        self.mechanics.temporary_pieces.insert(id);
+        self.emit_cell_entry(id)
+    }
+
+    pub(super) fn resolve_turn_abilities(&mut self, starts: bool) -> Result<(), Error> {
+        let trigger = if starts {
+            AbilityTrigger::OnTurnStart
+        } else {
+            AbilityTrigger::OnTurnEnd
+        };
+        let pieces: Vec<_> = self
+            .living(self.turn)
+            .into_iter()
+            .filter(|(_, piece)| {
+                self.piece_abilities(*piece)
+                    .iter()
+                    .any(|ability| ability.trigger == trigger)
+            })
+            .collect();
+        if pieces.is_empty() {
+            return Ok(());
+        }
+        for (_, piece) in pieces {
+            if self.phase != Phase::Active {
+                break;
+            }
+            let Some((at, current)) = self.piece_position(piece.id) else {
+                continue;
+            };
+            if current.owner != self.turn {
+                continue;
+            }
+            let event = if starts {
+                BattleEvent::PieceTurnStarted { piece: current, at }
+            } else {
+                BattleEvent::PieceTurnEnded { piece: current, at }
+            };
+            self.resolve_battle_event(event)?;
+        }
+        self.sync_players();
+        self.update_result(ResultReason::RoyalCaptured);
+        if starts && self.player_uses_mana_movement() {
+            self.settle_mana();
         }
         Ok(())
     }

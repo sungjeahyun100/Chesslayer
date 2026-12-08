@@ -370,6 +370,10 @@ impl Battle {
                 }
             }
         }
+        self.resolve_turn_abilities(false)?;
+        if self.phase != Phase::Active {
+            return Ok(());
+        }
         if self.turn == PLAYER {
             self.mechanics
                 .entrenched_pending
@@ -391,9 +395,8 @@ impl Battle {
             self.mechanics.rounds += 1;
             self.expire_cell_effects();
             self.resolve_banquet_bells()?;
-            self.advance_enemy_turn_end_layers()?;
         }
-        Ok(())
+        self.advance_turn_end_layers(self.turn)
     }
     pub(in crate::battle) fn start_mechanics_turn(&mut self) -> Result<(), Error> {
         if self.turn == ENEMY {
@@ -487,13 +490,13 @@ impl Battle {
                         .iter()
                         .find(|owned| owned.id == p.id)
                         .and_then(|owned| {
-                            self.piece_catalog
-                                .upgrade_lineage(owned.kind, &owned.upgrades)
+                            self.upgrade_tree
+                                .upgrade_lineage(self.piece_catalog, owned.kind, &owned.upgrades)
                                 .get(step as usize + 1)
                                 .copied()
                         });
                 if let Some(parent) =
-                    recorded_parent.or_else(|| self.piece_catalog.previous_upgrade(kind))
+                    recorded_parent.or_else(|| self.upgrade_tree.previous_upgrade(kind))
                 {
                     kind = parent;
                 } else {
@@ -605,10 +608,7 @@ impl Battle {
                 "{} 과흥분: 다음 자기 진영 턴에 민첩 3.",
                 self.piece_name(p.kind)
             ));
-        } else if !self
-            .piece_catalog
-            .has_passive(p.kind, pieces::PassiveAbility::MealImmunity)
-        {
+        } else if !self.piece_has_passive(p, pieces::PassiveAbility::MealImmunity) {
             let draw = self.mechanics.rng.index(2);
             let selected = self.mechanics.search_random_index.take().unwrap_or(draw) % 2;
             self.mechanics.search_random_arity = Some(2);
@@ -666,7 +666,7 @@ impl Battle {
                 .consume_trigger(StatusId::Guilt, runtime.guilt);
             self.apply_status_change(id, StatusChange::Grant(StatusId::Incapacitated, 1))?;
         }
-        if switched && !(id == self.royal_id && self.enemy_royal_objective_locked()) {
+        if switched && !self.enemy_royal_locks_objective(id) {
             if let Some((pos, p)) = self.piece_position(id) {
                 let owner = if p.owner == PLAYER { ENEMY } else { PLAYER };
                 self.board.set_piece(pos, Some(Piece { owner, ..p }))?;

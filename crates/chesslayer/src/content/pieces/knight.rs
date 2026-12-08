@@ -1,9 +1,14 @@
 use super::{movement, PieceDefinition};
+use crate::content::pieces::PiecePresentation;
 use crate::PieceType;
 
 pub const KNIGHT: PieceType = 2;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
+    presentation: PiecePresentation {
+        movement_only: true,
+        ..PiecePresentation::new("나이트")
+    },
     combat_profile: Some((crate::PieceClass::Minor, 3)),
     family: super::PieceFamily::Knight,
     value: 30,

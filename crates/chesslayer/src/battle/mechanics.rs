@@ -81,6 +81,7 @@ pub(super) struct Mechanics {
     relics: Vec<Relic>,
     pub(super) used: BTreeSet<AbilityUse>,
     pub(super) turn_used: BTreeSet<AbilityUse>,
+    pub(super) reacting: BTreeSet<(PieceType, AbilityId)>,
     corpse_eaten: [u32; 2],
     pub(super) pending_draw: u32,
     pub(super) pending_mana: i32,
@@ -267,6 +268,7 @@ impl Mechanics {
             relics: vec![],
             used: BTreeSet::new(),
             turn_used: BTreeSet::new(),
+            reacting: BTreeSet::new(),
             corpse_eaten: [0, 0],
             pending_draw: 0,
             pending_mana: 0,
@@ -389,7 +391,11 @@ impl Battle {
             || self.is_enemy_royal(id)
             || self.piece_position(id).is_some_and(|(_, p)| {
                 p.kind == pieces::WAREHOUSE
-                    || (p.owner == PLAYER && self.piece_catalog.is_royal(p.kind))
+                    || (p.owner == PLAYER
+                        && self.piece_catalog.is_royal(p.kind)
+                        && self.players.iter().all(|roster_piece| {
+                            roster_piece.id != id || roster_piece.persistent.get("royal") != Some(&0)
+                        }))
             })
     }
     pub fn piece_position(&self, id: PieceId) -> Option<(Position, Piece)> {
@@ -1250,8 +1256,8 @@ mod smoke {
         assert_eq!(battle.piece_position(1).unwrap().1.kind, BISHOP);
         let owned = battle.players.iter().find(|p| p.id == 1).unwrap();
         assert!(owned.upgrades.is_empty());
-        assert!(pieces::is_infantry(pieces::SNIPER));
-        assert!(!pieces::is_infantry(BISHOP));
+        assert!(battle.piece_catalog().is_infantry(pieces::SNIPER));
+        assert!(!battle.piece_catalog().is_infantry(BISHOP));
     }
     #[test]
     fn eternal_guest_grants_the_first_three_corpse_bonuses_on_either_side() {

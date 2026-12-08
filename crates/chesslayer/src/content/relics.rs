@@ -462,8 +462,7 @@ impl Relic {
 
 /// Rewards are private to the selected troop in v0.3.0.
 pub fn reward_pool(character: &str) -> &'static [Relic] {
-    crate::content::characters::definition(character)
-        .map_or(RELIC_REWARD_POOL, |squad| squad.relic_pool)
+    crate::modes::definition(character).map_or(RELIC_REWARD_POOL, |mode| mode.relic_reward_pool())
 }
 
 pub const PALACE_FAMILY: [(i32, i32); 16] = [

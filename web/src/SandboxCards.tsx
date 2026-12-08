@@ -4,7 +4,7 @@ import type { CompendiumSquad } from "./Compendium";
 import type { Card, PileCard } from "./types";
 
 export function SandboxCardCatalog({ squad, deck, relics, addToHand, addToDeck, removeFromDeck, clearDeck, setRelic }: {
-  squad: CompendiumSquad | undefined;
+  squad: CompendiumSquad;
   deck: PileCard[];
   relics: string[];
   addToHand: (kind: string) => void;
@@ -13,13 +13,15 @@ export function SandboxCardCatalog({ squad, deck, relics, addToHand, addToDeck, 
   clearDeck: () => void;
   setRelic: (id: string, enabled: boolean) => void;
 }) {
-  const [tab, setTab] = useState<"cards" | "relics">("cards");
+  const hasCards = squad.cards.length > 0;
+  const hasRelics = squad.relics.length > 0;
+  const [tab, setTab] = useState<"cards" | "relics">(hasCards ? "cards" : "relics");
   const [query, setQuery] = useState("");
-  const cards = squad?.cards.filter(({ definition }) => definition.name.includes(query.trim())) ?? [];
+  const cards = squad.cards.filter(({ definition }) => definition.name.includes(query.trim()));
   return <aside className="sandbox-v2-cards">
     <div className="sandbox-mini-tabs" role="group" aria-label="시험 항목">
-      <button type="button" className={tab === "cards" ? "selected" : ""} aria-pressed={tab === "cards"} onClick={() => setTab("cards")}>카드 시험</button>
-      <button type="button" className={tab === "relics" ? "selected" : ""} aria-pressed={tab === "relics"} onClick={() => setTab("relics")}>유물 시험</button>
+      {hasCards && <button type="button" className={tab === "cards" ? "selected" : ""} aria-pressed={tab === "cards"} onClick={() => setTab("cards")}>카드 시험</button>}
+      {hasRelics && <button type="button" className={tab === "relics" ? "selected" : ""} aria-pressed={tab === "relics"} onClick={() => setTab("relics")}>유물 시험</button>}
     </div>
     {tab === "cards" ? <>
       <label className="sandbox-v2-card-search">카드 검색 <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -41,7 +43,7 @@ export function SandboxCardCatalog({ squad, deck, relics, addToHand, addToDeck, 
         {deck.map(({ id, definition }) => <div key={id}>{definition.name}<button type="button" aria-label={`${definition.name} 덱에서 제거`} onClick={() => removeFromDeck(id)}>제거</button></div>)}
       </div>
     </> : <div className="sandbox-v2-deck-list sandbox-v2-relic-list">
-      {squad?.relics.map((relic) => <label key={relic.id}><input type="checkbox" checked={relics.includes(relic.id)} onChange={(event) => setRelic(relic.id, event.target.checked)} />{relic.name}<small>{relic.description}</small></label>)}
+      {squad.relics.map((relic) => <label key={relic.id}><input type="checkbox" checked={relics.includes(relic.id)} onChange={(event) => setRelic(relic.id, event.target.checked)} />{relic.name}<small>{relic.description}</small></label>)}
     </div>}
   </aside>;
 }

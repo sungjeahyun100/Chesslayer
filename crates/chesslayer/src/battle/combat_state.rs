@@ -51,7 +51,7 @@ impl CombatStats {
 }
 
 pub fn classification(kind: PieceType) -> (PieceClass, i32) {
-    classify(pieces::default_catalog(), kind)
+    classify(pieces::registry(), kind)
 }
 
 fn classify(catalog: &PieceCatalog, kind: PieceType) -> (PieceClass, i32) {
@@ -91,7 +91,9 @@ impl Battle {
             let stats = self.stats(victim.id);
             let health = stats.health.saturating_sub(damage).max(0);
             self.set_health(victim.id, health, stats.max_health);
-            if health == 0 {
+            let origin = self.capture_origin_or(CaptureCause::Other);
+            let remaining = self.resolve_piece_damage(victim, at, stats.health, origin.id)?;
+            if remaining <= 0 && self.board.piece_at(at)? == Some(victim) {
                 self.kill_at(at, false)?;
             }
             if self.record_action_events {
@@ -104,6 +106,22 @@ impl Battle {
             }
         }
         Ok(hits)
+    }
+
+    /// Dispatch after HP is reduced, before deciding whether the piece was defeated.
+    pub(super) fn resolve_piece_damage(
+        &mut self,
+        victim: Piece,
+        at: Position,
+        before: i32,
+        source: Option<PieceId>,
+    ) -> Result<i32, Error> {
+        let health = self.stats(victim.id).health;
+        if health >= before || victim.kind == pieces::CORPSE {
+            return Ok(health);
+        }
+        self.resolve_battle_event(BattleEvent::PieceDamaged { piece: victim, at, source })?;
+        Ok(self.stats(victim.id).health)
     }
 
     pub fn stats(&self, id: PieceId) -> CombatStats {
@@ -183,7 +201,7 @@ impl Battle {
         piece.kind == kind
             || (piece.owner == PLAYER
                 && self.players.iter().any(|owned| {
-                    owned.id == piece.id && self.piece_catalog.owned_matches_kind(owned, kind)
+                    owned.id == piece.id && self.upgrade_tree.owned_matches_kind(self.piece_catalog, owned, kind)
                 }))
             || self.stats(piece.id).name.as_deref() == Some(self.piece_name(kind))
     }

@@ -1,4 +1,4 @@
-use super::{pieces, Board, Piece, PieceType, Position, PLAYER};
+use super::{pieces::PieceCatalog, Board, Piece, PieceType, Position, PLAYER};
 use chessembly::Program;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,12 +153,18 @@ pub(crate) const DICTATOR_PROFILE: ShotProfile = ShotProfile {
 };
 
 /// Base accuracy on an otherwise empty compendium board.
-pub(crate) fn compendium_shots(kind: PieceType, from: Position) -> Option<Vec<(usize, u8)>> {
-    let profile = pieces::shot_profile(kind)?;
+pub(crate) fn compendium_shots(
+    catalog: &PieceCatalog,
+    kind: PieceType,
+    layer: crate::content::pieces::LayerId,
+    from: Position,
+) -> Option<Vec<(usize, u8)>> {
+    let profile = catalog.definition(kind)?.active_abilities_on_layer(layer)
+        .iter().find_map(crate::ActiveAbilityDefinition::shot_profile)?;
     let mut board = Board::new(8, 8).ok()?;
     board
         .set_catalog(
-            pieces::catalog(),
+            catalog.catalog(),
             vec!["player".into(), "enemy".into()],
             vec![1, -1],
         )
@@ -171,7 +177,7 @@ pub(crate) fn compendium_shots(kind: PieceType, from: Position) -> Option<Vec<(u
     board.set_piece(from, Some(actor)).ok()?;
     let movement = profile
         .movement_kind()
-        .and_then(pieces::definition)
+        .and_then(|kind| catalog.definition(kind))
         .and_then(|definition| Program::parse(&(definition.movement)()).ok());
     Some(
         (0..board.cells().len())

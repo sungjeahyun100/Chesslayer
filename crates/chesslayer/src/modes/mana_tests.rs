@@ -1,10 +1,12 @@
 use super::{tests::CARDLESS, *};
+use crate::content::pieces::{king, pawn, rook, PieceDefinition};
 use crate::content::Rng;
 use crate::game::{Command, SimulatorConfig};
 use crate::{
-    class_mana_cost, BattleAction, BattleStart, ManaPolicy, ManaRecovery, PlayerMovement, ENEMY,
-    PLAYER,
+    class_mana_cost, ActiveAbilityDefinition, ActiveAbilityId, BattleAction, BattleStart,
+    EnemyPiece, ManaPolicy, ManaRecovery, PlayerMovement, ShotPath, ShotProfile, ENEMY, PLAYER,
 };
+use std::sync::LazyLock;
 
 const MANA_POLICY: ManaPolicy = ManaPolicy {
     initial: 6,
@@ -18,17 +20,25 @@ pub(super) static MANA: ModeDefinition = ModeDefinition {
     },
     starting_roster: CARDLESS.starting_roster,
     encounters: CARDLESS.encounters,
+    campaign_encounter_visible: None,
     legacy_setup_encounter: None,
-    simulator_encounter: CARDLESS.simulator_encounter,
+    archived_simulator_encounter: None,
     deploy: None,
-    pieces: CARDLESS.pieces,
+    tech_tree: &[],
+    combat_only_upgrades: &[],
     battle_rules: BattleRules {
         player_movement: PlayerMovement::Mana(class_mana_cost),
         mana: Some(MANA_POLICY),
+        ability_mana_cost: Some(|_, _, ability| match ability {
+            ActiveAbilityId::Shoot => 2,
+            _ => 3,
+        }),
     },
     configure_battle: None,
     on_battle_finished: None,
+    starting_mode_state: None,
     cards: None,
+    shop: ShopRules::NONE,
     items: &[],
     ammo_capacity: None,
     rewards: RewardRules::NONE,
@@ -57,6 +67,10 @@ fn cardless_mana_moves_share_live_projection_and_snapshot_rules() {
     game.dispatch(Command::SelectNode { id: 0 }).unwrap();
     assert!(game.card_state().is_none());
     let snapshot = game.snapshot();
+    assert!(snapshot.capabilities.can_end_turn);
+    assert!(snapshot.capabilities.uses_mana_movement);
+    assert!(!snapshot.capabilities.has_cards);
+    assert!(!snapshot.capabilities.uses_move_rights);
     let mana = snapshot.resources.mana.unwrap();
     assert_eq!(
         (mana.amount, mana.policy, mana.pays_for_movement),
@@ -132,9 +146,10 @@ fn mana_recovery_runs_with_an_action_budget_and_mana_moves_honor_forced_turn_end
             },
             &mut Rng::new(7),
             MANA.piece_catalog(),
+            MANA.upgrades(),
             BattleRules {
                 player_movement,
-                mana: Some(MANA_POLICY),
+                ..MANA.battle_rules
             },
         )
         .unwrap()
@@ -175,4 +190,107 @@ fn a_resolved_capture_attempt_pays_mana_even_when_a_ward_blocks_landing() {
         PLAYER
     );
     assert_eq!(game.battle.mana(), Some(3));
+}
+
+#[test]
+fn cardless_mana_abilities_pay_their_cost_and_leave_turn_end_to_the_player() {
+    static PIECES: &[PieceDefinition] = &[
+        king::DEFINITION,
+        pawn::DEFINITION,
+        PieceDefinition {
+            active_abilities: &[
+                ActiveAbilityDefinition::shot(ShotProfile::new(100, 0, 7, ShotPath::Orthogonal)),
+                ActiveAbilityDefinition::reposition(false),
+            ],
+            ..rook::DEFINITION
+        },
+    ];
+    static CATALOG: LazyLock<PieceCatalog> = LazyLock::new(|| PieceCatalog::new(PIECES, &[]));
+
+    let mut game = Game::new(MANA.character.id, 7).unwrap();
+    game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+    game.battle = Battle::with_mode(
+        BattleStart {
+            players: Battle::standard_roster()
+                .into_iter()
+                .filter(|piece| piece.id == 1 || piece.kind == king::KING)
+                .collect(),
+            encounter: Encounter {
+                enemies: vec![
+                    EnemyPiece {
+                        id: 100,
+                        kind: king::KING,
+                        position: Position::new(0, 0),
+                    },
+                    EnemyPiece {
+                        id: 101,
+                        kind: pawn::PAWN,
+                        position: Position::new(0, 3),
+                    },
+                    EnemyPiece {
+                        id: 102,
+                        kind: pawn::PAWN,
+                        position: Position::new(0, 5),
+                    },
+                ],
+                royal_id: 100,
+                additional_royal_ids: vec![],
+            },
+        },
+        BattleOptions::default(),
+        &mut Rng::new(7),
+        &CATALOG,
+        MANA.upgrades(),
+        MANA.battle_rules,
+    )
+    .unwrap();
+    game.battle.set_ammunition(0);
+
+    let from = Position::new(0, 7);
+    let shot_target = Position::new(0, 5);
+    let use_ability = |ability, targets| Command::UseAbility {
+        from: crate::battle_cell(from),
+        ability,
+        targets,
+    };
+    assert_eq!(game.snapshot().abilities.len(), 2);
+    let action_budget = game.battle.actions_left;
+    let projected = game
+        .battle
+        .generated_battle_actions(from)
+        .unwrap()
+        .into_iter()
+        .find(|action| {
+            matches!(action.action(), BattleAction::Ability(ability)
+            if ability.id == ActiveAbilityId::Shoot && ability.targets == [shot_target])
+        })
+        .unwrap()
+        .project(None, None, 0)
+        .unwrap();
+    game.dispatch(use_ability(
+        ActiveAbilityId::Shoot,
+        vec![crate::battle_cell(shot_target)],
+    ))
+    .unwrap();
+    assert_eq!(game.battle.mana(), Some(4));
+    assert_eq!(game.battle.search_hash(), projected.search_hash());
+    assert!(game.battle.board.piece_at(shot_target).unwrap().is_none());
+    assert_eq!(game.battle.turn, PLAYER);
+    assert_eq!(game.battle.actions_left, action_budget);
+
+    let reposition = || use_ability(ActiveAbilityId::KingReposition, vec![0, 24]);
+    game.dispatch(reposition()).unwrap();
+    assert_eq!(game.battle.mana(), Some(1));
+    assert_eq!(game.battle.turn, PLAYER);
+    assert_eq!(game.battle.actions_left, action_budget);
+    assert!(game.snapshot().abilities.is_empty());
+
+    let before = game.battle.search_hash();
+    assert!(game
+        .dispatch(use_ability(ActiveAbilityId::Shoot, vec![24]))
+        .is_err());
+    assert!(game.dispatch(reposition()).is_err());
+    assert_eq!(game.battle.search_hash(), before);
+    game.dispatch(Command::EndTurn).unwrap();
+    assert_eq!(game.battle.turn, ENEMY);
 }

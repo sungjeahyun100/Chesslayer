@@ -141,7 +141,7 @@ impl Battle {
                             || (piece.id != self.king_id && !self.is_enemy_royal(piece.id))
                             || (self.boss.is_some() && piece.id == self.boss_id))
                     {
-                        if !self.boss_hit(piece, None) {
+                        if !self.boss_hit(piece, pos, None, origin)? {
                             continue;
                         }
                         if self.remove_board_piece(pos, piece, origin)? {
@@ -170,7 +170,7 @@ impl Battle {
             return Ok(false);
         }
         self.clear_defeated_board_piece(at, piece)?;
-        self.record_capture(piece, origin);
+        self.record_capture(piece, at, origin)?;
         Ok(true)
     }
 
@@ -246,14 +246,7 @@ impl Battle {
             if self.piece_catalog.has_boss_rules(victim.kind) {
                 let attacker = (is_move || captor.owner == PLAYER).then_some(captor.id);
                 let damage = if is_move { self.stats(captor.id).attack.max(0) } else { 1 };
-                if !boss::hit_boss(
-                    &mut self.boss,
-                    &mut self.events,
-                    &self.board,
-                    victim,
-                    attacker,
-                    damage,
-                ) {
+                if !self.damage_boss(victim, step.take, attacker, damage, origin)? {
                     if is_move {
                         break;
                     }
@@ -277,6 +270,12 @@ impl Battle {
                         },
                     );
                 }
+                health_after = self.resolve_piece_damage(victim, step.take, hp_before, origin.id)?;
+            }
+            if self.board.piece_at(step.take)? != Some(victim)
+                || self.board.piece_at(step.from)? != Some(captor)
+            {
+                break;
             }
             if !is_move && (self.layer_defeat_reaction(victim).is_some()
                 || matches!(self.active_capture_condition(victim), CaptureCondition::Custom(_)))
@@ -296,16 +295,14 @@ impl Battle {
             }
             apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
             movement.landed(step.move_to);
-            self.record_capture(victim, origin);
+            self.record_capture(victim, step.take, origin)?;
             corpse_captured |= victim.kind == pieces::CORPSE;
             self.boss_on_death(victim, step.take);
             if !is_move {
                 continue;
             }
             if captor.owner == ENEMY && victim.owner == PLAYER
-                && self.piece_catalog.has_passive(
-                    captor.kind, pieces::PassiveAbility::AbsorbCapturedMovement,
-                )
+                && self.piece_has_passive(captor, pieces::PassiveAbility::AbsorbCapturedMovement)
             {
                 absorbed.push((captor.id, victim.kind));
             }
@@ -321,10 +318,13 @@ impl Battle {
                 if let Some((at, captor)) = self.piece_position(captor.id) {
                     if self.can_resolve_capture(at, captor, 0, false, origin)? {
                         self.board.set_piece(at, None)?;
-                        self.record_capture(captor, origin);
+                        self.record_capture(captor, at, origin)?;
                         retaliation = Some(captor);
                     }
                 }
+                break;
+            }
+            if self.piece_position(captor.id).is_none() {
                 break;
             }
         }

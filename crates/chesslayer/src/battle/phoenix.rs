@@ -35,9 +35,6 @@ impl Battle {
     }
 
     pub(crate) fn hatch_divine_egg(&mut self, egg: Piece, at: Position) -> Result<(), Error> {
-        if egg.id != self.royal_id {
-            return Ok(());
-        }
         let count = &mut self
             .mechanics
             .statuses
@@ -262,6 +259,96 @@ mod tests {
                 }]
             );
         }
+    }
+
+    #[test]
+    fn allied_phoenix_hatches_on_allied_turns_and_keeps_capture_provenance() {
+        let mut battle = encounter_with_pieces(NOVA_PHOENIX, ROOK);
+        battle.stats_mut(BOSS).attack = 3;
+        battle.end_turn().unwrap();
+        take(&mut battle, D8, D7);
+        let egg = battle.piece_position(ROOK_ID).unwrap().1;
+        assert_eq!(egg.owner, PLAYER);
+        assert!(!battle.is_royal_piece(egg.id));
+        assert_eq!(battle.active_layer(egg), NOVA_PHOENIX_EGG_LAYER);
+        assert_eq!(battle.hatch_turns_remaining(egg), Some(2));
+        assert!(battle.capture_records().is_empty());
+
+        battle.end_turn().unwrap();
+        assert_eq!(battle.hatch_turns_remaining(egg), Some(1));
+        let mut egg_captured = battle.clone();
+        take(&mut egg_captured, D8, D7);
+        assert!(egg_captured.piece_position(egg.id).is_none());
+        assert_eq!(egg_captured.result, GameResult::Ongoing);
+        assert_eq!(
+            egg_captured.capture_records(),
+            &[CaptureRecord {
+                victim_id: egg.id,
+                victim_kind: NOVA_PHOENIX,
+                victim_layer: NOVA_PHOENIX_EGG_LAYER,
+                victim_owner: PLAYER,
+                captor_id: Some(BOSS),
+                captor_owner: Some(ENEMY),
+                cause: CaptureCause::Movement,
+            }]
+        );
+
+        battle.end_turn().unwrap();
+        assert_eq!(battle.hatch_turns_remaining(egg), Some(1));
+        battle.end_turn().unwrap();
+        assert_eq!(battle.piece_position(egg.id), Some((D7, egg)));
+        assert_eq!(battle.active_layer(egg), NOVA_PHOENIX_BODY_LAYER);
+        assert_eq!(battle.stats(egg.id).health, nova_phoenix::REVIVED_HEALTH);
+        assert_eq!(
+            battle.capture_records(),
+            &[CaptureRecord {
+                victim_id: BOSS,
+                victim_kind: ROOK,
+                victim_layer: 0,
+                victim_owner: ENEMY,
+                captor_id: Some(egg.id),
+                captor_owner: Some(PLAYER),
+                cause: CaptureCause::FollowUp,
+            }]
+        );
+        assert!(matches!(
+            battle.result,
+            GameResult::Win { winner: PLAYER, .. }
+        ));
+    }
+
+    #[test]
+    fn additional_enemy_royal_hatches_and_locks_the_objective() {
+        let secondary = 101;
+        let mut battle = encounter_with_pieces(ROOK, KING);
+        battle.additional_royal_ids.push(secondary);
+        battle
+            .place_new_piece(
+                Position::new(0, 0),
+                Piece {
+                    id: secondary,
+                    kind: NOVA_PHOENIX,
+                    owner: ENEMY,
+                },
+            )
+            .unwrap();
+        battle
+            .execute_effect(EffectCommand::ChangeStatus {
+                target: secondary,
+                change: StatusChange::Grant(StatusId::Madness, 3),
+            })
+            .unwrap();
+        assert_eq!(battle.piece_position(secondary).unwrap().1.owner, ENEMY);
+
+        assert_eq!(battle.force_remove(&[BOSS, secondary]).unwrap(), 1);
+        assert_eq!(battle.result, GameResult::Ongoing);
+        assert!(battle.enemy_royal_objective_locked());
+        for _ in 0..4 {
+            battle.end_turn().unwrap();
+        }
+        let (_, phoenix) = battle.piece_position(secondary).unwrap();
+        assert_eq!(battle.active_layer(phoenix), NOVA_PHOENIX_BODY_LAYER);
+        assert!(battle.enemy_royal_objective_locked());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useState } from "react";
-import type { Ability, Card, Command, EnemyInspection, Snapshot } from "../types";
+import type { Ability, Card, Command, EnemyInspection, ItemTarget, Snapshot } from "../types";
 import type { RestChoice } from "../RestPanel";
 import { idleInput, inputPolicy, inputReducer, inputView, type InputGate } from "./inputState";
 
@@ -21,6 +21,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
   const { selected, enemyInspection, activeAbility, abilityTargets, targetCard, cardTargets, cardUpgrades, upgradeFocus } = view;
   const policy = inputPolicy(state, input, gate);
   const boardPieces = rewardUpgradeOpen ? state.next_battle_pieces : state.pieces;
+  const activeItem = input.mode === "item" ? state.inventory.find((item) => item.id === input.id) : undefined;
   const focusedUpgrade = state.pieces.find((piece) => piece.id === upgradeFocus);
   const stagedCount = targetCard?.definition.selection_mode === "upgrade" ? cardUpgrades.length : cardTargets.length;
   const stagedCost = targetCard?.definition.cost_per_target ? stagedCount : targetCard?.definition.cost ?? 0;
@@ -29,17 +30,17 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
   useEffect(() => { dispatch({ type: "reset" }); }, [state]);
   useEffect(() => {
     const cancel = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || policy.blocked) return;
+      if (event.key !== "Escape" || (policy.blocked && !(input.mode === "item" && policy.item))) return;
       if (rewardUpgradeOpen) closeRewardUpgrade();
       dispatch(input.mode === "card" && input.focus !== null ? { type: "focus-upgrade", id: null } : { type: "reset" });
       setError("");
     };
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
-  }, [policy.blocked, rewardUpgradeOpen, closeRewardUpgrade, setError, input]);
+  }, [policy.blocked, policy.item, rewardUpgradeOpen, closeRewardUpgrade, setError, input]);
 
   function execute(command: Command, directDrag = false) {
-    if (policy.blocked) return false;
+    if (command.type === "use_item" ? !policy.item : policy.blocked) return false;
     const accepted = send(command, directDrag);
     if (accepted) dispatch({ type: "reset" });
     return accepted;
@@ -55,6 +56,25 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
     setError("");
     if (card.definition.targeted) dispatch({ type: "select-card", card });
     else execute({ type: "play_card", id: card.id });
+  }
+  function chooseItem(id: string) {
+    const item = state.inventory.find((entry) => entry.id === id);
+    if (!policy.item || !item?.usable) return;
+    setError("");
+    if (item.targets.length === 1 && item.targets[0].type === "none") {
+      execute({ type: "use_item", id, target: item.targets[0] });
+    } else {
+      dispatch(activeItem?.id === id ? { type: "reset" } : { type: "select-item", id });
+    }
+  }
+  function itemTargetsAt(cell: number) {
+    if (!policy.item || !activeItem?.usable) return [];
+    const piece = boardPieces.find((entry) => entry.cell === cell);
+    return activeItem.targets.filter((target) => (target.type === "piece" && target.id === piece?.id)
+      || (target.type === "cell" && target.cell === cell));
+  }
+  function useItemOnTarget(target: ItemTarget) {
+    if (activeItem?.targets.includes(target)) execute({ type: "use_item", id: activeItem.id, target });
   }
   function dropCard(card: Card, cell: number) {
     if (!policy.act || card.disabled_reason || !state.hand.some((entry) => entry.id === card.id)) return false;
@@ -93,6 +113,11 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
   }
   function clickSquare(cell: number) {
     if (!policy.board) return;
+    if (activeItem) {
+      const targets = itemTargetsAt(cell);
+      if (targets.length === 1) useItemOnTarget(targets[0]);
+      return;
+    }
     if (rewardUpgradeOpen) {
       const boardPiece = boardPieces.find((piece) => piece.cell === cell);
       const ally = state.rest_options.find((piece) => piece.can_upgrade && piece.id === boardPiece?.id);
@@ -147,7 +172,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
       else execute({ type: "move", from: selected, to: cell });
       return;
     }
-    if (piece?.owner === 1 && policy.act && state.game_mode === "avenger" && (piece.stats?.move_rights ?? 0) > 0) {
+    if (piece?.owner === 1 && policy.act && state.capabilities.uses_move_rights && (piece.stats?.move_rights ?? 0) > 0) {
       dispatch({ type: "select-piece", cell }); return;
     }
     if (piece?.owner === 1 && policy.inspect) {
@@ -207,6 +232,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
     if (!policy.blocked) dispatch({ type: "hover-ability", cell });
   }
   return { renameName, setRenameName, input, ...view, policy, focusedUpgrade, stagedCount, stagedCost, clickSquare, chooseCard, chooseAbility,
+    activeItem, chooseItem, itemTargetsAt, useItemOnTarget,
     dropCard, dropPiece,
     confirmCard, cancelCard, confirmAbility, cancelAbility, confirmPromotion, cancelPromotion,
     confirmCardUpgrade, closeCardUpgrade, chooseDeadPawn, removeCardUpgrade, chooseRest, hoverAbility,

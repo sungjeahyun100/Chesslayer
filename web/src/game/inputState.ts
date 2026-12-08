@@ -8,6 +8,7 @@ export type InputState =
   | { mode: "enemy"; inspection: EnemyInspection }
   | { mode: "ability"; cell: number; ability: Ability; targets: number[]; hovered: number | null }
   | { mode: "card"; card: Card; targets: number[]; upgrades: UpgradeSelection[]; focus: number | null }
+  | { mode: "item"; id: string }
   | { mode: "promotion"; from: number; to: number; options: Promotion[]; dragged?: boolean }
   | { mode: "rest"; choice: RestChoice };
 
@@ -16,6 +17,7 @@ export type InputAction =
   | { type: "select-piece"; cell: number }
   | { type: "inspect-enemy"; inspection: EnemyInspection }
   | { type: "select-card"; card: Card }
+  | { type: "select-item"; id: string }
   | { type: "select-card-target"; card: Card; id: number; focus: boolean }
   | { type: "select-ability"; cell: number; ability: Ability }
   | { type: "cancel-ability" }
@@ -42,6 +44,7 @@ export function inputReducer(state: InputState, action: InputAction): InputState
     case "select-piece": return { mode: "piece", cell: action.cell };
     case "inspect-enemy": return { mode: "enemy", inspection: action.inspection };
     case "select-card": return { mode: "card", card: action.card, targets: [], upgrades: [], focus: null };
+    case "select-item": return { mode: "item", id: action.id };
     case "select-card-target": return { mode: "card", card: action.card,
       targets: action.focus ? [] : [action.id], upgrades: [], focus: action.focus ? action.id : null };
     case "select-ability": return { mode: "ability", cell: action.cell, ability: action.ability, targets: [], hovered: null };
@@ -84,6 +87,7 @@ export function inputView(input: InputState) {
 export interface InputGate {
   modalOpen: boolean;
   presentationBusy: boolean;
+  inventoryInModal?: boolean;
 }
 
 // Future animation playback can use presentationBusy without changing handlers.
@@ -97,10 +101,12 @@ export function inputPolicy(
   const board = !blocked && input.mode !== "promotion" && !(input.mode === "card" && input.focus !== null);
   const timeStopped = Boolean(state.time_stop);
   const combatTurn = board && state.phase === "combat" && state.turn === 0 && !state.effect_choice;
+  const act = combatTurn && !timeStopped;
   return {
     blocked,
     board,
-    act: combatTurn && !timeStopped,
+    act,
+    item: state.phase === "combat" ? act : !gate.presentationBusy && (!gate.modalOpen || !!gate.inventoryInModal),
     endTurn: combatTurn,
     inspect: board && state.phase === "combat" && !state.effect_choice,
     effect: board && state.phase === "combat" && !!state.effect_choice,

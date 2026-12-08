@@ -15,10 +15,6 @@ fn catalog_entries_are_unique_and_connected() {
         assert!(kinds.insert(definition.kind), "duplicate piece ID");
         assert!(!definition.key.is_empty());
         assert!(!definition.description.is_empty());
-        for upgrade in definition.upgrades {
-            assert!(pieces::definition(upgrade.target).is_some());
-            assert!(upgrade.target != definition.kind || definition.kind == pieces::WAREHOUSE);
-        }
         for &target in definition.promotions {
             assert!(pieces::definition(target).is_some());
             assert_ne!(target, definition.kind);
@@ -69,38 +65,31 @@ fn catalog_entries_are_unique_and_connected() {
         assert_eq!(kind.definition().kind, kind, "miswired card registration");
     }
     let mut ids = HashSet::new();
-    assert_eq!(
-        content::characters::ALL.len(),
-        content::characters::SQUADS.len()
-    );
-    for (character, squad) in content::characters::ALL
-        .iter()
-        .zip(content::characters::SQUADS)
-    {
-        assert_eq!(character.id, squad.character.id);
-        assert_eq!(content::cards::reward_pool(character.id), squad.card_pool);
-        assert_eq!(content::relics::reward_pool(character.id), squad.relic_pool);
+    for mode in modes::MODES {
+        let character = mode.character;
+        assert_eq!(content::cards::reward_pool(character.id), mode.card_reward_pool());
+        assert_eq!(content::relics::reward_pool(character.id), mode.relic_reward_pool());
         assert_eq!(
             content::cards::starting_deck(character.id)
                 .iter()
                 .map(|card| card.kind)
                 .collect::<Vec<_>>(),
-            squad.starting_deck
+            mode.starting_deck()
         );
     }
     assert_eq!(
-        content::characters::ALL
+        content::characters()
             .iter()
             .map(|c| c.id)
             .collect::<Vec<_>>(),
-        ["avenger"]
+        modes::MODES.iter().map(|mode| mode.character.id).collect::<Vec<_>>()
     );
-    for character in content::characters::ALL {
+    for character in content::characters() {
         assert!(!character.id.is_empty());
         assert!(ids.insert(character.id), "duplicate character ID");
         let game = Game::new(character.id, 2026).unwrap();
         assert_eq!(game.snapshot().character, character.name);
-        assert_eq!(game.relics, vec![character.relic]);
+        assert_eq!(game.relics, character.relic.into_iter().collect::<Vec<_>>());
         assert!(game
             .map
             .nodes
@@ -124,13 +113,13 @@ fn registered_dsl_movements_parse() {
 #[test]
 fn compendium_reads_registered_squad_content() {
     let entries = content::compendium::catalog();
-    assert_eq!(entries.len(), content::characters::ALL.len());
-    for (entry, character) in entries.iter().zip(content::characters::ALL) {
-        let squad = content::characters::definition(character.id).unwrap();
-        let cards: HashSet<_> = squad
-            .starting_deck
+    assert_eq!(entries.len(), modes::MODES.len());
+    for (entry, mode) in entries.iter().zip(modes::MODES) {
+        let character = mode.character;
+        let cards: HashSet<_> = mode
+            .starting_deck()
             .iter()
-            .chain(squad.card_pool)
+            .chain(mode.card_reward_pool())
             .copied()
             .collect();
         assert_eq!(
@@ -141,33 +130,27 @@ fn compendium_reads_registered_squad_content() {
                 .collect::<HashSet<_>>(),
             cards
         );
-        assert!(cards
-            .iter()
-            .all(|kind| content::cards::avenger::ALL.contains(kind)));
-        let relics: HashSet<_> = squad
-            .relic_pool
+        let relics: HashSet<_> = mode
+            .relic_reward_pool()
             .iter()
             .copied()
-            .chain([character.relic])
+            .chain(character.relic)
             .collect();
         assert_eq!(
             entry.relics.iter().map(|r| r.id).collect::<HashSet<_>>(),
             relics
         );
         assert_eq!(entry.id, character.id);
-        assert!(entry
-            .relics
-            .iter()
-            .any(|relic| relic.id == character.relic && relic.starting));
+        assert_eq!(
+            entry.relics.iter().find(|relic| relic.starting).map(|relic| relic.id),
+            character.relic
+        );
         assert!(entry.pieces.iter().any(|piece| piece.starting));
-        let defined: HashSet<_> = pieces::ALL
-            .iter()
-            .chain(pieces::MONOPIECE)
-            .map(|piece| piece.kind)
-            .collect();
+        let catalog = mode.piece_catalog();
+        let defined: HashSet<_> = catalog.battle_definitions().map(|piece| piece.kind).collect();
         let listed: HashSet<_> = entry.pieces.iter().map(|piece| piece.kind).collect();
         assert_eq!(defined, listed);
-        for piece in pieces::ALL.iter().chain(pieces::MONOPIECE) {
+        for piece in catalog.battle_definitions() {
             let shown = entry
                 .pieces
                 .iter()
@@ -176,18 +159,35 @@ fn compendium_reads_registered_squad_content() {
             let upgrades: HashSet<_> = shown.upgrades.iter().map(|upgrade| upgrade.to).collect();
             assert_eq!(
                 upgrades,
-                piece
-                    .upgrades
-                    .iter()
-                    .map(|upgrade| upgrade.target)
-                    .collect()
+                mode.upgrades().edges_from(piece.kind).map(|edge| edge.to).collect()
             );
-            assert_eq!(shown.sandbox_available, !pieces::is_monopiece(piece.kind));
-            assert_eq!(shown.monster_only, pieces::is_monster_only(piece.kind));
+            assert_eq!(shown.sandbox_available, !catalog.is_monopiece(piece.kind));
+            assert_eq!(shown.monster_only, catalog.is_monster_only(piece.kind)
+                && !shown.starting && !mode.upgrades().has_permanent_path(piece.kind));
             assert_eq!(shown.starting_stats, piece.starting_stats);
             assert_eq!(shown.abilities.len(), piece.active_abilities.len());
+            let presentation = piece.presentation_view(piece.initial_layer);
+            assert_eq!(
+                shown.presentation, presentation,
+                "{} initial layer",
+                piece.key
+            );
+            let mut passive_ids = HashSet::new();
+            for ability in presentation.passive_abilities {
+                assert!(
+                    passive_ids.insert(ability.id),
+                    "{} duplicate passive",
+                    piece.key
+                );
+            }
         }
     }
+    let phoenix = pieces::definition(pieces::NOVA_PHOENIX).unwrap();
+    let legacy_egg = pieces::definition(pieces::DIVINE_EGG).unwrap();
+    assert_eq!(
+        phoenix.presentation_view(pieces::NOVA_PHOENIX_EGG_LAYER),
+        legacy_egg.presentation_view(legacy_egg.initial_layer)
+    );
 }
 
 #[test]
@@ -202,66 +202,4 @@ fn compendium_shows_shooting_separately_from_movement() {
         .any(|cell| !rifleman.shots.iter().any(|shot| shot.cell == *cell)));
     let pawn = pieces.iter().find(|piece| piece.key == "pawn").unwrap();
     assert!(pawn.shots.is_empty());
-}
-
-#[test]
-fn complete_upgrade_graph_has_no_cycle() {
-    let mut indegree = std::collections::HashMap::new();
-    for definition in pieces::ALL {
-        indegree.entry(definition.kind).or_insert(0usize);
-        for upgrade in definition.upgrades {
-            // Warehouse reinforcement changes ammunition, not the piece's kind.
-            if definition.kind == pieces::WAREHOUSE && upgrade.target == pieces::WAREHOUSE {
-                continue;
-            }
-            *indegree.entry(upgrade.target).or_insert(0) += 1;
-        }
-    }
-    let mut queue: Vec<_> = indegree
-        .iter()
-        .filter_map(|(&kind, &count)| (count == 0).then_some(kind))
-        .collect();
-    let mut i = 0;
-    while i < queue.len() {
-        for upgrade in pieces::definition(queue[i]).unwrap().upgrades {
-            if queue[i] == pieces::WAREHOUSE && upgrade.target == pieces::WAREHOUSE {
-                continue;
-            }
-            let count = indegree.get_mut(&upgrade.target).unwrap();
-            *count -= 1;
-            if *count == 0 {
-                queue.push(upgrade.target);
-            }
-        }
-        i += 1;
-    }
-    assert_eq!(queue.len(), pieces::ALL.len());
-}
-
-#[test]
-fn player_upgrade_paths_reach_only_and_all_playable_pieces() {
-    let mut pending: Vec<_> = content::characters::roster("avenger")
-        .iter()
-        .map(|piece| piece.kind)
-        .collect();
-    let mut reachable = HashSet::new();
-    while let Some(kind) = pending.pop() {
-        if reachable.insert(kind) {
-            pending.extend(
-                pieces::definition(kind)
-                    .unwrap()
-                    .upgrades
-                    .iter()
-                    .map(|edge| edge.target),
-            );
-        }
-    }
-    for piece in pieces::ALL {
-        assert_eq!(
-            reachable.contains(&piece.kind),
-            !pieces::is_monster_only(piece.kind),
-            "{}",
-            piece.key
-        );
-    }
 }

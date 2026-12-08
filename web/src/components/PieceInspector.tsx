@@ -45,6 +45,8 @@ export function PieceInspector({
   canUseAbility,
   inputEnabled,
   onAbility,
+  usesMoveRights,
+  moveCosts,
   boss,
   initiativeRemaining,
   enemyEffects,
@@ -59,6 +61,8 @@ export function PieceInspector({
   canUseAbility: boolean;
   inputEnabled: boolean;
   onAbility: (ability: Ability) => void;
+  usesMoveRights: boolean;
+  moveCosts: number[];
   boss: BossState | null;
   initiativeRemaining: number;
   enemyEffects?: EnemyInspection["effects"];
@@ -78,7 +82,9 @@ export function PieceInspector({
         <strong>
           {selectedPiece.name} {selectedPiece.royal && <span className="royal-info">★ 로얄</span>}
         </strong>
-        {selectedPiece.stats && <p>체력 {selectedPiece.stats.health}/{selectedPiece.stats.max_health} · 공격력 {selectedPiece.stats.attack} · 행마권 {selectedPiece.stats.move_rights}<br />분류 {({pawn:"폰",minor:"마이너",major:"메이져",other:"별도"})[selectedPiece.class ?? "other"]} · 기물점수 {selectedPiece.score}{selectedPiece.stats.disarmed ? " · 비무장" : ""}</p>}
+        {selectedPiece.stats && <p>체력 {selectedPiece.stats.health}/{selectedPiece.stats.max_health} · 공격력 {selectedPiece.stats.attack}
+          {usesMoveRights && ` · 행마권 ${selectedPiece.stats.move_rights}`}<br />분류 {({pawn:"폰",minor:"마이너",major:"메이져",other:"별도"})[selectedPiece.class ?? "other"]} · 기물점수 {selectedPiece.score}{selectedPiece.stats.disarmed ? " · 비무장" : ""}</p>}
+        {moveCosts.length > 0 && <p>행마 마나 {moveCosts.join(" / ")}</p>}
         {selectedMovement && <p><b>행마:</b> {selectedMovement.movement}</p>}
         {selectedMovement?.special && <p>{selectedMovement.special}</p>}
         {selectedPiece.key === "tribal_dictator" && boss && <small className="effect-note">
@@ -93,7 +99,8 @@ export function PieceInspector({
         <PieceStatuses statuses={selectedPiece.statuses} compact details />
         {typeof selectedPiece.hatch_turns_remaining === "number" && (
           <small className="effect-note hatch-note">
-            부화까지 적 턴 종료 {selectedPiece.hatch_turns_remaining}회 · 부화 전에 알을 파괴하면 승리
+            부화까지 {selectedPiece.owner === 0 ? "내" : "적"} 턴 종료 {selectedPiece.hatch_turns_remaining}회
+            {selectedPiece.owner === 1 && selectedPiece.royal && " · 부화 전에 알을 파괴하면 승리"}
           </small>
         )}
         {subspace && (subspace.actor_id === selectedPiece.id || inSubspace) && (

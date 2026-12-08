@@ -43,9 +43,69 @@ pub enum ActiveAbilityId {
     TimeStop,
     SpaceErasure,
     Annihilation,
+    #[serde(untagged)]
+    Custom(CustomActiveAbilityId),
+}
+
+/// A content-defined action key. The reserved wire prefix keeps it separate from
+/// legacy commands while letting actions and intents retain value semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CustomActiveAbilityId([u8; 32]);
+
+impl CustomActiveAbilityId {
+    pub const fn new(key: &str) -> Self {
+        match Self::parse(key) {
+            Some(id) => id,
+            None => panic!(
+                "custom ability key must be 1–32 lowercase ASCII letters, digits or underscores"
+            ),
+        }
+    }
+
+    const fn parse(key: &str) -> Option<Self> {
+        let bytes = key.as_bytes();
+        let mut stored = [0; 32];
+        if bytes.is_empty() || bytes.len() > stored.len() {
+            return None;
+        }
+        let mut index = 0;
+        while index < bytes.len() {
+            if !matches!(bytes[index], b'a'..=b'z' | b'0'..=b'9' | b'_') {
+                return None;
+            }
+            stored[index] = bytes[index];
+            index += 1;
+        }
+        Some(Self(stored))
+    }
+}
+
+impl serde::Serialize for CustomActiveAbilityId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let length = self
+            .0
+            .iter()
+            .position(|&byte| byte == 0)
+            .unwrap_or(self.0.len());
+        let key = std::str::from_utf8(&self.0[..length]).expect("validated custom ability key");
+        serializer.collect_str(&format_args!("custom:{key}"))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for CustomActiveAbilityId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let key = <std::borrow::Cow<'_, str> as serde::Deserialize>::deserialize(deserializer)?;
+        key.strip_prefix("custom:")
+            .and_then(Self::parse)
+            .ok_or_else(|| serde::de::Error::custom("invalid custom ability key"))
+    }
 }
 
 impl ActiveAbilityId {
+    pub const fn is_custom(self) -> bool {
+        matches!(self, Self::Custom(_))
+    }
+
     pub(crate) fn is_native_boss_ability(self) -> bool {
         matches!(self, Self::BossShot | Self::BossReload)
     }
@@ -75,6 +135,7 @@ impl ActiveAbilityId {
             Self::TimeStop => Ability::TIME_STOP.name(),
             Self::SpaceErasure => Ability::SPACE_ERASURE.name(),
             Self::Annihilation => Ability::ANNIHILATION.name(),
+            Self::Custom(_) => "특수 능력",
         }
     }
 }
@@ -110,7 +171,8 @@ impl BattleAction {
                 let effect = match action.id {
                     ActiveAbilityId::KingReposition
                     | ActiveAbilityId::PlantExplosive
-                    | ActiveAbilityId::IgniteExplosives => return None,
+                    | ActiveAbilityId::IgniteExplosives
+                    | ActiveAbilityId::Custom(_) => return None,
                     id if FloorOneAbility::from_id(id).is_some() => return None,
                     ActiveAbilityId::TyphoonShift => Effect::Shift,
                     _ => Effect::Catch,
@@ -179,6 +241,14 @@ impl AbilityCandidate {
         self.definition.description
     }
 
+    pub(crate) fn icon(&self) -> &'static str {
+        self.definition.icon()
+    }
+
+    pub(crate) fn presentation_condition(&self) -> Option<&'static str> {
+        self.definition.presentation_condition()
+    }
+
     pub(crate) fn effect_id(&self) -> &'static str {
         self.definition.effect.id()
     }
@@ -229,6 +299,7 @@ enum Targeting {
     AdjacentDirection,
     Enemies { min: usize, max: usize },
     FloorOne,
+    Custom(fn(&Battle, Piece, Position) -> Vec<Vec<Position>>, usize),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -253,10 +324,14 @@ pub(super) enum ActiveAbilityEffect {
     BossShot(ShotProfile),
     BossReload,
     FloorOne(FloorOneAbility),
+    Custom {
+        id: &'static str,
+        execute: fn(&mut Battle, Piece, &AbilityAction) -> Result<ActionResult, Error>,
+    },
 }
 
 impl ActiveAbilityEffect {
-    fn id(self) -> &'static str {
+    const fn id(self) -> &'static str {
         match self {
             Self::PlantExplosive => "plant_explosive",
             Self::IgniteExplosives => "ignite_explosives",
@@ -276,6 +351,7 @@ impl ActiveAbilityEffect {
             Self::BossShot(_) => "shotgun",
             Self::BossReload => "reload",
             Self::FloorOne(ability) => ability.effect_id(),
+            Self::Custom { id, .. } => id,
         }
     }
 }
@@ -293,20 +369,66 @@ enum TurnRule {
     EndTurn,
 }
 
+/// A stationary active action authored by a piece definition. Each candidate is
+/// a complete ordered selection with `target_count` distinct base-board cells.
+/// Inventory, damage and placement effects reuse the engine's effect APIs.
+#[derive(Clone, Copy, Debug)]
+pub struct CustomActiveAbility {
+    pub id: CustomActiveAbilityId,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub icon: &'static str,
+    pub presentation_condition: Option<&'static str>,
+    pub effect_id: &'static str,
+    /// Cost paid from the allied mana pool in addition to any mode surcharge.
+    pub mana_cost: u32,
+    pub ends_turn: bool,
+    pub target_count: usize,
+    pub targets: fn(&Battle, Piece, Position) -> Vec<Vec<Position>>,
+    pub execute: fn(&mut Battle, Piece, &AbilityAction) -> Result<ActionResult, Error>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ActiveAbilityDefinition {
     id: ActiveAbilityId,
     name: &'static str,
     description: &'static str,
+    icon: &'static str,
+    presentation_condition: Option<&'static str>,
     condition: Condition,
     targeting: Targeting,
     cost: Cost,
+    mana_cost: u32,
     pub(super) effect: ActiveAbilityEffect,
     action_cost: ActionCost,
     turn_rule: TurnRule,
 }
 
 impl ActiveAbilityDefinition {
+    pub const fn custom(ability: CustomActiveAbility) -> Self {
+        Self {
+            id: ActiveAbilityId::Custom(ability.id),
+            name: ability.name,
+            description: ability.description,
+            icon: ability.icon,
+            presentation_condition: ability.presentation_condition,
+            condition: Condition::Available,
+            targeting: Targeting::Custom(ability.targets, ability.target_count),
+            cost: Cost::None,
+            mana_cost: ability.mana_cost,
+            effect: ActiveAbilityEffect::Custom {
+                id: ability.effect_id,
+                execute: ability.execute,
+            },
+            action_cost: ActionCost::Nonmovement,
+            turn_rule: if ability.ends_turn {
+                TurnRule::EndTurn
+            } else {
+                TurnRule::ActionBudget
+            },
+        }
+    }
+
     pub(crate) const POSITION_SHIFT: Self = Self::floor_one(
         FloorOneAbility::PositionShift,
         "위치 쉬프트",
@@ -358,13 +480,28 @@ impl ActiveAbilityDefinition {
         name: &'static str,
         description: &'static str,
     ) -> Self {
+        use FloorOneAbility::*;
+        let (icon, condition) = match ability {
+            PositionShift => ("⇄", "행동 1회 · 턴 종료"),
+            UnequalExchange => ("⚖", "시체 전량 소모 · 턴 종료"),
+            Vampirism => ("❖", "행마 범위 · 턴 종료"),
+            Whirlwind => ("◎", "행동 1회 · 턴 종료"),
+            Escort => ("↦", "행동 1회 · 턴 종료"),
+            SpaceExpansion => ("⬚", "2수 지속 · 턴 종료"),
+            TimeStop => ("◷", "3턴 지속 · 턴 종료"),
+            SpaceErasure => ("⇥", "행동 1회 · 턴 종료"),
+            Annihilation => ("✕", "인접 전원 즉시 제거 · 턴 종료"),
+        };
         Self {
             id: ability.id(),
             name,
             description,
+            icon,
+            presentation_condition: Some(condition),
             condition: Condition::Available,
             targeting: Targeting::FloorOne,
             cost: Cost::None,
+            mana_cost: 0,
             effect: ActiveAbilityEffect::FloorOne(ability),
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::EndTurn,
@@ -374,9 +511,12 @@ impl ActiveAbilityDefinition {
         id: ActiveAbilityId::PlantExplosive,
         name: "제1의 폭탄",
         description: "인접한 기물 하나에 폭발물을 설치하고 턴을 마칩니다.",
+        icon: "✸",
+        presentation_condition: Some("행동 1회 · 턴 종료"),
         condition: Condition::Available,
         targeting: Targeting::AdjacentUnmarked,
         cost: Cost::None,
+        mana_cost: 0,
         effect: ActiveAbilityEffect::PlantExplosive,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::EndTurn,
@@ -386,9 +526,12 @@ impl ActiveAbilityDefinition {
         id: ActiveAbilityId::IgniteExplosives,
         name: "점화",
         description: "폭발물이 붙은 기물과 그 상하좌우 칸에 피해를 주고 턴을 마칩니다.",
+        icon: "✹",
+        presentation_condition: Some("행동 1회 · 턴 종료"),
         condition: Condition::Available,
         targeting: Targeting::Ignition,
         cost: Cost::None,
+        mana_cost: 0,
         effect: ActiveAbilityEffect::IgniteExplosives,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::EndTurn,
@@ -411,9 +554,12 @@ impl ActiveAbilityDefinition {
             id: ActiveAbilityId::Shoot,
             name,
             description,
+            icon: "⌖",
+            presentation_condition: Some("제자리 사격 · 탄약/행동 1회"),
             condition: Condition::Available,
             targeting: Targeting::Shot,
             cost: Cost::Ammunition,
+            mana_cost: 0,
             effect: ActiveAbilityEffect::Shoot(profile),
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::EndAfterShot,
@@ -430,9 +576,16 @@ impl ActiveAbilityDefinition {
             name,
             description:
                 "자신을 포함한 폭발 범위의 모든 기물을 확정 제거합니다. 아군도 피해를 받습니다.",
+            icon: if fallout { "☢" } else { "✸" },
+            presentation_condition: Some(match (shape, fallout) {
+                (_, true) => "자폭 · 2라운드 낙진",
+                (BlastShape::Cross, false) => "자폭 · 직교 인접 4칸",
+                _ => "자폭 · 주변 8칸",
+            }),
             condition: Condition::Available,
             targeting: Targeting::Origin,
             cost: Cost::None,
+            mana_cost: 0,
             effect: ActiveAbilityEffect::SelfDestruct { shape, fallout },
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::ActionBudget,
@@ -443,9 +596,12 @@ impl ActiveAbilityDefinition {
         id: ActiveAbilityId::CorpseThrow,
         name: "시체 투척",
         description: "시체자루 1을 소모해 직선 경로의 한 칸에 2라운드 역병을 생성합니다.",
+        icon: "☣",
+        presentation_condition: Some("시체자루 1 소모 · 2라운드 역병"),
         condition: Condition::Available,
         targeting: Targeting::OrthogonalThroughCorpses,
         cost: Cost::CorpseBag,
+        mana_cost: 0,
         effect: ActiveAbilityEffect::CorpseThrow,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::ActionBudget,
@@ -456,9 +612,12 @@ impl ActiveAbilityDefinition {
         name: "고기다!",
         description:
             "시체자루 1을 소모해 주변 8칸의 황충의 축복 아군 모두에 행마권 1을 부여합니다.",
+        icon: "♜",
+        presentation_condition: Some("시체자루 1 소모 · 주변 8칸"),
         condition: Condition::Available,
         targeting: Targeting::Origin,
         cost: Cost::CorpseBag,
+        mana_cost: 0,
         effect: ActiveAbilityEffect::Feast,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::ActionBudget,
@@ -477,9 +636,12 @@ impl ActiveAbilityDefinition {
             } else {
                 "턴당 1회 주변 8칸의 양측 비로얄 하나를 시체로 만듭니다."
             },
+            icon: "✝",
+            presentation_condition: Some("턴당 1회 · 행동 1회"),
             condition: Condition::OncePerTurn,
             targeting: Targeting::AdjacentNonRoyal { pawn_only },
             cost: Cost::None,
+            mana_cost: 0,
             effect: ActiveAbilityEffect::Sacrifice { draw, hunger },
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::ActionBudget,
@@ -490,9 +652,12 @@ impl ActiveAbilityDefinition {
         id: ActiveAbilityId::TyphoonShift,
         name: "태풍 조정",
         description: "템페스트나 태풍 이름이 붙은 기물과 위치를 교환합니다. 행동 1회를 소모합니다.",
+        icon: "⇄",
+        presentation_condition: Some("행동 1회 · 위치 교환"),
         condition: Condition::Available,
         targeting: Targeting::NamedTyphoon,
         cost: Cost::None,
+        mana_cost: 0,
         effect: ActiveAbilityEffect::Shift,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::ActionBudget,
@@ -511,12 +676,19 @@ impl ActiveAbilityDefinition {
             } else {
                 "적 기물 2기의 위치를 교환합니다. 행동 1회를 소모합니다."
             },
+            icon: "⇄",
+            presentation_condition: Some(if shuffle {
+                "적 2~6기 선택 · 행동 1회"
+            } else {
+                "적 2기 선택 · 행동 1회"
+            }),
             condition: Condition::Available,
             targeting: Targeting::Enemies {
                 min: 2,
                 max: if shuffle { 6 } else { 2 },
             },
             cost: Cost::None,
+            mana_cost: 0,
             effect: ActiveAbilityEffect::Reposition { shuffle },
             action_cost: ActionCost::Nonmovement,
             turn_rule: TurnRule::ActionBudget,
@@ -528,9 +700,12 @@ impl ActiveAbilityDefinition {
             id: ActiveAbilityId::BossShot,
             name: "샷건 발사",
             description: "선택한 방향으로 3갈래 샷건을 발사합니다.",
+            icon: "⌖",
+            presentation_condition: Some("탄약 1 소모 · 특수 행동 1회"),
             condition: Condition::BossActor,
             targeting: Targeting::AdjacentDirection,
             cost: Cost::BossShell,
+            mana_cost: 0,
             effect: ActiveAbilityEffect::BossShot(profile),
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::ActionBudget,
@@ -541,20 +716,53 @@ impl ActiveAbilityDefinition {
         id: ActiveAbilityId::BossReload,
         name: "샷건 재장전",
         description: "샷건에 2발을 장전합니다.",
+        icon: "✦",
+        presentation_condition: None,
         condition: Condition::BossEmpty,
         targeting: Targeting::Origin,
         cost: Cost::None,
+        mana_cost: 0,
         effect: ActiveAbilityEffect::BossReload,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::ActionBudget,
     };
 
-    pub(crate) const fn name(&self) -> &'static str {
+    pub const fn id(&self) -> ActiveAbilityId {
+        self.id
+    }
+
+    pub const fn name(&self) -> &'static str {
         self.name
     }
 
-    pub(crate) const fn description(&self) -> &'static str {
+    pub const fn description(&self) -> &'static str {
         self.description
+    }
+
+    pub const fn icon(&self) -> &'static str {
+        self.icon
+    }
+
+    pub const fn presentation_condition(&self) -> Option<&'static str> {
+        self.presentation_condition
+    }
+
+    pub const fn effect_id(&self) -> &'static str {
+        self.effect.id()
+    }
+
+    pub const fn mana_cost(&self) -> u32 {
+        self.mana_cost
+    }
+
+    pub(crate) const fn with_presentation(
+        mut self,
+        icon: &'static str,
+        condition: Option<&'static str>,
+    ) -> Self {
+        self.icon = icon;
+        self.presentation_condition = condition;
+        self
     }
 
     pub(crate) const fn shot_profile(&self) -> Option<ShotProfile> {
@@ -568,22 +776,52 @@ impl ActiveAbilityDefinition {
 }
 
 impl Battle {
+    pub(crate) fn enemy_active_ability_name(&self, id: ActiveAbilityId) -> Option<&'static str> {
+        let enemy_pieces = self.board.cells().iter().flatten().filter(|piece| piece.owner == ENEMY);
+        for &piece in enemy_pieces {
+            if let Some(definition) = self.piece_active_abilities(piece).iter().find(|def| def.id == id)
+            {
+                return Some(definition.name());
+            }
+            if self.is_boss_actor(piece) {
+                for kind in self.absorbed_kinds(piece.id) {
+                    if let Some(definition) = self
+                        .active_ability_set(piece, Some(kind))
+                        .iter()
+                        .find(|def| def.id == id)
+                    {
+                        return Some(definition.name());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn active_ability_set(
+        &self,
+        actor: Piece,
+        copied_kind: Option<PieceType>,
+    ) -> &'static [ActiveAbilityDefinition] {
+        match copied_kind {
+            None => self.piece_active_abilities(actor),
+            Some(kind) => self.piece_definition(kind).map_or(&[], |definition| {
+                definition.active_abilities_on_layer(definition.initial_layer)
+            }),
+        }
+    }
+
     fn ability_definition(
         &self,
         actor: Piece,
         action: &AbilityAction,
     ) -> Option<&'static ActiveAbilityDefinition> {
-        let kind = match action.copied_kind {
-            None => actor.kind,
-            Some(kind) => {
-                if !self.is_boss_actor(actor) || !self.absorbed.get(&actor.id)?.contains(&kind) {
-                    return None;
-                }
-                kind
+        if let Some(kind) = action.copied_kind {
+            if !self.is_boss_actor(actor) || !self.absorbed.get(&actor.id)?.contains(&kind) {
+                return None;
             }
-        };
-        self.piece_definition(kind)?
-            .active_abilities
+        }
+        self.active_ability_set(actor, action.copied_kind)
             .iter()
             .find(|def| def.id == action.id)
     }
@@ -601,6 +839,9 @@ impl Battle {
             }
         };
         condition
+            && (definition.mana_cost == 0
+                || self.total_ability_mana_cost(actor, definition)
+                    .is_ok_and(|cost| cost.is_none_or(|cost| self.can_afford_mana(cost))))
             && match definition.cost {
                 Cost::None => true,
                 Cost::BossShell => self.boss.as_ref().is_some_and(|boss| {
@@ -612,6 +853,21 @@ impl Battle {
                 }
                 Cost::CorpseBag => self.status(actor.id).corpse_bags > 0,
             }
+    }
+
+    fn total_ability_mana_cost(
+        &self,
+        actor: Piece,
+        definition: &ActiveAbilityDefinition,
+    ) -> Result<Option<u32>, Error> {
+        let mode_cost = self.ability_mana_cost(actor, definition.id);
+        if actor.owner != PLAYER || definition.mana_cost == 0 {
+            Ok(mode_cost)
+        } else {
+            definition.mana_cost.checked_add(mode_cost.unwrap_or_default())
+                .map(Some)
+                .ok_or(Error::IllegalAction)
+        }
     }
 
     fn available_ability_targets(
@@ -716,23 +972,30 @@ impl Battle {
         copied_kind: Option<PieceType>,
     ) -> Vec<AbilityAction> {
         let kind = copied_kind.unwrap_or(actor.kind);
-        let Some(piece) = self.piece_definition(kind) else {
-            return vec![];
-        };
         if !timed_effects::base_cell(from) || !self.can_act(Piece { kind, ..actor }) {
             return vec![];
         }
-        piece
-            .active_abilities
+        self.active_ability_set(actor, copied_kind)
             .iter()
             .filter(|definition| self.ability_enabled(actor, definition))
             .flat_map(|definition| {
                 if matches!(definition.targeting, Targeting::Enemies { .. }) {
                     return vec![]; // Multi-target reposition has a separate selection pool.
                 }
-                let selections = match definition.effect {
-                    ActiveAbilityEffect::FloorOne(ability) => {
+                let selections = match (definition.targeting, definition.effect) {
+                    (_, ActiveAbilityEffect::FloorOne(ability)) => {
                         self.floor_one_selections(actor, from, ability)
+                    }
+                    (Targeting::Custom(find, count), _) => {
+                        find(self, actor, from)
+                            .into_iter()
+                            .filter(|targets| {
+                                targets.len() == count
+                                    && targets.iter().enumerate().all(|(index, &at)| {
+                                        timed_effects::base_cell(at) && !targets[..index].contains(&at)
+                                    })
+                            })
+                            .collect()
                     }
                     _ => self
                         .available_ability_targets(actor, from, definition)
@@ -844,7 +1107,8 @@ impl Battle {
                 && (actor.owner != self.turn
                     || self.pending_choice().is_some()
                     || (self.turn == PLAYER && self.time_stop().is_some())))
-            || (self.normal_actions_used >= self.side_actions(actor.owner)
+            || (!self.player_uses_mana_movement()
+                && self.normal_actions_used >= self.side_actions(actor.owner)
                 && self.agility(actor.id) == 0
                 && !self.limiter.contains_key(&actor.id))
             || self
@@ -858,15 +1122,17 @@ impl Battle {
         {
             return vec![];
         }
-        let Some(definition) = self.piece_definition(actor.kind).and_then(|piece| {
-            piece
-                .active_abilities
-                .iter()
-                .find(|def| matches!(def.targeting, Targeting::Enemies { .. }))
-        }) else {
+        let Some(definition) = self
+            .piece_active_abilities(actor)
+            .iter()
+            .find(|def| matches!(def.targeting, Targeting::Enemies { .. }))
+        else {
             return vec![];
         };
-        if !self.can_act(actor) || !self.ability_enabled(actor, definition) {
+        if !self.can_act(actor)
+            || !self.ability_enabled(actor, definition)
+            || (enforce_turn && !self.can_afford_ability_mana(actor, definition.id))
+        {
             return vec![];
         }
         let Targeting::Enemies { min, max } = definition.targeting else {
@@ -1072,6 +1338,9 @@ impl Battle {
         } else {
             None
         };
+        if let Some(cost) = self.total_ability_mana_cost(actor, definition)? {
+            self.spend_mana(cost)?;
+        }
         let blocked = !matches!(
             definition.effect,
             ActiveAbilityEffect::Shoot(_) | ActiveAbilityEffect::BossShot(_)
@@ -1122,14 +1391,21 @@ impl Battle {
         {
             self.en_passant = None;
         }
+        let uses_mana_budget = self.player_uses_mana_movement();
         self.forced_turn_end |= match definition.turn_rule {
             TurnRule::ActionBudget => false,
-            TurnRule::EndAfterShot => !boss_actor && !self.uses_move_rights(),
+            TurnRule::EndAfterShot => !boss_actor && !self.uses_move_rights() && !uses_mana_budget,
             TurnRule::EndTurn => true,
         };
         let spend_as_movement = matches!(definition.action_cost, ActionCost::Standard)
-            && !(self.uses_move_rights() && self.turn == PLAYER);
-        self.complete_action(actor, spend_as_movement, spend_as_movement, false, false)
+            && !(self.uses_move_rights() && self.turn == PLAYER || uses_mana_budget);
+        self.complete_action(
+            actor,
+            spend_as_movement,
+            spend_as_movement,
+            uses_mana_budget,
+            definition.id.is_custom() && matches!(definition.turn_rule, TurnRule::EndTurn),
+        )
     }
 
     pub(super) fn apply_battle_action_effect_only(
@@ -1328,7 +1604,112 @@ impl Battle {
                 self.fire_boss_shot(actor, from, at, profile)?
             }
             ActiveAbilityEffect::BossReload => self.reload_boss()?,
+            ActiveAbilityEffect::Custom { execute, .. } => {
+                impact.result = execute(self, actor, action)?;
+            }
         }
         Ok(impact)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::LazyLock;
+
+    const ID: CustomActiveAbilityId = CustomActiveAbilityId::new("test_rally");
+    const ORIGIN: Position = Position::new(4, 7);
+    const FIRST: Position = Position::new(4, 6);
+    const SECOND: Position = Position::new(4, 5);
+    const RALLY: ActiveAbilityDefinition = ActiveAbilityDefinition::custom(CustomActiveAbility {
+        id: ID,
+        name: "집결",
+        description: "정해진 순서로 칸을 선택하고 자신을 회복합니다.",
+        icon: "✦",
+        presentation_condition: Some("마나 2"),
+        effect_id: "rally",
+        mana_cost: 2,
+        ends_turn: true,
+        target_count: 2,
+        targets: |_, _, _| vec![vec![FIRST, SECOND]],
+        execute: |battle, actor, _| {
+            battle.execute_effect(EffectCommand::SetHealth {
+                target: actor.id,
+                health: 2,
+                max_health: 2,
+            })?;
+            Ok(ActionResult::None)
+        },
+    });
+    static CATALOG: LazyLock<PieceCatalog> = LazyLock::new(|| {
+        static DEFINITIONS: &[PieceDefinition] = &[PieceDefinition {
+            active_abilities: &[RALLY],
+            ..pieces::king::DEFINITION
+        }];
+        PieceCatalog::new(DEFINITIONS, &[])
+    });
+
+    #[test]
+    fn piece_defined_active_action_uses_the_normal_cost_target_and_replay_paths() {
+        let id = ActiveAbilityId::Custom(ID);
+        assert_eq!(serde_json::to_string(&id).unwrap(), r#""custom:test_rally""#);
+        assert_eq!(serde_json::from_str::<ActiveAbilityId>(r#""custom:test_rally""#).unwrap(), id);
+        assert_eq!(serde_json::from_str::<ActiveAbilityId>(r#""shoot""#).unwrap(), ActiveAbilityId::Shoot);
+        assert!(serde_json::from_str::<ActiveAbilityId>(r#""unknown_ability""#).is_err());
+
+        let mut battle = Battle::with_mode(
+            BattleStart {
+                players: Battle::standard_roster().into_iter().filter(|piece| piece.kind == KING).collect(),
+                encounter: Encounter {
+                    enemies: vec![EnemyPiece {
+                        id: 100,
+                        kind: KING,
+                        position: Position::new(4, 0),
+                    }],
+                    royal_id: 100,
+                    additional_royal_ids: vec![],
+                },
+            },
+            BattleOptions::default(),
+            &mut Rng::new(1),
+            &CATALOG,
+            crate::modes::UpgradeTree::EMPTY,
+            BattleRules {
+                player_movement: PlayerMovement::Mana(class_mana_cost),
+                mana: Some(ManaPolicy { initial: 3, turn_start: ManaRecovery::Add(0) }),
+                ability_mana_cost: Some(|_, _, _| 1),
+            },
+        )
+        .unwrap();
+        let legal = BattleAction::Ability(AbilityAction {
+            from: ORIGIN,
+            id,
+            targets: vec![FIRST, SECOND],
+            copied_kind: None,
+        });
+
+        let mut poor = battle.clone();
+        poor.set_mana(2).unwrap();
+        assert!(poor.ability_candidates(ORIGIN).unwrap().is_empty());
+        assert_eq!(poor.apply_battle_action(&legal), Err(Error::IllegalAction));
+        assert_eq!(poor.mana(), Some(2));
+        let invalid = BattleAction::Ability(AbilityAction {
+            from: ORIGIN,
+            id,
+            targets: vec![SECOND, FIRST],
+            copied_kind: None,
+        });
+        assert_eq!(battle.apply_battle_action(&invalid), Err(Error::IllegalAction));
+        assert_eq!(battle.mana(), Some(3));
+
+        let candidates = battle.ability_candidates(ORIGIN).unwrap();
+        assert_eq!(candidates[0].ordered_targets, [vec![FIRST, SECOND]]);
+        let projected = battle.generated_battle_actions(ORIGIN).unwrap().into_iter()
+            .find(|candidate| candidate.action() == &legal).unwrap().project(None, None, 0).unwrap();
+        battle.apply_battle_action(&legal).unwrap();
+        assert_eq!(battle.mana(), Some(0));
+        assert_eq!(battle.turn, ENEMY);
+        assert_eq!(battle.stats(battle.king_id).health, 2);
+        assert_eq!(battle.search_hash(), projected.search_hash());
     }
 }

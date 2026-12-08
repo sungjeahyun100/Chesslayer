@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { combatPresentationSteps } from "../src/game/combatPlan";
 import { statusChanges } from "../src/game/statusVisuals";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
-import { startAtNode, startSimulator } from "./helpers/uiRuns";
+import { startSimulator } from "./helpers/uiRuns";
 
 const piece = (id: number, key: string, cell: number, ward = false): Piece => ({
   id, key, cell, ward, kind: id, owner: id === 1 ? 0 : 1,
@@ -128,9 +128,17 @@ test("행마 애니메이션 중에는 입력이 잠기고 끝나면 확정된 �
 });
 
 test("적 Worker가 선택한 소총 사격이 탄도 애니메이션으로 표시된다", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("chesslayer.expedition-debugger.settings.v1",
-    JSON.stringify({ squad: "avenger", encounter: 23, deck: [], relics: [] })));
-  await startAtNode(page, "combat", { seed: 37 });
+  await page.addInitScript(() => {
+    const randomValues = crypto.getRandomValues.bind(crypto);
+    crypto.getRandomValues = (array) => {
+      if (array instanceof Uint32Array && array.length === 1) {
+        array[0] = 1;
+        return array;
+      }
+      return randomValues(array);
+    };
+  });
+  await startSimulator(page, { encounter: 23, deck: [], relics: [] });
   await page.getByRole("button", { name: "턴 종료", exact: true }).click();
   await expect(page.locator(".combat-effects .combat-projectiles")).toBeVisible();
   await expect(page.getByTestId("turn")).toContainText("나의 턴");

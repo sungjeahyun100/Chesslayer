@@ -1,8 +1,8 @@
 //! Seeded, eligibility-filtered expedition events. Choice execution is transactional.
 use super::*;
 use crate::content::cards::Rarity;
-use crate::modes::avenger::content::{encounters, pieces};
-use crate::modes::avenger::{AMBUSH_CARD_OFFERS, AMBUSH_CARD_RARITY, AMBUSH_GOLD};
+use crate::modes::avenger::content::encounters;
+use crate::modes::avenger::{expansion_upgrade_allowed, floors, AMBUSH_CARD_OFFERS, AMBUSH_CARD_RARITY, AMBUSH_GOLD};
 
 mod view;
 pub use view::*;
@@ -74,31 +74,18 @@ impl Game {
     }
     fn event_upgrades(&self) -> Vec<(PieceId, Vec<PieceType>)> {
         let roster = self.battle.player_pieces();
+        let catalog = self.definition.piece_catalog();
+        let tree = self.definition.upgrades();
         roster
             .iter()
             .filter(|p| p.position.is_some())
             .filter_map(|p| {
-                let options: Vec<_> = self
-                    .battle
-                    .piece_catalog()
-                    .definition(p.kind)
-                    .unwrap()
-                    .upgrades
-                    .iter()
-                    .filter(|u| {
-                        pieces::expansion_upgrade_allowed(u.target, self.legacy_expansion_content)
-                            && self
-                                .battle
-                                .piece_catalog()
-                                .required_owned(u.target)
-                                .iter()
-                                .all(|k| {
-                                    roster.iter().any(|p| {
-                                        self.battle.piece_catalog().owned_matches_kind(p, *k)
-                                    })
-                                })
+                let options: Vec<_> = tree.edges_from(p.kind)
+                    .filter(|edge| {
+                        expansion_upgrade_allowed(edge.to, self.legacy_expansion_content)
+                            && tree.has_requirements(catalog, roster, edge)
                     })
-                    .map(|u| u.target)
+                    .map(|edge| edge.to)
                     .collect();
                 (!options.is_empty()).then_some((p.id, options))
             })
@@ -153,17 +140,15 @@ impl Game {
             Ambush => {
                 self.event_state.ambushed = true;
                 let mut rng = self.rng.clone();
-                let floor_pool = (self.mode == RunMode::Campaign
-                    && self.campaign_route == CampaignRoute::ThreeFloors)
-                    .then(|| encounters::revised_floor(self.floor))
-                    .flatten();
-                let index = floor_pool.map_or(encounters::VANGUARD_BOSS, |pool| {
-                    pool.elites[rng.index(pool.elites.len())]
-                });
+                let index = if self.mode == RunMode::Campaign {
+                    floors::ambush_encounter(self.campaign_route, self.floor, &mut rng)
+                } else {
+                    encounters::VANGUARD_BOSS
+                };
                 // Reserve the selected encounter immediately. Commit the RNG advance
                 // only on fight, at the same point as in existing command histories.
                 self.event_state.ambush_rng_after_draw = Some(rng);
-                battle = Some(EventBattleView::from(&encounters::ENCOUNTERS[index]));
+                battle = self.definition.encounter(index).map(EventBattleView::from);
                 (
                     "엠부쉬",
                     "몬스터가 길을 막았습니다. 기습에 맞서거나 우회할 수 있습니다.",
