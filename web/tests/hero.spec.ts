@@ -9,6 +9,7 @@ test("영웅 부대 선택, 원정 현황, 카드·행마권 없는 전투 HUD�
   const heroCard = page.locator('button.character[data-squad-id="hero"]');
   await expect(heroCard).toBeVisible();
   await expect(heroCard).toContainText("영웅 부대");
+  await expect(heroCard).toContainText("퀸과 킹");
   await heroCard.click();
   await page.getByRole("button", { name: "런 시작" }).click();
 
@@ -20,18 +21,50 @@ test("영웅 부대 선택, 원정 현황, 카드·행마권 없는 전투 HUD�
   await expect(statusDialog).toBeVisible();
   await expect(statusDialog.getByRole("heading", { name: /보유 카드/ })).toHaveCount(0);
   await expect(statusDialog.getByRole("heading", { name: /보유 소모품/ })).toBeVisible();
+  const formation = statusDialog.getByRole("group", { name: "다음 전투 시작 아군 배치" });
+  await expect(formation.getByRole("button", { name: /아군/ })).toHaveCount(2);
+  await expect(formation.getByRole("button", { name: "d1 아군 퀸" })).toBeEnabled();
+  await expect(formation.getByRole("button", { name: "e1 아군 킹" })).toBeEnabled();
   await statusDialog.getByRole("button", { name: "원정 현황 닫기" }).click();
 
   await page.locator('.map-node[data-row="0"]:not(:disabled)').first().click();
   await expect(page.locator('main[data-phase="combat"][data-game-mode="hero"][data-has-cards="false"]')).toBeVisible();
   await expect(page.locator(".hand")).toHaveCount(0);
+  const allies = page.locator(".board .piece.owner-0");
+  await expect(allies).toHaveCount(2);
+  await expect(allies.locator(".piece-stats").filter({ hasText: "↪" })).toHaveCount(0);
+  const royal = allies.and(page.locator(".royal-piece"));
+  await expect(royal).toHaveAttribute("data-cell", "60");
   await expect(page.getByRole("button", { name: "기물 성장" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "턴 종료", exact: true })).toBeVisible();
+  const endTurn = page.getByRole("button", { name: "턴 종료", exact: true });
+  await expect(endTurn).toBeEnabled();
+  await expect(page.getByTestId("mana-readout").locator("strong")).toHaveText("3");
+  await expect(page.locator(".ammo-resource")).toBeVisible();
 
-  await page.locator('.board .square[data-square="e1"]').click();
+  const e1 = page.locator('.board .square[data-square="e1"]');
+  await e1.click({ button: "right" });
+  const detail = page.getByRole("dialog", { name: "킹 상세정보" });
+  await expect(detail).toBeVisible();
+  await expect(detail).not.toContainText("행마권");
+  await detail.getByRole("button", { name: "닫기" }).click();
+  await expect(detail).toHaveCount(0);
+  await e1.click();
   const inspector = page.getByRole("region", { name: "아군 기물 정보" });
   await expect(inspector).toBeVisible();
   await expect(inspector).not.toContainText("행마권");
+
+  const f1 = page.locator('.board .square[data-square="f1"]');
+  await expect(f1).toHaveAttribute("data-mana-cost", "3");
+  await expect(f1.getByText("마나 3")).toBeVisible();
+  await f1.click();
+  await expect(page.getByTestId("mana-readout").locator("strong")).toHaveText("0");
+  await expect(page.getByTestId("turn")).toContainText("나의 턴");
+  await expect(endTurn).toBeEnabled();
+
+  await page.reload();
+  await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
+  await expect(royal).toHaveAttribute("data-cell", "61");
+  await expect(page.getByTestId("mana-readout").locator("strong")).toHaveText("0");
 });
 
 test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래그·교체 확인·로얄 잠금·패스)이 동작한다", async ({ page }) => {
@@ -49,7 +82,6 @@ test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래
 
     const queen = mapSnap.rest_options.find((piece) => piece.key === "queen")!;
     const king = mapSnap.rest_options.find((piece) => piece.key === "king")!;
-    const deadPawn = mapSnap.rest_options.find((piece) => piece.origin === 48)!;
     const combatStart: Snapshot = {
       ...mapSnap,
       phase: "combat",
@@ -61,14 +93,10 @@ test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래
       mode_state: undefined,
     };
 
-    const restOptions = mapSnap.rest_options.map((piece) =>
-      piece.id === deadPawn.id ? { ...piece, dead: true, cell: null } : piece,
-    );
-    const nextPieces = mapSnap.next_battle_pieces.filter((piece) => piece.id !== deadPawn.id);
+    const restOptions = mapSnap.rest_options;
     const placements = Array.from({ length: 16 }, (_, idx) => 48 + idx)
       .filter((cell) => cell !== king.origin)
       .map((cell) => {
-        if (cell === 48) return { cell, replace_id: null };
         const resident = restOptions.find((piece) => piece.origin === cell);
         return { cell, replace_id: resident?.id ?? null };
       });
@@ -81,7 +109,6 @@ test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래
       gold: 14,
       capabilities: { ...mapSnap.capabilities, can_end_turn: false },
       rest_options: restOptions,
-      next_battle_pieces: nextPieces,
       can_continue_reward: true,
       reward_continuation: "map",
       can_claim_upgrade: false,
@@ -261,7 +288,11 @@ test("지도 상시 강화석 UI가 5종 보유 수량, 진화 성공/실패, �
     const base: Snapshot = JSON.parse(real.snapshot());
     real.free();
 
-    const pawn = base.rest_options.find((piece) => piece.key === "pawn")!;
+    const standard = WebGame.start_game_mode("avenger", 7, 1, "{}", "campaign");
+    const standardRoster: Snapshot["rest_options"] = JSON.parse(standard.snapshot()).rest_options;
+    standard.free();
+    const pawn = { ...standardRoster.find((piece) => piece.origin === 48)!, id: 3_000_000 };
+    const growth = base.mode_state?.custom as Record<string, unknown>;
     const tempestEdge = base.upgrade_paths.find((path) => path.from === pawn.kind && path.key === "tempest")!;
 
     let quantities: Record<string, number> = {
@@ -286,11 +317,9 @@ test("지도 상시 강화석 UI가 5종 보유 수량, 진화 성공/실패, �
     };
 
     const buildSnapshot = (): Snapshot => {
-      const restOptions = base.rest_options.map((piece) =>
-        piece.id === pawn.id && pawnUpgraded
-          ? { ...piece, kind: tempestEdge.to, key: tempestEdge.to_key, name: tempestEdge.to_name, upgrades: [tempestEdge.key] }
-          : piece,
-      );
+      const restOptions = [...base.rest_options, pawnUpgraded
+        ? { ...pawn, kind: tempestEdge.to, key: tempestEdge.to_key, name: tempestEdge.to_name, upgrades: [tempestEdge.key] }
+        : pawn];
       const onMap = phase === "map";
       const inventory = Object.entries(quantities)
         .filter(([, qty]) => qty > 0)
@@ -322,8 +351,7 @@ test("지도 상시 강화석 UI가 5종 보유 수량, 진화 성공/실패, �
         mode_state: onMap
           ? {
             custom: {
-              imperfect_chances: [50, 80, 95],
-              conversion_cost: 4,
+              ...growth,
               extractions: pawnUpgraded
                 ? [{ piece_id: pawn.id, root_name: pawn.name, acquired: [tempestEdge.to], imperfect: 3, perfect: 1 }]
                 : [],

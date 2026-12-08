@@ -12,6 +12,8 @@ struct SavedRun {
     character: String,
     #[serde(default)]
     game_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode_revision: Option<u32>,
     seed: u32,
     floor: u8,
     #[serde(default)]
@@ -150,7 +152,9 @@ impl WebGame {
             .map_err(|_| JsValue::from_str("해금 정보를 읽을 수 없습니다."))?;
         let game = Game::new_run_with_mode(game_mode, seed, floor, progress.clone(), mode)
             .map_err(|e| JsValue::from_str(&e))?;
-        let game_mode = game.mode_id();
+        let definition = game.mode_definition();
+        let game_mode = definition.character.id;
+        let mode_revision = definition.save_revision;
         let campaign_route = (mode == RunMode::Campaign).then_some(game.campaign_route());
         Ok(Self {
             game,
@@ -159,6 +163,7 @@ impl WebGame {
                 version: SAVE_VERSION,
                 character: game_mode.into(),
                 game_mode: Some(game_mode.into()),
+                mode_revision,
                 seed,
                 floor,
                 mode,
@@ -187,7 +192,9 @@ impl WebGame {
         let config: SimulatorConfig = serde_json::from_str(config)
             .map_err(|e| JsValue::from_str(&format!("시뮬레이터 설정을 읽을 수 없습니다: {e}")))?;
         let game = Game::new_simulator(&config).map_err(|e| JsValue::from_str(&e))?;
-        let game_mode = game.mode_id();
+        let definition = game.mode_definition();
+        let game_mode = definition.character.id;
+        let mode_revision = definition.save_revision;
         Ok(Self {
             game,
             developer_mode: false,
@@ -195,6 +202,7 @@ impl WebGame {
                 version: SAVE_VERSION,
                 character: config.squad.clone(),
                 game_mode: Some(game_mode.into()),
+                mode_revision,
                 seed: config.seed,
                 floor: 1,
                 mode: RunMode::Campaign,
@@ -223,7 +231,9 @@ impl WebGame {
         let config: ExpeditionDebugConfig = serde_json::from_str(config)
             .map_err(|e| JsValue::from_str(&format!("원정 디버거 설정 오류: {e}")))?;
         let game = Game::new_expedition_debugger(&config).map_err(|e| JsValue::from_str(&e))?;
-        let game_mode = game.mode_id();
+        let definition = game.mode_definition();
+        let game_mode = definition.character.id;
+        let mode_revision = definition.save_revision;
         let campaign_route = game.campaign_route();
         Ok(Self {
             game,
@@ -232,6 +242,7 @@ impl WebGame {
                 version: SAVE_VERSION,
                 character: config.squad.clone(),
                 game_mode: Some(game_mode.into()),
+                mode_revision,
                 seed: config.seed,
                 floor: config.floor,
                 mode: RunMode::Campaign,
@@ -332,14 +343,25 @@ impl WebGame {
     }
     /// Check whether an ordinary browser slot can offer this save before replay.
     pub fn can_resume(saved: &str, format: &str) -> bool {
+        Self::resume_problem(saved, format).is_none()
+    }
+    /// Returns the reason an ordinary browser slot cannot offer this save.
+    pub fn resume_problem(saved: &str, format: &str) -> Option<String> {
         let Ok(header) = serde_json::from_str::<serde_json::Value>(saved) else {
-            return false;
+            return Some("저장된 원정을 읽을 수 없습니다.".into());
         };
-        matches!(format, "campaign" | "endless")
-            && header.get("mode").map_or(Some("campaign"), |mode| mode.as_str()) == Some(format)
-            && header.get("simulator").is_none_or(serde_json::Value::is_null)
-            && header.get("expedition_debugger").is_none_or(serde_json::Value::is_null)
-            && saved_run_mode(&header).is_ok()
+        if let Err(problem) = saved_run_mode(&header) {
+            return Some(if problem == RETIRED_BETA_SAVE {
+                "이전 베타 원정입니다. 새 원정을 시작해야 합니다.".into()
+            } else {
+                problem
+            });
+        }
+        (!matches!(format, "campaign" | "endless")
+            || header.get("mode").map_or(Some("campaign"), |mode| mode.as_str()) != Some(format)
+            || header.get("simulator").is_some_and(|config| !config.is_null())
+            || header.get("expedition_debugger").is_some_and(|config| !config.is_null()))
+            .then(|| "저장된 원정의 형식이 이 저장 슬롯과 일치하지 않습니다.".into())
     }
     /// Throws `floor_one_beta_retired` for the retired standalone expedition.
     pub fn restore(saved: &str) -> Result<WebGame, JsValue> {
@@ -360,7 +382,7 @@ fn saved_run_mode(header: &serde_json::Value) -> Result<(u64, &str), String> {
     }
     let version = header.get("version").and_then(|v| v.as_u64())
         .filter(|version| (23..=u64::from(SAVE_VERSION)).contains(version))
-        .ok_or("이전 게임 규칙으로 저장된 원정입니다. 이어갈 수 없어 새 원정을 시작해야 합니다. 기존 기록은 새 원정을 시작하기 전까지 보존됩니다.")?;
+        .ok_or("이전 게임 규칙으로 저장된 원정입니다. 새 원정을 시작해야 합니다.")?;
     let character = header.get("character").and_then(|value| value.as_str());
     let config = header.get("expedition_debugger").filter(|value| !value.is_null())
         .or_else(|| header.get("simulator").filter(|value| !value.is_null()));
@@ -373,11 +395,18 @@ fn saved_run_mode(header: &serde_json::Value) -> Result<(u64, &str), String> {
         None if version < EXPLICIT_GAME_MODE_VERSION => setup_mode,
         None => None,
     }.ok_or("저장된 원정의 게임 모드를 읽을 수 없습니다.")?;
-    if (version < EXPLICIT_GAME_MODE_VERSION && game_mode != "avenger") || modes::definition(game_mode).is_none() {
-        return Err("이 저장 데이터의 부대는 v1.0.0에서 플레이할 수 없습니다. 새 복수귀 원정을 시작하세요. 기존 저장 데이터는 보존됩니다.".into());
-    }
+    let definition = modes::definition(game_mode)
+        .filter(|_| version >= EXPLICIT_GAME_MODE_VERSION || game_mode == "avenger")
+        .ok_or("이 저장 데이터의 부대는 v1.0.0에서 플레이할 수 없습니다. 새 원정을 시작하세요.")?;
     if Some(game_mode) != setup_mode || (version >= EXPLICIT_GAME_MODE_VERSION && Some(game_mode) != character) {
         return Err("저장된 원정의 게임 모드와 시작 설정이 일치하지 않습니다.".into());
+    }
+    let revision = header.get("mode_revision").and_then(|value| value.as_u64());
+    if revision != definition.save_revision.map(u64::from) {
+        return Err(format!(
+            "{}의 규칙이 변경되어 새 원정을 시작해야 합니다.",
+            definition.character.name
+        ));
     }
     Ok((version, game_mode))
 }
@@ -1469,6 +1498,34 @@ mod save_tests {
     }
 
     #[test]
+    fn hero_revision_rejects_draft_saves_before_replay_and_restores_new_runs() {
+        use serde_json::{json, Value};
+
+        let mut current = WebGame::start_game_mode("hero", 19, 1, "{}", "campaign").unwrap();
+        let node = current.game.available_nodes()[0];
+        current.dispatch(&json!({"type": "select_node", "id": node}).to_string()).unwrap();
+        let opening = current.game.snapshot();
+        let movement = opening.moves.iter().find(|m| m.from == 59 && m.promotion.is_none()).unwrap();
+        let after = current.dispatch(&json!({
+            "type": "move", "from": movement.from, "to": movement.to
+        }).to_string()).unwrap();
+        assert_eq!(current.game.battle.mana(), Some(0));
+
+        let encoded = current.save();
+        assert!(WebGame::can_resume(&encoded, "campaign"));
+        let restored = WebGame::restore(&encoded).unwrap();
+        assert_eq!(restored.snapshot(), after);
+
+        let mut draft: Value = serde_json::from_str(&encoded).unwrap();
+        draft.as_object_mut().unwrap().remove("mode_revision");
+        draft["commands"] = json!([{"type": "old_hero_command"}]);
+        let draft = draft.to_string();
+        let reason = WebGame::resume_problem(&draft, "campaign").unwrap();
+        assert!(reason.contains("영웅 부대") && reason.contains("새 원정"));
+        assert_eq!(restore_saved_run(&draft).err().unwrap(), reason);
+    }
+
+    #[test]
     fn current_avenger_save_replays_and_removed_squad_is_rejected() {
         use serde_json::{json, Value};
         let current = WebGame::start_game_mode("avenger", 19, 1, "{}", "campaign").unwrap();
@@ -1480,6 +1537,7 @@ mod save_tests {
         assert_eq!(saved.game_mode.as_deref(), Some("avenger"));
 
         let mut save: Value = serde_json::from_str(&encoded).unwrap();
+        assert!(save.get("mode_revision").is_none());
         save["character"] = json!("guardian");
         assert!(!WebGame::can_resume(&save.to_string(), "campaign"));
         assert!(restore_saved_run(&save.to_string())

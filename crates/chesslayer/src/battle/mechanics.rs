@@ -390,12 +390,14 @@ impl Battle {
         id == self.king_id
             || self.is_enemy_royal(id)
             || self.piece_position(id).is_some_and(|(_, p)| {
-                p.kind == pieces::WAREHOUSE
-                    || (p.owner == PLAYER
-                        && self.piece_catalog.is_royal(p.kind)
+                if p.owner == PLAYER {
+                    (p.kind == pieces::WAREHOUSE || self.piece_catalog.is_royal(p.kind))
                         && self.players.iter().all(|roster_piece| {
                             roster_piece.id != id || roster_piece.persistent.get("royal") != Some(&0)
-                        }))
+                        })
+                } else {
+                    p.kind == pieces::WAREHOUSE
+                }
             })
     }
     pub fn piece_position(&self, id: PieceId) -> Option<(Position, Piece)> {

@@ -271,10 +271,10 @@ export function PieceInspectionScreen({
                       <span>공격력</span>
                       <strong>{data.showcase.stats.attack}</strong>
                     </div>
-                    <div className="inspection-stat">
+                    {state.capabilities.uses_move_rights && <div className="inspection-stat">
                       <span>행마권</span>
                       <strong>{data.showcase.stats.move_rights}</strong>
-                    </div>
+                    </div>}
                   </>
                 )}
                 {data.showcase.bossStats && (

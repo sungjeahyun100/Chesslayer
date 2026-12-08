@@ -285,7 +285,10 @@ impl Game {
                 shop_bought,
             }
         });
-        let custom = self.mode_state().cloned().or_else(|| modes::hero::growth_view(self));
+        let custom = match self.definition.snapshot_view {
+            Some(view) => view(self),
+            None => self.mode_state().cloned(),
+        };
         let mode_state = (mode_cards.is_some() || custom.is_some()).then(|| ModeStateView {
             cards: mode_cards.clone(),
             custom,

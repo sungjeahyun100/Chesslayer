@@ -68,7 +68,7 @@ web/src/
 - `inventory`: [`InventoryPanel.tsx`](../../web/src/components/InventoryPanel.tsx)가 전투·지도·보상 등 허용 단계에서 소모품 보유량과 대상 풀을 표시하고 `use_item` 명령을 전송한다.
 - `reward_offers`: [`BattleRewards.tsx`](../../web/src/BattleRewards.tsx)가 카드·유물·모드 전용(`custom`) 보상 후보의 수령 상태와 가용 여부를 렌더링하고 `claim_reward_offer`로 ID를 전달한다. `can_continue_reward`와 `can_claim_upgrade`로 진행·강화 버튼을 제어한다.
 
-복수귀의 카드 상태는 `Snapshot.mode_state.cards`에, `ModeDefinition::starting_mode_state`로 초기화하는 부대 전용 영구 상태는 `Snapshot.mode_state.custom`에 들어간다. 전용 조회 상태가 없는 모드는 `mode_state`를 생략한다. 기존 최상위 `mana`와 `mode_state.cards.mana`는 같은 전투 자원의 호환용 조회 값이다. [Rust 스냅샷](../../crates/chesslayer/src/game/snapshot.rs) · [TypeScript 타입](../../web/src/types.ts)
+복수귀의 카드 상태는 `Snapshot.mode_state.cards`에 들어간다. `Snapshot.mode_state.custom`은 부대 전용 영구 상태 또는 모드 정의의 `snapshot_view`가 계산한 조회값을 담는다. 전용 조회 상태가 없는 모드는 `mode_state`를 생략한다. 기존 최상위 `mana`와 `mode_state.cards.mana`는 같은 전투 자원의 호환용 조회 값이다. [Rust 스냅샷](../../crates/chesslayer/src/game/snapshot.rs) · [TypeScript 타입](../../web/src/types.ts)
 
 모드 전용 명령은 공용 `dispatch`에 `{ type: "mode", game_mode: "avenger", command: { type: "play_card", id: 1 } }`처럼 전달한다. Rust가 활성 모드와 요청의 식별자를 대조하고 해당 모드의 처리기가 내부 명령을 검증한다. 기존 복수귀 UI와 저장 이력은 최상위 `play_card` 등 기존 형식으로도 동작한다. 신규 부대 UI는 `mode_state.custom`과 TypeScript `ModeCommand` 타입을 통해 같은 경로를 사용할 수 있다. [명령 디스패치](../../crates/chesslayer/src/game.rs)
 
@@ -76,7 +76,7 @@ web/src/
 
 `pieces[].kind`와 `key`는 기물의 종류를 식별하고 `layer`는 현재 형태를 나타낸다. 전투판과 테스트장은 `image_key`와 진영을 `PieceImage`에 전달해 SVG를 선택한다. `movement`는 레이어의 Chesssembly 소스를 제공하며 명시적 네이티브 레이어는 `null`을 반환한다. `can_act`는 레이어와 행동 불능 상태를 반영한다. 합법 이동 및 능력 대상은 엔진이 계산한 `moves`와 `abilities`를 사용한다. `next_battle_pieces`는 새 전투의 초기 레이어를 표시한다. 신성의 알 카운트다운은 `hatch_turns_remaining`을 읽는다. [기물 이미지](../../web/src/PieceImage.tsx)
 
-브라우저 슬롯은 정규 원정과 무한 원정에 하나씩 있다. v32 저장에는 `game_mode`와 원정 형식인 `mode`가 기록된다. 브라우저는 `WebGame.can_resume`으로 저장의 모드와 형식을 확인하고 성공적으로 이어한 v23–31 복수귀 저장을 v32로 갱신한다. 도감과 테스트장에는 등록된 모드와 전역 기물 레지스트리 조회 경로가 제공된다. [저장 슬롯](../../web/src/game/useRunStorage.ts) · [저장 호환](ARCHITECTURE.md#저장과-호환성)
+브라우저 슬롯은 정규 원정과 무한 원정에 하나씩 있다. v32 저장에는 `game_mode`, 원정 형식 `mode`, 모드가 선언한 경우 `mode_revision`이 기록된다. 브라우저는 `WebGame.can_resume`과 `WebGame.resume_problem`으로 재개 가능 여부와 안내 문구를 받아 온다. 성공적으로 이어한 v23–31 복수귀 저장은 v32로 갱신한다. 도감과 테스트장에는 등록된 모드와 전역 기물 레지스트리 조회 경로가 제공된다. [저장 슬롯](../../web/src/game/useRunStorage.ts) · [저장 호환](ARCHITECTURE.md#저장과-호환성)
 
 ## 입력 상태
 

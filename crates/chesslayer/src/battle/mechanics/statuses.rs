@@ -46,7 +46,9 @@ impl Battle {
     pub(in crate::battle) fn initialize_statuses(&mut self) {
         self.mechanics.statuses.clear();
         self.mechanics.pending_agility.clear();
-        self.mechanics.player_artillery = self.players.iter().any(|p| p.kind == pieces::WAREHOUSE);
+        self.mechanics.player_artillery = self.players.iter().any(|p| {
+            p.kind == pieces::WAREHOUSE && p.persistent.get("royal") != Some(&0)
+        });
         self.mechanics.initial_allies =
             self.players.iter().filter(|p| p.position.is_some()).count();
         for p in &self.players {

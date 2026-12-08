@@ -48,18 +48,19 @@ export function HeroGrowthPanel({ state, send, onClose }: {
   }, []);
 
   const growth = getHeroGrowthView(state);
-  const canUseOnMap = state.phase === "map" && growth !== null;
   const alive = state.rest_options.filter((piece) => !piece.dead);
   const current = alive.find((piece) => piece.id === pieceId) ?? alive[0];
   useEffect(() => { setSelection(undefined); }, [current?.id, current?.kind]);
 
+  if (!growth) return null;
+  const canUseOnMap = state.phase === "map";
   const target = selection?.from === current?.kind ? selection?.to : undefined;
   const paths = state.upgrade_paths.filter((path) => path.from === current?.kind);
   const next = paths.find((path) => path.to === target);
   const selectedPath = state.upgrade_paths.find((path) => path.to === target);
-  const currentExtraction = growth?.extractions.find((entry) => entry.piece_id === current?.id);
+  const currentExtraction = growth.extractions.find((entry) => entry.piece_id === current?.id);
 
-  const extractions = growth?.extractions ?? [];
+  const extractions = growth.extractions;
   const selectedExtraction = extractions.find((entry) => entry.piece_id === extractPieceId)
     ?? currentExtraction
     ?? extractions[0];
@@ -72,29 +73,15 @@ export function HeroGrowthPanel({ state, send, onClose }: {
   const quantity = (id: string) => held(id)?.quantity ?? 0;
 
   const imperfectQuantity = quantity(imperfectEvolution);
-  const perfectQuantity = quantity(perfectEvolution);
   const philosophersQuantity = quantity(philosophers);
-  const conversionCost = growth?.conversion_cost ?? 4;
+  const { conversion_cost: conversionCost, conversion_output: conversionOutput } = growth;
 
-  const canPay = Boolean(cost && cost.count <= (cost.stone === "perfect" ? perfectQuantity : imperfectQuantity));
-  const costs: { id: string; name: string; stone: EvolutionCost["stone"]; count: number; chance: number; quantity: number }[] = [
-    ...(growth?.imperfect_chances ?? []).map((chance, index) => ({
-      id: imperfectEvolution,
-      name: itemName(imperfectEvolution),
-      stone: "imperfect" as const,
-      count: index + 1,
-      chance,
-      quantity: imperfectQuantity,
-    })),
-    {
-      id: perfectEvolution,
-      name: itemName(perfectEvolution),
-      stone: "perfect",
-      count: 1,
-      chance: 100,
-      quantity: perfectQuantity,
-    },
-  ];
+  const costs = growth.evolution_costs.map((option) => ({
+    ...option,
+    quantity: quantity(option.item_id),
+  }));
+  const selectedCost = costs.find((option) => option.stone === cost?.stone && option.count === cost.count);
+  const canPay = selectedCost !== undefined && selectedCost.quantity >= selectedCost.count;
 
   function runAction(command: Command, nextFeedback: Omit<ActionFeedback, "logStart">) {
     const logStart = state.log.length;
@@ -107,7 +94,7 @@ export function HeroGrowthPanel({ state, send, onClose }: {
   const primaryResultLine = feedback?.action === "extract"
     ? (newLogs.find((line) => line.includes("경험 추출")) ?? newLogs[0] ?? state.log.at(-1))
     : feedback?.action === "convert"
-      ? `${itemName(philosophers)} 변환 완료 · ${itemName(perfectEvolution)} 1개 획득`
+      ? `${itemName(philosophers)} 변환 완료 · ${itemName(perfectEvolution)} ${conversionOutput}개 획득`
       : (newLogs.at(-1) ?? state.log.at(-1));
   const isFailure = Boolean(
     feedback?.action === "evolve"
@@ -162,7 +149,7 @@ export function HeroGrowthPanel({ state, send, onClose }: {
       <section className="hero-growth-section hero-growth-conversion" aria-labelledby="hero-conversion-title">
         <h3 id="hero-conversion-title">{itemName(philosophers)} 변환</h3>
         <p>
-          {itemName(imperfectEvolution)} {conversionCost}개 + {itemName(philosophers)} 1개 → {itemName(perfectEvolution)} 1개
+          {itemName(imperfectEvolution)} {conversionCost}개 + {itemName(philosophers)} 1개 → {itemName(perfectEvolution)} {conversionOutput}개
         </p>
         <div className="hero-conversion-actions">
           <button
@@ -174,7 +161,7 @@ export function HeroGrowthPanel({ state, send, onClose }: {
               { action: "convert" },
             )}
           >
-            {itemName(perfectEvolution)} 1개로 변환
+            {itemName(perfectEvolution)} {conversionOutput}개로 변환
           </button>
           <small>
             보유 · {itemName(philosophers)} {philosophersQuantity}개 / {itemName(imperfectEvolution)} {imperfectQuantity}개
@@ -260,9 +247,9 @@ export function HeroGrowthPanel({ state, send, onClose }: {
                   checked={cost?.stone === option.stone && cost.count === option.count}
                   onChange={() => setCost({ stone: option.stone, count: option.count })}
                 />
-                <ItemIcon image={option.id} />
+                <ItemIcon image={option.item_id} />
                 <span>
-                  {option.name} {option.count}개 · {option.chance === 100 ? "100% 확정" : `${option.chance}%`}
+                  {itemName(option.item_id)} {option.count}개 · {option.chance === 100 ? "100% 확정" : `${option.chance}%`}
                 </span>
                 <small>보유 {option.quantity}개</small>
               </label>

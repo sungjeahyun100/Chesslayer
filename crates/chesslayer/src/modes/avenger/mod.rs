@@ -31,6 +31,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         relic: Some(crate::content::Relic::SelfDefense),
         unlock_floor: 0,
     },
+    save_revision: None,
     starting_roster: Battle::standard_roster,
     encounters: content::encounters::ENCOUNTERS,
     campaign_encounter_visible: Some(content::encounters::is_campaign_encounter),
@@ -57,6 +58,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     }),
     on_battle_finished: None,
     starting_mode_state: None,
+    snapshot_view: None,
     cards: Some(CardRules {
         starting_deck: content::STARTING_DECK,
         pool: |legacy_content, legacy_expansion| {

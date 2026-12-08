@@ -1,7 +1,7 @@
 use super::DEFINITION;
 use crate::game::{engine_error, Game, ItemDefinition, ItemTarget, RunPhase};
 use crate::{Phase, PieceId, PieceType, PlayerPiece};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub(super) const IMPERFECT_EVOLUTION: &str = "imperfect_evolution_stone";
@@ -10,8 +10,8 @@ pub(super) const PHILOSOPHERS: &str = "philosophers_stone";
 pub(super) const IMPERFECT_EXTRACTION: &str = "imperfect_extraction_stone";
 pub(super) const EXTRACTION: &str = "extraction_stone";
 
-const IMPERFECT_CHANCES: [usize; 3] = [50, 80, 95];
 const CONVERSION_COST: u32 = 4;
+const CONVERSION_OUTPUT: u32 = 1;
 const IMPERFECT_REFUND: u32 = 3;
 const PERFECT_REFUND: u32 = 1;
 const MAP_ONLY: &[RunPhase] = &[RunPhase::Map];
@@ -47,7 +47,7 @@ pub(super) const ITEMS: &[ItemDefinition] = &[
         targets: |_| vec![ItemTarget::None],
         consume: |game, _| {
             game.consume_item(IMPERFECT_EVOLUTION, CONVERSION_COST)?;
-            game.grant_item(PERFECT_EVOLUTION, 1)
+            game.grant_item(PERFECT_EVOLUTION, CONVERSION_OUTPUT)
         },
     },
     ItemDefinition {
@@ -72,12 +72,47 @@ pub(super) const ITEMS: &[ItemDefinition] = &[
     },
 ];
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum EvolutionStoneKind {
     Imperfect,
     Perfect,
 }
+
+#[derive(Serialize)]
+struct EvolutionCost {
+    stone: EvolutionStoneKind,
+    item_id: &'static str,
+    count: u32,
+    chance: usize,
+}
+
+const EVOLUTION_COSTS: &[EvolutionCost] = &[
+    EvolutionCost {
+        stone: EvolutionStoneKind::Imperfect,
+        item_id: IMPERFECT_EVOLUTION,
+        count: 1,
+        chance: 50,
+    },
+    EvolutionCost {
+        stone: EvolutionStoneKind::Imperfect,
+        item_id: IMPERFECT_EVOLUTION,
+        count: 2,
+        chance: 80,
+    },
+    EvolutionCost {
+        stone: EvolutionStoneKind::Imperfect,
+        item_id: IMPERFECT_EVOLUTION,
+        count: 3,
+        chance: 95,
+    },
+    EvolutionCost {
+        stone: EvolutionStoneKind::Perfect,
+        item_id: PERFECT_EVOLUTION,
+        count: 1,
+        chance: 100,
+    },
+];
 
 pub(super) fn evolve(
     game: &mut Game,
@@ -89,13 +124,11 @@ pub(super) fn evolve(
     if game.phase != RunPhase::Map || game.battle.phase != Phase::Finished {
         return Err("지도에서만 진화석을 사용할 수 있습니다.".into());
     }
-    let (item, chance) = match (stone, count) {
-        (EvolutionStoneKind::Imperfect, 1..=3) => {
-            (IMPERFECT_EVOLUTION, IMPERFECT_CHANCES[(count - 1) as usize])
-        }
-        (EvolutionStoneKind::Perfect, 1) => (PERFECT_EVOLUTION, 100),
-        _ => return Err("진화석 종류에 맞는 사용 수량을 선택하세요.".into()),
-    };
+    let cost = EVOLUTION_COSTS
+        .iter()
+        .find(|cost| cost.stone == stone && cost.count == count)
+        .ok_or("진화석 종류에 맞는 사용 수량을 선택하세요.")?;
+    let item = cost.item_id;
     let roster = game.battle.outcome();
     let piece = roster
         .iter()
@@ -114,7 +147,7 @@ pub(super) fn evolve(
         return Err("보유한 진화석 수량이 부족합니다.".into());
     }
     game.battle.combat_events.clear();
-    if chance < 100 && game.rng.index(100) >= chance {
+    if cost.chance < 100 && game.rng.index(100) >= cost.chance {
         return evolution_failed(game, piece.kind, count);
     }
     game.consume_item(item, count)?;
@@ -207,8 +240,9 @@ pub(super) fn view(game: &Game) -> Value {
         })
         .collect();
     json!({
-        "imperfect_chances": IMPERFECT_CHANCES,
+        "evolution_costs": EVOLUTION_COSTS,
         "conversion_cost": CONVERSION_COST,
+        "conversion_output": CONVERSION_OUTPUT,
         "extractions": extractions,
     })
 }

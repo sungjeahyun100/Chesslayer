@@ -6,24 +6,30 @@ mod tech_tree;
 mod tests;
 
 use super::{avenger, ModeDefinition, ModeInfo, RouteRules, ShopRules};
+use crate::content::pieces::{KING, QUEEN};
 use crate::game::{Game, RewardId, RunPhase};
-use crate::{Battle, BattleRules, PieceId, PieceType, PlayerMovement};
+use crate::{
+    class_mana_cost, BattleRules, ManaPolicy, ManaRecovery, PieceId, PieceType, PlayerMovement,
+    PlayerPiece, Position,
+};
 use growth::EvolutionStoneKind;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 const ID: &str = "hero";
+const TURN_MANA: u32 = 3;
 
 pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     character: ModeInfo {
         id: ID,
         name: "영웅 부대",
-        title: "진화석으로 키우는 기물",
-        description: "전투에서 얻은 진화석으로 기물을 강화하고 포획한 적을 부대에 영입합니다.",
+        title: "두 기물에서 시작하는 부대",
+        description: "퀸과 킹으로 원정을 시작합니다. 매 턴 마나를 써서 행마하고, 포획한 적을 영입해 진화석으로 강화합니다.",
         relic: None,
         unlock_floor: 0,
     },
-    starting_roster: Battle::standard_roster,
+    save_revision: Some(1),
+    starting_roster,
     encounters: avenger::DEFINITION.encounters,
     campaign_encounter_visible: avenger::DEFINITION.campaign_encounter_visible,
     legacy_setup_encounter: None,
@@ -33,13 +39,17 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     rest_upgrades: false,
     combat_only_upgrades: &[],
     battle_rules: BattleRules {
-        player_movement: PlayerMovement::ActionBudget,
-        mana: None,
+        player_movement: PlayerMovement::Mana(class_mana_cost),
+        mana: Some(ManaPolicy {
+            initial: TURN_MANA,
+            turn_start: ManaRecovery::Reset(TURN_MANA),
+        }),
         ability_mana_cost: None,
     },
-    configure_battle: None,
+    configure_battle: avenger::DEFINITION.configure_battle,
     on_battle_finished: None,
     starting_mode_state: None,
+    snapshot_view: Some(snapshot_view),
     cards: None,
     shop: ShopRules::NONE,
     items: growth::ITEMS,
@@ -55,6 +65,24 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     },
     dispatch: Some(dispatch),
 };
+
+fn starting_roster() -> Vec<PlayerPiece> {
+    [(4, QUEEN, 3, false), (5, KING, 4, true)]
+        .into_iter()
+        .map(|(id, kind, file, royal)| {
+            let origin = Position::new(file, 7);
+            PlayerPiece {
+                id,
+                kind,
+                origin,
+                position: Some(origin),
+                moved: false,
+                upgrades: vec![],
+                persistent: [("royal".into(), i32::from(royal))].into(),
+            }
+        })
+        .collect()
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -89,10 +117,7 @@ fn dispatch(game: &mut Game, command: Value) -> Result<(), String> {
     }
 }
 
-pub(crate) fn growth_view(game: &Game) -> Option<Value> {
-    if game.mode_id() != ID {
-        return None;
-    }
+fn snapshot_view(game: &Game) -> Option<Value> {
     match game.phase {
         RunPhase::Map => Some(growth::view(game)),
         RunPhase::Reward => Some(json!({ "recruit_placements": rewards::placements(game) })),

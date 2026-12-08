@@ -364,6 +364,10 @@ impl Game {
         self.definition.character.id
     }
 
+    pub fn mode_definition(&self) -> &'static ModeDefinition {
+        self.definition
+    }
+
     pub fn mode_state(&self) -> Option<&serde_json::Value> {
         self.mode_state.as_ref()
     }

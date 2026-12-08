@@ -1,4 +1,4 @@
-use chesslayer::content::pieces;
+use chesslayer::content::{encounters::StartRule, pieces};
 use chesslayer::{modes::MODES, PieceType};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -36,6 +36,26 @@ fn registered_mode_tech_trees_have_known_pieces_and_acyclic_connected_paths() {
             assert!(
                 catalog.definition(kind).is_some(),
                 "{squad}: unregistered roster kind {kind}"
+            );
+        }
+        if squad == "hero" {
+            let occupied: Vec<_> = starting_roster
+                .iter()
+                .filter_map(|piece| piece.position)
+                .collect();
+            pending.extend(
+                mode.campaign_encounters()
+                    .filter(|encounter| {
+                        encounter.floor <= mode.campaign_floors()
+                            && !encounter.has_start_rule(StartRule::FinalBoss)
+                    })
+                    .flat_map(|definition| {
+                        let mut encounter = definition.encounter();
+                        mode.deploy_encounter_preview(definition, &mut encounter, &occupied);
+                        encounter.enemies
+                    })
+                    .map(|enemy| enemy.kind)
+                    .filter(|&kind| kind != pieces::CORPSE),
             );
         }
         let mut seen = HashSet::new();
@@ -102,7 +122,7 @@ fn registered_mode_tech_trees_have_known_pieces_and_acyclic_connected_paths() {
         for kind in incoming.keys() {
             assert!(
                 reachable.contains(kind),
-                "{squad}/{}: no upgrade path from the starting roster",
+                "{squad}/{}: no upgrade path from the starting roster or recruitable enemies",
                 catalog.piece_name(*kind)
             );
         }

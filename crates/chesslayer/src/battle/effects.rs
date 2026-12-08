@@ -433,7 +433,9 @@ impl Battle {
                 .cells()
                 .iter()
                 .flatten()
-                .any(|p| p.owner == PLAYER && p.kind == pieces::WAREHOUSE)
+                .any(|p| {
+                    p.owner == PLAYER && p.kind == pieces::WAREHOUSE && self.is_royal_piece(p.id)
+                })
         } else {
             self.players
                 .iter()

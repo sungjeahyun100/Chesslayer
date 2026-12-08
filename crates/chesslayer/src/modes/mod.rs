@@ -28,6 +28,8 @@ pub struct ModeInfo {
 
 pub struct ModeDefinition {
     pub character: ModeInfo,
+    /// Required mode rules revision for replay saves, when the mode has broken compatibility.
+    pub save_revision: Option<u32>,
     pub(crate) starting_roster: fn() -> Vec<PlayerPiece>,
     pub(crate) encounters: &'static [EncounterDefinition],
     /// Filters historical encounters that remain available for replay and simulation.
@@ -44,6 +46,8 @@ pub struct ModeDefinition {
     pub(crate) on_battle_finished: Option<fn(&mut Game)>,
     /// Constructs the mode's private expedition state from the recorded run seed.
     pub(crate) starting_mode_state: Option<fn(u32) -> serde_json::Value>,
+    /// Projects the mode's custom state into the snapshot in place of its raw persisted state.
+    pub(crate) snapshot_view: Option<fn(&Game) -> Option<serde_json::Value>>,
     pub(crate) cards: Option<CardRules>,
     pub(crate) shop: ShopRules,
     pub(crate) items: &'static [ItemDefinition],

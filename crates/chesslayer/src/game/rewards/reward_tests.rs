@@ -17,6 +17,7 @@ static GATED: ModeDefinition = ModeDefinition {
         id: "reward_gate_test",
         ..DEFINITION.character
     },
+    save_revision: None,
     starting_roster: DEFINITION.starting_roster,
     encounters: DEFINITION.encounters,
     campaign_encounter_visible: DEFINITION.campaign_encounter_visible,
@@ -39,6 +40,7 @@ static GATED: ModeDefinition = ModeDefinition {
         }
     }),
     starting_mode_state: None,
+    snapshot_view: None,
     cards: None,
     shop: ShopRules::NONE,
     items: &[],

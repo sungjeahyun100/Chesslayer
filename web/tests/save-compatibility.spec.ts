@@ -16,6 +16,18 @@ for (const [reason, version, character] of [
   });
 }
 
+test("영웅 초안은 새 원정을 안내하고 이전 슬롯을 보존한다", async ({ page }) => {
+  const saved = JSON.stringify({ version: 32, character: "hero", game_mode: "hero",
+    seed: 7, floor: 1, progress: {}, commands: [] });
+  await page.addInitScript(value => localStorage.setItem("chesslayer.run.v1", value), saved);
+  await page.goto("/");
+  await expect(page.getByRole("status")).toContainText("영웅 부대의 규칙이 변경되어 새 원정을 시작해야 합니다.");
+  await expect(page.getByRole("button", { name: "저장된 원정 이어하기" })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("chesslayer.run.v1"))).toBe(saved);
+  await page.getByRole("button", { name: "새 게임 시작" }).click();
+  await expect(page.locator('button.character[data-squad-id="hero"]')).toBeEnabled();
+});
+
 test("지원하는 이전 복수귀 저장은 이어하기에서 전투로 복원된다", async ({ page }) => {
   const saved = JSON.stringify({ version: 23, character: "avenger", seed: 19, floor: 1,
     progress: {}, commands: [{ type: "select_node", id: 0 }] });

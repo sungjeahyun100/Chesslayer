@@ -21,7 +21,7 @@ export function TurnPill({ state, rewardUpgradeOpen = false }: {
             ? `시간정지 · 남은 ${state.time_stop!.remaining}수 · 턴 종료만 가능`
             : state.capabilities.uses_move_rights && turn
               ? `행마권 ${state.pieces.reduce((n, p) => n + (p.stats?.move_rights ?? 0), 0)}${arbiter ? " · 행마 후 턴 종료" : " · 수동 턴 종료"}`
-              : state.capabilities.uses_mana_movement && turn ? "수동 턴 종료"
+              : state.capabilities.uses_mana_movement && turn ? (arbiter ? "행마 후 턴 종료" : "수동 턴 종료")
               : `${state.actions_left}회 행동`}</small>
         </>
       ) : restView ? (

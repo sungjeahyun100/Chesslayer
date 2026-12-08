@@ -25,8 +25,14 @@ export interface HeroExtractionEntry {
 }
 
 export interface HeroGrowthView {
-  imperfect_chances: number[];
+  evolution_costs: {
+    stone: "imperfect" | "perfect";
+    item_id: string;
+    count: number;
+    chance: number;
+  }[];
   conversion_cost: number;
+  conversion_output: number;
   extractions: HeroExtractionEntry[];
 }
 
@@ -39,7 +45,8 @@ export function getHeroGrowthView(state: Snapshot): HeroGrowthView | null {
   const custom = state.mode_state?.custom;
   if (!custom || typeof custom !== "object") return null;
   const candidate = custom as Partial<HeroGrowthView>;
-  if (!Array.isArray(candidate.imperfect_chances) || typeof candidate.conversion_cost !== "number" || !Array.isArray(candidate.extractions)) {
+  if (!Array.isArray(candidate.evolution_costs) || typeof candidate.conversion_cost !== "number"
+      || typeof candidate.conversion_output !== "number" || !Array.isArray(candidate.extractions)) {
     return null;
   }
   return candidate as HeroGrowthView;

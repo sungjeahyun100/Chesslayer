@@ -18,6 +18,7 @@ pub(super) static MANA: ModeDefinition = ModeDefinition {
         id: "mana_test",
         ..CARDLESS.character
     },
+    save_revision: None,
     starting_roster: CARDLESS.starting_roster,
     encounters: CARDLESS.encounters,
     campaign_encounter_visible: None,
@@ -38,6 +39,7 @@ pub(super) static MANA: ModeDefinition = ModeDefinition {
     configure_battle: None,
     on_battle_finished: None,
     starting_mode_state: None,
+    snapshot_view: None,
     cards: None,
     shop: ShopRules::NONE,
     items: &[],

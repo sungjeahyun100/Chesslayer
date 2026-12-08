@@ -6,6 +6,7 @@ import { cellTopLeftPercent, isSubspaceCell, type SubspaceCellCoord } from "./bo
 
 export function BoardPiece({
   piece,
+  usesMoveRights,
   focused = false,
   previewKey,
   onSelect,
@@ -16,6 +17,7 @@ export function BoardPiece({
   subspaceCells,
 }: {
   piece: Piece;
+  usesMoveRights: boolean;
   focused?: boolean;
   previewKey?: string;
   onSelect?: () => void;
@@ -38,7 +40,11 @@ export function BoardPiece({
       aria-hidden="true"
     >
       <PieceImage pieceKey={previewKey || (piece.image_key ?? piece.key)} owner={piece.owner} />
-      {piece.stats && <span className="piece-stats"><span>⚔{piece.stats.attack}</span><span>♥{piece.stats.health}</span><span>↪{piece.stats.move_rights}</span></span>}
+      {piece.stats && <span className="piece-stats">
+        <span>⚔{piece.stats.attack}</span>
+        <span>♥{piece.stats.health}</span>
+        {usesMoveRights && <span>↪{piece.stats.move_rights}</span>}
+      </span>}
       {piece.stats?.disarmed && <span className="disarmed-mark">비무장</span>}
       {piece.royal && <span className="royal-mark">★</span>}
       {typeof piece.hatch_turns_remaining === "number" && (

@@ -35,7 +35,7 @@
 - `starting_mode_state: Option<fn(u32) -> serde_json::Value>`로 원정 시드에서 부대 전용 영구 상태(`mode_state.custom`)를 초기화할 수 있다. 상점은 `shop: ShopRules`로 상품 생성(`ShopOffer` / `ShopProduct`)과 카드 소각 비용 정책을 선언한다. [상점 처리](../../crates/chesslayer/src/game/shop.rs)
 - `RewardRules`에서 승전 골드, 보상 생성·지급, 수령 한도, 강화 처리, 보상 종료 조건을 결정한다. 기물 영입이나 소모품처럼 모드가 정의하는 보상은 `Reward::Custom`의 종류 키와 데이터를 사용한다. `ModeDefinition.items`에 등록한 소모품은 정책에서 `Game::grant_item`으로 지급한다. [모드 개발 가이드](../game-design/adding-characters.md)
 - 영입 후보는 `Game::capture_records()`에서 조회한다. 정리 전 최종 보드가 필요한 모드는 `ModeDefinition::on_battle_finished`를 등록한다. 영입을 확정할 때는 [`Game::recruit_piece`](../../crates/chesslayer/src/game/roster.rs)를 호출해 전투 사이의 아군 1~2랭크에 기물을 배치하거나 기존 비로얄 기물을 교체한다. [영입 구현 접점](../game-design/adding-characters.md#포획-결과와-영입)
-- 프론트엔드 공용 화면은 부대 ID(`"avenger"`) 분기 대신 스냅샷의 `capabilities`(`has_cards`, `can_end_turn`, `uses_mana_movement`, `uses_move_rights`, `has_inventory`), `resources.mana`, `moves[].mana_cost`, `reward_offers`, `inventory`로 동작한다. 기물·능력의 표시 메타데이터도 Rust([`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs))가 단일 진실 원천(SSOT)으로 제공한다. 부대 전용 조회 상태는 `mode_state.cards`나 `mode_state.custom`에 담고, 전용 명령은 `type: "mode"`, `game_mode`, `command` 봉투로 등록된 `dispatch` 핸들러에 전달한다. 상태 변경은 공용 엔진 API를 거치며 유효한 명령은 리플레이에 기록된다. [스냅샷과 웹 경계](FRONTEND-ARCHITECTURE.md) · [명령 디스패치](../../crates/chesslayer/src/game.rs)
+- 프론트엔드 공용 화면은 부대 ID(`"avenger"`) 분기 대신 스냅샷의 `capabilities`(`has_cards`, `can_end_turn`, `uses_mana_movement`, `uses_move_rights`, `has_inventory`), `resources.mana`, `moves[].mana_cost`, `reward_offers`, `inventory`로 동작한다. 기물·능력의 표시 메타데이터도 Rust([`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs))가 단일 진실 원천(SSOT)으로 제공한다. 모드의 `snapshot_view`는 영웅 부대의 성장 비용과 영입 위치처럼 현재 상태에서 계산한 정보를 `mode_state.custom`에 제공한다. 전용 명령은 `type: "mode"`, `game_mode`, `command` 봉투로 등록된 `dispatch` 핸들러에 전달한다. 상태 변경은 공용 엔진 API를 거치며 유효한 명령은 리플레이에 기록된다. [스냅샷과 웹 경계](FRONTEND-ARCHITECTURE.md) · [명령 디스패치](../../crates/chesslayer/src/game.rs)
 
 ## 전투와 원정 로스터
 
@@ -51,6 +51,8 @@
 ## 저장과 호환성
 
 v32 저장에는 `game_mode`가 명시된다. 이전 `character`와 원정 형식 `mode`는 기존 키를 사용한다. v23–31 복수귀 저장은 `character` 또는 시뮬레이터·디버거의 시작 설정에 있는 `squad`에서 복수귀 ID를 복원하고, 다시 저장할 때 v32로 기록한다. 시작 설정과 모드 ID가 불일치하는 v32 저장은 재생 전에 거부한다. [저장 봉투와 복원](../../crates/chesslayer-web/src/lib.rs)
+
+모드가 `save_revision`을 선언하면 저장 봉투에 `mode_revision`을 기록하고 재생 전에 일치 여부를 확인한다. 영웅 부대는 리비전 1부터 새 시작 편성과 마나 규칙을 재생한다. 리비전 필드가 없는 영웅 초안 저장에는 새 원정을 안내한다.
 
 복원은 시작 설정과 시드에서 성공한 명령이나 디버거 조작을 재생한다. 구형 이력의 카드·유물·상태·칸 효과·보스 턴과 소환 호환 구간을 유지한다. v23–29의 이력은 적 행동 예고 도입 전의 규칙으로 재생한다. 현행 적 이동 기록은 출발 칸과 후보 인덱스를, 능력 기록은 능력 ID와 대상을 사용한다. 원정 리플레이의 명령 ID, 후보·보상 목록 순서, 난수 소비 시점은 저장 호환 계약의 일부다.
 

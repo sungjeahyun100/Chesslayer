@@ -338,6 +338,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
               <BoardPiece
                 key={p.id}
                 piece={p}
+                usesMoveRights={state.capabilities.uses_move_rights}
                 subspaceCells={subspaceCells}
                 dragGhost={drag.drag?.kind === "piece" && drag.drag.piece.id === p.id}
                 inspectHidden={inspectingPieceId === p.id}

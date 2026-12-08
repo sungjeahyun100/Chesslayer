@@ -33,6 +33,7 @@ pub(super) static INVENTORY: ModeDefinition = ModeDefinition {
         id: "inventory_test",
         ..CARDLESS.character
     },
+    save_revision: None,
     starting_roster: CARDLESS.starting_roster,
     encounters: ENCOUNTERS,
     campaign_encounter_visible: None,
@@ -46,6 +47,7 @@ pub(super) static INVENTORY: ModeDefinition = ModeDefinition {
     configure_battle: None,
     on_battle_finished: None,
     starting_mode_state: Some(|seed| serde_json::json!({ "seed": seed, "recruited": [] })),
+    snapshot_view: None,
     cards: None,
     shop: ShopRules {
         offers: |game| vec![
@@ -151,6 +153,7 @@ pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
         relic: None,
         unlock_floor: 0,
     },
+    save_revision: None,
     starting_roster: || {
         Battle::standard_roster()
             .into_iter()
@@ -180,6 +183,7 @@ pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
     configure_battle: None,
     on_battle_finished: None,
     starting_mode_state: None,
+    snapshot_view: None,
     cards: None,
     shop: ShopRules::NONE,
     items: &[],
@@ -213,6 +217,7 @@ fn automatic_mode_routes_by_floor_tier_and_stable_encounter_id() {
     ];
     let mode = ModeDefinition {
         character: CARDLESS.character,
+        save_revision: None,
         starting_roster: CARDLESS.starting_roster,
         encounters: DEFINITIONS,
         campaign_encounter_visible: None,
@@ -226,6 +231,7 @@ fn automatic_mode_routes_by_floor_tier_and_stable_encounter_id() {
         configure_battle: None,
         on_battle_finished: None,
         starting_mode_state: None,
+        snapshot_view: None,
         cards: None,
         shop: ShopRules::NONE,
         items: &[],

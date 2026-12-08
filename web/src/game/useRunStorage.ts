@@ -45,12 +45,14 @@ export function useRunStorage() {
     try {
       const campaign = localStorage.getItem(SAVE_KEY);
       const endless = localStorage.getItem(ENDLESS_SAVE_KEY);
-      const campaignPlayable = playableSave(campaign, "campaign");
+      const campaignProblem = campaign === null ? undefined : WebGame.resume_problem(campaign, "campaign");
       const endlessPlayable = Boolean(readSavedRun("endless").saved);
-      setHasSave(campaignPlayable);
+      setHasSave(campaign !== null && campaignProblem === undefined);
       setHasEndlessSave(endlessPlayable);
-      if ((campaign && !campaignPlayable) || (endless && !endlessPlayable)) {
-        setSaveNotice("이전 부대 또는 규칙의 원정은 이어할 수 없습니다. 저장 데이터는 보존되며 새 복수귀 원정을 시작할 수 있습니다.");
+      if (campaignProblem) {
+        setSaveNotice(`${campaignProblem} 저장 데이터는 보존됩니다.`);
+      } else if (endless && !endlessPlayable) {
+        setSaveNotice("이전 부대 또는 규칙의 원정은 이어할 수 없습니다. 저장 데이터는 보존됩니다.");
       }
       setProgress(readProgress());
       setDeveloperMode(localStorage.getItem(DEVELOPER_MODE_KEY) === "true");
