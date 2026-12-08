@@ -8,7 +8,7 @@ import { buildUpgradeTree } from "./upgradeTree";
 import type { CompendiumPiece, CompendiumSquad } from "./Compendium";
 import type { Ability, Card, CellEffect, Piece, PileCard, RestOption, UpgradePath } from "./types";
 
-type BoardPiece = { id: number; kind: number; key: string; name: string; description: string; owner: number; cell: number; statuses: Piece["statuses"]; dice_roll: number | null; ward: boolean; stats: NonNullable<Piece["stats"]> };
+type BoardPiece = { id: number; kind: number; key: string; image_key?: string; name: string; description: string; owner: number; cell: number; statuses: Piece["statuses"]; dice_roll: number | null; ward: boolean; stats: NonNullable<Piece["stats"]> };
 type BoardAction = { index: number; target: number; capture: boolean; special: boolean; promotion: number | null; route: number[] | null };
 type BoardSnapshot = {
   pieces: BoardPiece[]; actions: BoardAction[]; abilities: Ability[]; choice: { name: string; targets: number[]; can_finish: boolean } | null;
@@ -203,7 +203,7 @@ export function PieceSandbox({ entries, onBack }: { entries: CompendiumSquad[]; 
               onClick={() => clickCell(cell)}>
               {action && <span className={action.capture ? "capture-dot" : "move-dot"} />}
               {abilityTarget && <span className="aim-target">{abilityTarget.chance === null ? "✦" : `${abilityTarget.chance}%`}</span>}
-              {piece && <PieceImage pieceKey={piece.key} owner={piece.owner} name={piece.name} />}
+              {piece && <PieceImage pieceKey={piece.image_key ?? piece.key} owner={piece.owner} name={piece.name} />}
               {piece?.dice_roll && <span className="dice-mark" title={`주사위 ${piece.dice_roll} · 현재 행마`}>🎲{piece.dice_roll}</span>}
               {piece?.ward && <span className="sandbox-v2-ward" title="가호">✦</span>}
               {fallout && <span className="fallout-badge" title={`방사성 낙진 · 남은 ${fallout.remaining}라운드`}>{fallout.remaining}</span>}

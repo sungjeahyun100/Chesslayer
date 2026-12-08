@@ -48,7 +48,19 @@ impl Game {
         }
     }
     pub(super) fn continue_reward(&mut self) -> Result<(), String> {
-        if self.phase != RunPhase::Reward {
+        let mut next = self.clone();
+        next.battle.combat_events.clear();
+        next.finish_reward_stage()?;
+        *self = next;
+        Ok(())
+    }
+    pub(super) fn can_continue_reward(&self) -> bool {
+        self.reward_is_active()
+            && (self.current_node.is_some_and(|id| self.completed.contains(&id))
+                || (self.definition.rewards.can_continue)(self))
+    }
+    pub(super) fn finish_reward_stage(&mut self) -> Result<(), String> {
+        if !self.can_continue_reward() {
             return Err("지금은 다음으로 진행할 수 없습니다.".into());
         }
         self.debug_event("reward_continue_before", None, None, "보상 화면 종료 전");
@@ -57,9 +69,9 @@ impl Game {
             self.phase = RunPhase::Map;
         } else {
             self.complete_node();
-        }
-        if self.map.nodes[id].kind == NodeKind::Boss {
-            self.finish_boss()?;
+            if self.map.nodes[id].kind == NodeKind::Boss {
+                self.finish_boss()?;
+            }
         }
         self.debug_event("reward_continue_after", None, None, "노드 완료 및 다음 진행 반영");
         Ok(())
@@ -124,11 +136,9 @@ impl Game {
         self.current_node = None;
         self.path.clear();
         self.completed.clear();
-        self.reward_node = None;
-        self.reward_choice = None;
+        self.reward_state.clear();
         self.last_cleared_node = None;
         self.last_counted_node = None;
-        self.upgrade_claimed = false;
         self.phase = RunPhase::Map;
         let seed = if self.mode == RunMode::Endless {
             self.seed
@@ -173,6 +183,9 @@ impl Game {
                 });
                 return Ok(());
             }
+            if let Some(on_battle_finished) = self.definition.on_battle_finished {
+                on_battle_finished(self);
+            }
             self.save_carried_stats();
             self.battle.reset_after_battle().map_err(engine_error)?;
             self.debug_event("roster_reset", None, None, "생존 위치와 전투 상태 정리");
@@ -191,12 +204,9 @@ impl Game {
                     self.bosses_defeated += 1;
                     self.unlock_boss();
                 }
-                self.rewards = (self.definition.rewards.offers)(self);
+                self.generate_rewards();
                 self.debug_event("reward_generated", None, None, "실제 보상 생성 완료");
                 self.event_state.ambush_combat = false;
-                self.reward_node = self.current_node;
-                self.reward_choice = None;
-                self.upgrade_claimed = false;
                 self.log(match reason {
                     ResultReason::SelfDefense => "승리! 호신용품으로 적 로얄이 사망했습니다.",
                     ResultReason::RacingGoal => "승리! 킹이 상대 진영 끝 랭크에 도달했습니다.",
@@ -327,13 +337,17 @@ mod tests {
             game.battle.force_remove(&[1, royal]).unwrap();
             game.check_finish().unwrap();
             assert_eq!(game.phase, RunPhase::Combat);
-            assert_eq!(
-                game.battle.piece_position(royal).unwrap().1.kind,
-                pieces::DIVINE_EGG
-            );
+            let (_, egg) = game.battle.piece_position(royal).unwrap();
+            assert_eq!(egg.kind, pieces::NOVA_PHOENIX);
+            assert_eq!(game.battle.active_layer(egg), pieces::NOVA_PHOENIX_EGG_LAYER);
             game.battle.force_remove(&[royal]).unwrap();
             game.check_finish().unwrap();
             assert_eq!(game.phase, RunPhase::Reward);
+            assert_eq!(game.capture_records().last().unwrap().victim_id, royal);
+            assert_eq!(
+                game.capture_records().last().unwrap().victim_layer,
+                pieces::NOVA_PHOENIX_EGG_LAYER
+            );
             assert!(!game.final_battle);
             assert!(game.battle.piece_position(1).is_none());
             game.ammo = Some(0);
@@ -410,8 +424,11 @@ mod tests {
         })
         .unwrap();
         battle.set_ammunition(10);
+        battle.configure_mana(ManaPolicy {
+            initial: BASE_MANA,
+            turn_start: ManaRecovery::Reset(BASE_MANA),
+        });
         game.battle = battle;
-        game.card_state_mut().unwrap().combat.mana = 3;
         let from = Position::new(4, 6);
         let shot = game
             .battle
@@ -422,7 +439,7 @@ mod tests {
         game.battle.apply_piece_action(&shot).unwrap();
         game.resource_effects();
         assert_eq!(game.ammo, Some(9));
-        assert_eq!(game.card_state().unwrap().combat.mana, 3);
+        assert_eq!(game.battle.mana(), Some(3));
         game.ammo = Some(0);
         game.battle.set_ammunition(0);
         assert!(game.battle.special_actions(from).is_empty());

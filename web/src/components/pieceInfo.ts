@@ -94,6 +94,9 @@ const specialMovement: Record<string, string> = {
   eternal_guest: "양 진영에 식재료 · 아군 시체 포획 강화 · 3·6수에 허기 악화",
 };
 export function movementInfo(piece: Piece): { movement: string; special?: string } {
+  if (piece.hatch_turns_remaining !== undefined) {
+    return { movement: simpleMovement.divine_egg, special: piece.description };
+  }
   const diceMovement = piece.dice_roll ? ["폰", "나이트", "비숍", "룩", "퀸", "킹"][piece.dice_roll - 1] : null;
   const movement = piece.statuses.some((status) => status.id === "movement_god") ? simpleMovement.movement_god : diceMovement
     ? `${piece.key === "jockey" ? "킹 + " : ""}🎲 ${piece.dice_roll} · ${diceMovement}`

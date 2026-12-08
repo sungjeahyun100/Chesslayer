@@ -103,7 +103,7 @@ export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgr
                 return <button key={cell} className={`status-square ${(cell + Math.floor(cell / 8)) % 2 ? "dark" : "light"} ${piece?.id === selectedId ? "is-selected" : ""}`}
                   data-cell={cell} aria-label={`${square}${piece ? ` 아군 ${piece.name}` : " 빈 칸"}`} disabled={!piece}
                   onClick={() => piece && setSelectedId(piece.id)}>
-                  {piece && <PieceImage pieceKey={piece.key} owner={0} name={piece.name} />}
+                  {piece && <PieceImage pieceKey={piece.image_key ?? piece.key} owner={0} name={piece.name} />}
                 </button>;
               })}
             </div>

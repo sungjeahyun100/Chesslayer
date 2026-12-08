@@ -27,6 +27,7 @@ pub(in crate::battle) enum ChoiceEffect {
     Status(StatusChange),
     Ability {
         actor: Piece,
+        source: Piece,
         ability: &'static AbilityDefinition,
     },
     Formation,
@@ -463,9 +464,9 @@ impl Battle {
             self.actions_per_turn
         }
     }
-    pub(super) fn can_act(&self, p: Piece) -> bool {
+    pub fn can_act(&self, p: Piece) -> bool {
         self.piece_definition(p.kind)
-            .is_some_and(|piece| piece.can_act)
+            .is_some_and(|piece| piece.can_act_on_layer(self.active_layer(p)))
             && self.status(p.id).incapacitated == 0
     }
     /// Compatibility projection for callers using the original movement protocol.
@@ -850,13 +851,16 @@ mod smoke {
 
         let mut b = fixture(pieces::ROOK);
         b.enable_card_movement();
+        b.configure_mana(ManaPolicy {
+            initial: CardKind::SpiritBomb.definition().cost,
+            turn_start: ManaRecovery::Reset(crate::content::BASE_MANA),
+        });
         b.grant_move_rights(1, 2).unwrap();
         let mut cards = CardCombat {
             hand: vec![Card {
                 id: 1,
                 kind: CardKind::SpiritBomb,
             }],
-            mana: CardKind::SpiritBomb.definition().cost,
             ..CardCombat::default()
         };
         let mut resources = CardResources {
@@ -1083,6 +1087,8 @@ mod smoke {
         assert_eq!(b.board.piece_at(from).unwrap().unwrap().id, 1);
         assert_eq!(b.board.piece_at(to).unwrap().unwrap().kind, pieces::CORPSE);
         assert_eq!(b.board.piece_at(to).unwrap().unwrap().owner, 2);
+        assert_eq!(b.capture_records().len(), 1);
+        assert_eq!(b.capture_records()[0].victim_id, 101);
         b.end_turn().unwrap();
         b.mechanics.statuses.entry(1).or_default().hunger = 3;
         let actions = b.legal_actions(from).unwrap();
@@ -1091,6 +1097,7 @@ mod smoke {
         assert_eq!(b.board.piece_at(to).unwrap().unwrap().id, 1);
         assert_eq!(b.status(1).hunger, 0);
         assert_eq!(b.mechanics.corpse_eaten[0], 1);
+        assert_eq!(b.capture_records().len(), 1);
         assert_eq!(b.status(1).agility, 0);
         assert_eq!(b.turn, ENEMY);
     }

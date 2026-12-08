@@ -66,7 +66,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
             data-testid="concealed-enemy-info"
             aria-label={`은신 적 정보: ${concealed.name}`}
           >
-            <PieceImage pieceKey={concealed.key} owner={1} />
+            <PieceImage pieceKey={concealed.image_key ?? concealed.key} owner={1} />
             <div>
               <strong>
                 {concealed.name} {concealed.royal && <span className="royal-info">★ 로얄</span>}

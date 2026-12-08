@@ -801,6 +801,140 @@ mod save_tests {
     use super::*;
 
     #[test]
+    fn legacy_phoenix_history_restores_egg_then_replays_hatch_captures() {
+        use chesslayer::content::pieces::{
+            NOVA_PHOENIX, NOVA_PHOENIX_BODY_LAYER, NOVA_PHOENIX_EGG_LAYER,
+        };
+        use chesslayer::{CaptureCause, ENEMY, PLAYER};
+        use serde_json::json;
+
+        // Recorded on v32 before layers: the royal captured the protected a1 rook
+        // and was saved as the Divine Egg with one enemy turn remaining.
+        let history = json!({
+            "version": 32, "character": "avenger", "game_mode": "avenger",
+            "seed": 11, "floor": 1, "progress": {}, "enemy_intent_history": "patterns",
+            "legacy_arbiter_steps": 0,
+            "simulator": {
+                "squad": "avenger", "encounter": 62, "seed": 11,
+                "deck": ["pawn_order"], "relics": ["self_defense"], "upgrades": []
+            },
+            "commands": [
+                {"type": "end_turn"}, {"type": "enemy_step_selected", "from": 3, "index": 6},
+                {"type": "end_turn"}, {"type": "enemy_step_selected", "from": 24, "index": 8},
+                {"type": "end_turn"}, {"type": "enemy_step_selected", "from": 32, "index": 8},
+                {"type": "end_turn"}, {"type": "enemy_step_selected", "from": 40, "index": 8},
+                {"type": "end_turn"}, {"type": "enemy_step_selected", "from": 48, "index": 9}
+            ]
+        });
+        let (game, save) = restore_saved_run(&history.to_string()).unwrap();
+        let mut web = WebGame {
+            game,
+            save,
+            developer_mode: false,
+        };
+        let royal = web.game.battle.royal_id;
+        let (at, egg) = web.game.battle.piece_position(royal).unwrap();
+        assert_eq!(
+            (royal, at, egg.kind, egg.owner),
+            (100, Position::new(0, 7), NOVA_PHOENIX, ENEMY)
+        );
+        assert_eq!(web.game.battle.active_layer(egg), NOVA_PHOENIX_EGG_LAYER);
+        assert_eq!(web.game.battle.hatch_turns_remaining(egg), Some(1));
+        assert_eq!(web.game.battle.piece_image_key(egg), Some("divine_egg"));
+        let [pawn, rook] = web.game.battle.capture_records() else {
+            panic!("the Phoenix should capture the a2 pawn and a1 rook before hatching");
+        };
+        assert_eq!(pawn.victim_id, 9);
+        assert_eq!(
+            (rook.victim_id, rook.victim_owner, rook.captor_id),
+            (1, PLAYER, Some(royal))
+        );
+
+        web.dispatch(r#"{"type":"end_turn"}"#).unwrap();
+        web.dispatch(r#"{"type":"enemy_step_selected","from":null,"index":null}"#)
+            .unwrap();
+        let (restored, _) = restore_saved_run(&web.save()).unwrap();
+        let (at, phoenix) = restored.battle.piece_position(royal).unwrap();
+        assert_eq!((at, phoenix), (Position::new(0, 7), egg));
+        assert_eq!(restored.battle.active_layer(phoenix), NOVA_PHOENIX_BODY_LAYER);
+        assert_eq!(restored.battle.stats(royal).health, 2);
+        assert_eq!(restored.battle.hatch_turns_remaining(phoenix), None);
+        assert_eq!(
+            restored.battle.capture_records(),
+            web.game.battle.capture_records()
+        );
+        let [_, _, knight] = restored.battle.capture_records() else {
+            panic!("the hatch should add one capture");
+        };
+        assert_eq!(knight.victim_id, 2);
+        assert_eq!(knight.captor_id, Some(royal));
+        assert_eq!(knight.captor_owner, Some(ENEMY));
+        assert_eq!(knight.cause, CaptureCause::FollowUp);
+    }
+
+    #[test]
+    fn avenger_elite_rewards_and_card_mana_replay_with_both_reward_commands() {
+        use chesslayer::content::pieces::TEMPEST_PAWN;
+        use serde_json::{json, Value};
+
+        // Recorded with the v32 Avenger rules before reward and mana ownership moved.
+        let mut history = json!({
+            "version": 32, "character": "avenger", "game_mode": "avenger",
+            "seed": 8, "floor": 1, "campaign_route": "three_floors", "progress": {},
+            "commands": [], "enemy_intent_history": "patterns", "legacy_arbiter_steps": 0,
+            "expedition_debugger": {
+                "squad": "avenger", "seed": 8, "floor": 1, "gold": 0,
+                "deck": ["pawn_order"], "relics": [], "upgrades": []
+            },
+            "debug_ops": [
+                {"type": "enter_node", "kind": "elite", "encounter": 4},
+                {"type": "command", "command": {"type": "play_card", "id": 1, "target": 9}}
+            ]
+        });
+        let combat = WebGame::restore(&history.to_string()).unwrap();
+        let snapshot: Value = serde_json::from_str(&combat.snapshot()).unwrap();
+        assert_eq!(snapshot["mana"], 2);
+        assert_eq!(snapshot["mode_state"]["cards"]["mana"], snapshot["mana"]);
+        assert_eq!(snapshot["resources"]["mana"]["amount"], snapshot["mana"]);
+
+        history["debug_ops"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type": "finish_battle", "winner": 0}));
+        let mut current = WebGame::restore(&history.to_string()).unwrap();
+        let reward: Value = serde_json::from_str(&current.snapshot()).unwrap();
+        assert_eq!(reward["gold"], 30);
+        assert_eq!(reward["mana"], 0);
+        let kinds: Vec<_> = reward["rewards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|offer| offer["definition"]["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["anaerobics", "alekhine_gun", "royal_revolution"]);
+
+        let id = reward["reward_offers"][0]["id"].as_u64().unwrap();
+        let claim = json!({"type": "claim_reward_offer", "id": id});
+        let upgrade = json!({"type": "claim_upgrade", "id": 9, "target": TEMPEST_PAWN});
+        current.dispatch(&claim.to_string()).unwrap();
+        current.dispatch(&upgrade.to_string()).unwrap();
+
+        let ops = history["debug_ops"].as_array_mut().unwrap();
+        ops.push(json!({"type": "command", "command": {"type": "claim_reward", "index": 0}}));
+        ops.push(json!({"type": "command", "command": upgrade}));
+        let legacy = WebGame::restore(&history.to_string()).unwrap();
+        let claimed: Value = serde_json::from_str(&legacy.snapshot()).unwrap();
+        assert_eq!(claimed["reward_choice"], 0);
+        assert_eq!(claimed["upgrade_claimed"], true);
+        assert_eq!(claimed["reward_offers"][0]["claimed"], true);
+        assert_eq!(legacy.snapshot(), current.snapshot());
+        assert_eq!(
+            WebGame::restore(&current.save()).unwrap().snapshot(),
+            current.snapshot()
+        );
+    }
+
+    #[test]
     fn legacy_ambush_replays_the_reserved_encounter_and_original_rewards() {
         use serde_json::json;
 

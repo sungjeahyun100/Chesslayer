@@ -106,9 +106,7 @@ impl Game {
         self.completed.clear();
         self.last_cleared_node = None;
         self.last_counted_node = None;
-        self.reward_node = None;
-        self.reward_choice = None;
-        self.upgrade_claimed = false;
+        self.reward_state.clear();
         self.clear_event();
         self.phase = RunPhase::Map;
         if row > 0 {
@@ -194,7 +192,7 @@ impl Game {
             "phase": self.phase, "floor": self.floor, "current_node": self.current_node,
             "path": self.path, "completed": self.completed,
             "last_cleared_node": self.last_cleared_node, "last_counted_node": self.last_counted_node,
-            "reward_node": self.reward_node, "gold": self.gold,
+            "reward_node": self.reward_state.node, "gold": self.gold,
             "seed": self.seed, "mode": self.mode, "final_battle": self.final_battle,
             "progress": self.progress,
             "cleared_stages": self.cleared_stages, "bosses_defeated": self.bosses_defeated,
@@ -206,7 +204,8 @@ impl Game {
                 "ambushed": self.event_state.ambushed,
                 "ambush_combat": self.event_state.ambush_combat,
                 "next_battle_penalty": self.event_state.next_battle_penalty},
-            "reward_choice": self.reward_choice, "upgrade_claimed": self.upgrade_claimed,
+            "reward_choice": self.reward_state.legacy_choice(),
+            "upgrade_claimed": self.reward_upgrades_claimed() > 0,
             "shop_offers": card_state.map(|state| &state.shop_offers), "shop_bought": card_state.map(|state| &state.shop_bought),
             "next_card_id": card_state.map(|state| state.next_card_id), "enemy_intent_step": self.enemy_intent_step,
             "endless_scaling": self.endless_scaling,
@@ -217,7 +216,7 @@ impl Game {
                 "upgrades": p.upgrades, "persistent": p.persistent
             })).collect::<Vec<_>>(),
             "cards": cards.map(|cards| serde_json::json!({
-                "mana": cards.mana, "draw_locked": cards.draw_locked,
+                "mana": self.battle.mana().unwrap_or_default(), "draw_locked": cards.draw_locked,
                 "cost_overrides": cards.cost_overrides, "hand": cards.hand, "draw": cards.draw,
                 "discard": cards.discard, "exhausted": cards.exhausted,
             })),

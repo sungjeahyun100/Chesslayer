@@ -52,11 +52,15 @@ fn game() -> Game {
     })
     .unwrap();
     g.battle = fixture();
+    g.battle.configure_mana(ManaPolicy {
+        initial: content::BASE_MANA,
+        turn_start: ManaRecovery::Reset(content::BASE_MANA),
+    });
     g
 }
 fn hand(g: &mut Game, kinds: &[CardKind]) {
     g.card_state_mut().unwrap().combat = CardCombat::default();
-    g.card_state_mut().unwrap().combat.mana = 20;
+    g.battle.set_mana(20).unwrap();
     g.card_state_mut().unwrap().combat.hand = kinds
         .iter()
         .enumerate()
@@ -107,7 +111,7 @@ fn test_squad_reshuffles_the_entire_discard_pile_during_a_five_card_draw() {
         (cards.hand.len(), cards.draw.len(), cards.discard.len()),
         (0, 2, 5)
     );
-    cards.begin_turn(&mut rng, false);
+    cards.begin_turn(&mut rng);
     assert_eq!(
         (cards.hand.len(), cards.draw.len(), cards.discard.len()),
         (5, 2, 0)
@@ -186,14 +190,14 @@ fn anarchist_and_elitist_each_allow_one_play_across_copies_and_redraws() {
         );
     }
     assert_eq!(g.card_state().unwrap().combat.hand, hand);
-    assert_eq!(g.card_state().unwrap().combat.mana, 6);
+    assert_eq!(g.battle.mana(), Some(6));
     assert_eq!(g.battle.stats(g.battle.king_id).move_rights, 1);
 
     g.dispatch(Command::EndTurn).unwrap();
     g.dispatch(Command::EnemyStep).unwrap();
     play(&mut g, 4, king).unwrap();
     play(&mut g, 5, None).unwrap();
-    assert_eq!(g.card_state().unwrap().combat.mana, 6);
+    assert_eq!(g.battle.mana(), Some(6));
     assert_eq!(g.battle.stats(g.battle.king_id).move_rights, 1);
 }
 
@@ -552,7 +556,7 @@ fn invalid_legacy_named_card_preserves_the_hand_cost_and_battle() {
     })
     .unwrap();
     assert_eq!(g.battle.stats(1).name.as_deref(), Some(name));
-    assert_eq!(g.card_state().unwrap().combat.mana, 18);
+    assert_eq!(g.battle.mana(), Some(18));
     assert_eq!(g.card_state().unwrap().combat.discard[0].id, 1);
 }
 
@@ -948,7 +952,7 @@ fn divinity_upgrades_each_eligible_ally_once_with_reproducible_paths() {
     assert!(g.battle.has_ward(4));
     assert_eq!(g.battle.status(4).agility, 1);
     assert_eq!(g.battle.turn, PLAYER);
-    assert_eq!(g.card_state().unwrap().combat.mana, 18);
+    assert_eq!(g.battle.mana(), Some(18));
     assert!(content::cards::reward_pool("avenger").contains(&CardKind::Divinity));
     assert!(content::relics::reward_pool("avenger").contains(&Relic::Omnipotence));
 

@@ -8,7 +8,7 @@ use crate::content::cards::avenger::{Rarity, LEGACY_REWARD_POOL, REWARD_POOL};
 use crate::content::encounters::{EncounterDefinition, StartRule};
 use crate::content::endless::Scaling;
 use crate::content::pieces::WAREHOUSE;
-use crate::game::{CardUpgradeChoice, Command, Game, RunMode};
+use crate::game::{CardUpgradeChoice, Command, Game, Reward, RunMode};
 use crate::map::NodeKind;
 use crate::{Battle, BattleRules, PlayerMovement};
 use serde::Deserialize;
@@ -35,6 +35,10 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     pieces: || &content::pieces::CATALOG,
     battle_rules: BattleRules {
         player_movement: PlayerMovement::MoveRights,
+        mana: Some(crate::ManaPolicy {
+            initial: crate::content::BASE_MANA,
+            turn_start: crate::ManaRecovery::Reset(crate::content::BASE_MANA),
+        }),
     },
     configure_battle: Some(|game, encounter, options| {
         options.arbiter = game.mode == RunMode::Campaign
@@ -42,6 +46,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
             && !game.final_battle
             && encounter.has_start_rule(StartRule::Arbiter);
     }),
+    on_battle_finished: None,
     cards: Some(CardRules {
         starting_deck: content::STARTING_DECK,
         pool: |legacy_content, legacy_expansion| {
@@ -55,6 +60,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         },
         turn: CardTurnRule::FreshFive,
     }),
+    items: &[],
     ammo_capacity: Some(|battle| {
         10 + battle
             .player_pieces()
@@ -102,7 +108,30 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
                 _ => Rarity::Legendary,
             })
         },
-        upgrade: |kind| matches!(kind, NodeKind::Elite | NodeKind::Boss),
+        can_claim: |game, offer| {
+            game.reward_offers_claimed() == 0
+                && matches!(offer.reward, Reward::Card(_) | Reward::Relic(_))
+        },
+        claim: |game, offer| {
+            match offer.reward {
+                Reward::Card(kind) => {
+                    game.add_card(kind);
+                    game.log(format!(
+                        "보상: {}을 덱에 추가했습니다.",
+                        kind.definition().name
+                    ));
+                }
+                Reward::Relic(relic) => game.grant_relic(relic),
+                Reward::Custom(_) => return Err("복수귀 보상이 아닙니다.".into()),
+            }
+            Ok(())
+        },
+        can_claim_upgrade: |game| {
+            game.reward_upgrades_claimed() == 0
+                && matches!(game.node_kind(), Some(NodeKind::Elite | NodeKind::Boss))
+        },
+        claim_upgrade: |game, id, target| game.upgrade_piece(id, target, "보상"),
+        can_continue: |_| true,
     },
     route: RouteRules {
         campaign: floors::campaign,

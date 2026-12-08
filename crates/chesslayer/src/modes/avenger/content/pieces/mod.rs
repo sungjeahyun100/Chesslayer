@@ -185,7 +185,7 @@ pub use monopiece::{
     TYPHOON, VAMPIRE,
 };
 pub use movement_god::MOVEMENT_GOD;
-pub use nova_phoenix::NOVA_PHOENIX;
+pub use nova_phoenix::{NOVA_PHOENIX, NOVA_PHOENIX_BODY_LAYER, NOVA_PHOENIX_EGG_LAYER};
 pub use pawn::PAWN;
 pub use queen::QUEEN;
 pub use racing_king::RACING_KING;

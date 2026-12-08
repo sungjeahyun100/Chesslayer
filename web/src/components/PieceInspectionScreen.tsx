@@ -183,7 +183,7 @@ export function PieceInspectionScreen({
     if (data.movement.movementGodActive && data.movement.movementGodPiece) {
       return data.movement.movementGodPiece;
     }
-    return data.movement.activeCompendiumPiece ?? data.movement.baseCompendiumPiece;
+    return data.movement.activeCompendiumPiece;
   }, [boardView, data.movement]);
 
   const hasShots = (data.movement.baseCompendiumPiece?.shots.length ?? 0) > 0;
@@ -244,7 +244,7 @@ export function PieceInspectionScreen({
             <div className="inspection-reticle" />
             <div className="inspection-floor-shadow" />
             <div className="inspection-hero-piece" ref={heroWrapRef}>
-              <PieceImage pieceKey={piece.key} owner={piece.owner} name={data.showcase.name} />
+              <PieceImage pieceKey={piece.image_key ?? piece.key} owner={piece.owner} name={data.showcase.name} />
             </div>
           </div>
 
@@ -375,7 +375,7 @@ export function PieceInspectionScreen({
                   variant="tactical"
                 />
               ) : (
-                <p className="inspection-empty">행마 격자 데이터를 불러올 수 없습니다.</p>
+                <p className="inspection-empty">{piece.hatch_turns_remaining !== undefined ? "이동 불가" : "행마 격자 데이터를 불러올 수 없습니다."}</p>
               )}
 
               <div className="inspection-movement-notes">

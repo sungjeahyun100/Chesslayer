@@ -34,6 +34,76 @@ static ENCOUNTERS: &[EncounterDefinition] = &[
     NORMAL,
 ];
 
+pub(super) static INVENTORY: ModeDefinition = ModeDefinition {
+    character: ModeInfo {
+        id: "inventory_test",
+        ..CARDLESS.character
+    },
+    starting_roster: CARDLESS.starting_roster,
+    encounters: ENCOUNTERS,
+    legacy_setup_encounter: None,
+    simulator_encounter: CARDLESS.simulator_encounter,
+    deploy: None,
+    pieces: CARDLESS.pieces,
+    battle_rules: CARDLESS.battle_rules,
+    configure_battle: None,
+    on_battle_finished: None,
+    cards: None,
+    items: &[crate::game::TEST_ITEM],
+    ammo_capacity: None,
+    rewards: RewardRules {
+        offers: |_| {
+            let item = &crate::game::TEST_ITEM;
+            [1, 2]
+                .into_iter()
+                .map(|quantity| {
+                    Reward::Custom(crate::game::CustomReward {
+                        kind: "item",
+                        name: item.name,
+                        description: item.description,
+                        image: Some(item.image),
+                        data: serde_json::json!({ "item": item.id, "quantity": quantity }),
+                    })
+                })
+                .collect()
+        },
+        can_claim: |_, _| true,
+        claim: |game, offer| {
+            let Reward::Custom(reward) = &offer.reward else {
+                return Err("소모품 보상이 아닙니다.".into());
+            };
+            let id = reward.data["item"].as_str().ok_or("소모품 ID가 없습니다.")?;
+            let quantity = reward.data["quantity"]
+                .as_u64()
+                .and_then(|quantity| u32::try_from(quantity).ok())
+                .ok_or("잘못된 소모품 수량입니다.")?;
+            game.grant_item(id, quantity)
+        },
+        can_continue: |game| game.reward_offers_claimed() == 2,
+        ..RewardRules::NONE
+    },
+    route: RouteRules {
+        campaign: |_, _, _| {
+            let mut map = (CARDLESS.route.campaign)(CampaignRoute::ThreeFloors, 0, 1);
+            let next = crate::map::MapNode {
+                id: 1,
+                row: 1,
+                ..map.nodes[0].clone()
+            };
+            map.nodes[0].next.push(1);
+            map.nodes.push(next);
+            map.rows = 2;
+            map
+        },
+        last_floor: CARDLESS.route.last_floor,
+        endless: None,
+        endless_scaling: None,
+        finale: None,
+        event: None,
+    },
+    dispatch: None,
+};
+
 pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
     character: ModeInfo {
         id: "cardless_test",
@@ -56,15 +126,16 @@ pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
     pieces: || &CATALOG,
     battle_rules: BattleRules {
         player_movement: PlayerMovement::ActionBudget,
+        mana: None,
     },
     configure_battle: None,
+    on_battle_finished: None,
     cards: None,
+    items: &[],
     ammo_capacity: None,
     rewards: RewardRules {
-        relics: |_| &[],
         victory_gold: |_, _| 8,
-        offers: |_| vec![],
-        upgrade: |_| false,
+        ..RewardRules::NONE
     },
     route: RouteRules {
         campaign: |_, _, _| {

@@ -32,11 +32,12 @@ export function BoardPiece({
       className={`piece owner-${piece.owner} ${piece.royal ? "royal-piece" : ""} ${piece.ward ? "warded" : ""} ${focused ? "rest-focused" : ""} ${dragGhost ? "drag-ghost" : ""} ${noTransition ? "no-transition" : ""} ${inspectHidden ? "inspect-hidden" : ""} ${overhealed ? "overhealed" : ""}`}
       style={cellTopLeftPercent(piece.cell, subspaceCells)}
       data-piece-id={piece.id}
+      data-piece-layer={piece.layer}
       data-cell={piece.cell}
       data-subspace-piece={inSubspace || undefined}
       aria-hidden="true"
     >
-      <PieceImage pieceKey={previewKey || piece.key} owner={piece.owner} />
+      <PieceImage pieceKey={previewKey || (piece.image_key ?? piece.key)} owner={piece.owner} />
       {piece.stats && <span className="piece-stats"><span>⚔{piece.stats.attack}</span><span>♥{piece.stats.health}</span><span>↪{piece.stats.move_rights}</span></span>}
       {piece.stats?.disarmed && <span className="disarmed-mark">비무장</span>}
       {piece.royal && <span className="royal-mark">★</span>}

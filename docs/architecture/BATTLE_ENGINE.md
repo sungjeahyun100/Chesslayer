@@ -2,13 +2,15 @@
 
 ## 후보 생성과 실행
 
-1. [`battle/movement.rs`](../../crates/chesslayer/src/battle/movement.rs)가 기물의 등록 행마를 `chessembly::Program`으로 실행하고 전투 조건을 적용한다. 같은 종류의 파싱 결과는 전투 복제 간 공유한다. `BattleAction`은 `Move(DefaultAction)` 또는 `Ability(AbilityAction)`이다.
+1. [`battle/movement.rs`](../../crates/chesslayer/src/battle/movement.rs)가 활성 레이어의 행마를 선택해 `chessembly::Program`이나 등록된 네이티브 함수로 실행하고 전투 조건을 적용한다. 프로그램은 종류별 기본 행마와 각 레이어의 재정의별로 파싱하고 전투 복제 간에 공유한다. `BattleAction`은 `Move(DefaultAction)` 또는 `Ability(AbilityAction)`이다.
 2. [`battle/active_abilities.rs`](../../crates/chesslayer/src/battle/active_abilities.rs)가 능력의 발동 조건, 비용, 대상 그룹과 미리보기를 계산한다. 화면은 대상 풀 안에서 선택하고, AI의 복수 대상 능력 후보는 같은 풀의 앞쪽에서 최소 수량을 선택한다. `GeneratedBattleAction`은 생성한 `Battle`에 빌려 있으므로 살아 있는 후보를 다른 상태의 실행에 재사용할 수 없다.
 3. 이동은 포획 가호와 영향받는 칸을 확인하고 [이동·포획 처리기](../../crates/chesslayer/src/battle/effects.rs)를 호출한다. 여러 동작으로 이루어진 이동은 가호, 살아남은 피격자, 포획자의 사망 등으로 일찍 끝날 수 있다. 능력은 현 상태에서 다시 검증한 뒤 전용 효과 처리기로 실행한다. 제자리 사격은 [`ShotProfile`](../../crates/chesslayer/src/battle/shooting_profile.rs)의 경로·사거리·기본 명중률·탄약·장애물·피해 범위와 [전투 보정](../../crates/chesslayer/src/battle/mechanics/shooting.rs)을 사용한다.
-4. 성공한 행동의 실제 접촉·이동·피해를 기록하고 행동권과 후속 선택을 처리한다. 한 번의 명령이 연이어 여러 구조화된 이벤트를 만들 수 있다. `Battle::complete_action`은 복수귀 플레이어 턴의 기물별 이동권과 수동 종료, 다른 경우의 공통 행동 예산 및 보스 슬롯을 구분한다.
+4. 성공한 행동의 실제 접촉·이동·피해를 기록하고 비용과 후속 선택을 처리한다. 한 번의 명령이 연이어 여러 구조화된 이벤트를 만들 수 있다. `Battle::complete_action`은 행마권, 마나 기반 행마, 공통 행동 예산 및 보스 슬롯을 구분한다.
 5. `Game::perform_action`과 카드 처리기가 전투 결과, 다음 플레이어 턴의 카드 준비 및 원정 전이를 연결한다. 효과가 뒷순서의 선택을 요구하면 [`battle/mechanics/choices.rs`](../../crates/chesslayer/src/battle/mechanics/choices.rs)의 큐 순서로 처리한다.
 
 플레이어와 적의 후보는 현재 엔진 상태에서 검증한다. 적이 옛 후보 인덱스를 사용한 저장 기록에는 호환 경로가 있다. 독재자의 예고는 현재 보드에서 검증하며, 불가능해진 슬롯에는 [별도 실패 처리](../../crates/chesslayer/src/game/dictator_turn.rs)가 적용된다. [AI 정책과 탐색](AI_SEARCH.md)
+
+마나의 원본은 `Battle`에 있다. 카드 비용과 마나 가감 효과, 마나 기반 행마의 조회·실행이 이 상태를 사용한다. 마나 기반 행마는 비용이 부족하면 합법 후보에서 제외되고 성공한 행마에서 한 번 차감된다. 마나 소진 후에도 수동으로 턴을 마칠 수 있으며 강제 종료 효과는 기존 순서에 적용된다. [부대별 자원 등록](../game-design/adding-characters.md#마나-기반-행마)
 
 ## 콘텐츠 정의와 실행 경계
 
@@ -22,6 +24,14 @@
 | 몬스터 | [`content/encounters/`](../../crates/chesslayer/src/content/encounters/)의 `EncounterDefinition`이 층·등급·편성·로얄 목록과 추첨·전투 시작 규칙을 지정한다. 편성 순서가 기물 ID를 결정한다. 조우 등록과 층별 목록은 별도로 확인한다. |
 
 공용 [`EffectCommand`](../../crates/chesslayer/src/battle/effect_command.rs)로 표현 가능한 효과는 콘텐츠 정의에서 조합한다. 포획·강제 제거·시체화는 피해·가호·승패·반응의 처리 계약이 각각 있으므로 기존 엔진 경계를 사용한다. 고유 규칙은 독재자와 같은 전용 처리기 또는 기존 콘텐츠의 전용 경계에 둔다. [콘텐츠 개발 가이드](../game-design/README.md)
+
+## 기물 레이어와 확정 포획
+
+`PieceDefinition`의 `layers`에 형태별 재정의를 등록하고 `initial_layer`로 새 인스턴스의 형태를 선택한다. 레이어 ID는 해당 종류 안에서 유일하며 기본 레이어 0은 별도 등록 없이 사용할 수 있다. `Battle::transition_piece_layer(at, layer)`는 같은 기물에 새 레이어를 적용한다. 진입 체력·공격력이 정의된 경우 해당 능력치와 직접 관련된 임시 수정치를 초기화한다. 활성 레이어는 AI의 전투 상태 해시에도 반영된다. [레이어 API](../../crates/chesslayer/src/battle/layers.rs) · [기물 등록 예시](../game-design/adding-pieces.md#레이어와-포획조건)
+
+`CaptureCondition::Default`는 체력이 0 이하이거나 시체화되는 기물을 포획으로 판정한다. 즉시 제거 효과는 판정에 사용할 유효 체력 0을 전달한다. 레이어나 기물 정의의 `CaptureCondition::Custom`은 `CaptureContext`로 피격자·칸·활성 레이어·예정 체력·시체화 여부·포획 원인과 귀속 정보를 읽는다. `board()`, `stats(id)`, `status(id)`, `is_royal(id)`로 전투 상태도 조회할 수 있다. 쓰러진 기물을 같은 칸에서 전환하는 레이어의 `on_defeat`는 포획 확정 전에 실행된다. 가호로 공격이 막히거나 피격자가 생존하거나 기존 시체를 처리하면 새 포획 기록이 생기지 않는다. [포획 판정과 기록](../../crates/chesslayer/src/battle/capture.rs)
+
+`CaptureRecord`는 `victim_id`, `victim_kind`, `victim_layer`, `victim_owner`, 선택적인 `captor_id`와 `captor_owner`, `cause`를 담는다. 원인은 일반 행마, 능력, 후속 효과, 상태, 환경, 자폭, 기타 제거로 구분된다. 포획은 상태 변경이 성공한 시점에 기록하며 연쇄 효과와 승패 판정을 거치기 전에 순서대로 누적한다. 전투와 AI는 같은 판정과 전환을 사용하며 AI는 복제본에서 기록한다. `Battle::capture_records()`는 전투 중과 전투 완료 후에 조회할 수 있다.
 
 ## 규칙 사건과 실행 순서
 

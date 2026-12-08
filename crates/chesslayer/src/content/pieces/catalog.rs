@@ -31,6 +31,22 @@ impl PieceCatalog {
                 "duplicate piece key {}",
                 definition.key
             );
+            assert!(
+                definition.has_layer(definition.initial_layer),
+                "unknown initial layer {} for {}",
+                definition.initial_layer,
+                definition.key,
+            );
+            for (index, layer) in definition.layers.iter().enumerate() {
+                assert!(
+                    definition.layers[..index]
+                        .iter()
+                        .all(|other| other.id != layer.id),
+                    "duplicate layer {} for {}",
+                    layer.id,
+                    definition.key,
+                );
+            }
             *entry = Some(definition);
         }
         Self {

@@ -152,7 +152,7 @@ impl Battle {
         self.uses_move_rights()
     }
     pub fn uses_move_rights(&self) -> bool {
-        self.rules.player_movement == PlayerMovement::MoveRights
+        matches!(self.rules.player_movement, PlayerMovement::MoveRights)
     }
     pub fn enable_card_movement(&mut self) {
         self.rules.player_movement = PlayerMovement::MoveRights;
@@ -260,7 +260,7 @@ impl Battle {
     }
     /// Forced removals bypass health, wards and direct-capture reactions; outcome once at the end.
     pub fn force_remove(&mut self, ids: &[PieceId]) -> Result<usize, Error> {
-        self.force_remove_batch(ids, false)
+        self.transact(|battle| battle.force_remove_batch(ids, false))
     }
 
     pub(super) fn force_remove_with_defeat_reactions(
@@ -270,7 +270,8 @@ impl Battle {
         self.force_remove_batch(ids, true)
     }
 
-    fn force_remove_batch(&mut self, ids: &[PieceId], react: bool) -> Result<usize, Error> {
+    pub(super) fn force_remove_batch(&mut self, ids: &[PieceId], react: bool) -> Result<usize, Error> {
+        let origin = self.capture_origin_or(CaptureCause::Other);
         let mut count = 0;
         let mut defeated = Vec::new();
         for (index, &id) in ids.iter().enumerate() {
@@ -280,7 +281,7 @@ impl Battle {
                 if ids[..index].contains(&id) {
                     continue;
                 }
-                if self.remove_board_piece(at, piece)? {
+                if self.remove_board_piece(at, piece, origin)? {
                     count += 1;
                     if react {
                         defeated.push((piece, at));
@@ -341,7 +342,7 @@ impl Battle {
         for p in &mut self.players {
             p.persistent.insert("royal".into(), i32::from(p.id == id));
         }
-        self.force_remove(&[old])?;
+        self.force_remove_batch(&[old], false)?;
         self.players.retain(|p| p.id != old);
         self.temporary_upgrades.remove(&old);
         if let Some(summons) = &mut self.legacy_summons {
@@ -354,7 +355,7 @@ impl Battle {
         Ok(())
     }
     pub(crate) fn enemy_royal_candidates(&self) -> Vec<PieceId> {
-        if self.living_phoenix_royal() {
+        if self.enemy_royal_objective_locked() {
             return vec![];
         }
         self.board.cells().iter().flatten()
@@ -435,7 +436,9 @@ impl Battle {
             self.movement_god_this_turn = false;
             self.limited_cards_played_this_turn.clear();
         }
-        self.force_remove(&dead)?;
+        self.with_capture_origin(CaptureOrigin::unattributed(CaptureCause::Status), |battle| {
+            battle.force_remove_batch(&dead, false)
+        })?;
         Ok(())
     }
     pub(super) fn start_stats_turn(&mut self) -> Result<(), Error> {

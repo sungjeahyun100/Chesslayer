@@ -138,7 +138,8 @@ pub(crate) fn resolve_phase(battle: &mut Battle, phase: StatusPhase) -> Result<(
     for definition in DEFINITIONS {
         if let Phase(at, effect) = definition.trigger {
             if phase == at {
-                effect(battle)?;
+                let origin = crate::battle::CaptureOrigin::unattributed(crate::CaptureCause::Status);
+                battle.with_capture_origin(origin, effect)?;
             }
         }
     }

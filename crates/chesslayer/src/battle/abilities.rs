@@ -224,7 +224,10 @@ impl Battle {
             };
             if eligible && self.use_piece_ability(source.id, ability.id, ability.limit) {
                 // Uses are spent on the triggering event, including an empty choice.
-                self.resolve_ability_targets(ability, actor, at)?;
+                let origin = CaptureOrigin::from_piece(CaptureCause::FollowUp, source);
+                self.with_capture_origin(origin, |battle| {
+                    battle.resolve_ability_targets(ability, source, actor, at)
+                })?;
             }
         }
         Ok(())
@@ -233,6 +236,7 @@ impl Battle {
     fn resolve_ability_targets(
         &mut self,
         ability: &'static AbilityDefinition,
+        source: Piece,
         actor: Piece,
         at: Position,
     ) -> Result<(), Error> {
@@ -251,7 +255,7 @@ impl Battle {
                     self.enqueue(
                         player_prompt,
                         candidates.into_iter().map(|(_, p)| p.id).collect(),
-                        mechanics::ChoiceEffect::Ability { actor, ability },
+                        mechanics::ChoiceEffect::Ability { actor, source, ability },
                         false,
                     );
                     return Ok(());
@@ -279,7 +283,7 @@ impl Battle {
                     self.enqueue(
                         player_prompt,
                         targets,
-                        mechanics::ChoiceEffect::Ability { actor, ability },
+                        mechanics::ChoiceEffect::Ability { actor, source, ability },
                         false,
                     );
                     return Ok(());
@@ -308,6 +312,7 @@ impl Battle {
     pub(super) fn resolve_queued_ability_target(
         &mut self,
         actor: Piece,
+        source: Piece,
         ability: &AbilityDefinition,
         target: PieceId,
     ) -> Result<(), Error> {
@@ -329,7 +334,10 @@ impl Battle {
         {
             return Ok(());
         }
-        self.apply_ability_effects(actor.owner, ability.effects, target, true)
+        let origin = CaptureOrigin::from_piece(CaptureCause::FollowUp, source);
+        self.with_capture_origin(origin, |battle| {
+            battle.apply_ability_effects(actor.owner, ability.effects, target, true)
+        })
     }
 
     pub(super) fn apply_ability_effects(

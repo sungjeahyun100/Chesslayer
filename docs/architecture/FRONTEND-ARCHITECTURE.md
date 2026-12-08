@@ -55,9 +55,13 @@ web/src/
 
 부대 선택은 WASM의 `catalog()`에서 등록된 모드 목록을 읽는다. `WebGame.start_game_mode(gameMode, seed, floor, progress, format)`로 세션을 시작한다. `gameMode`는 등록된 부대 식별자이고 `format`은 `campaign` 또는 `endless`다. 시작과 복원 후 `Snapshot.game_mode`로 모드에 맞는 화면을 선택할 수 있다. 원정과 전투의 최상위 화면에도 `data-game-mode`가 있다. [세션 시작](../../web/src/game/useGameSession.ts) · [WASM API](../../crates/chesslayer-web/src/lib.rs)
 
-복수귀의 카드 상태는 `Snapshot.mode_state.cards`에 들어간다. 손패·덱·더미·마나와 상점의 카드 정보가 포함되며 기존 최상위 조회 필드도 호환용으로 제공한다. 카드 패널은 이 상태가 있을 때 표시한다. 전용 조회 상태를 제공하지 않는 모드는 `mode_state`를 생략한다. [스냅샷과 TypeScript 타입](../../web/src/types.ts)
+복수귀의 카드 상태는 `Snapshot.mode_state.cards`에 들어간다. 손패·덱·더미와 상점의 카드 정보가 포함된다. 카드 패널은 이 상태가 있을 때 표시한다. 전용 조회 상태를 제공하지 않는 모드는 `mode_state`를 생략한다. 기존 최상위 `mana`와 `mode_state.cards.mana`는 같은 전투 자원의 호환용 조회 값이다. [스냅샷과 TypeScript 타입](../../web/src/types.ts)
 
 모드 전용 명령은 공용 `dispatch`에 `{ type: "mode", game_mode: "avenger", command: { type: "play_card", id: 1 } }`처럼 전달한다. Rust가 활성 모드와 요청의 식별자를 대조하고 해당 모드의 처리기가 내부 명령을 검증한다. 기존 복수귀 UI와 저장 이력은 최상위 `play_card` 등 기존 형식으로도 동작한다. 영웅 UI는 전용 조회 상태를 `mode_state`에 연결하고 영웅 명령을 TypeScript의 `ModeCommand` 타입에 추가해 같은 경로를 사용할 수 있다. [명령 디스패치](../../crates/chesslayer/src/game.rs) · [TypeScript 명령 타입](../../web/src/types.ts)
+
+공용 화면을 확장할 때 `resources.mana`에서 활성화된 마나, 현재량과 회복 정책을 읽는다. `moves[].mana_cost`는 엔진이 제공하는 합법 행마의 마나 비용이다. `inventory`는 소모품별 보유량과 사용 가능한 대상을 제공하며 `use_item`에 해당 ID와 대상을 전달한다. `reward_offers`에서 보상 ID와 수령 상태·가용 여부를 읽고, `claim_reward_offer`로 ID를 전달한다. `can_continue_reward`와 `can_claim_upgrade`는 보상 단계의 진행과 강화 가능 여부를 알려 준다. [Rust 스냅샷](../../crates/chesslayer/src/game/snapshot.rs) · [TypeScript 타입](../../web/src/types.ts)
+
+`pieces[].kind`와 `key`는 기물의 종류를 식별하고 `layer`는 현재 형태를 나타낸다. 전투판과 테스트장은 `image_key`와 진영을 `PieceImage`에 전달해 SVG를 선택한다. `movement`는 레이어의 Chesssembly 소스를 제공하며 명시적 네이티브 레이어는 `null`을 반환한다. `can_act`는 레이어와 행동 불능 상태를 반영한다. 합법 이동 및 능력 대상은 엔진이 계산한 `moves`와 `abilities`를 사용한다. `next_battle_pieces`는 새 전투의 초기 레이어를 표시한다. 신성의 알 카운트다운은 `hatch_turns_remaining`을 읽는다. [스냅샷](../../crates/chesslayer/src/game/snapshot.rs) · [기물 이미지](../../web/src/PieceImage.tsx)
 
 브라우저 슬롯은 정규 원정과 무한 원정에 하나씩 있다. v32 저장에는 `game_mode`와 원정 형식인 `mode`가 기록된다. 브라우저는 `WebGame.can_resume`으로 저장의 모드와 형식을 확인하고 성공적으로 이어한 v23–31 복수귀 저장을 v32로 갱신한다. 도감과 테스트장에는 복수귀 콘텐츠의 기존 조회 경로가 제공된다. [저장 슬롯](../../web/src/game/useRunStorage.ts) · [저장 호환](ARCHITECTURE.md#저장과-호환성)
 

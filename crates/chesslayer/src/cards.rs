@@ -1,7 +1,7 @@
-//! Shared card piles, mana and keyword lifecycle. Definitions live in content/cards.
+//! Shared card piles and keyword lifecycle. Definitions live in content/cards.
 pub use crate::content::cards::{starter_deck, CardDefinition, CardKind};
 use crate::content::cards::{CardSelection, SelectionMode};
-use crate::content::{Rng, BASE_MANA, DRAW_PER_TURN, HAND_LIMIT};
+use crate::content::{Rng, DRAW_PER_TURN, HAND_LIMIT};
 use crate::Battle;
 use serde::Serialize;
 
@@ -22,7 +22,6 @@ pub struct CardCombat {
     pub hand: Vec<Card>,
     pub discard: Vec<Card>,
     pub exhausted: Vec<Card>,
-    pub mana: u32,
     pub cost_overrides: std::collections::BTreeMap<u32, u32>,
     pub draw_locked: bool,
     pub turn_rule: CardTurnRule,
@@ -50,11 +49,10 @@ impl CardCombat {
             turn_rule,
             ..Self::default()
         };
-        state.begin_turn(rng, false);
+        state.begin_turn(rng);
         state
     }
-    pub fn begin_turn(&mut self, rng: &mut Rng, accumulate_mana: bool) {
-        self.refresh_mana(accumulate_mana);
+    pub fn begin_turn(&mut self, rng: &mut Rng) {
         self.draw_cards(
             match self.turn_rule {
                 CardTurnRule::Standard => DRAW_PER_TURN,
@@ -62,13 +60,6 @@ impl CardCombat {
             },
             rng,
         );
-    }
-    pub(crate) fn refresh_mana(&mut self, accumulate_mana: bool) {
-        self.mana = if accumulate_mana {
-            self.mana.saturating_add(BASE_MANA)
-        } else {
-            BASE_MANA
-        };
     }
     pub fn draw_cards(&mut self, count: usize, rng: &mut Rng) {
         if self.draw_locked {
@@ -154,11 +145,21 @@ impl CardResources<'_> {
         }
     }
 
-    fn apply(&mut self, cards: &mut CardCombat, effect: CardResourceEffect) -> Result<(), String> {
+    fn apply(
+        &mut self,
+        battle: &mut Battle,
+        cards: &mut CardCombat,
+        effect: CardResourceEffect,
+    ) -> Result<(), String> {
         match effect {
             CardResourceEffect::Draw(count) => cards.draw_cards(count, self.rng),
             CardResourceEffect::LockDraw => cards.draw_locked = true,
-            CardResourceEffect::GainMana(amount) => cards.mana = cards.mana.saturating_add(amount),
+            CardResourceEffect::GainMana(amount) => {
+                let mana = battle.mana().ok_or("마나를 사용하지 않는 전투입니다.")?;
+                battle
+                    .set_mana(mana.saturating_add(amount))
+                    .map_err(crate::game::engine_error)?;
+            }
             CardResourceEffect::ReduceHandCosts(amount) => {
                 for card in &cards.hand {
                     let cost = cards.effective_definition(card, self.legacy_content).cost;
@@ -206,7 +207,6 @@ fn check_requirement(
 
 pub(crate) fn card_preview(
     battle: &Battle,
-    cards: &CardCombat,
     resources: CardResourceView,
     definition: &CardDefinition,
 ) -> (Vec<crate::PieceId>, Option<&'static str>) {
@@ -214,12 +214,8 @@ pub(crate) fn card_preview(
         return (vec![], Some(reason));
     }
     let targets = (definition.target_candidates)(battle);
-    let disabled_reason = if cards.mana
-        < if definition.cost_per_target {
-            1
-        } else {
-            definition.cost
-        } {
+    let cost = if definition.cost_per_target { 1 } else { definition.cost };
+    let disabled_reason = if !battle.can_afford_mana(cost) {
         Some("마나가 부족합니다.")
     } else if definition.targeted && targets.is_empty() {
         Some("선택 가능한 기물이 없습니다.")
@@ -273,7 +269,7 @@ pub(crate) fn resolve_selection(
     check_requirement(battle, resource_view, &d)?;
     validate_selection(battle, selection, &d)?;
     let cost = d.selected_cost(selection)?;
-    if cards.mana < cost {
+    if !battle.can_afford_mana(cost) {
         return Err("마나가 부족합니다.".into());
     }
 
@@ -290,14 +286,15 @@ pub(crate) fn resolve_selection(
         resources: resource_view,
         effects: vec![],
     };
-    (d.effect)(battle, selection, &mut context)?;
+    let origin = crate::battle::CaptureOrigin::from_owner(crate::CaptureCause::Ability, side);
+    battle.with_capture_origin(origin, |battle| (d.effect)(battle, selection, &mut context))?;
     if d.once_per_turn {
         battle.mark_card_used_this_turn(d.kind);
     }
 
-    cards.mana -= cost;
+    battle.spend_mana(cost).map_err(crate::game::engine_error)?;
     for effect in context.effects {
-        resources.apply(cards, effect)?;
+        resources.apply(battle, cards, effect)?;
     }
     if d.exhaust {
         cards.exhausted.push(card);

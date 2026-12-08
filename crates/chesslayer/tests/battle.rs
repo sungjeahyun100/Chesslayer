@@ -89,7 +89,92 @@ fn nonking_royal_direct_capture_wins() {
         }
     );
     assert_eq!(b.player_pieces()[1].position, Some(p(0, 3)));
+    assert_eq!(
+        b.capture_records(),
+        &[CaptureRecord {
+            victim_id: 100,
+            victim_kind: BISHOP,
+            victim_layer: 0,
+            victim_owner: ENEMY,
+            captor_id: Some(2),
+            captor_owner: Some(PLAYER),
+            cause: CaptureCause::Movement,
+        }]
+    );
     assert!(b.player_pieces()[1].moved)
+}
+
+#[test]
+fn ward_and_nonlethal_damage_do_not_add_capture_records() {
+    let from = p(0, 6);
+    let target = p(0, 3);
+    let mut b = battle(
+        vec![player(1, KING, p(4, 7)), player(2, ROOK, from)],
+        vec![enemy(100, BISHOP, target)],
+        100,
+    );
+    b.set_health(100, 2, 2);
+    b.grant_ward(100).unwrap();
+    for health in [2, 1] {
+        let take = action(&b, from, target);
+        b.apply_piece_action(&take).unwrap();
+        assert_eq!(b.stats(100).health, health);
+        assert!(b.capture_records().is_empty());
+        b.end_turn().unwrap();
+    }
+    let take = action(&b, from, target);
+    b.apply_piece_action(&take).unwrap();
+    assert_eq!(b.capture_records().len(), 1);
+    assert_eq!(b.capture_records()[0].victim_id, 100);
+}
+
+#[test]
+fn rejected_card_rolls_back_earlier_capture_in_its_chain() {
+    let from = p(0, 6);
+    let first = p(0, 4);
+    let royal = p(0, 2);
+    let mut b = battle(
+        vec![player(1, KING, p(4, 7)), player(2, ROOK, from)],
+        vec![enemy(101, PAWN, first), enemy(100, BISHOP, royal)],
+        100,
+    );
+    b.set_health(101, 4, 4);
+    let mut effect = DefaultAction::one(ActionStep::new(from, first, first, Effect::Take));
+    effect.continuation.push(ActionStep::new(first, royal, royal, Effect::Take));
+    assert_eq!(b.apply_resolved_card_effect(&effect), Err(Error::ProtectedRoyal));
+    assert!(b.capture_records().is_empty());
+    assert_eq!(b.piece_position(101).unwrap().0, first);
+
+    effect.continuation.clear();
+    b.apply_resolved_card_effect(&effect).unwrap();
+    assert_eq!(b.capture_records()[0].victim_id, 101);
+    assert_eq!(b.capture_records()[0].cause, CaptureCause::Ability);
+}
+
+#[test]
+fn self_destruct_records_every_victim_of_one_action() {
+    use chesslayer::content::pieces::DRONE;
+    let from = p(3, 4);
+    let mut b = battle(
+        vec![player(1, KING, p(4, 7)), player(2, DRONE, from)],
+        vec![
+            enemy(101, PAWN, p(4, 4)),
+            enemy(102, PAWN, p(3, 3)),
+            enemy(100, BISHOP, p(0, 0)),
+        ],
+        100,
+    );
+    b.use_drone_ability(from).unwrap();
+    let records = b.capture_records();
+    assert_eq!(
+        records.iter().map(|record| record.victim_id).collect::<Vec<_>>(),
+        [2, 101, 102]
+    );
+    assert!(records.iter().all(|record| {
+        record.cause == CaptureCause::SelfDestruct
+            && record.captor_id == Some(2)
+            && record.captor_owner == Some(PLAYER)
+    }));
 }
 #[test]
 fn king_capture_loses_and_check_is_not_victory() {

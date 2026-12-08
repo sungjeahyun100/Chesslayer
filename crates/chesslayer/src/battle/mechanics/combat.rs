@@ -86,10 +86,10 @@ impl Battle {
             s.effect == Effect::Catch
                 || q.is_some_and(|p| {
                     p.kind == pieces::CORPSE
-                        || p.kind == pieces::NOVA_PHOENIX
+                        || self.layer_defeat_reaction(p).is_some()
                         || (self.self_defense_target == Some(p.id)
                             && self.board.piece_at(s.from).ok().flatten()
-                                .is_some_and(|actor| actor.kind == pieces::NOVA_PHOENIX))
+                                .is_some_and(|actor| self.layer_defeat_reaction(actor).is_some()))
                         || self
                             .piece_definition(p.kind)
                             .is_some_and(|d| d.on_defeat.is_some())
@@ -113,49 +113,59 @@ impl Battle {
                     self.boss_on_death(victim, step.take);
                     self.eat_corpse(captor.id)?;
                     self.forced_turn_end = true;
-                } else if !self.piece_catalog.has_boss_rules(victim.kind) && {
-                    let damage = self.stats(captor.id).attack.max(0);
-                    let catalog = self.piece_catalog;
-                    let stats = self.stats_mut(victim.id);
-                    let hp_before = stats.health;
-                    stats.health = hp_before.saturating_sub(damage);
-                    if stats.health < hp_before {
-                        movement.record_stealth_hit(
-                            catalog,
-                            captor,
-                            EffectHit {
-                                at: step.take,
-                                piece_id: victim.id,
-                                hp_before,
-                                hp_after: stats.health.max(0),
-                            },
-                        );
-                    }
-                    stats.health > 0
-                } || !self.boss_hit(victim, Some(captor.id))
-                    || self.replace_defeated_phoenix(step.take, victim)?
-                {
-                    movement.contact(step.take, victim, ActionResult::Hit);
-                    break;
-                } else if self.status(victim.id).ingredient && !self.is_royal_piece(victim.id) {
-                    self.make_corpse(step.take)?;
-                    movement.contact(step.take, victim, ActionResult::Corpse);
-                    self.record_kill(captor, victim)?;
-                    // A live ingredient capture ends here. The new corpse needs its own action.
-                    if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
-                        self.kill_at(step.from, false)?;
-                    }
-                    break;
                 } else {
-                    movement.contact(step.take, victim, ActionResult::Hit);
-                    apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
-                    self.boss_on_death(victim, step.take);
-                    self.record_kill(captor, victim)?;
-                    self.resolve_defeat_reaction(victim, step.take)?;
-                    if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
-                        if let Some((pos, _)) = self.piece_position(captor.id) {
-                            self.kill_at(pos, false)?;
+                    let origin = self.movement_capture_origin(captor);
+                    let mut health_after = 0;
+                    if !self.piece_catalog.has_boss_rules(victim.kind) {
+                        let damage = self.stats(captor.id).attack.max(0);
+                        let catalog = self.piece_catalog;
+                        let stats = self.stats_mut(victim.id);
+                        let hp_before = stats.health;
+                        stats.health = hp_before.saturating_sub(damage);
+                        health_after = stats.health;
+                        if health_after < hp_before {
+                            movement.record_stealth_hit(
+                                catalog,
+                                captor,
+                                EffectHit {
+                                    at: step.take,
+                                    piece_id: victim.id,
+                                    hp_before,
+                                    hp_after: health_after.max(0),
+                                },
+                            );
                         }
+                    }
+                    let leaves_corpse =
+                        self.status(victim.id).ingredient && !self.is_royal_piece(victim.id);
+                    if !self.boss_hit(victim, Some(captor.id))
+                        || !self.can_resolve_capture(
+                            step.take, victim, health_after, leaves_corpse && health_after <= 0, origin,
+                        )?
+                    {
+                        movement.contact(step.take, victim, ActionResult::Hit);
+                        break;
+                    }
+                    if leaves_corpse {
+                        self.make_corpse(step.take)?;
+                        self.record_capture(victim, origin);
+                        movement.contact(step.take, victim, ActionResult::Corpse);
+                    } else {
+                        movement.contact(step.take, victim, ActionResult::Hit);
+                        apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
+                        self.record_capture(victim, origin);
+                        self.boss_on_death(victim, step.take);
+                    }
+                    self.record_kill(captor, victim)?;
+                    if !leaves_corpse {
+                        self.resolve_defeat_reaction(victim, step.take)?;
+                    }
+                    if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
+                        self.resolve_capture_retaliation(captor.id, victim)?;
+                    }
+                    // A live ingredient capture ends here. The new corpse needs its own action.
+                    if leaves_corpse {
+                        break;
                     }
                 }
             } else {
@@ -260,38 +270,49 @@ impl Battle {
         at: Position,
         ingredient: bool,
     ) -> Result<(), Error> {
-        self.kill_at_by(at, ingredient, None).map(|_| ())
+        let origin = self.capture_origin_or(CaptureCause::Other);
+        self.kill_at_by(at, ingredient, None, origin).map(|_| ())
     }
+
+    pub(in crate::battle) fn resolve_capture_retaliation(
+        &mut self,
+        target: PieceId,
+        defender: Piece,
+    ) -> Result<(), Error> {
+        if let Some((at, _)) = self.piece_position(target) {
+            self.kill_at_by(at, false, None, CaptureOrigin::from_piece(CaptureCause::FollowUp, defender))?;
+        }
+        Ok(())
+    }
+
     pub(in crate::battle) fn kill_at_by(
         &mut self,
         at: Position,
         ingredient: bool,
         attacker: Option<PieceId>,
+        origin: CaptureOrigin,
     ) -> Result<bool, Error> {
         let Some(p) = self.board.piece_at(at)? else {
             return Ok(false);
         };
-        if !self.boss_hit(p, attacker) || self.replace_defeated_phoenix(at, p)? {
+        let leaves_corpse = ingredient
+            && self.status(p.id).ingredient
+            && p.kind != pieces::CORPSE
+            && !self.is_royal_piece(p.id);
+        if !self.boss_hit(p, attacker)
+            || !self.can_resolve_capture(at, p, 0, leaves_corpse, origin)?
+        {
             return Ok(false);
         }
-        if !(ingredient
-            && self.status(p.id).ingredient
-            && p.kind != pieces::CORPSE
-            && !self.is_royal_piece(p.id))
-        {
-            self.boss_on_death(p, at);
-        }
-        if p.kind == pieces::CORPSE {
-            self.forced_turn_end = true;
-        }
-        if ingredient
-            && self.status(p.id).ingredient
-            && p.kind != pieces::CORPSE
-            && !self.is_royal_piece(p.id)
-        {
+        if leaves_corpse {
             self.make_corpse(at)?;
         } else {
+            self.boss_on_death(p, at);
             self.board.set_piece(at, None)?;
+        }
+        self.record_capture(p, origin);
+        if p.kind == pieces::CORPSE {
+            self.forced_turn_end = true;
         }
         self.wards.remove(&p.id);
         self.limiter.remove(&p.id);
@@ -304,7 +325,8 @@ impl Battle {
         at: Position,
     ) -> Result<(), Error> {
         if let Some(react) = self.piece_definition(piece.kind).and_then(|d| d.on_defeat) {
-            react(self, piece, at)?;
+            let origin = CaptureOrigin::from_piece(CaptureCause::FollowUp, piece);
+            self.with_capture_origin(origin, |battle| react(battle, piece, at))?;
         }
         Ok(())
     }

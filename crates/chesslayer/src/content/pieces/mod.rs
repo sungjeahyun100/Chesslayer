@@ -1,5 +1,5 @@
 //! Piece definitions and per-battle catalogs shared by the game systems.
-use crate::{Board, DefaultAction, PieceType, Position};
+use crate::{Board, CaptureCondition, DefaultAction, PieceType, Position};
 use chessembly::Error as MovementError;
 mod catalog;
 pub use catalog::PieceCatalog;
@@ -117,7 +117,52 @@ pub struct FollowerJump {
 
 pub type DefeatReaction =
     fn(&mut crate::Battle, crate::Piece, Position) -> Result<(), crate::Error>;
+/// Runs while a defeated piece still occupies its cell and can change layers in place.
+pub type LayerDefeatReaction =
+    fn(&mut crate::Battle, crate::Piece, Position) -> Result<(), crate::Error>;
+pub type PieceTurnEndReaction =
+    fn(&mut crate::Battle, crate::Piece, Position) -> Result<(), crate::Error>;
 pub type MovementGoal = fn(crate::Piece, Position) -> Option<crate::ResultReason>;
+
+pub type LayerId = u16;
+
+#[derive(Clone, Copy)]
+pub enum LayerMovement {
+    Program(fn() -> String),
+    Native(NativeMovement),
+}
+
+/// Optional overrides for a form of one piece kind. Layer zero exists by default.
+pub struct PieceLayer {
+    pub id: LayerId,
+    pub image_key: Option<&'static str>,
+    pub name: Option<&'static str>,
+    pub description: Option<&'static str>,
+    pub movement: Option<LayerMovement>,
+    pub can_act: Option<bool>,
+    /// HP and attack applied on entry. The definition's spawn stats take priority at setup.
+    pub starting_stats: Option<(i32, i32)>,
+    pub capture_condition: Option<CaptureCondition>,
+    pub on_defeat: Option<LayerDefeatReaction>,
+    pub on_enemy_turn_end: Option<PieceTurnEndReaction>,
+}
+
+impl PieceLayer {
+    pub const fn new(id: LayerId) -> Self {
+        Self {
+            id,
+            image_key: None,
+            name: None,
+            description: None,
+            movement: None,
+            can_act: None,
+            starting_stats: None,
+            capture_condition: None,
+            on_defeat: None,
+            on_enemy_turn_end: None,
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct RolledMovement {
@@ -132,9 +177,15 @@ pub struct PieceDefinition {
     pub infantry_root: bool,
     pub monster_only: bool,
     pub can_act: bool,
+    pub initial_layer: LayerId,
+    pub layers: &'static [PieceLayer],
+    pub capture_condition: CaptureCondition,
     /// Explicit HP and attack for pieces that do not start with ordinary combat stats.
     pub starting_stats: Option<(i32, i32)>,
     pub on_defeat: Option<DefeatReaction>,
+    pub on_enemy_turn_end: Option<PieceTurnEndReaction>,
+    pub(crate) locks_royal_objective: bool,
+    pub(crate) resolves_zero_health_immediately: bool,
     pub movement_goal: Option<MovementGoal>,
     pub rolled_movement: Option<RolledMovement>,
     pub passive_abilities: &'static [PassiveAbility],
@@ -181,6 +232,9 @@ impl PieceDefinition {
             infantry_root: false,
             monster_only: false,
             can_act: true,
+            initial_layer: 0,
+            layers: &[],
+            capture_condition: CaptureCondition::Default,
             starting_stats: None,
             passive_abilities: &[],
             follower_jump: None,
@@ -189,6 +243,9 @@ impl PieceDefinition {
             enemy_policy: None,
             enemy_intents: None,
             on_defeat: None,
+            on_enemy_turn_end: None,
+            locks_royal_objective: false,
+            resolves_zero_health_immediately: false,
             movement_goal: None,
             rolled_movement: None,
             active_abilities: &[],
@@ -210,5 +267,51 @@ impl PieceDefinition {
             initial_double_step: false,
             family: PieceFamily::Other,
         }
+    }
+
+    pub fn layer(&self, id: LayerId) -> Option<&PieceLayer> {
+        self.layers.iter().find(|layer| layer.id == id)
+    }
+
+    /// Layer zero inherits the base definition if it has no explicit override.
+    pub fn has_layer(&self, id: LayerId) -> bool {
+        id == 0 || self.layer(id).is_some()
+    }
+
+    pub fn image_key(&self, id: LayerId) -> &'static str {
+        self.layer(id)
+            .and_then(|layer| layer.image_key)
+            .unwrap_or(self.key)
+    }
+
+    pub fn display_name(&self, id: LayerId) -> &'static str {
+        self.layer(id)
+            .and_then(|layer| layer.name)
+            .unwrap_or(self.name)
+    }
+
+    pub fn description(&self, id: LayerId) -> &'static str {
+        self.layer(id)
+            .and_then(|layer| layer.description)
+            .unwrap_or(self.description)
+    }
+
+    pub fn movement_source(&self, id: LayerId) -> Option<String> {
+        match self.layer(id).and_then(|layer| layer.movement) {
+            Some(LayerMovement::Native(_)) => None,
+            Some(LayerMovement::Program(source)) => Some(source()),
+            None => Some((self.movement)()),
+        }
+    }
+
+    pub fn can_act_on_layer(&self, id: LayerId) -> bool {
+        self.layer(id)
+            .and_then(|layer| layer.can_act)
+            .unwrap_or(self.can_act)
+    }
+
+    pub(crate) fn initial_stats(&self) -> Option<(i32, i32)> {
+        self.starting_stats
+            .or_else(|| self.layer(self.initial_layer)?.starting_stats)
     }
 }

@@ -24,7 +24,7 @@ impl Battle {
                 self.mechanics.temporary_pieces.insert(id);
                 if !in_current_battle {
                     if let Some((at, piece)) = self.piece_position(id) {
-                        self.remove_board_piece(at, piece)?;
+                        self.clear_defeated_board_piece(at, piece)?;
                         removed_from_board = true;
                     }
                     self.refresh_upgrade_effects(id, None, false);

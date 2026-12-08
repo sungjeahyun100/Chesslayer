@@ -54,6 +54,8 @@ fn movement() -> String {
 | `initial_double_step: bool` | `false` | 기존 폰 첫 두 칸 규칙 재사용. 일반 행마는 별도로 정의 |
 | `royal`, `pawn`, `infantry_root`, `monster_only` | `false` | 각 기물이 해당 모드에서 맡는 역할. 보병 분류는 강화 경로를 따라 계승된다. |
 | `can_act: bool` | `true` | 자체 이동·능력을 실행할 수 있는지 지정 |
+| `capture_condition: CaptureCondition` | `Default` | 포획 판정을 기본 규칙 또는 읽기 전용 함수로 정의 |
+| `layers`, `initial_layer` | `&[]`, `0` | 형태별 재정의 목록과 배치 시 초기 레이어 ID |
 
 이미지는 `web/src/assets/pieces/<key>-white.svg`, `<key>-black.svg`로 등록한다. 공용 `PieceImage.tsx`가 Rust의 key·진영으로 이미지를 조회한다. 누락 파일은 오류 표식으로 표시하고 웹 자산 등록 테스트도 실패한다. `provenance.json`에 원본 경로·변경 내용·라이선스 확인 상태를 기록한다. [에셋 안내](../reference/ASSETS.md)
 
@@ -84,7 +86,7 @@ dancer::DEFINITION,
 
 ## 3. 행마와 Chesssembly 연결
 
-`Battle`은 선택된 `PieceCatalog`의 `key`로 보드 카탈로그를 만들고 `(definition.movement)()`를 `Program::parse()`로 파싱한다. 턴 중 `Battle::battle_actions(from)`가 행마와 등록된 능력의 합법 후보를 만든다. `Battle::apply_battle_action()`은 행동 수, 이동 이력, 가호, 지속 상태, 로얄 판정을 처리한다.
+`Battle`은 선택된 `PieceCatalog`의 `key`로 보드 카탈로그를 만들고 기본 행마와 레이어별 `LayerMovement::Program`을 `Program::parse()`로 파싱한다. 턴 중 `Battle::battle_actions(from)`가 활성 레이어를 기준으로 행마와 등록된 능력의 합법 후보를 만든다. `Battle::apply_battle_action()`은 행동 수, 이동 이력, 가호, 지속 상태, 로얄 판정을 처리한다.
 
 Chesssembly는 현재 보드에서 행마 후보를 만든다. 추기경의 무제한 분기 반사는 `cardinal.rs`의 `native_movement`가 같은 행마 자료형으로 후보를 만든다.
 
@@ -142,6 +144,14 @@ Placement::new(DANCER, 2, 1),
 - 직접 선택하는 능력은 `active_abilities`에서 후보 생성과 실행 동작을 연결한다. 사격 프로필을 쓰는 기물은 같은 정의에서 프로필을 선택한다. 살아 있는 기물이 제공하는 진영 규칙은 `passive_abilities`에 연결한다. 정찰병의 시작 보너스, 기수의 행마 주사위, 언덕의 왕의 승리 칸, 창고의 폭발에는 각각 `starting_bonuses`, `rolled_movement`, `movement_goal`, `on_defeat`가 있다. [전투 능력과 효과](../architecture/BATTLE_ENGINE.md)
 - `transition(name)`은 등록된 `key`로 전투 보드의 종류를 변환한다. 최종 랭크 승격은 Battle이 `promotions`를 확인해 같은 효과를 붙인다. 로얄은 전투 중 인스턴스 ID로 추적한다. 다음 전투의 아군 로얄은 영구 `royal` 지정과 로얄 종류 정의로 확인한다.
 - 로얄 포획과 승패는 전투 엔진에서 판정한다. 캐슬링과 앙파상 카드는 전투 엔진의 능력 경로를 사용한다. [카드 정의와 효과](adding-cards.md)
+
+### 레이어와 포획조건
+
+형태가 바뀌는 기물은 `PieceDefinition.layers`에 필요한 재정의만 추가한다. `PieceLayer::new(id)`에서 생략한 `image_key`, `name`, `description`, `movement`, `can_act`와 `capture_condition`은 기물 정의의 값을 사용한다. `initial_layer`는 기물을 배치할 때 사용하며 기본 레이어 0도 필요에 따라 명시적으로 정의할 수 있다. 행마 재정의는 `LayerMovement::Program(행마_함수)` 또는 `LayerMovement::Native(후보_함수)`를 사용한다.
+
+기물 정의나 레이어의 `CaptureCondition::Custom(fn(&CaptureContext<'_>) -> bool)`에서 피격자·활성 레이어·최종 체력·원인과 관련 상태를 읽어 판정한다. `Default`는 유효 체력이 0 이하이거나 시체화될 때 포획으로 본다. 효과에서 형태를 바꿀 때는 `Battle::transition_piece_layer(at, layer)`를 호출한다. 전환 시 `PieceLayer.starting_stats`를 만나면 체력과 공격력을 적용하며 최초 배치에는 기물 정의의 `starting_stats`를 우선한다.
+
+신성 불사조의 레이어 0은 기존 행마와 이미지를 상속하고, 체력이 소진되면 `on_defeat`에서 레이어 1로 전환한다. 레이어 1은 `divine_egg` 이미지, 이동 불가 행마, 기본 포획조건과 적 턴 종료 반응을 등록한다. 부화할 때는 같은 API로 레이어 0에 복귀한다. 두 형태가 같은 인스턴스 ID와 종류를 사용한다. 기존 `divine_egg` 종류는 이전 편성과 도감에서 읽을 수 있다. [신성 불사조 정의](../../crates/chesslayer/src/modes/avenger/content/pieces/nova_phoenix.rs) · [레이어와 포획 처리](../architecture/BATTLE_ENGINE.md#기물-레이어와-확정-포획)
 
 ## 6. 확인하기
 

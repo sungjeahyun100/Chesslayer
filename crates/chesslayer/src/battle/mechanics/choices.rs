@@ -105,6 +105,10 @@ impl Battle {
         );
     }
     pub fn resolve_choice(&mut self, target: PieceId) -> Result<(), String> {
+        self.transact(|battle| battle.apply_choice(target))
+    }
+
+    fn apply_choice(&mut self, target: PieceId) -> Result<(), String> {
         if self.time_stop().is_some() {
             return Err("시간정지 중에는 턴 종료만 할 수 있습니다.".into());
         }
@@ -130,8 +134,8 @@ impl Battle {
                     })
                     .map_err(|e| format!("{e:?}"))?;
                 }
-                ChoiceEffect::Ability { actor, ability } => {
-                    self.resolve_queued_ability_target(actor, ability, target)
+                ChoiceEffect::Ability { actor, source, ability } => {
+                    self.resolve_queued_ability_target(actor, source, ability, target)
                         .map_err(|e| format!("{e:?}"))?;
                 }
                 ChoiceEffect::Relocate(id) => {
@@ -221,9 +225,16 @@ impl Battle {
         if self.mechanics.choices.is_empty() && self.phase == Phase::Active {
             let side = self.turn;
             self.finish_forced_turn().map_err(|e| format!("{e:?}"))?;
-            if self.turn == side && self.phase == Phase::Active && self.actions_left == 0 {
-                self.end_turn().map_err(|e| format!("{e:?}"))?;
+            if self.turn == side
+                && self.phase == Phase::Active
+                && !self.player_uses_mana_movement()
+                && self.actions_left == 0
+            {
+                self.advance_turn().map_err(|e| format!("{e:?}"))?;
             }
+        }
+        if self.uses_mana_movement() {
+            self.settle_mana();
         }
         Ok(())
     }

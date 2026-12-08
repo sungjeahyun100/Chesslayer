@@ -103,6 +103,7 @@ pub(crate) enum EffectCommand<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EffectOutcome {
     Applied,
+    Prevented,
     Removed(usize),
     Summoned(PieceId),
 }
@@ -127,7 +128,7 @@ impl Battle {
         match command {
             EffectCommand::Relocate { target, to } => self.relocate_for_effect(target, to)?,
             EffectCommand::ForceRemove { targets } => {
-                return self.force_remove(targets).map(EffectOutcome::Removed);
+                return self.force_remove_batch(targets, false).map(EffectOutcome::Removed);
             }
             EffectCommand::ForceRemoveWithDefeatReactions { targets } => {
                 return self.force_remove_with_defeat_reactions(targets).map(EffectOutcome::Removed);
@@ -150,7 +151,16 @@ impl Battle {
                 at,
                 leave_ingredient_corpse,
             } => self.kill_at(at, leave_ingredient_corpse)?,
-            EffectCommand::MakeCorpse { at } => self.make_corpse(at)?,
+            EffectCommand::MakeCorpse { at } => {
+                let victim = self.board.piece_at(at)?.ok_or(Error::IllegalAction)?;
+                let origin = self.capture_origin_or(CaptureCause::Other);
+                let health = self.stats(victim.id).health;
+                if !self.can_resolve_capture(at, victim, health, true, origin)? {
+                    return Ok(EffectOutcome::Prevented);
+                }
+                self.make_corpse(at)?;
+                self.record_capture(victim, origin);
+            }
             EffectCommand::ApplyCellEffect { at, id, source } => {
                 self.apply_cell_effect(at, id, source)?;
             }
@@ -172,10 +182,11 @@ impl Battle {
                 self.set_health(target, health, max_health);
                 if health <= 0
                     && self.piece_position(target).is_some_and(|(_, piece)| {
-                        matches!(piece.kind, pieces::NOVA_PHOENIX | pieces::DIVINE_EGG)
+                        self.piece_definition(piece.kind)
+                            .is_some_and(|definition| definition.resolves_zero_health_immediately)
                     })
                 {
-                    self.force_remove(&[target])?;
+                    self.force_remove_batch(&[target], false)?;
                 }
             }
             EffectCommand::AddScore { target, amount } => {

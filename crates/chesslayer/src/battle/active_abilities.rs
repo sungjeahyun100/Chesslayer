@@ -768,6 +768,9 @@ impl Battle {
     }
 
     pub(super) fn raw_special_actions(&self, actor: Piece, from: Position) -> Vec<BattleAction> {
+        if !self.can_act(actor) {
+            return vec![];
+        }
         let mut result = self.ordered_special_actions(actor, from, None);
         if self.is_boss_actor(actor) {
             for kind in self.absorbed_kinds(actor.id) {
@@ -1126,23 +1129,28 @@ impl Battle {
         };
         let spend_as_movement = matches!(definition.action_cost, ActionCost::Standard)
             && !(self.uses_move_rights() && self.turn == PLAYER);
-        self.complete_action(actor, spend_as_movement, spend_as_movement, false)
+        self.complete_action(actor, spend_as_movement, spend_as_movement, false, false)
     }
 
     pub(super) fn apply_battle_action_effect_only(
         &mut self,
         action: &BattleAction,
     ) -> Result<(), Error> {
+        let origin = CaptureOrigin::unattributed(CaptureCause::FollowUp);
+        self.with_capture_origin(origin, |battle| battle.apply_follow_up_action(action))
+    }
+
+    fn apply_follow_up_action(&mut self, action: &BattleAction) -> Result<(), Error> {
+        let actor = self.board.piece_at(action.from())?.ok_or(Error::IllegalAction)?;
+        if !self.can_act(actor) {
+            return Err(Error::IllegalAction);
+        }
         match action {
             BattleAction::Move(action) if self.legacy_cell_effects => self
                 .apply_effect(action, ActionSource::PieceMove)
                 .map(|_| ()),
             BattleAction::Move(action) => self.apply_movement_with_cell_effects(action).map(|_| ()),
             BattleAction::Ability(action) => {
-                let actor = self
-                    .board
-                    .piece_at(action.from)?
-                    .ok_or(Error::IllegalAction)?;
                 let definition = self
                     .ability_definition(actor, action)
                     .ok_or(Error::IllegalAction)?;
@@ -1178,28 +1186,21 @@ impl Battle {
         action: &AbilityAction,
         definition: &ActiveAbilityDefinition,
     ) -> Result<ActionImpact, Error> {
-        let copied = action.copied_kind;
-        let effective_actor = Piece {
-            kind: copied.unwrap_or(actor.kind),
-            ..actor
-        };
-        let result = if copied.is_some() {
-            self.board.set_piece(action.from, Some(effective_actor))?;
-            let result = self.resolve_active_effect(effective_actor, action, definition.effect);
-            if let Some((at, current)) = self.piece_position(actor.id) {
-                self.board.set_piece(
-                    at,
-                    Some(Piece {
-                        kind: actor.kind,
-                        ..current
-                    }),
-                )?;
-            }
-            result
+        let cause = if matches!(definition.effect, ActiveAbilityEffect::SelfDestruct { .. }) {
+            CaptureCause::SelfDestruct
         } else {
-            self.resolve_active_effect(actor, action, definition.effect)
+            self.capture_origin_or(CaptureCause::Ability).cause
         };
-        let impact = result?;
+        let origin = CaptureOrigin::from_piece(cause, actor);
+        let impact = self.with_capture_origin(origin, |battle| {
+            if let Some(kind) = action.copied_kind {
+                battle.with_copied_kind(action.from, actor, kind, |battle, effective_actor| {
+                    battle.resolve_active_effect(effective_actor, action, definition.effect)
+                })
+            } else {
+                battle.resolve_active_effect(actor, action, definition.effect)
+            }
+        })?;
         if matches!(definition.condition, Condition::OncePerTurn) {
             self.mechanics
                 .turn_used
@@ -1291,7 +1292,9 @@ impl Battle {
                     .push("고기다!: 주변 황충의 축복 아군에 행마권 1.".into());
             }
             ActiveAbilityEffect::Sacrifice { draw, hunger } => {
-                self.execute_effect(EffectCommand::MakeCorpse { at })?;
+                if self.execute_effect(EffectCommand::MakeCorpse { at })? == EffectOutcome::Prevented {
+                    return Ok(ActionImpact::new(ActionResult::Hit));
+                }
                 impact.result = ActionResult::Corpse;
                 impact.area.push(at);
                 if draw && actor.owner == PLAYER {

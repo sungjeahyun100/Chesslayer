@@ -7,7 +7,7 @@ impl Game {
             && self.current_node.is_some_and(|id| {
                 self.completed.contains(&id)
                     && self.last_cleared_node == Some(id)
-                    && self.reward_node == Some(id)
+                    && self.reward_state.node == Some(id)
             });
         let available = if reviewing_reward {
             self.map.nodes[self.current_node.unwrap()].next.clone()
@@ -47,13 +47,12 @@ impl Game {
                         current: self.current_node == Some(n.id),
                         reward_revisit: (self.phase == RunPhase::Map || reviewing_reward)
                             && self.last_cleared_node == Some(n.id)
-                            && self.reward_node == Some(n.id),
+                            && self.reward_state.node == Some(n.id),
                         unclaimed_reward: (self.phase == RunPhase::Map || reviewing_reward)
                             && self.last_cleared_node == Some(n.id)
-                            && self.reward_node == Some(n.id)
-                            && (self.reward_choice.is_none()
-                                || ((self.definition.rewards.upgrade)(n.kind)
-                                    && !self.upgrade_claimed)),
+                            && self.reward_state.node == Some(n.id)
+                            && (self.reward_offers().iter().any(|offer| self.can_claim_offer(offer))
+                                || (self.definition.rewards.can_claim_upgrade)(self)),
                         skipped: self
                             .current_node
                             .is_some_and(|id| n.row <= self.map.nodes[id].row)
@@ -88,8 +87,12 @@ impl Game {
                     id: piece.id,
                     kind: piece.kind,
                     key: definition.key,
-                    name: definition.name,
-                    description: definition.description,
+                    image_key: self.battle.piece_image_key(piece).unwrap_or(definition.key),
+                    name: self.battle.active_piece_name(piece),
+                    description: self
+                        .battle
+                        .piece_description(piece)
+                        .unwrap_or(definition.description),
                     royal: self.battle.is_enemy_royal(piece.id),
                     effect_id: "conceal_position",
                 }
@@ -108,16 +111,23 @@ impl Game {
                         PieceView {
                             id: p.id,
                             kind: p.kind,
+                            layer: self.battle.active_layer(p),
                             name: self
                                 .battle
                                 .stats(p.id)
                                 .name
-                                .unwrap_or_else(|| definition.name.into()),
+                                .unwrap_or_else(|| self.battle.active_piece_name(p).into()),
                             stats: self.battle.stats(p.id),
                             class: self.battle.piece_class(p.id),
                             score: self.battle.piece_score(p.id),
                             key: definition.key,
-                            description: definition.description,
+                            image_key: self.battle.piece_image_key(p).unwrap_or(definition.key),
+                            movement: self.battle.piece_movement(p),
+                            can_act: self.battle.can_act(p),
+                            description: self
+                                .battle
+                                .piece_description(p)
+                                .unwrap_or(definition.description),
                             owner: p.owner,
                             cell: i,
                             square: square(battle_position(i).unwrap()),
@@ -130,8 +140,7 @@ impl Game {
                                 .limiter_status(p.id)
                                 .map(|(active, moves_left)| LimiterView { active, moves_left }),
                             statuses: self.battle.visible_statuses(p.id),
-                            hatch_turns_remaining: (p.kind == pieces::DIVINE_EGG)
-                                .then(|| self.battle.status(p.id).hatch_turns_remaining),
+                            hatch_turns_remaining: self.battle.hatch_turns_remaining(p),
                             dice_roll: self.battle.gambler_die(p.id),
                             absorbed_moves: self
                                 .battle
@@ -151,8 +160,13 @@ impl Game {
                         || (self.battle.card_movement() && self.battle.stats(p.id).move_rights > 0)
                 })
                 .flat_map(|p| {
+                    let from = battle_position(p.cell).unwrap();
+                    let mana_cost = self.battle.board.piece_at(from)
+                        .ok()
+                        .flatten()
+                        .and_then(|piece| self.battle.move_mana_cost(piece));
                     self.battle
-                        .battle_actions(battle_position(p.cell).unwrap())
+                        .battle_actions(from)
                         .unwrap_or_default()
                         .into_iter()
                         .filter_map(|action| match action {
@@ -165,6 +179,7 @@ impl Game {
                         .map(move |a| MoveView {
                             from: p.cell,
                             to: battle_cell(a.steps().last().unwrap().move_to),
+                            mana_cost,
                             promotion: a.steps().last().unwrap().transition.as_ref().and_then(
                                 |key| {
                                     catalog.definition_for_key(key).map(|d| {
@@ -191,7 +206,7 @@ impl Game {
                 .map(|c| {
                     let d = cards.effective_definition(c, self.legacy_content);
                     let (mut targets, card_problem) =
-                        card_preview(&self.battle, cards, self.card_resource_view(), &d);
+                        card_preview(&self.battle, self.card_resource_view(), &d);
                     targets.retain(|id| {
                         (*id >= 10_000 && *id < 10_064) || pieces.iter().any(|p| p.id == *id)
                     });
@@ -215,7 +230,7 @@ impl Game {
                 })
                 .collect();
             CardModeView {
-                mana: cards.mana,
+                mana: self.battle.mana().unwrap_or_default(),
                 mana_rule: if relics_enable(&self.relics, RunRule::CarryMana) {
                     "아이스크림: 내 턴 시작마다 남은 코스트에 3을 더합니다."
                 } else {
@@ -241,6 +256,18 @@ impl Game {
         });
         let mode_state = mode_cards.clone().map(|cards| ModeStateView { cards });
         let cards = mode_cards.unwrap_or_default();
+        let mana_policy = if self.phase == RunPhase::Combat || self.simulator {
+            self.battle.mana_policy()
+        } else {
+            self.configured_mana_policy()
+        };
+        let resources = ResourceView {
+            mana: self.battle.mana().zip(mana_policy).map(|(amount, policy)| ManaView {
+                amount,
+                policy,
+                pays_for_movement: self.battle.uses_mana_movement(),
+            }),
+        };
         let roster = self.battle.outcome();
         let opening = RelicOpening::from_relics(&self.relics);
         let next_battle_pieces = if !matches!(self.phase, RunPhase::Victory | RunPhase::Defeat) {
@@ -251,16 +278,21 @@ impl Game {
                         .filter_map(|p| {
                             p.position.map(|position| {
                                 let definition = catalog.definition(p.kind).unwrap();
+                                let layer = definition.initial_layer;
                                 let (class, score) = self.battle.classify_kind(p.kind);
                                 PieceView {
                                     id: p.id,
                                     kind: p.kind,
-                                    name: definition.name.into(),
+                                    layer,
+                                    name: definition.display_name(layer).into(),
                                     stats: self.next_battle_stats(p.id, &opening),
                                     class,
                                     score,
                                     key: definition.key,
-                                    description: definition.description,
+                                    image_key: definition.image_key(layer),
+                                    movement: definition.movement_source(layer),
+                                    can_act: definition.can_act_on_layer(layer),
+                                    description: definition.description(layer),
                                     owner: PLAYER,
                                     cell: battle_cell(position),
                                     square: square(position),
@@ -282,6 +314,9 @@ impl Game {
         } else {
             vec![]
         };
+        let reward_active = self.reward_is_active();
+        let reward_available = reward_active && !self.ppongtta_choice_pending();
+        let can_claim_upgrade = reward_available && (self.definition.rewards.can_claim_upgrade)(self);
         let rest_options: Vec<RestOption> = roster
             .iter()
             .map(|p| {
@@ -298,10 +333,7 @@ impl Game {
                     upgrades: p.upgrades.clone(),
                     ward: self.battle.has_ward(p.id),
                     square: p.position.or(origin).map(square).unwrap_or_default(),
-                    can_upgrade: (self.phase == RunPhase::Rest
-                        || (self.phase == RunPhase::Reward
-                            && self.node_kind().is_some_and(self.definition.rewards.upgrade)
-                            && !self.upgrade_claimed))
+                    can_upgrade: (self.phase == RunPhase::Rest || can_claim_upgrade)
                         && p.position.is_some()
                         && definition
                             .upgrades
@@ -398,6 +430,7 @@ impl Game {
         Snapshot {
             game_mode: self.mode_id(),
             mode_state,
+            inventory: self.inventory_view(),
             relic_exchange_available: self.mode == RunMode::Endless
                 && self.phase == RunPhase::Rest
                 && self.relic_pool().iter().any(|r| !self.relics.contains(r)),
@@ -514,8 +547,9 @@ impl Game {
             turn: self.battle.turn,
             round: self.round,
             actions_left: self.battle.actions_left,
-            mana: cards.mana,
+            mana: self.battle.mana().unwrap_or_default(),
             mana_rule: cards.mana_rule,
+            resources,
             initiative_turns_left: self.battle.initiative_turns_left(),
             enemy_initiative_turns_left: self.battle.enemy_initiative_turns_left(),
             pieces,
@@ -572,23 +606,28 @@ impl Game {
                 })
                 .collect(),
             log: self.log.clone(),
-            reward_choice: self.reward_choice,
-            upgrade_claimed: self.upgrade_claimed,
+            reward_choice: self.reward_state.legacy_choice(),
+            upgrade_claimed: self.reward_upgrades_claimed() > 0,
             rewards: self
-                .rewards
+                .reward_state
+                .legacy_offers()
+                .filter(|_| reward_active)
+                .map(|offer| RewardView::from_reward(&offer.reward))
+                .collect(),
+            reward_offers: self
+                .reward_offers()
                 .iter()
-                .filter(|_| self.phase == RunPhase::Reward)
-                .map(|r| match r {
-                    Reward::Card(kind) => RewardView::Card(kind.definition()),
-                    Reward::Relic(relic) => RewardView::Relic(RelicView {
-                        id: *relic,
-                        rarity: relic.rarity(),
-                        status: None,
-                        name: relic.name(),
-                        description: relic.description(),
-                    }),
+                .filter(|_| reward_active)
+                .map(|offer| RewardOfferView {
+                    id: offer.id,
+                    claimed: offer.is_claimed(),
+                    can_claim: reward_available && self.can_claim_offer(offer),
+                    reward: RewardView::from_reward(&offer.reward),
                 })
                 .collect(),
+            can_continue_reward: reward_available && self.can_continue_reward(),
+            can_claim_upgrade,
+            reward_upgrades_claimed: self.reward_upgrades_claimed(),
             rest_options,
             upgrade_paths: catalog.all()
                 .iter()
@@ -706,7 +745,7 @@ impl Game {
             })
             .collect();
         let mut effects = Vec::new();
-        if piece.kind == pieces::DIVINE_EGG {
+        if self.battle.hatch_turns_remaining(piece).is_some() {
             effects.push(EffectPreviewView::new(
                 "divine_egg_hatch", vec![from], self.battle.hatch_area(from),
             ));
@@ -1269,6 +1308,7 @@ pub struct Snapshot {
     pub game_mode: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode_state: Option<ModeStateView>,
+    pub inventory: Vec<InventoryItemView>,
     pub relic_exchange_available: bool,
     pub endless_scaling: Option<content::endless::Scaling>,
     pub bosses_defeated: u32,
@@ -1310,6 +1350,7 @@ pub struct Snapshot {
     pub actions_left: u8,
     pub mana: u32,
     pub mana_rule: &'static str,
+    pub resources: ResourceView,
     pub initiative_turns_left: u8,
     pub enemy_initiative_turns_left: u8,
     pub pieces: Vec<PieceView>,
@@ -1331,6 +1372,10 @@ pub struct Snapshot {
     pub reward_choice: Option<usize>,
     pub upgrade_claimed: bool,
     pub rewards: Vec<RewardView>,
+    pub reward_offers: Vec<RewardOfferView>,
+    pub can_continue_reward: bool,
+    pub can_claim_upgrade: bool,
+    pub reward_upgrades_claimed: usize,
     pub rest_options: Vec<RestOption>,
     pub upgrade_paths: Vec<UpgradeView>,
     pub royal_name: &'static str,
@@ -1366,6 +1411,31 @@ pub struct CardModeView {
 pub enum RewardView {
     Card(CardDefinition),
     Relic(RelicView),
+    Custom(CustomReward),
+}
+
+impl RewardView {
+    fn from_reward(reward: &Reward) -> Self {
+        match reward {
+            Reward::Card(kind) => Self::Card(kind.definition()),
+            Reward::Relic(relic) => Self::Relic(RelicView {
+                id: *relic,
+                rarity: relic.rarity(),
+                status: None,
+                name: relic.name(),
+                description: relic.description(),
+            }),
+            Reward::Custom(reward) => Self::Custom(reward.clone()),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct RewardOfferView {
+    pub id: RewardId,
+    pub claimed: bool,
+    pub can_claim: bool,
+    pub reward: RewardView,
 }
 #[derive(Serialize)]
 pub struct PieceView {
@@ -1378,8 +1448,12 @@ pub struct PieceView {
     pub dice_roll: Option<u8>,
     pub id: u32,
     pub kind: u16,
+    pub layer: pieces::LayerId,
     pub name: String,
     pub key: &'static str,
+    pub image_key: &'static str,
+    pub movement: Option<String>,
+    pub can_act: bool,
     pub description: &'static str,
     pub owner: u16,
     pub cell: usize,
@@ -1396,6 +1470,7 @@ pub struct ConcealedEnemyView {
     pub id: PieceId,
     pub kind: PieceType,
     pub key: &'static str,
+    pub image_key: &'static str,
     pub name: &'static str,
     pub description: &'static str,
     pub royal: bool,
@@ -1410,7 +1485,18 @@ pub struct LimiterView {
 pub struct MoveView {
     pub from: usize,
     pub to: usize,
+    pub mana_cost: Option<u32>,
     pub promotion: Option<PromotionView>,
+}
+#[derive(Serialize)]
+pub struct ResourceView {
+    pub mana: Option<ManaView>,
+}
+#[derive(Serialize)]
+pub struct ManaView {
+    pub amount: u32,
+    pub policy: ManaPolicy,
+    pub pays_for_movement: bool,
 }
 #[derive(Serialize)]
 pub struct PromotionView {

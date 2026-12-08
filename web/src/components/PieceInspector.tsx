@@ -71,7 +71,7 @@ export function PieceInspector({
   return (
     <section className={`selected-piece-info ${inspectedEnemy ? "enemy-piece-info" : ""}`} aria-label={`${inspectedEnemy ? "적" : "아군"} 기물 정보`}>
       <PieceImage
-        pieceKey={selectedPiece.key}
+        pieceKey={selectedPiece.image_key ?? selectedPiece.key}
         owner={selectedPiece.owner}
       />
       <div>

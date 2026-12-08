@@ -1,41 +1,119 @@
-//! rewards rules. The call sites retain their original ordering.
+//! Reward-stage bookkeeping and shared grant operations.
 use super::*;
 use content::cards::Rarity;
 
+#[derive(Clone, Default)]
+pub(super) struct RewardState {
+    pub(super) node: Option<usize>,
+    offers: Vec<RewardOffer>,
+    upgrades_claimed: usize,
+    next_id: RewardId,
+}
+
+impl RewardState {
+    pub(super) fn clear(&mut self) {
+        self.node = None;
+        self.offers.clear();
+        self.upgrades_claimed = 0;
+    }
+
+    pub(super) fn legacy_offers(&self) -> impl Iterator<Item = &RewardOffer> {
+        self.offers
+            .iter()
+            .filter(|offer| matches!(offer.reward, Reward::Card(_) | Reward::Relic(_)))
+    }
+
+    pub(super) fn legacy_choice(&self) -> Option<usize> {
+        self.legacy_offers().position(|offer| offer.claimed)
+    }
+}
+
 impl Game {
-    pub(super) fn claim_reward(&mut self, index: usize) -> Result<(), String> {
-        if self.phase != RunPhase::Reward || self.reward_choice.is_some() {
+    pub(super) fn generate_rewards(&mut self) {
+        self.reward_state.clear();
+        self.reward_state.node = self.current_node;
+        let rewards = (self.definition.rewards.offers)(self);
+        for reward in rewards {
+            self.reward_state.next_id += 1;
+            self.reward_state.offers.push(RewardOffer {
+                id: self.reward_state.next_id,
+                reward,
+                claimed: false,
+            });
+        }
+    }
+
+    pub fn reward_offers_claimed(&self) -> usize {
+        self.reward_offers().iter().filter(|offer| offer.claimed).count()
+    }
+
+    pub fn reward_offers(&self) -> &[RewardOffer] {
+        &self.reward_state.offers
+    }
+
+    pub fn reward_upgrades_claimed(&self) -> usize {
+        self.reward_state.upgrades_claimed
+    }
+
+    pub(super) fn reward_is_active(&self) -> bool {
+        self.phase == RunPhase::Reward
+            && self.current_node.is_some()
+            && self.current_node == self.reward_state.node
+    }
+
+    pub(super) fn can_claim_offer(&self, offer: &RewardOffer) -> bool {
+        !offer.is_claimed() && (self.definition.rewards.can_claim)(self, offer)
+    }
+
+    pub(super) fn claim_legacy_reward(&mut self, index: usize, finish: bool) -> Result<(), String> {
+        if !self.reward_is_active() {
             return Err("지금은 보상을 선택할 수 없습니다.".into());
         }
-        let reward = *self
-            .rewards
-            .get(index)
-            .ok_or("보상 선택이 잘못되었습니다.")?;
-        match reward {
-            Reward::Card(kind) => {
-                self.add_card(kind);
-                self.log(format!(
-                    "보상: {}을 덱에 추가했습니다.",
-                    kind.definition().name
-                ));
-            }
-            Reward::Relic(relic) => self.grant_relic(relic),
+        let id = self
+            .reward_state
+            .legacy_offers()
+            .nth(index)
+            .ok_or("보상 선택이 잘못되었습니다.")?
+            .id;
+        self.claim_reward_offer(id, finish)
+    }
+
+    pub(super) fn claim_reward_offer(&mut self, id: RewardId, finish: bool) -> Result<(), String> {
+        if !self.reward_is_active() {
+            return Err("지금은 보상을 선택할 수 없습니다.".into());
         }
-        self.reward_choice = Some(index);
+        let index = self
+            .reward_offers()
+            .iter()
+            .position(|offer| offer.id == id)
+            .ok_or("보상 선택이 잘못되었습니다.")?;
+        let offer = &self.reward_offers()[index];
+        if !self.can_claim_offer(offer) {
+            return Err("지금은 보상을 선택할 수 없습니다.".into());
+        }
+        let mut next = self.clone();
+        next.battle.combat_events.clear();
+        (self.definition.rewards.claim)(&mut next, offer)?;
+        next.reward_state.offers[index].claimed = true;
+        if finish {
+            next.finish_reward_stage()?;
+        }
+        *self = next;
         Ok(())
     }
+
     pub(super) fn claim_upgrade(&mut self, id: u32, target: PieceType) -> Result<(), String> {
-        if self.phase != RunPhase::Reward
-            || !self.node_kind().is_some_and(self.definition.rewards.upgrade)
-            || self.upgrade_claimed
-        {
+        if !self.reward_is_active() || !(self.definition.rewards.can_claim_upgrade)(self) {
             return Err("지금은 기물 강화 보상을 받을 수 없습니다.".into());
         }
-        self.upgrade_piece(id, target, "보상")?;
-        self.upgrade_claimed = true;
+        let mut next = self.clone();
+        next.battle.combat_events.clear();
+        (self.definition.rewards.claim_upgrade)(&mut next, id, target)?;
+        next.reward_state.upgrades_claimed += 1;
+        *self = next;
         Ok(())
     }
-    pub(super) fn upgrade_piece(
+    pub(crate) fn upgrade_piece(
         &mut self,
         id: u32,
         target: PieceType,
@@ -163,7 +241,7 @@ impl Game {
             self.grant_relic(relic);
         }
     }
-    pub(super) fn add_card(&mut self, kind: CardKind) {
+    pub(crate) fn add_card(&mut self, kind: CardKind) {
         if let Some(state) = &mut self.card_state {
             state.deck.push(Card { id: state.next_card_id, kind });
             state.next_card_id += 1;
@@ -210,7 +288,7 @@ impl Game {
         ));
         Ok(())
     }
-    pub(super) fn grant_relic(&mut self, relic: Relic) {
+    pub(crate) fn grant_relic(&mut self, relic: Relic) {
         if self.relics.contains(&relic) {
             if let Some(&kind) = self.card_pool().first() {
                 self.add_card(kind);
@@ -244,6 +322,15 @@ impl Game {
     }
 
 }
+
+impl RewardOffer {
+    pub fn is_claimed(&self) -> bool {
+        self.claimed
+    }
+}
+
+#[cfg(test)]
+mod reward_tests;
 
 #[cfg(test)]
 mod upgrade_tests {

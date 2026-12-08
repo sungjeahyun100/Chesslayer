@@ -112,7 +112,7 @@ impl Battle {
     }
     pub fn remove_nonroyals(&mut self, ids: &[PieceId]) -> Result<usize, Error> {
         let EffectOutcome::Removed(count) =
-            self.execute_effect(EffectCommand::RemoveNonroyals { targets: ids })?
+            self.transact(|battle| battle.execute_effect(EffectCommand::RemoveNonroyals { targets: ids }))?
         else {
             unreachable!("a removal command returns a removal count")
         };
@@ -130,6 +130,7 @@ impl Battle {
             return Err(Error::Finished);
         }
         let had_boss = self.boss.is_some();
+        let origin = self.capture_origin_or(CaptureCause::Other);
         let mut removed = 0;
         for rank in 0..8 {
             for file in 0..8 {
@@ -143,7 +144,7 @@ impl Battle {
                         if !self.boss_hit(piece, None) {
                             continue;
                         }
-                        if self.remove_board_piece(pos, piece)? {
+                        if self.remove_board_piece(pos, piece, origin)? {
                             self.limiter.remove(&piece.id);
                             removed += 1;
                         }
@@ -159,17 +160,32 @@ impl Battle {
     }
     /// Cleanup shared by removal effects after their own protection checks.
     /// Each caller settles the roster and victory once the whole batch is gone.
-    pub(super) fn remove_board_piece(&mut self, at: Position, piece: Piece) -> Result<bool, Error> {
-        if self.replace_defeated_phoenix(at, piece)? {
+    pub(super) fn remove_board_piece(
+        &mut self,
+        at: Position,
+        piece: Piece,
+        origin: CaptureOrigin,
+    ) -> Result<bool, Error> {
+        if !self.can_resolve_capture(at, piece, 0, false, origin)? {
             return Ok(false);
         }
+        self.clear_defeated_board_piece(at, piece)?;
+        self.record_capture(piece, origin);
+        Ok(true)
+    }
+
+    pub(super) fn clear_defeated_board_piece(
+        &mut self,
+        at: Position,
+        piece: Piece,
+    ) -> Result<(), Error> {
         self.board.set_piece(at, None)?;
         self.boss_on_death(piece, at);
         if piece.id == self.boss_id {
             self.boss = None;
         }
         self.wards.remove(&piece.id);
-        Ok(true)
+        Ok(())
     }
     pub(in crate::battle) fn apply_effect(
         &mut self,
@@ -193,78 +209,17 @@ impl Battle {
         {
             return Ok(movement);
         }
-        // Card effects need royal-protection rollback; compound moves need a staging board
-        // while rule effects inspect each intermediate position. A single piece step can
-        // use chessembly's changed-square rollback directly on the live board.
-        let mut staged = (source == ActionSource::ResolvedCardEffect
-            || !action.continuation.is_empty()
-            || self.boss.is_some())
-        .then(|| self.board.clone());
-        let next = staged.as_mut().unwrap_or(&mut self.board);
         let mut retaliation = None;
         let mut player_captured = false;
         let mut enemy_captured = false;
         let mut absorbed = vec![];
         let mut captures = vec![];
         let mut corpse_captured = false;
-        let self_defense_target = self.self_defense_target;
-        if source == ActionSource::ResolvedCardEffect {
-            for step in action.steps() {
-                let victim = next.piece_at(step.take)?;
-                let attacker = next
-                    .piece_at(step.from)?
-                    .filter(|p| p.owner == PLAYER)
-                    .map(|p| p.id);
-                if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                    && victim.is_some_and(|p| self.piece_catalog.has_boss_rules(p.kind))
-                    && !boss::hit_boss(
-                        &mut self.boss,
-                        &mut self.events,
-                        next,
-                        victim.unwrap(),
-                        attacker,
-                        1,
-                    )
-                {
-                    continue;
-                }
-                apply_default_action(next, &DefaultAction::one(step.clone()))?;
-                corpse_captured |= victim.is_some_and(|p| p.kind == pieces::CORPSE)
-                    && !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                    && victim.is_some_and(|p| next.cells().iter().flatten().all(|q| q.id != p.id));
-                if let Some(victim) = victim {
-                    if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                        && next.cells().iter().flatten().all(|p| p.id != victim.id)
-                    {
-                        boss::death_near_boss(
-                            &mut self.boss,
-                            &mut self.absorbed,
-                            &mut self.events,
-                            self.boss_id,
-                            next,
-                            victim,
-                            step.take,
-                        );
-                    }
-                }
-            }
-            if !self.sandbox {
-                for id in std::iter::once(self.king_id)
-                    .chain(std::iter::once(self.royal_id))
-                    .chain(self.additional_royal_ids.iter().copied())
-                {
-                    if !next.cells().iter().flatten().any(|p| p.id == id)
-                        && !(id == self.royal_id && self.boss.as_ref().is_some_and(|b| b.hp <= 0))
-                    {
-                        return Err(Error::ProtectedRoyal);
-                    }
-                }
-            }
-        } else {
-            for step in action.steps() {
-                // Resolve the actual captor and victim at this step, including multi-step moves.
-                let captor = next.piece_at(step.from)?;
-                let victim = next.piece_at(step.take)?;
+        let is_move = source == ActionSource::PieceMove;
+        for step in action.steps() {
+            let captor = self.board.piece_at(step.from)?;
+            let victim = self.board.piece_at(step.take)?;
+            if is_move {
                 if let Some(victim) = victim {
                     let result = if step.effect == crate::Effect::Shift {
                         ActionResult::None
@@ -273,123 +228,117 @@ impl Battle {
                     };
                     movement.contact(step.take, victim, result);
                 }
-                if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift) {
-                    if let (Some(captor), Some(victim)) = (captor, victim) {
-                        if victim.kind != pieces::CORPSE && !self.piece_catalog.has_boss_rules(victim.kind) {
-                            let damage = self
-                                .combat_stats
-                                .get(&captor.id)
-                                .cloned()
-                                .unwrap_or_default()
-                                .attack
-                                .max(0);
-                            let stats = self.combat_stats.entry(victim.id).or_default();
-                            let hp_before = stats.health;
-                            stats.health = hp_before.saturating_sub(damage);
-                            if stats.health < hp_before {
-                                movement.record_stealth_hit(
-                                    self.piece_catalog,
-                                    captor,
-                                    EffectHit {
-                                        at: step.take,
-                                        piece_id: victim.id,
-                                        hp_before,
-                                        hp_after: stats.health.max(0),
-                                    },
-                                );
-                            }
-                            if stats.health > 0 {
-                                break;
-                            }
-                        }
-                    }
-                }
-                if captor.is_some_and(|p| {
-                    p.owner == ENEMY
-                        && self
-                            .piece_catalog
-                            .has_passive(p.kind, pieces::PassiveAbility::AbsorbCapturedMovement)
-                }) && victim.is_some_and(|p| p.owner == PLAYER)
-                    && !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                {
-                    absorbed.push((captor.unwrap().id, victim.unwrap().kind));
-                }
-                let retaliates = !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                    && captor.is_some_and(|p| p.owner == ENEMY)
-                    && victim
-                        .is_some_and(|p| p.owner == PLAYER && self_defense_target == Some(p.id));
-                if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                    && victim.is_some_and(|p| self.piece_catalog.has_boss_rules(p.kind))
-                    && !boss::hit_boss(
-                        &mut self.boss,
-                        &mut self.events,
-                        next,
-                        victim.unwrap(),
-                        captor.map(|p| p.id),
-                        captor
-                            .and_then(|p| self.combat_stats.get(&p.id))
-                            .map_or(1, |s| s.attack.max(0)),
-                    )
-                {
-                    break;
-                }
-                apply_default_action(next, &DefaultAction::one(step.clone()))?;
+            }
+            let Some(victim) = victim.filter(|_| {
+                !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
+            }) else {
+                apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
                 movement.landed(step.move_to);
-                corpse_captured |= victim.is_some_and(|p| p.kind == pieces::CORPSE)
-                    && !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                    && victim.is_some_and(|p| next.cells().iter().flatten().all(|q| q.id != p.id));
-                if let Some(victim) = victim {
-                    if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                        && next.cells().iter().flatten().all(|p| p.id != victim.id)
-                    {
-                        boss::death_near_boss(
-                            &mut self.boss,
-                            &mut self.absorbed,
-                            &mut self.events,
-                            self.boss_id,
-                            next,
-                            victim,
-                            step.take,
-                        );
+                continue;
+            };
+            let captor = captor.ok_or(Error::IllegalAction)?;
+            let origin = if is_move {
+                self.movement_capture_origin(captor)
+            } else {
+                CaptureOrigin::from_piece(CaptureCause::Ability, captor)
+            };
+            let mut health_after = 0;
+            if self.piece_catalog.has_boss_rules(victim.kind) {
+                let attacker = (is_move || captor.owner == PLAYER).then_some(captor.id);
+                let damage = if is_move { self.stats(captor.id).attack.max(0) } else { 1 };
+                if !boss::hit_boss(
+                    &mut self.boss,
+                    &mut self.events,
+                    &self.board,
+                    victim,
+                    attacker,
+                    damage,
+                ) {
+                    if is_move {
+                        break;
                     }
+                    continue;
                 }
-                player_captured |=
-                    !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                        && captor.is_some_and(|p| p.owner == PLAYER)
-                        && victim.is_some_and(|p| p.owner == ENEMY);
-                enemy_captured |=
-                    !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                        && captor.is_some_and(|p| p.owner == ENEMY)
-                        && victim.is_some_and(|p| p.owner == PLAYER);
-                if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift) {
-                    if let (Some(captor), Some(victim)) = (captor, victim) {
-                        if captor.owner < 2 && victim.owner < 2 && captor.owner != victim.owner {
-                            captures.push((captor, victim));
-                        }
-                    }
-                }
-                if retaliates {
-                    let captor = captor.unwrap();
-                    if let Some(index) = next
-                        .cells()
-                        .iter()
-                        .position(|p| p.is_some_and(|p| p.id == captor.id))
-                    {
-                        let width = next.width();
-                        next.set_piece(
-                            Position::new((index % width) as i32, (index / width) as i32),
-                            None,
-                        )
-                        .expect("existing board square is always valid");
-                    }
-                    retaliation = Some(captor);
-                    // A dead captor cannot perform any remaining steps of its move.
-                    break;
+            } else if is_move && victim.kind != pieces::CORPSE {
+                let damage = self.stats(captor.id).attack.max(0);
+                let stats = self.combat_stats.entry(victim.id).or_default();
+                let hp_before = stats.health;
+                stats.health = hp_before.saturating_sub(damage);
+                health_after = stats.health;
+                if health_after < hp_before {
+                    movement.record_stealth_hit(
+                        self.piece_catalog,
+                        captor,
+                        EffectHit {
+                            at: step.take,
+                            piece_id: victim.id,
+                            hp_before,
+                            hp_after: health_after.max(0),
+                        },
+                    );
                 }
             }
+            if !is_move && (self.layer_defeat_reaction(victim).is_some()
+                || matches!(self.active_capture_condition(victim), CaptureCondition::Custom(_)))
+            {
+                // A condition or reaction may stop the step before Chesssembly validates it.
+                apply_default_action(&mut self.board.clone(), &DefaultAction::one(step.clone()))?;
+                // The resolved-card protocol protects royals before their layer may change.
+                if !self.sandbox
+                    && (victim.id == self.king_id || self.is_enemy_royal(victim.id))
+                    && !(victim.id == self.royal_id && self.boss.as_ref().is_some_and(|b| b.hp <= 0))
+                {
+                    return Err(Error::ProtectedRoyal);
+                }
+            }
+            if !self.can_resolve_capture(step.take, victim, health_after, false, origin)? {
+                break;
+            }
+            apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
+            movement.landed(step.move_to);
+            self.record_capture(victim, origin);
+            corpse_captured |= victim.kind == pieces::CORPSE;
+            self.boss_on_death(victim, step.take);
+            if !is_move {
+                continue;
+            }
+            if captor.owner == ENEMY && victim.owner == PLAYER
+                && self.piece_catalog.has_passive(
+                    captor.kind, pieces::PassiveAbility::AbsorbCapturedMovement,
+                )
+            {
+                absorbed.push((captor.id, victim.kind));
+            }
+            player_captured |= captor.owner == PLAYER && victim.owner == ENEMY;
+            enemy_captured |= captor.owner == ENEMY && victim.owner == PLAYER;
+            if captor.owner < 2 && victim.owner < 2 && captor.owner != victim.owner {
+                captures.push((captor, victim));
+            }
+            if captor.owner == ENEMY && victim.owner == PLAYER
+                && self.self_defense_target == Some(victim.id)
+            {
+                let origin = CaptureOrigin::from_piece(CaptureCause::FollowUp, victim);
+                if let Some((at, captor)) = self.piece_position(captor.id) {
+                    if self.can_resolve_capture(at, captor, 0, false, origin)? {
+                        self.board.set_piece(at, None)?;
+                        self.record_capture(captor, origin);
+                        retaliation = Some(captor);
+                    }
+                }
+                break;
+            }
         }
-        if let Some(next) = staged {
-            self.board = next;
+        if !is_move && !self.sandbox {
+            for id in std::iter::once(self.king_id)
+                .chain(std::iter::once(self.royal_id))
+                .chain(self.additional_royal_ids.iter().copied())
+            {
+                if self.piece_position(id).is_none()
+                    && !(id == self.royal_id && self.boss.as_ref().is_some_and(|b| b.hp <= 0))
+                {
+                    return Err(Error::ProtectedRoyal);
+                }
+            }
         }
         self.forced_turn_end |= corpse_captured;
         for (id, kind) in absorbed {
@@ -540,7 +489,7 @@ impl Battle {
             .and_then(|definition| definition.movement_goal)
             .and_then(|goal| goal(actor, at));
         if let Some(reason) = reason {
-            if actor.owner == PLAYER && self.living_phoenix_royal() {
+            if actor.owner == PLAYER && self.enemy_royal_objective_locked() {
                 return;
             }
             self.result = GameResult::Win {

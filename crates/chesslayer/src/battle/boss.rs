@@ -235,21 +235,36 @@ impl Battle {
         if piece.id != self.boss_id || !self.piece_catalog.has_boss_rules(piece.kind) {
             return Err(Error::IllegalAction);
         }
-        self.board.set_piece(from, Some(Piece { kind, ..piece }))?;
         let mut copied = action.clone();
         copied.first.transition = (!original.is_empty()).then(|| original.to_string());
-        let result = self.apply_effect(&copied, ActionSource::PieceMove);
-        if let Some((at, current)) = self.piece_position(self.boss_id) {
+        *movement = self.with_copied_kind(from, piece, kind, |battle, _| {
+            battle.apply_effect(&copied, ActionSource::PieceMove)
+        })?;
+        Ok(true)
+    }
+
+    pub(super) fn with_copied_kind<T>(
+        &mut self,
+        from: Position,
+        actor: Piece,
+        kind: PieceType,
+        apply: impl FnOnce(&mut Self, Piece) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let effective_actor = Piece { kind, ..actor };
+        self.board.set_piece(from, Some(effective_actor))?;
+        let original = self.copied_piece_kind.replace((actor.id, actor.kind));
+        let result = apply(self, effective_actor);
+        self.copied_piece_kind = original;
+        if let Some((at, current)) = self.piece_position(actor.id) {
             self.board.set_piece(
                 at,
                 Some(Piece {
-                    kind: piece.kind,
+                    kind: actor.kind,
                     ..current
                 }),
             )?;
         }
-        *movement = result?;
-        Ok(true)
+        result
     }
 
     pub(super) fn boss_pull_hook(&mut self) -> Result<(), Error> {
@@ -369,7 +384,9 @@ impl Battle {
                             let stats = self.stats_mut(victim.id);
                             stats.health = stats.health.saturating_sub(damage);
                             if stats.health <= 0 || victim.kind == pieces::CORPSE {
-                                self.kill_at(target, false)?;
+                                let cause = self.capture_origin_or(CaptureCause::Ability).cause;
+                                let origin = CaptureOrigin::from_piece(cause, actor);
+                                self.kill_at_by(target, false, None, origin)?;
                             }
                             result = if victim.kind != pieces::CORPSE
                                 && self
@@ -782,7 +799,7 @@ mod tests {
                 source: boss.into(),
             })
             .unwrap();
-        assert!(!battle.kill_at_by(p(4, 4), false, Some(2)).unwrap());
+        assert!(!battle.kill_at_by(p(4, 4), false, Some(2), CaptureOrigin::unattributed(CaptureCause::Other)).unwrap());
         assert_eq!(battle.boss().unwrap().hook, Some(2));
         let mut historical = battle.clone();
         historical.legacy_cell_effects = true;
@@ -1016,6 +1033,13 @@ mod tests {
                     && a.first.take == p(4, 4)
             })
             .unwrap();
+        let mut lethal = battle.clone();
+        lethal.set_health(100, 1, before);
+        lethal.apply_piece_action(&action).unwrap();
+        let capture = lethal.capture_records().iter().find(|record| record.victim_id == 100).unwrap();
+        assert_eq!(capture.victim_kind, pieces::TRIBAL_DICTATOR);
+        assert_eq!(capture.cause, CaptureCause::SelfDestruct);
+
         battle.apply_piece_action(&action).unwrap();
         assert_eq!(battle.boss().unwrap().hp, before - 1);
         assert_eq!(battle.stats(100).max_health, before);

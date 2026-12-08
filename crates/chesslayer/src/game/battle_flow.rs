@@ -91,10 +91,12 @@ impl Game {
             .find(|piece| piece.id == encounter.royal_id)
             .and_then(|piece| self.definition.piece_catalog().definition(piece.kind))
             .and_then(|definition| definition.enemy_intents);
+        let mut battle_rules = self.definition.battle_rules;
+        battle_rules.mana = self.configured_mana_policy();
         let mut battle =
             Battle::with_mode(
                 BattleStart { players, encounter }, options, &mut self.rng,
-                self.definition.piece_catalog(), self.definition.battle_rules,
+                self.definition.piece_catalog(), battle_rules,
             ).map_err(engine_error)?;
         battle
             .set_legacy_arbiter_replay(self.battle.legacy_enemy_only_arbiter)
@@ -134,8 +136,8 @@ impl Game {
             scaling.apply(&mut self.battle);
         }
         if self.event_state.next_battle_penalty {
-            if let Some(state) = &mut self.card_state {
-                state.combat.mana = state.combat.mana.saturating_sub(NEXT_BATTLE_MANA_PENALTY);
+            if self.card_state.is_some() {
+                self.battle.adjust_mana(-(NEXT_BATTLE_MANA_PENALTY as i32)).map_err(engine_error)?;
             }
             self.event_state.next_battle_penalty = false;
         }
@@ -219,7 +221,11 @@ impl Game {
                     " (제자리 판정)".to_string()
                 } else {
                     captured
-                        .map(|p| format!(" · {} 포획", self.battle.piece_name(p.kind)))
+                        .map(|record| {
+                            let name = self.battle.piece_definition(record.victim_kind)
+                                .map_or("기물", |definition| definition.display_name(record.victim_layer));
+                            format!(" · {name} 포획")
+                        })
                         .unwrap_or_default()
                 },
                 rule
@@ -255,7 +261,7 @@ impl Game {
         }
         Ok(())
     }
-    fn finish_action(&mut self, side: PlayerId) -> Result<(), String> {
+    pub(super) fn finish_action(&mut self, side: PlayerId) -> Result<(), String> {
         self.events();
         self.check_finish()?;
         if self.phase == RunPhase::Combat && self.battle.turn != side {
@@ -269,14 +275,17 @@ impl Game {
     }
     pub(super) fn begin_player_turn(&mut self) {
         self.round = self.round.saturating_add(1);
-        let carry_mana = relics_enable(&self.relics, RunRule::CarryMana);
-        if let Some(state) = &mut self.card_state {
-            if self.battle.time_stop().is_some() {
-                state.combat.refresh_mana(carry_mana);
-            } else {
-                state.combat.begin_turn(&mut self.rng, carry_mana);
-            }
+        if let Some(state) = self.card_state.as_mut().filter(|_| self.battle.time_stop().is_none()) {
+            state.combat.begin_turn(&mut self.rng);
         }
         self.plan_enemy_turn();
+    }
+
+    pub(super) fn configured_mana_policy(&self) -> Option<ManaPolicy> {
+        let mut policy = self.definition.battle_rules.mana?;
+        if relics_enable(&self.relics, RunRule::CarryMana) {
+            policy.turn_start = ManaRecovery::Add(BASE_MANA);
+        }
+        Some(policy)
     }
 }

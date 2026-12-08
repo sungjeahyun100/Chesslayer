@@ -445,6 +445,7 @@ export function ExpeditionDebugger() {
             }} setError={setError} onRestart={() => setScreen("setup")} developerMode upgradeHistory={[]}
             rewardUpgradeHistory={[]} presentationBusy={presentation.presentationBusy} lastEnemyMove={presentation.lastEnemyMove}
             boardRevision={presentation.boardRevision} animation={presentation.animation} statusEffects={presentation.statusEffects}
+            battleNotice={presentation.battleNotice}
             eventPresentation={presentation.eventPresentation} onSkipEventPresentation={presentation.skipAnimation}
             endlessBest={emptyEndlessRecord} endlessRunBest={emptyEndlessRecord}
             compendiumPieces={entry?.pieces ?? entries[0]?.pieces} encounters={content.encounters} />}

@@ -226,7 +226,7 @@ impl Battle {
     pub(crate) fn select_and_apply_battle_action<F>(
         &mut self,
         select: F,
-    ) -> Result<Option<(BattleAction, Piece, Option<Piece>)>, Error>
+    ) -> Result<Option<(BattleAction, Piece, Option<CaptureRecord>)>, Error>
     where
         F: for<'a> FnOnce(&'a Battle) -> Result<Option<GeneratedBattleAction<'a>>, Error>,
     {
@@ -241,22 +241,13 @@ impl Battle {
             .board
             .piece_at(action.from())?
             .ok_or(Error::IllegalAction)?;
-        let enemy_at = |at| {
-            self.board
-                .piece_at(at)
-                .ok()
-                .flatten()
-                .filter(|p| p.owner != piece.owner)
-        };
-        let captured = match &action {
-            BattleAction::Move(action) => action.steps().find_map(|step| {
-                (!matches!(step.effect, crate::Effect::Move | crate::Effect::Shift))
-                    .then(|| enemy_at(step.take))
-                    .flatten()
-            }),
-            BattleAction::Ability(action) => action.affected_square().and_then(enemy_at),
-        };
+        let before = self.capture_records.len();
         self.apply_battle_action_unchecked(&action)?;
+        let captured = self.capture_records[before..].iter().copied().find(|record| {
+            record.captor_id == Some(piece.id)
+                && record.victim_owner != piece.owner
+                && matches!(record.cause, CaptureCause::Movement | CaptureCause::Ability)
+        });
         Ok(Some((action, piece, captured)))
     }
     pub fn preview_actions(&self, from: Position) -> Result<Vec<ActionPreview>, Error> {
@@ -322,11 +313,13 @@ impl Battle {
         {
             return Ok(vec![]);
         }
+        let action_budget_exhausted = self.normal_actions_used >= self.side_actions(piece.owner)
+            && self.agility(piece.id) == 0
+            && !self.limiter.contains_key(&piece.id);
         if enforce_turn
             && !(self.uses_move_rights() && self.turn == PLAYER)
-            && self.normal_actions_used >= self.side_actions(piece.owner)
-            && self.agility(piece.id) == 0
-            && !self.limiter.contains_key(&piece.id)
+            && !self.player_uses_mana_movement()
+            && action_budget_exhausted
         {
             return Ok(vec![]);
         }
@@ -350,9 +343,10 @@ impl Battle {
         let definition = self
             .piece_definition(piece.kind)
             .ok_or(Error::InvalidSetup)?;
+        let layer_movement = self.layer_definition(piece).and_then(|layer| layer.movement);
         let rolled = definition
             .rolled_movement
-            .filter(|_| !movement_override)
+            .filter(|_| !movement_override && layer_movement.is_none())
             .zip(self.gambler_dice.get(&piece.id));
         let rolled_kind = rolled.map(|(movement, &face)| movement.faces[usize::from(face - 1)]);
         let movement_kind = if movement_override {
@@ -434,6 +428,7 @@ impl Battle {
             }
         }
         if !movement_override
+            && layer_movement.is_none()
             && (definition.initial_double_step || rolled_kind == Some(pieces::PAWN))
             && !self.moved_ids.contains(&piece.id)
             && from.rank == if piece.owner == PLAYER { 6 } else { 1 }
@@ -522,6 +517,15 @@ impl Battle {
                 BattleAction::Ability(_) => piece.owner == PLAYER && self.normal_actions_used == 0,
             });
         }
+        if enforce_turn && self.player_uses_mana_movement() {
+            let can_move = self
+                .move_mana_cost(piece)
+                .is_some_and(|cost| self.can_afford_mana(cost));
+            result.retain(|action| match action {
+                BattleAction::Move(_) => can_move,
+                BattleAction::Ability(_) => !action_budget_exhausted,
+            });
+        }
         if enforce_turn && self.is_boss_actor(piece) {
             result.retain(|action| {
                 self.boss_slot_available(Self::boss_battle_action_is_movement(action))
@@ -577,6 +581,12 @@ impl Battle {
         from: Position,
     ) -> Result<Vec<DefaultAction>, Error> {
         let definition = self.piece_definition(kind).ok_or(Error::InvalidSetup)?;
+        let layer = self
+            .board
+            .piece_at(from)?
+            .filter(|piece| piece.kind == kind)
+            .map_or(definition.initial_layer, |piece| self.active_layer(piece));
+        let movement = definition.layer(layer).and_then(|layer| layer.movement);
         let subspace = self.subspace();
         let collapsing = subspace.is_some_and(|space| space.remaining == 0);
         let core_board = subspace.and_then(|space| {
@@ -589,15 +599,27 @@ impl Battle {
             (!is_caster).then(|| self.board.without_extra_cells())
         });
         let board = core_board.as_ref().unwrap_or(&self.board);
-        let mut actions = if let Some(calculate) = definition.native_movement {
-            calculate(board, from)?
-        } else {
-            self.programs
-                .get(&kind)
+        let mut actions = match movement {
+            Some(LayerMovement::Native(calculate)) => calculate(board, from)?,
+            Some(LayerMovement::Program(_)) => self
+                .programs
+                .get(&(kind, Some(layer)))
                 .ok_or(Error::InvalidSetup)?
-                .execute(board, from)?
+                .execute(board, from)?,
+            None => {
+                if let Some(calculate) = definition.native_movement {
+                    calculate(board, from)?
+                } else {
+                    self.programs
+                        .get(&(kind, None))
+                        .ok_or(Error::InvalidSetup)?
+                        .execute(board, from)?
+                }
+            }
         };
-        actions.extend(self.follower_jump_actions(kind, from)?);
+        if movement.is_none() {
+            actions.extend(self.follower_jump_actions(kind, from)?);
+        }
         if collapsing || core_board.is_some() {
             actions.retain(|action| {
                 action.steps().all(|step| {
@@ -922,9 +944,24 @@ mod tests {
         let mut action = DefaultAction::one(step(1));
         action.continuation.extend([step(2), step(3)]);
 
+        let mut all_lethal = battle.clone();
+        all_lethal.set_health(3, 1, 2);
+        let projected = GeneratedBattleAction {
+            battle: &all_lethal,
+            action: BattleAction::Move(action.clone()),
+        }
+        .project(None, None, 0)
+        .unwrap();
+        assert_eq!(
+            projected.capture_records().iter().map(|record| record.victim_id).collect::<Vec<_>>(),
+            [2, 3, 4]
+        );
+        assert!(all_lethal.capture_records().is_empty());
+
         let mut warded = battle.clone();
         warded.grant_ward(3).unwrap();
         warded.apply_piece_action_unchecked(&action).unwrap();
+        assert!(warded.capture_records().is_empty());
         assert!(matches!(
             warded.combat_events.last(),
             Some(CombatEvent::ActionResolved { result: ActionResult::Ward, targets, path, .. })
@@ -932,6 +969,8 @@ mod tests {
         ));
 
         battle.apply_piece_action_unchecked(&action).unwrap();
+        assert_eq!(battle.capture_records().len(), 1);
+        assert_eq!(battle.capture_records()[0].victim_id, 2);
         assert!(matches!(
             battle.combat_events.last(),
             Some(CombatEvent::ActionResolved { result: ActionResult::Hit, targets, path, destination, .. })

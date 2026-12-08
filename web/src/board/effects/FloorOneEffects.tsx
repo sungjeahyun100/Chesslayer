@@ -40,7 +40,7 @@ export function HitFeedback({
     {victims?.map((victim) => <span key={victim.id} className="combat-vanish-piece"
       data-vanish-piece={victim.id} data-cell={victim.cell}
       style={cellTopLeftPercent(victim.cell, subspaceCells)}>
-      <PieceImage pieceKey={victim.key} owner={victim.owner} />
+      <PieceImage pieceKey={victim.image_key ?? victim.key} owner={victim.owner} />
     </span>)}
   </>;
 }
@@ -54,7 +54,7 @@ export function CorpseSpawnOverlay({ plan }: { plan: CombatPlan }) {
       return <span key={`${change.piece_id}-${change.cell}`} className="combat-corpse-spawn"
         data-effect-id="corpse_spawn" data-cell={change.cell} style={center}>
         {plan.actor && <span className="combat-ghost-afterimage">
-          <PieceImage pieceKey={plan.actor.key} owner={plan.actor.owner} />
+          <PieceImage pieceKey={plan.actor.image_key ?? plan.actor.key} owner={plan.actor.owner} />
         </span>}
         <span className="combat-corpse-mist" />
         <span className="combat-corpse-emergent">
@@ -97,7 +97,7 @@ function PositionShiftEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: num
         style={cellTopLeftPercent(activeCell, plan.subspaceCells)}>
         <span className="combat-warp-ring" />
         <span className="combat-warp-piece" style={{ transform: `scale(${scale})`, opacity }}>
-          <PieceImage pieceKey={rel.piece.key} owner={rel.piece.owner} />
+          <PieceImage pieceKey={rel.piece.image_key ?? rel.piece.key} owner={rel.piece.owner} />
           <StatusBadges piece={rel.piece} />
         </span>
       </span>;
@@ -208,7 +208,7 @@ function StealthVisibilityEffect({ plan, elapsed }: { plan: CombatPlan; elapsed:
         <span className={`combat-stealth-ring ${isReveal ? "reveal" : "hide"}`} />
         {!plan.impactDone && (
           <span className="combat-stealth-piece" style={{ transform: `scale(${scale})`, opacity }}>
-            <PieceImage pieceKey={piece.key} owner={piece.owner} />
+            <PieceImage pieceKey={piece.image_key ?? piece.key} owner={piece.owner} />
             <StatusBadges piece={piece} />
           </span>
         )}
@@ -231,7 +231,7 @@ function WhirlwindEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: number 
       return <span key={rel.piece.id} className="combat-moving-piece combat-whirlwind-piece"
         data-piece-id={rel.piece.id} data-from={rel.from} data-to={rel.to}
         style={{ left: `${(x - 0.5) * 12.5}%`, top: `${(y - 0.5) * 12.5}%` }}>
-        <PieceImage pieceKey={rel.piece.key} owner={rel.piece.owner} />
+        <PieceImage pieceKey={rel.piece.image_key ?? rel.piece.key} owner={rel.piece.owner} />
         <StatusBadges piece={rel.piece} />
       </span>;
     })}
@@ -254,7 +254,7 @@ function EscortEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) 
       data-piece-id={pulled.piece.id} data-from={pulled.from} data-to={pulled.to}
       style={{ left: `${(x - 0.5) * 12.5}%`, top: `${(y - 0.5) * 12.5}%` }}>
       <span className="combat-wind-collar" />
-      <PieceImage pieceKey={pulled.piece.key} owner={pulled.piece.owner} />
+      <PieceImage pieceKey={pulled.piece.image_key ?? pulled.piece.key} owner={pulled.piece.owner} />
       <StatusBadges piece={pulled.piece} />
     </span>}
   </>;
@@ -279,7 +279,7 @@ function SpaceExpansionEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: nu
       data-cell={cell} style={cellTopLeftPercent(cell, plan.subspaceCells)} />)}
     {isClose && rel && returnPos && !plan.impactDone && <span className="combat-moving-piece combat-subspace-return"
       data-piece-id={rel.piece.id} data-from={rel.from} data-to={rel.to} style={returnPos}>
-      <PieceImage pieceKey={rel.piece.key} owner={rel.piece.owner} />
+      <PieceImage pieceKey={rel.piece.image_key ?? rel.piece.key} owner={rel.piece.owner} />
       <StatusBadges piece={rel.piece} />
     </span>}
   </>;
@@ -320,7 +320,7 @@ function SpaceErasureEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: numb
       style={cellTopLeftPercent(activeCell, plan.subspaceCells)}>
       <span className="combat-erasure-slash" />
       <span className="combat-erasure-piece" style={{ transform: `scale(${scale})`, opacity }}>
-        <PieceImage pieceKey={erased.piece.key} owner={erased.piece.owner} />
+        <PieceImage pieceKey={erased.piece.image_key ?? erased.piece.key} owner={erased.piece.owner} />
         <StatusBadges piece={erased.piece} />
       </span>
     </span>
@@ -337,7 +337,7 @@ function AnnihilationEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: numb
     {erased && (plan.victims ?? []).map((victim) => <span key={victim.id}
       className="combat-annihilation-victim" data-erased-piece={victim.id} data-cell={victim.cell}
       style={cellTopLeftPercent(victim.cell, plan.subspaceCells)}>
-      <PieceImage pieceKey={victim.key} owner={victim.owner} />
+      <PieceImage pieceKey={victim.image_key ?? victim.key} owner={victim.owner} />
       <span className="combat-erasure-badge">소멸</span>
     </span>)}
   </>;

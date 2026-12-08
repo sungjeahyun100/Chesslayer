@@ -21,16 +21,21 @@ pub use active_abilities::{
 mod avenger;
 mod boss;
 mod cell_effects;
+mod capture;
 mod combat_state;
 mod effect_command;
 pub(crate) use cell_effects::{
     CellEffectDefinition, CellEffectDuration, CellEffectStacking, CellEffectTrigger,
 };
 pub use cell_effects::{CellEffectId, CellEffectInstance, CellEffectSource};
+pub use capture::{CaptureCause, CaptureCondition, CaptureContext, CaptureRecord};
+pub(crate) use capture::CaptureOrigin;
 pub use combat_state::{classification, CombatStats, PieceClass};
 pub(crate) use effect_command::{EffectCommand, EffectOutcome};
 mod effects;
 mod fog;
+mod layers;
+mod mana;
 mod mechanics;
 mod movement;
 mod phoenix;
@@ -59,7 +64,7 @@ pub use crate::content::pieces::{
 };
 use crate::content::{
     cards::CardKind,
-    pieces::{self, PieceCatalog, PieceDefinition},
+    pieces::{self, LayerId, LayerMovement, PieceCatalog, PieceDefinition},
     Rng, INITIATIVE_TURNS,
 };
 
@@ -85,20 +90,25 @@ impl Default for BattleOptions {
     }
 }
 
-/// The two existing ways a player pays for movement and hands over the turn.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub use mana::{class_mana_cost, ManaPolicy, ManaRecovery};
+
+/// How players pay for movement and hand over the turn.
+#[derive(Debug, Clone, Copy, Default)]
 pub enum PlayerMovement {
     /// Movement spends the side's action budget, which ends the turn when exhausted.
     #[default]
     ActionBudget,
     /// Movement spends the actor's rights. The player may end the turn explicitly.
     MoveRights,
+    /// Movement spends the shared mana pool. The player may end the turn explicitly.
+    Mana(fn(&Battle, Piece) -> u32),
 }
 
 /// A mode selects a combat rule at setup. Encounter and relic options remain per battle.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BattleRules {
     pub player_movement: PlayerMovement,
+    pub mana: Option<ManaPolicy>,
 }
 
 enum BattleSetup {
@@ -192,6 +202,7 @@ impl GeneratedBattleAction<'_> {
     ) -> Result<Battle, Error> {
         let mut next = self.battle.clone();
         next.record_action_events = false;
+        next.capture_records.clear();
         if let Some(hits) = shotgun {
             next.force_search_boss_shots(hits);
         } else if let Some(hit) = shot {
@@ -236,7 +247,10 @@ pub struct Battle {
     pub board: Board,
     piece_catalog: &'static PieceCatalog,
     rules: BattleRules,
+    mana: u32,
     combat_stats: BTreeMap<PieceId, CombatStats>,
+    /// Only stores forms that differ from the active kind's initial layer.
+    active_layers: BTreeMap<PieceId, (PieceType, LayerId)>,
     timed_effects: TimedEffects,
     movement_god_this_turn: bool,
     limited_cards_played_this_turn: BTreeSet<CardKind>,
@@ -263,6 +277,9 @@ pub struct Battle {
     pub(crate) legacy_enemy_only_arbiter: bool,
     pub events: Vec<String>,
     pub combat_events: Vec<CombatEvent>,
+    capture_records: Vec<CaptureRecord>,
+    capture_origin: Option<CaptureOrigin>,
+    copied_piece_kind: Option<(PieceId, PieceType)>,
     record_action_events: bool,
     actions_per_turn: u8,
     wards: HashSet<PieceId>,
@@ -282,7 +299,7 @@ pub struct Battle {
     boss: Option<BossState>,
     pub(crate) boss_id: PieceId,
     players: Vec<PlayerPiece>,
-    programs: Arc<BTreeMap<PieceType, Program>>,
+    programs: Arc<BTreeMap<(PieceType, Option<LayerId>), Program>>,
     initial_double_step: Arc<Program>,
     moved_ids: HashSet<PieceId>,
     mechanics: mechanics::Mechanics,
@@ -346,6 +363,7 @@ impl Battle {
                 .collect::<std::collections::BTreeMap<_, _>>(),
             "absorbed": absorbed, "moved_ids": sorted(&self.moved_ids),
             "combat_stats": self.combat_stats,
+            "active_layers": self.active_layers,
             "movement_god_this_turn": self.movement_god_this_turn,
             "limited_cards_played_this_turn": self.limited_cards_played_this_turn,
             "ppongtta_piece": self.ppongtta_piece,
@@ -371,9 +389,21 @@ impl Battle {
     pub(crate) fn search_hash(&self) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.board.cells().hash(&mut h);
+        if !self.active_layers.is_empty() {
+            for &piece in self.board.cells().iter().flatten() {
+                let layer = self.active_layer(piece);
+                if self.active_layers.get(&piece.id) == Some(&(piece.kind, layer)) {
+                    (piece.id, layer).hash(&mut h);
+                }
+            }
+        }
         self.timed_effects.hash(&mut h);
         self.combat_stats.hash(&mut h);
         self.uses_move_rights().hash(&mut h);
+        if self.uses_mana_movement() {
+            self.rules.mana.hash(&mut h);
+            self.mana.hash(&mut h);
+        }
         self.legacy_cell_effects.hash(&mut h);
         self.movement_god_this_turn.hash(&mut h);
         self.ppongtta_piece.hash(&mut h);
@@ -471,6 +501,7 @@ impl Battle {
     pub(crate) fn for_roster(
         players: Vec<PlayerPiece>,
         piece_catalog: &'static PieceCatalog,
+        rules: BattleRules,
     ) -> Result<Self, Error> {
         Self::build(
             BattleStart {
@@ -480,7 +511,7 @@ impl Battle {
             BattleOptions::default(),
             &mut Rng::new(0),
             piece_catalog,
-            BattleRules::default(),
+            rules,
             BattleSetup::Roster,
         )
     }
@@ -502,7 +533,9 @@ impl Battle {
         setup: BattleSetup,
     ) -> Result<Self, Error> {
         let sandbox = matches!(setup, BattleSetup::Sandbox);
-        if options.actions_per_turn == 0 {
+        if options.actions_per_turn == 0
+            || (matches!(rules.player_movement, PlayerMovement::Mana(_)) && rules.mana.is_none())
+        {
             return Err(Error::InvalidSetup);
         }
         let mut events = vec![];
@@ -608,22 +641,38 @@ impl Battle {
         if matches!(setup, BattleSetup::Combat) && found_royals.len() != required_royals.len() {
             return Err(Error::InvalidSetup);
         }
-        let programs = piece_catalog
-            .battle_definitions()
-            .map(|d| Program::parse(&(d.movement)()).map(|program| (d.kind, program)))
-            .collect::<Result<_, _>>()?;
+        let mut programs = BTreeMap::new();
+        for definition in piece_catalog.battle_definitions() {
+            programs.insert(
+                (definition.kind, None),
+                Program::parse(&(definition.movement)())?,
+            );
+            for layer in definition.layers {
+                if let Some(LayerMovement::Program(source)) = layer.movement {
+                    programs.insert(
+                        (definition.kind, Some(layer.id)),
+                        Program::parse(&source())?,
+                    );
+                }
+            }
+        }
         let initial_double_step = Program::parse(pieces::movement::INITIAL_DOUBLE_STEP)?;
         let moved_ids = players.iter().filter(|p| p.moved).map(|p| p.id).collect();
         let mut battle = Self {
             piece_catalog,
             rules,
+            mana: if matches!(setup, BattleSetup::Roster) {
+                0
+            } else {
+                rules.mana.map_or(0, |policy| policy.initial)
+            },
             timed_effects: TimedEffects::default(),
             combat_stats: board
                 .cells()
                 .iter()
                 .flatten()
                 .filter_map(|p| {
-                    let (health, attack) = piece_catalog.definition(p.kind)?.starting_stats?;
+                    let (health, attack) = piece_catalog.definition(p.kind)?.initial_stats()?;
                     Some((
                         p.id,
                         CombatStats {
@@ -635,6 +684,7 @@ impl Battle {
                     ))
                 })
                 .collect(),
+            active_layers: BTreeMap::new(),
             movement_god_this_turn: false,
             limited_cards_played_this_turn: BTreeSet::new(),
             legacy_card_balance: false,
@@ -646,6 +696,9 @@ impl Battle {
             events,
             combat_events: vec![],
             record_action_events: true,
+            capture_records: Vec::new(),
+            capture_origin: None,
+            copied_piece_kind: None,
             wards: HashSet::new(),
             kind_passives: HashMap::new(),
             gambler_dice: HashMap::new(),
@@ -740,6 +793,10 @@ impl Battle {
     }
     /// Isolated board using the normal movement and mechanics pipeline.
     pub fn sandbox() -> Result<Self, Error> {
+        Self::sandbox_with_rules(BattleRules::default())
+    }
+
+    pub(crate) fn sandbox_with_rules(rules: BattleRules) -> Result<Self, Error> {
         Self::build(
             BattleStart {
                 players: vec![],
@@ -752,7 +809,7 @@ impl Battle {
             BattleOptions::default(),
             &mut Rng::new(0),
             pieces::default_catalog(),
-            BattleRules::default(),
+            rules,
             BattleSetup::Sandbox,
         )
     }
@@ -774,6 +831,7 @@ impl Battle {
         }
         let piece = Piece { id, kind, owner };
         self.board.set_piece(at, Some(piece))?;
+        self.initialize_layered_piece(piece);
         if owner == PLAYER {
             self.players.push(PlayerPiece {
                 id,
@@ -796,6 +854,7 @@ impl Battle {
             return Err(Error::InvalidSetup);
         }
         self.board.set_piece(at, Some(piece))?;
+        self.initialize_layered_piece(piece);
         self.sync_arbiter_status(piece.id, piece.owner)
     }
 
@@ -805,6 +864,7 @@ impl Battle {
         }
         let piece = self.board.piece_at(at)?.ok_or(Error::IllegalAction)?;
         self.board.set_piece(at, None)?;
+        self.active_layers.remove(&piece.id);
         self.players.retain(|p| p.id != piece.id);
         self.mechanics.statuses.remove(&piece.id);
         self.mechanics.pending_agility.remove(&piece.id);
@@ -831,6 +891,7 @@ impl Battle {
         let mut piece = self.board.piece_at(at)?.ok_or(Error::IllegalAction)?;
         piece.kind = kind;
         self.board.set_piece(at, Some(piece))?;
+        self.initialize_layered_piece(piece);
         if let Some(p) = self.players.iter_mut().find(|p| p.id == piece.id) {
             p.kind = kind;
         }
@@ -930,11 +991,12 @@ impl Battle {
         if !self.sandbox || self.pending_choice().is_some() {
             return Err(Error::IllegalAction);
         }
-        self.combat_events.clear();
-        self.turn = PLAYER;
-        self.end_turn()?;
-        self.end_turn()?;
-        Ok(())
+        self.transact(|battle| {
+            battle.combat_events.clear();
+            battle.turn = PLAYER;
+            battle.advance_turn()?;
+            battle.advance_turn()
+        })
     }
     pub fn sandbox_drone_ability(&mut self, from: Position) -> Result<(), Error> {
         self.sandbox_apply_battle_action(&BattleAction::Ability(AbilityAction {
@@ -1012,6 +1074,7 @@ impl Battle {
             p.moved = false;
         }
         self.replace_roster_at_rest(roster)?;
+        self.mana = 0;
         if let Some(upgrades) = &mut self.legacy_divinity {
             for upgrade in upgrades.values_mut() {
                 upgrade.in_current_battle = false;
@@ -1053,6 +1116,7 @@ impl Battle {
             }
         }
         self.combat_stats.clear();
+        self.active_layers.clear();
         self.timed_effects = TimedEffects::default();
         self.clear_time_stop_choices();
         self.movement_god_this_turn = false;
@@ -1252,20 +1316,20 @@ impl Battle {
             .into_iter()
             .find(|candidate| candidate.legacy_action().as_ref() == Some(action))
             .ok_or(Error::IllegalAction)?;
-        self.apply_battle_action_unchecked(&action)
+        self.transact(|battle| battle.apply_battle_action_unchecked(&action))
     }
 
     pub fn apply_battle_action(&mut self, action: &BattleAction) -> Result<(), Error> {
         match action {
             BattleAction::Ability(ability) => {
                 self.validate_ability_action(ability)?;
-                self.apply_battle_action_unchecked(action)
+                self.transact(|battle| battle.apply_battle_action_unchecked(action))
             }
             BattleAction::Move(action) => {
                 let legal = self.battle_actions_from(action.first.from, true)?.into_iter()
                     .find(|candidate| matches!(candidate, BattleAction::Move(known) if known == action))
                     .ok_or(Error::IllegalAction)?;
-                self.apply_battle_action_unchecked(&legal)
+                self.transact(|battle| battle.apply_battle_action_unchecked(&legal))
             }
         }
     }
@@ -1277,7 +1341,14 @@ impl Battle {
             .into_iter()
             .find(|candidate| candidate.legacy_action().as_ref() == Some(action))
             .unwrap_or_else(|| BattleAction::Move(action.clone()));
-        self.apply_battle_action_unchecked(&action)
+        self.transact(|battle| battle.apply_battle_action_unchecked(&action))
+    }
+
+    fn transact<T, E>(&mut self, apply: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
+        let mut next = self.clone();
+        let result = apply(&mut next)?;
+        *self = next;
+        Ok(result)
     }
 
     fn apply_battle_action_unchecked(
@@ -1299,17 +1370,28 @@ impl Battle {
         {
             return Err(Error::WrongTurn);
         }
+        if !self.can_act(piece) {
+            return Err(Error::IllegalAction);
+        }
         let boss_actor = self.is_boss_actor(piece);
         let boss_movement = Self::boss_battle_action_is_movement(action);
         if boss_actor && !self.boss_slot_available(boss_movement) {
             return Err(Error::IllegalAction);
         }
         if let BattleAction::Ability(ability) = action {
-            return self.apply_active_ability(piece, ability);
+            self.apply_active_ability(piece, ability)?;
+            if self.uses_mana_movement() {
+                self.settle_mana();
+            }
+            return Ok(());
         }
         let BattleAction::Move(action) = action else {
             unreachable!()
         };
+        let mana_cost = self.move_mana_cost(piece);
+        if mana_cost.is_some_and(|cost| !self.can_afford_mana(cost)) {
+            return Err(Error::IllegalAction);
+        }
         let arbiter_move = piece.owner == self.turn && self.status(piece.id).arbiter;
         let victim = self.warded_victim(action, piece.owner)?;
         let swapped_piece = if action.first.effect == crate::Effect::Shift {
@@ -1357,7 +1439,21 @@ impl Battle {
             && move_succeeded
             && self.turn == piece.owner
             && self.phase == Phase::Active;
-        self.complete_action(piece, true, !action.free_move, end_turn_after_move)
+        self.complete_action(
+            piece,
+            true,
+            !action.free_move,
+            mana_cost.is_some(),
+            end_turn_after_move,
+        )?;
+        // A resolved capture attempt can damage or consume a ward without landing.
+        if let Some(cost) = mana_cost {
+            self.spend_mana(cost)?;
+        }
+        if self.uses_mana_movement() {
+            self.settle_mana();
+        }
+        Ok(())
     }
 
     fn apply_movement_with_cell_effects(&mut self, action: &DefaultAction) -> Result<MoveResolution, Error> {
@@ -1429,6 +1525,7 @@ impl Battle {
         piece: Piece,
         moved: bool,
         spend_move_right: bool,
+        mana_move: bool,
         end_turn_after_move: bool,
     ) -> Result<(), Error> {
         self.expire_piece_statuses(piece.id, crate::content::statuses::Duration::NextAction)?;
@@ -1451,7 +1548,7 @@ impl Battle {
         let limiter_expired = if let Some(state) = self.limiter.get_mut(&piece.id) {
             state.moves_left = state.moves_left.saturating_sub(1);
             state.moves_left == 0
-        } else {
+        } else if !mana_move {
             if self.normal_actions_used >= self.side_actions(piece.owner)
                 && self.agility(piece.id) > 0
             {
@@ -1460,13 +1557,17 @@ impl Battle {
                 self.normal_actions_used = self.normal_actions_used.saturating_add(1);
             }
             false
+        } else {
+            false
         };
         if moved {
             if let Some(p) = self.players.iter_mut().find(|p| p.id == piece.id) {
                 p.moved = true;
             }
         }
-        self.actions_left = self.actions_left.saturating_sub(1);
+        if !mana_move {
+            self.actions_left = self.actions_left.saturating_sub(1);
+        }
         if self.is_boss_actor(piece) && self.boss_actions_spent() {
             self.forced_turn_end = true;
         }
@@ -1483,10 +1584,11 @@ impl Battle {
             self.finish_forced_turn()?;
             if self.turn == side
                 && self.phase == Phase::Active
+                && !self.player_uses_mana_movement()
                 && self.actions_left == 0
                 && self.pending_choice().is_none()
             {
-                self.end_turn()?;
+                self.advance_turn()?;
             }
         }
         Ok(())
@@ -1505,12 +1607,16 @@ impl Battle {
         self.normal_actions_used = self.normal_actions_used.saturating_add(1);
         self.actions_left = self.actions_left.saturating_sub(1);
         if self.actions_left == 0 || self.boss_actions_spent() {
-            self.end_turn()?;
+            self.advance_turn()?;
         }
         Ok(())
     }
 
     pub fn end_turn(&mut self) -> Result<(), Error> {
+        self.transact(Self::advance_turn)
+    }
+
+    fn advance_turn(&mut self) -> Result<(), Error> {
         if self.pending_choice().is_some() {
             return Err(Error::IllegalAction);
         }
@@ -1554,11 +1660,16 @@ impl Battle {
         self.roll_gambler_dice(Some(self.turn));
         self.forced_turn_end = false;
         self.reset_turn_budget();
+        // The board editor advances both sides as one step and refreshes its own turn.
+        if let Some(policy) = self.mana_policy().filter(|_| self.turn == PLAYER && !self.sandbox) {
+            self.settle_mana();
+            self.recover_mana(policy.turn_start);
+        }
         Ok(())
     }
     pub(crate) fn finish_forced_turn(&mut self) -> Result<(), Error> {
         if self.forced_turn_end && self.phase == Phase::Active && self.pending_choice().is_none() {
-            self.end_turn()?;
+            self.advance_turn()?;
         }
         Ok(())
     }
@@ -1687,6 +1798,7 @@ mod mode_tests {
             &TEST_CATALOG,
             BattleRules {
                 player_movement: PlayerMovement::MoveRights,
+                ..BattleRules::default()
             },
         )
         .unwrap();

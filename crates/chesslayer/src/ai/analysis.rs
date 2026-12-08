@@ -513,6 +513,7 @@ struct CombatPosition {
 
 struct ObservedPiece {
     piece: Piece,
+    layer: pieces::LayerId,
     value: i32,
     missing_health: i32,
     attack: i32,
@@ -548,6 +549,7 @@ impl CombatPosition {
                 };
                 ObservedPiece {
                     piece,
+                    layer: battle.active_layer(piece),
                     value,
                     missing_health: health_loss(value, stats.health, stats.max_health),
                     attack: stats.attack,
@@ -569,6 +571,7 @@ impl CombatPosition {
         let mut loss = [0i32; 2];
         for &ObservedPiece {
             piece,
+            layer,
             value,
             missing_health,
             attack,
@@ -585,7 +588,7 @@ impl CombatPosition {
                         health_loss(value, stats.health, stats.max_health) - missing_health;
                     // Same-identity replacement can still be a tactical gain
                     // through lost unit power, without declaring royal death.
-                    let form_loss = if after.kind == piece.kind {
+                    let form_loss = if after.kind == piece.kind && next.active_layer(after) == layer {
                         0
                     } else {
                         let change =

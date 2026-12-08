@@ -3,13 +3,21 @@ use crate::{
     cards::{self, Card, CardCombat, CardResourceView, CardResources},
     content::{
         cards::{CardDefinition, CardKind, CardSelection},
-        pieces, Rng, HAND_LIMIT,
+        pieces, Rng, BASE_MANA, HAND_LIMIT,
     },
     game::{AbilityView, CardUpgradeChoice, CellEffectView},
-    AbilityAction, ActiveAbilityId, Battle, BattleAction, CombatStats, Effect, PieceId, PieceType,
-    PlayerId, Position, ENEMY, PLAYER,
+    AbilityAction, ActiveAbilityId, Battle, BattleAction, BattleRules, CombatStats, Effect,
+    ManaPolicy, ManaRecovery, PieceId, PieceType, PlayerId, PlayerMovement, Position, ENEMY, PLAYER,
 };
 use serde::Serialize;
+
+const SANDBOX_RULES: BattleRules = BattleRules {
+    player_movement: PlayerMovement::ActionBudget,
+    mana: Some(ManaPolicy {
+        initial: BASE_MANA,
+        turn_start: ManaRecovery::Reset(BASE_MANA),
+    }),
+};
 
 fn position(cell: usize) -> Result<Position, String> {
     if cell >= 64 {
@@ -33,7 +41,11 @@ fn battle_error(error: crate::Error) -> String {
 pub struct SandboxPiece {
     pub id: u32,
     pub kind: PieceType,
+    pub layer: pieces::LayerId,
     pub key: &'static str,
+    pub image_key: &'static str,
+    pub movement: Option<String>,
+    pub can_act: bool,
     pub name: &'static str,
     pub description: &'static str,
     pub owner: PlayerId,
@@ -129,7 +141,7 @@ impl Sandbox {
     pub fn new() -> Result<Self, String> {
         let mut rng = Rng::new(0);
         let cards = CardCombat::start(&[], &mut rng);
-        let mut battle = Battle::sandbox().map_err(battle_error)?;
+        let mut battle = Battle::sandbox_with_rules(SANDBOX_RULES).map_err(battle_error)?;
         battle.set_ammunition(10);
         Ok(Self {
             battle,
@@ -142,7 +154,9 @@ impl Sandbox {
         })
     }
     pub fn clear(&mut self) -> Result<(), String> {
-        self.battle = Battle::sandbox().map_err(battle_error)?;
+        let mana = self.battle.mana().expect("sandbox mana");
+        self.battle = Battle::sandbox_with_rules(SANDBOX_RULES).map_err(battle_error)?;
+        self.battle.set_mana(mana).map_err(battle_error)?;
         self.ammo = 10;
         self.battle.set_ammunition(self.ammo);
         Ok(())
@@ -222,10 +236,9 @@ impl Sandbox {
         if !frozen {
             self.cards.end_turn();
         }
-        if self.battle.time_stop().is_some() {
-            self.cards.refresh_mana(false);
-        } else {
-            self.cards.begin_turn(&mut self.rng, false);
+        self.battle.recover_mana(ManaRecovery::Reset(BASE_MANA));
+        if self.battle.time_stop().is_none() {
+            self.cards.begin_turn(&mut self.rng);
         }
         self.resource_effects();
         Ok(())
@@ -235,7 +248,7 @@ impl Sandbox {
         if self.battle.time_stop().is_none() {
             self.cards.draw_cards(draw as usize, &mut self.rng);
         }
-        self.cards.mana = self.cards.mana.saturating_add_signed(mana);
+        self.battle.adjust_mana(mana).expect("sandbox mana");
         self.ammo = self.ammo.saturating_add_signed(ammo).min(10);
         self.battle.set_ammunition(self.ammo);
     }
@@ -268,9 +281,11 @@ impl Sandbox {
     pub fn clear_deck(&mut self) {
         self.deck.clear();
         self.cards = CardCombat::start(&[], &mut self.rng);
+        self.battle.recover_mana(ManaRecovery::Reset(BASE_MANA));
     }
     pub fn reset_cards(&mut self) {
         self.cards = CardCombat::start(&self.deck, &mut self.rng);
+        self.battle.recover_mana(ManaRecovery::Reset(BASE_MANA));
     }
     pub fn draw_card(&mut self) -> Result<(), String> {
         let before = self.cards.hand.len();
@@ -298,7 +313,7 @@ impl Sandbox {
         self.next_card_id += 1;
     }
     pub fn set_mana(&mut self, amount: u32) {
-        self.cards.mana = amount;
+        self.battle.set_mana(amount).expect("sandbox mana");
     }
     pub fn play_card(&mut self, id: u32, selection: CardSelection) -> Result<(), String> {
         if self.battle.pending_choice().is_some() {
@@ -337,7 +352,8 @@ impl Sandbox {
             begin_player_turn = self.battle.turn == PLAYER;
         }
         if begin_player_turn {
-            self.cards.begin_turn(&mut self.rng, false);
+            self.battle.recover_mana(ManaRecovery::Reset(BASE_MANA));
+            self.cards.begin_turn(&mut self.rng);
             self.resource_effects();
         }
         Ok(())
@@ -350,14 +366,21 @@ impl Sandbox {
             .iter()
             .enumerate()
             .filter_map(|(at, piece)| {
-                let piece = piece.as_ref()?;
+                let piece = (*piece)?;
                 let definition = pieces::definition(piece.kind)?;
                 Some(SandboxPiece {
                     id: piece.id,
                     kind: piece.kind,
+                    layer: self.battle.active_layer(piece),
                     key: definition.key,
-                    name: definition.name,
-                    description: definition.description,
+                    image_key: self.battle.piece_image_key(piece).unwrap_or(definition.key),
+                    movement: self.battle.piece_movement(piece),
+                    can_act: self.battle.can_act(piece),
+                    name: self.battle.active_piece_name(piece),
+                    description: self
+                        .battle
+                        .piece_description(piece)
+                        .unwrap_or(definition.description),
                     owner: piece.owner,
                     cell: at,
                     stats: self.battle.stats(piece.id),
@@ -488,7 +511,6 @@ impl Sandbox {
                 } else {
                     cards::card_preview(
                         &self.battle,
-                        &self.cards,
                         CardResourceView {
                             ammo: Some(self.ammo),
                             ..CardResourceView::default()
@@ -544,7 +566,7 @@ impl Sandbox {
             draw_count: self.cards.draw.len(),
             discard_count: self.cards.discard.len(),
             exhausted_count: self.cards.exhausted.len(),
-            mana: self.cards.mana,
+            mana: self.battle.mana().expect("sandbox mana"),
             ammo: self.ammo,
             relics: self.battle.sandbox_relics().to_vec(),
             dead_pawns: self

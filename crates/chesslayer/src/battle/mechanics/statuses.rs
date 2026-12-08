@@ -391,7 +391,7 @@ impl Battle {
             self.mechanics.rounds += 1;
             self.expire_cell_effects();
             self.resolve_banquet_bells()?;
-            self.advance_divine_egg()?;
+            self.advance_enemy_turn_end_layers()?;
         }
         Ok(())
     }
@@ -666,7 +666,7 @@ impl Battle {
                 .consume_trigger(StatusId::Guilt, runtime.guilt);
             self.apply_status_change(id, StatusChange::Grant(StatusId::Incapacitated, 1))?;
         }
-        if switched && !(id == self.royal_id && self.living_phoenix_royal()) {
+        if switched && !(id == self.royal_id && self.enemy_royal_objective_locked()) {
             if let Some((pos, p)) = self.piece_position(id) {
                 let owner = if p.owner == PLAYER { ENEMY } else { PLAYER };
                 self.board.set_piece(pos, Some(Piece { owner, ..p }))?;

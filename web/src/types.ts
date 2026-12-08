@@ -28,8 +28,12 @@ export interface Piece {
   score?: number;
   id: number;
   kind: number;
+  layer?: number;
   name: string;
   key: string;
+  image_key?: string;
+  movement?: string | null;
+  can_act?: boolean;
   description: string;
   owner: number;
   cell: number;
@@ -160,6 +164,40 @@ export type Reward =
   | { type: "card"; definition: CardDefinition }
   | { type: "relic"; definition: Relic };
 
+export type RewardOffer = {
+  id: number;
+  claimed: boolean;
+  can_claim: boolean;
+  reward: Reward | {
+    type: "custom";
+    definition: { kind: string; name: string; description: string; image?: string; data: unknown };
+  };
+};
+
+export type ItemTarget =
+  | { type: "none" }
+  | { type: "piece"; id: number }
+  | { type: "cell"; cell: number };
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  description: string;
+  image: string;
+  quantity: number;
+  usable: boolean;
+  targets: ItemTarget[];
+}
+
+export interface ManaResource {
+  amount: number;
+  pays_for_movement: boolean;
+  policy: {
+    initial: number;
+    turn_start: { kind: "reset" | "add"; amount: number };
+  };
+}
+
 export type EventKind = "ambush" | "roulette" | "lucky_day" | "unlucky_day" | "hidden"
   | "supplies" | "disposal" | "random_burn" | "double_burn" | "restaurant";
 export type HiddenSubtype = "hidden_warehouse" | "suspicious_contract" | "secret_weapon" | "twist_of_fate";
@@ -257,7 +295,7 @@ export interface Snapshot {
   combat_events: CombatEvent[];
   subspace?: { actor_id: number; remaining: number; cells: { cell: number; file: number; rank: number }[] };
   time_stop?: { actor_id: number; remaining: number };
-  concealed_enemies?: { id: number; kind: number; key: string; name: string; description: string;
+  concealed_enemies?: { id: number; kind: number; key: string; image_key?: string; name: string; description: string;
     royal: boolean; effect_id: "conceal_position" }[];
   phase: Phase;
   map: {
@@ -276,10 +314,11 @@ export interface Snapshot {
   actions_left: number;
   mana: number;
   mana_rule: string;
+  resources: { mana: ManaResource | null };
   initiative_turns_left: number;
   enemy_initiative_turns_left: number;
   pieces: Piece[];
-  moves: { from: number; to: number; promotion: Promotion | null }[];
+  moves: { from: number; to: number; promotion: Promotion | null; mana_cost: number | null }[];
   hand: Card[];
   draw_count: number;
   discard_count: number;
@@ -295,6 +334,11 @@ export interface Snapshot {
   reward_choice: number | null;
   upgrade_claimed: boolean;
   rewards: Reward[];
+  reward_offers: RewardOffer[];
+  can_continue_reward: boolean;
+  can_claim_upgrade: boolean;
+  reward_upgrades_claimed: number;
+  inventory: InventoryItem[];
   rest_options: RestOption[];
   upgrade_paths: UpgradePath[];
   royal_name: string;
@@ -345,6 +389,8 @@ export type Command =
   | { type: "enemy_ability_selected"; from: number; ability: Ability["id"]; targets: number[]; copied_kind?: number | null }
   | { type: "choose_reward"; index: number }
   | { type: "claim_reward"; index: number }
+  | { type: "claim_reward_offer"; id: number }
+  | { type: "use_item"; id: string; target: ItemTarget }
   | { type: "continue_reward" | "advance_floor" }
   | { type: "claim_upgrade"; id: number; target: number }
   | { type: "rest_upgrade"; id: number; target: number }

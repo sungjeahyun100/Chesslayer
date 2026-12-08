@@ -85,10 +85,10 @@ impl Game {
         if let Some(id) = self.ppongtta_piece {
             self.battle.set_ppongtta_piece(id);
         }
+        if let Some(mana) = opening.initial_mana.filter(|_| self.battle.mana().is_some()) {
+            self.battle.set_mana(mana).map_err(engine_error)?;
+        }
         if let Some(state) = &mut self.card_state {
-            if let Some(mana) = opening.initial_mana {
-                state.combat.mana = mana;
-            }
             state.combat.draw_cards(opening.draw, &mut self.rng);
         }
         let allies: Vec<_> = self

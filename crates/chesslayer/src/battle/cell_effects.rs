@@ -305,7 +305,9 @@ impl Battle {
                 }
             }
             if activate {
-                (definition.effect)(self, instance, piece, at)?;
+                self.with_capture_origin(CaptureOrigin::from_cell(instance.source), |battle| {
+                    (definition.effect)(battle, instance, piece, at)
+                })?;
             }
         }
         Ok(())

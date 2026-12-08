@@ -24,7 +24,7 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
     use crate::battle::PieceClass;
     use CardKind::*;
     let mut game = expansion_battle();
-    game.card_state_mut().unwrap().combat.mana = 0;
+    game.battle.set_mana(0).unwrap();
     game.card_state_mut().unwrap().combat.hand = [Anarchist, Elitist, StandInHeaven, SupplySupport]
         .into_iter()
         .enumerate()
@@ -43,7 +43,7 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
         assert!(card.disabled_reason.is_some());
         assert!(game.dispatch(Command::PlayCard { id, target }).is_err());
     }
-    assert_eq!((game.card_state().unwrap().combat.hand.len(), game.card_state().unwrap().combat.mana), (4, 0));
+    assert_eq!((game.card_state().unwrap().combat.hand.len(), game.battle.mana().unwrap()), (4, 0));
 
     game.ammo = Some(7);
     game.dispatch(Command::PlayCard {
@@ -51,7 +51,7 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
         target: None,
     })
     .unwrap();
-    assert_eq!((game.ammo, game.card_state().unwrap().combat.mana), (Some(9), 0));
+    assert_eq!((game.ammo, game.battle.mana().unwrap()), (Some(9), 0));
 
     for (class, id, target) in [
         (PieceClass::Pawn, 100, Some(5)),
@@ -86,7 +86,7 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
             hand_before - 1 + if id == 101 { 3 } else { 0 }
         );
     }
-    assert_eq!(game.card_state().unwrap().combat.mana, 3);
+    assert_eq!(game.battle.mana().unwrap(), 3);
     assert_eq!(game.battle.stats(5).move_rights, 1);
 }
 
@@ -94,7 +94,7 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
 fn excitement_grants_one_right_per_increase_and_can_be_cleared() {
     use CardKind::*;
     let mut game = expansion_battle();
-    game.card_state_mut().unwrap().combat.mana = 20;
+    game.battle.set_mana(20).unwrap();
     let id = 9;
     let play = play_test_card;
     play(&mut game, Adrenaline, Some(id));
@@ -131,7 +131,7 @@ fn ice_cream_carries_the_selected_stat_across_battles_by_roster_id() {
     ] {
         let mut game = expansion_battle();
         game.relics.extend(relic);
-        game.card_state_mut().unwrap().combat.mana = 1;
+        game.battle.set_mana(1).unwrap();
         let (ally, enemy) = (9, game.battle.royal_id);
         game.battle.set_health(ally, 3, 5);
         game.battle.set_attack(ally, 6);
@@ -237,11 +237,11 @@ fn a_rank_summon_does_not_require_permanent_homes() {
         encounter: encounter(0),
     })
     .unwrap();
+    game.battle.configure_mana(game.configured_mana_policy().unwrap());
     game.card_state_mut().unwrap().combat.hand = vec![Card {
         id: 999,
         kind: CardKind::BabyRank,
     }];
-    game.card_state_mut().unwrap().combat.mana = 3;
     let target = game.snapshot().hand[0].targets[0];
     game.dispatch(Command::PlayCard {
         id: 999,
@@ -329,7 +329,7 @@ fn new_orders_use_existing_move_rights_and_filter_targets() {
     assert!(content::cards::reward_pool("avenger").contains(&AbsoluteAuthority));
     assert!(content::cards::reward_pool("avenger").contains(&AuthoritarianOrder));
     let mut game = expansion_battle();
-    game.card_state_mut().unwrap().combat.mana = 4;
+    game.battle.set_mana(4).unwrap();
     let all: HashSet<_> = game
         .battle
         .board
@@ -370,13 +370,13 @@ fn blood_offering_plays_with_zero_mana() {
         id: 999,
         kind: CardKind::BloodOffering,
     }];
-    game.card_state_mut().unwrap().combat.mana = 0;
+    game.battle.set_mana(0).unwrap();
     game.dispatch(Command::PlayCard {
         id: 999,
         target: Some(id),
     })
     .unwrap();
-    assert_eq!(game.card_state().unwrap().combat.mana, score);
+    assert_eq!(game.battle.mana().unwrap(), score);
     assert!(game.card_state().unwrap().combat.hand.is_empty());
     assert!(game.card_state().unwrap().combat.discard.iter().any(|card| card.id == 999));
 }
@@ -395,7 +395,7 @@ fn legacy_blood_offering_cost_is_preserved_during_save_replay() {
             kind: CardKind::BloodOffering,
         },
     ];
-    game.card_state_mut().unwrap().combat.mana = 3;
+    game.battle.set_mana(3).unwrap();
     game.dispatch(Command::PlayCard {
         id: 998,
         target: None,
@@ -409,7 +409,7 @@ fn legacy_blood_offering_cost_is_preserved_during_save_replay() {
         target: Some(target),
     })
     .unwrap();
-    assert_eq!(game.card_state().unwrap().combat.mana, 1 + score);
+    assert_eq!(game.battle.mana().unwrap(), 1 + score);
 }
 
 #[test]
@@ -452,9 +452,8 @@ fn upgrade_lineage_matches_only_traversed_branches_and_gun_formation() {
 fn rewards_and_shops_offer_distinct_registered_cards() {
     for seed in 0..40 {
         let mut game = Game::new("avenger", seed).unwrap();
-        game.rewards = (game.definition.rewards.offers)(&mut game);
-        let kinds: Vec<_> = game
-            .rewards
+        let rewards = (game.definition.rewards.offers)(&mut game);
+        let kinds: Vec<_> = rewards
             .iter()
             .filter_map(|r| match r {
                 Reward::Card(k) => Some(*k),
@@ -462,7 +461,7 @@ fn rewards_and_shops_offer_distinct_registered_cards() {
             })
             .collect();
         assert!(!kinds.is_empty());
-        assert_eq!(kinds.len(), game.rewards.len());
+        assert_eq!(kinds.len(), rewards.len());
         assert!(kinds
             .iter()
             .all(|k| content::cards::reward_pool("avenger").contains(k)));
@@ -642,15 +641,15 @@ fn event_losses_are_persistent_and_next_battle_penalty_is_once() {
         if g.event_state.active.as_ref().unwrap().kind != EventKind::UnluckyDay {
             continue;
         }
-        let before = g.card_state().unwrap().combat.mana;
+        let before = g.battle.mana().unwrap();
         assert!(g.choose_event("gold", None).is_err());
-        assert_eq!(before, g.card_state().unwrap().combat.mana);
+        assert_eq!(before, g.battle.mana().unwrap());
         g.choose_event("penalty", None).unwrap();
         g.choose_event("continue", None).unwrap();
         g.map.nodes[0].encounter = Some(0);
         g.relics.push(Relic::Sugar);
         g.start_battle().unwrap();
-        assert_eq!(g.card_state().unwrap().combat.mana, 3);
+        assert_eq!(g.battle.mana().unwrap(), 3);
         assert_eq!(g.card_state().unwrap().combat.hand.len(), 4);
         assert!(!g.event_state.next_battle_penalty);
         checked = true;
@@ -690,7 +689,7 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
         assert_eq!(bypass.phase, RunPhase::Map);
         assert_eq!(bypass.completed, [0]);
         assert_eq!(bypass.gold, 0);
-        assert!(bypass.rewards.is_empty());
+        assert!(bypass.reward_offers().is_empty());
         assert!(bypass.event_state.ambushed);
         assert!(!bypass.event_state.ambush_combat);
         assert_eq!(bypass.map.nodes[0].encounter, g.map.nodes[0].encounter);
@@ -729,9 +728,9 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
         assert_eq!(g.gold, 45);
         assert_eq!(g.bosses_defeated, 0);
         assert!(g
-            .rewards
+            .reward_offers()
             .iter()
-            .all(|r| matches!(r,Reward::Card(k) if k.definition().rarity>=Rarity::Epic)));
+            .all(|offer| matches!(offer.reward, Reward::Card(k) if k.definition().rarity >= Rarity::Epic)));
         g.dispatch(Command::ContinueReward).unwrap();
         assert_eq!(g.snapshot().event.unwrap().stage, EventStage::Completed);
         assert_eq!(g.floor, floor);
@@ -745,11 +744,9 @@ fn boss_rewards_only_offer_legendary_cards() {
     g.current_node = Some(0);
     g.map.nodes[0].kind = NodeKind::Boss;
     for _ in 0..8 {
-        g.rewards = (g.definition.rewards.offers)(&mut g);
-        assert!(!g.rewards.is_empty());
-        assert!(g
-            .rewards
-            .iter()
+        let rewards = (g.definition.rewards.offers)(&mut g);
+        assert!(!rewards.is_empty());
+        assert!(rewards.iter()
             .all(|r| matches!(r,Reward::Card(k) if k.definition().rarity==Rarity::Legendary)));
     }
 }
@@ -766,7 +763,7 @@ fn last_formation_and_nonstacking_mana_relics() {
         id: g.available_nodes()[0],
     })
     .unwrap();
-    assert_eq!(g.card_state().unwrap().combat.mana, 4);
+    assert_eq!(g.battle.mana().unwrap(), 4);
     assert_eq!(
         g.battle
             .board

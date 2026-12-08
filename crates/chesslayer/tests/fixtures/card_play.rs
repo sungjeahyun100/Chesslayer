@@ -1,7 +1,8 @@
 use chesslayer::{
     cards::{Card, CardKind},
+    content::BASE_MANA,
     game::{Command, Game, RunPhase},
-    Battle, PieceId,
+    Battle, ManaPolicy, ManaRecovery, PieceId,
 };
 
 pub fn play_on_board(
@@ -13,7 +14,10 @@ pub fn play_on_board(
     game.simulator = true;
     game.phase = RunPhase::Combat;
     game.battle = battle.clone();
-    game.card_state_mut().unwrap().combat.mana = kind.definition().cost;
+    game.battle.configure_mana(ManaPolicy {
+        initial: kind.definition().cost,
+        turn_start: ManaRecovery::Reset(BASE_MANA),
+    });
     game.card_state_mut().unwrap().combat.hand = vec![Card { id: 1, kind }];
     game.dispatch(Command::PlayCard { id: 1, target })?;
     *battle = game.battle;

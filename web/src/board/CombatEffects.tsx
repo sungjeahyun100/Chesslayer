@@ -76,7 +76,7 @@ function ShotgunEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }
     {impacting && shot.hits.map((hit) => <Impact key={hit.piece_id} cell={hit.cell} result={hit.result} subspaceCells={plan.subspaceCells} />)}
     {impacting && plan.victims?.map((victim) => <span key={victim.id} className="combat-vanish-piece"
       style={cellTopLeftPercent(victim.cell, plan.subspaceCells)}>
-      <PieceImage pieceKey={victim.key} owner={victim.owner} />
+      <PieceImage pieceKey={victim.image_key ?? victim.key} owner={victim.owner} />
     </span>)}
   </>;
 }
@@ -102,7 +102,7 @@ function ChainEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) 
     {!plan.impactDone && <span className="combat-moving-piece combat-chain-piece"
       data-piece-id={chain.piece.id} data-from={chain.from} data-to={chain.to}
       style={{ left: `${(moving.x - .5) * 12.5}%`, top: `${(moving.y - .5) * 12.5}%` }}>
-      <PieceImage pieceKey={chain.piece.key} owner={chain.piece.owner} />
+      <PieceImage pieceKey={chain.piece.image_key ?? chain.piece.key} owner={chain.piece.owner} />
       <StatusBadges piece={chain.piece} />
     </span>}
     <svg viewBox="0 0 8 8" preserveAspectRatio="none" className="combat-projectiles combat-chain"
@@ -186,7 +186,7 @@ function FormChangeEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: numbe
     {!transformed && <span className={`combat-transform-piece ${isToEgg ? "to-egg" : "to-phoenix"}`}
       data-effect-id={plan.effectId} data-cell={plan.origin}
       style={cellTopLeftPercent(plan.origin, plan.subspaceCells)}>
-      <PieceImage pieceKey={plan.actor.key} owner={plan.actor.owner} />
+      <PieceImage pieceKey={plan.actor.image_key ?? plan.actor.key} owner={plan.actor.owner} />
     </span>}
     <span className={`combat-transform-aura ${isToEgg ? "to-egg" : isBlastOnly ? "egg-blast" : "to-phoenix"}${transformed ? " burst" : ""}`}
       data-effect-id={plan.effectId} data-cell={plan.origin} style={at}>
@@ -196,7 +196,7 @@ function FormChangeEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: numbe
     {transformed && isBlastOnly && <span className="combat-vanish-piece"
       data-vanish-piece={plan.actor.id} data-cell={plan.origin}
       style={cellTopLeftPercent(plan.origin, plan.subspaceCells)}>
-      <PieceImage pieceKey={plan.actor.key} owner={plan.actor.owner} />
+      <PieceImage pieceKey={plan.actor.image_key ?? plan.actor.key} owner={plan.actor.owner} />
     </span>}
     {transformed && plan.blast.map((cell) => <span key={cell} className="combat-hatch-cell"
       data-effect-id={plan.effectId} data-cell={cell}
@@ -271,7 +271,7 @@ export function CombatEffects({ plan }: { plan: CombatPlan | null }) {
     {plan.kind === "move" && <CorpseSpawnOverlay plan={plan} />}
     {plan.kind === "move" && <SubspacePortalOverlay plan={plan} />}
     {motion && plan.actor && <span className="combat-moving-piece" style={{ left: `${(motion.x - .5) * 12.5}%`, top: `${(motion.y - .5) * 12.5}%` }}>
-      <PieceImage pieceKey={plan.actor.key} owner={plan.actor.owner} />
+      <PieceImage pieceKey={plan.actor.image_key ?? plan.actor.key} owner={plan.actor.owner} />
       <StatusBadges piece={plan.actor} />
     </span>}
     {(plan.kind === "tracer" || plan.kind === "mortar") && <svg viewBox="0 0 8 8" preserveAspectRatio="none" className="combat-projectiles">
@@ -284,7 +284,7 @@ export function CombatEffects({ plan }: { plan: CombatPlan | null }) {
     </svg>}
     {impactVisible && !skipGenericImpact && <Impact cell={plan.impactCell ?? plan.target} result={plan.result} subspaceCells={plan.subspaceCells} />}
     {impactVisible && plan.victim && !handledByFloorOne.has(plan.kind) && <span className="combat-vanish-piece" style={cellTopLeftPercent(plan.impactCell ?? plan.target, plan.subspaceCells)}>
-      <PieceImage pieceKey={plan.victim.key} owner={plan.victim.owner} />
+      <PieceImage pieceKey={plan.victim.image_key ?? plan.victim.key} owner={plan.victim.owner} />
     </span>}
     {impactVisible && plan.kind === "mortar" && <span className="combat-mortar-impact" style={cellCenterPercent(plan.target, plan.subspaceCells)} />}
     {(plan.kind === "blast" || plan.kind === "nuke") && <>

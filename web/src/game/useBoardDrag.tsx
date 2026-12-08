@@ -135,7 +135,7 @@ export function useBoardDrag(state: Snapshot, input: GameInput, boardRef: RefObj
   const overlay = drag && createPortal(drag.kind === "piece"
     ? <div className={`board-drag-visual piece ${drag.valid ? "valid" : "invalid"} ${drag.returning ? "returning" : ""}`}
         style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY, width: drag.width, height: drag.height }} aria-hidden="true">
-        <PieceImage pieceKey={drag.piece.key} owner={drag.piece.owner} />
+        <PieceImage pieceKey={drag.piece.image_key ?? drag.piece.key} owner={drag.piece.owner} />
       </div>
     : drag.card.definition.targeted && !drag.returning
       ? <svg className={`card-drag-arrow ${drag.cell === null ? "pending" : drag.valid ? "valid" : "invalid"}`}

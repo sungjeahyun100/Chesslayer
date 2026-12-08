@@ -114,7 +114,12 @@ impl Battle {
                 if piece.owner == ENEMY && self.turn == PLAYER {
                     self.mechanics.killed_this_turn = true;
                 }
-                self.kill_at_by(pos, false, Some(attacker.id))?;
+                let cause = if self.capture_origin_or(CaptureCause::FollowUp).cause == CaptureCause::SelfDestruct {
+                    CaptureCause::SelfDestruct
+                } else {
+                    CaptureCause::FollowUp
+                };
+                self.kill_at_by(pos, false, Some(attacker.id), CaptureOrigin::from_piece(cause, attacker))?;
             }
         }
         if let Some((id, _)) = cell_effect {
@@ -199,7 +204,8 @@ impl Battle {
             if !hit {
                 break;
             }
-            if self.kill_at_by(at, false, Some(shooter.id))? {
+            let origin = CaptureOrigin::from_piece(CaptureCause::FollowUp, shooter);
+            if self.kill_at_by(at, false, Some(shooter.id), origin)? {
                 self.record_kill(shooter, victim)?;
             }
             successes += 1;
@@ -237,7 +243,7 @@ impl Battle {
             to,
             profile
                 .movement_kind()
-                .and_then(|kind| self.programs.get(&kind)),
+                .and_then(|kind| self.programs.get(&(kind, None))),
             p.owner == PLAYER && entrenched,
         )?;
         let bonus = self.relic_shot_bonus(p)
@@ -342,25 +348,29 @@ impl Battle {
                 at: from,
             })?;
         }
+        let cause = self.capture_origin_or(CaptureCause::Ability).cause;
+        let origin = CaptureOrigin::from_piece(cause, actor);
+        let mut health_after = 0;
         if !self.piece_catalog.has_boss_rules(victim.kind) {
             let damage = self.stats(actor.id).attack.max(0);
             let stats = self.stats_mut(victim.id);
             stats.health = stats.health.saturating_sub(damage);
-            if stats.health > 0 {
-                return Ok(ActionImpact::new(ActionResult::Hit));
-            }
+            health_after = stats.health;
         }
-        if !self.boss_hit(victim, Some(actor.id)) || self.replace_defeated_phoenix(to, victim)? {
+        let leaves_corpse = impact == ShotImpact::Direct
+            && self.status(victim.id).ingredient
+            && !self.is_royal_piece(victim.id);
+        if !self.boss_hit(victim, Some(actor.id))
+            || !self.can_resolve_capture(to, victim, health_after, leaves_corpse && health_after <= 0, origin)?
+        {
             return Ok(ActionImpact::new(ActionResult::Hit));
         }
-        if impact == ShotImpact::Direct
-            && self.status(victim.id).ingredient
-            && !self.is_royal_piece(victim.id)
-        {
+        if leaves_corpse {
             self.make_corpse(to)?;
+            self.record_capture(victim, origin);
             self.record_kill(actor, victim)?;
             if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
-                self.kill_at(from, false)?;
+                self.resolve_capture_retaliation(actor.id, victim)?;
             }
             return Ok(ActionImpact::new(ActionResult::Corpse));
         }
@@ -370,6 +380,7 @@ impl Battle {
             && self.is_stealth_enemy(victim)
             && self.fog_of_war().hides_piece(victim.id);
         self.board.set_piece(to, None)?;
+        self.record_capture(victim, origin);
         self.boss_on_death(victim, to);
         self.record_kill(actor, victim)?;
         let area = match impact {
@@ -390,9 +401,7 @@ impl Battle {
         };
         self.resolve_defeat_reaction(victim, to)?;
         if victim.owner == PLAYER && self.self_defense_target == Some(victim.id) {
-            if let Some((at, _)) = self.piece_position(actor.id) {
-                self.kill_at(at, false)?;
-            }
+            self.resolve_capture_retaliation(actor.id, victim)?;
         }
         Ok(ActionImpact {
             area,

@@ -285,6 +285,7 @@ export function buildPieceInspectionData({
   const compendiumByKey = new Map(compendiumPieces.map((entry) => [entry.key, entry]));
   const compendiumByName = new Map(compendiumPieces.map((entry) => [entry.name, entry]));
   const baseCompendiumPiece = compendiumByKind.get(piece.kind) ?? compendiumByKey.get(piece.key) ?? null;
+  const presentationKey = piece.hatch_turns_remaining !== undefined ? "divine_egg" : piece.key;
 
   const faction =
     piece.owner === 0
@@ -316,17 +317,17 @@ export function buildPieceInspectionData({
   const movementGodPiece = compendiumByKey.get("movement_god") ?? null;
   const { activePiece: activeCompendiumPiece, diceLabel } = resolveDicePiece(
     piece,
-    baseCompendiumPiece,
+    presentationKey === piece.key ? baseCompendiumPiece : compendiumByKey.get(presentationKey) ?? null,
     compendiumByKey,
   );
 
   const summary = movementGodActive
     ? `${MOVEMENT_ARCHETYPE_BY_KEY.movement_god} (행마의 신)`
-    : diceLabel ?? MOVEMENT_ARCHETYPE_BY_KEY[piece.key] ?? baseCompendiumPiece?.name ?? piece.name;
+    : diceLabel ?? MOVEMENT_ARCHETYPE_BY_KEY[presentationKey] ?? baseCompendiumPiece?.name ?? piece.name;
 
-  const auxiliaryNote = PURE_MOVEMENT_KEYS.has(piece.key)
+  const auxiliaryNote = PURE_MOVEMENT_KEYS.has(presentationKey)
     ? (piece.description || null)
-    : (MOVEMENT_NOTES_BY_KEY[piece.key] ?? null);
+    : (MOVEMENT_NOTES_BY_KEY[presentationKey] ?? null);
 
   const absorbedNames = piece.key === "tribal_dictator" && boss?.learned.length
     ? boss.learned
@@ -383,10 +384,10 @@ export function buildPieceInspectionData({
     });
   }
 
-  for (const passive of PASSIVE_ABILITIES_BY_KEY[piece.key] ?? []) {
+  for (const passive of PASSIVE_ABILITIES_BY_KEY[presentationKey] ?? []) {
     if (piece.key === "king" && piece.owner !== 0) continue;
     abilities.push({
-      id: `passive:${piece.key}:${passive.id}`,
+      id: `passive:${presentationKey}:${passive.id}`,
       kind: "passive",
       icon: passive.icon,
       name: passive.name,
