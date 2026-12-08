@@ -1,5 +1,6 @@
 //! Selects the rules and content for an expedition. Campaign and endless are route formats.
 pub(crate) mod avenger;
+pub(crate) mod hero;
 mod tech_tree;
 pub use tech_tree::{UpgradeEdge, UpgradeTree};
 
@@ -35,6 +36,7 @@ pub struct ModeDefinition {
     pub(crate) archived_simulator_encounter: Option<fn(usize) -> Option<&'static EncounterDefinition>>,
     pub(crate) deploy: Option<EncounterDeployment>,
     pub tech_tree: &'static [UpgradeEdge],
+    pub(crate) rest_upgrades: bool,
     pub(crate) combat_only_upgrades: &'static [UpgradeEdge],
     pub(crate) battle_rules: BattleRules,
     pub(crate) configure_battle: Option<fn(&Game, &EncounterDefinition, &mut BattleOptions)>,
@@ -230,6 +232,7 @@ pub(crate) struct Finale {
 
 pub const MODES: &[&ModeDefinition] = &[
     &avenger::DEFINITION,
+    &hero::DEFINITION,
     #[cfg(test)]
     &tests::CARDLESS,
     #[cfg(test)]

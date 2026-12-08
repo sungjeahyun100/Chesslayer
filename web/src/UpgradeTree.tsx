@@ -19,7 +19,7 @@ export function UpgradeTree({ piece, paths, acquired, onSelect, onConfirm, compl
   paths: UpgradePath[];
   acquired: number[];
   onSelect: (kind: number | undefined) => void;
-  onConfirm: (target: number) => void;
+  onConfirm?: (target: number) => void;
   completed: boolean;
   selectionOnly?: boolean;
   inlineConfirm?: boolean;
@@ -138,7 +138,7 @@ export function UpgradeTree({ piece, paths, acquired, onSelect, onConfirm, compl
   }, [openKind, scale, tree.width, tree.height]);
   const closePopup = () => { setOpenKind(null); onSelect(undefined); };
   const chooseNode = (kind: number) => {
-    if (instant) { onConfirm(kind); return; }
+    if (instant) { onConfirm?.(kind); return; }
     if (openKind === kind) { closePopup(); return; }
     setOpenKind(kind);
     onSelect(kind);
@@ -147,7 +147,7 @@ export function UpgradeTree({ piece, paths, acquired, onSelect, onConfirm, compl
     if (confirming.current) return;
     confirming.current = true;
     setOpenKind(null);
-    onConfirm(kind);
+    onConfirm?.(kind);
     window.setTimeout(() => { confirming.current = false; }, 500);
   };
   useLayoutEffect(() => {

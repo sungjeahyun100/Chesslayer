@@ -1,10 +1,18 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import type { CompendiumPiece } from "./Compendium";
 import { CardFace } from "./CardFace";
-import { CardArt, RelicIcon } from "./ContentArt";
+import { CardArt, ItemIcon, RelicIcon } from "./ContentArt";
+import { HeroRecruitPanel, isHeroRecruitOffer } from "./hero/HeroRecruitPanel";
 import { PieceImage } from "./PieceImage";
 import { rarityNames } from "./rarity";
 import type { Command, Snapshot } from "./types";
+
+function rewardQuantity(data: unknown): number | null {
+  if (!data || typeof data !== "object") return null;
+  const value = (data as { quantity?: unknown }).quantity;
+  return typeof value === "number" && value > 0 ? value : null;
+}
 
 const rewardCopy = {
   card: { name: "카드 보상", action: "덱에 추가 +" },
@@ -19,17 +27,21 @@ const continuationCopy = {
   victory: { help: "보상을 마치면 원정을 완수합니다.", action: "원정 마치기 →" },
 };
 
-export function BattleRewards({ state, send, revisit, onUpgrade, inventory, embedded = false }: {
+export function BattleRewards({ state, send, revisit, onUpgrade, inventory, embedded = false, goldEarned = null, compendiumPieces = [] }: {
   state: Snapshot;
   send: (command: Command) => void;
   revisit: boolean;
   onUpgrade: () => void;
   inventory?: ReactNode;
   embedded?: boolean;
+  goldEarned?: number | null;
+  compendiumPieces?: CompendiumPiece[];
 }) {
   const continuation = continuationCopy[state.reward_continuation ?? "map"];
   const upgradeClaimed = state.reward_upgrades_claimed > 0;
   const canUpgrade = state.can_claim_upgrade && state.rest_options.some((piece) => piece.can_upgrade);
+  const recruitOffers = state.reward_offers.filter(isHeroRecruitOffer);
+  const rewardOffers = state.reward_offers.filter((offer) => !isHeroRecruitOffer(offer));
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (embedded) return;
@@ -63,12 +75,19 @@ export function BattleRewards({ state, send, revisit, onUpgrade, inventory, embe
     <div className="battle-rewards" ref={panel} role="dialog" aria-modal="true" aria-labelledby="battle-rewards-title" tabIndex={-1} onKeyDown={keepFocus}>
       <p className="eyebrow">ROYAL DEFEATED</p>
       <h2 id="battle-rewards-title">전투 승리</h2>
+      <div className="reward-gold-banner" aria-label={goldEarned ? `전투 보상 금화 ${goldEarned} 획득, 보유 금화 ${state.gold}` : `보유 금화 ${state.gold}`}>
+        <span aria-hidden="true">🪙</span>
+        {goldEarned != null && goldEarned > 0
+          ? <><strong>+{goldEarned} 금화</strong><small>보유 {state.gold} 금화</small></>
+          : <><strong>보유 금화 {state.gold}</strong></>}
+      </div>
       <h3>전투 보상</h3>
       <p className="reward-intro">{state.reward_offers.some((offer) => offer.can_claim) && "받을 보상을 선택하세요. "}{continuation.help}</p>
-      {state.reward_offers.length > 0 && <div className="reward-cards">
-        {state.reward_offers.map(({ id, reward, claimed, can_claim }) => {
+      {rewardOffers.length > 0 && <div className="reward-cards">
+        {rewardOffers.map(({ id, reward, claimed, can_claim }) => {
           const copy = rewardCopy[reward.type];
           const rarity = reward.type === "custom" ? undefined : reward.definition.rarity ?? "common";
+          const quantity = reward.type === "custom" ? rewardQuantity(reward.definition.data) : null;
           return (
             <button
               className={`playing-card ${reward.type === "relic" ? "relic-reward" : ""} ${claimed ? "is-claimed" : ""}`}
@@ -78,7 +97,7 @@ export function BattleRewards({ state, send, revisit, onUpgrade, inventory, embe
               disabled={claimed || !can_claim}
               onClick={() => send({ type: "claim_reward_offer", id })}
               title={reward.definition.description}
-              aria-label={`${copy.name} ${reward.definition.name} · ${reward.definition.description}${claimed ? " · 획득 완료" : ""}`}
+              aria-label={`${copy.name} ${reward.definition.name}${quantity ? ` ${quantity}개` : ""} · ${reward.definition.description}${claimed ? " · 획득 완료" : ""}`}
             >
               {reward.type === "card" ? (
                 <CardFace card={reward.definition} />
@@ -88,6 +107,11 @@ export function BattleRewards({ state, send, revisit, onUpgrade, inventory, embe
                     <>
                       <div className="card-top"><span className="relic-type">유물</span><span>{rarityNames[reward.definition.rarity ?? "common"]}</span></div>
                       <div className="card-symbol"><RelicIcon id={reward.definition.id} name={reward.definition.name} /></div>
+                    </>
+                  ) : reward.definition.kind === "hero_growth_item" ? (
+                    <>
+                      <div className="card-top"><span className="relic-type">강화석</span>{quantity !== null && <span className="hero-item-quantity">{quantity}개</span>}</div>
+                      <div className="card-symbol hero-item-reward"><ItemIcon image={reward.definition.image ?? ""} /></div>
                     </>
                   ) : reward.definition.image && (
                     <div className="card-symbol"><CardArt kind={reward.definition.image} name={reward.definition.name} /></div>
@@ -101,6 +125,7 @@ export function BattleRewards({ state, send, revisit, onUpgrade, inventory, embe
           );
         })}
       </div>}
+      {recruitOffers.length > 0 && <HeroRecruitPanel state={state} send={send} offers={recruitOffers} compendiumPieces={compendiumPieces} />}
       {(state.can_claim_upgrade || upgradeClaimed) && <div className="elite-reward-group">
         <button className="primary large" onClick={onUpgrade} disabled={!canUpgrade}>기물 강화</button>
         {upgradeClaimed && <p role="status">강화 보상을 수령했습니다.</p>}

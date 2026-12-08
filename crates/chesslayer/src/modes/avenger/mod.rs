@@ -39,6 +39,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     archived_simulator_encounter: Some(content::encounters::archived_simulator_definition),
     deploy: Some(EncounterDefinition::deploy),
     tech_tree: tech_tree::TECH_TREE,
+    rest_upgrades: true,
     combat_only_upgrades: tech_tree::TEMPORARY_UPGRADES,
     battle_rules: BattleRules {
         player_movement: PlayerMovement::MoveRights,

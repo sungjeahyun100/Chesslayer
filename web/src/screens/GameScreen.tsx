@@ -22,6 +22,8 @@ import { BattleScreen } from "./BattleScreen";
 import { RestScreen } from "./RestScreen";
 import { OutcomeScreen } from "./OutcomeScreen";
 import { EventScreen } from "./EventScreen";
+import { HeroGrowthPanel } from "../hero/HeroGrowthPanel";
+import { getHeroGrowthView } from "../hero/heroView";
 import type { EndlessRecord } from "../endless";
 
 function PpongttaChoice({ pieces, send }: { pieces: Snapshot["ppongtta_options"]; send: Props["send"] }) {
@@ -76,6 +78,8 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
   developerMode, upgradeHistory, rewardUpgradeHistory, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, endlessBest, endlessRunBest, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], encounters = [], eventPresentation = null, onSkipEventPresentation }: Props) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [rewardUpgradeOpen, setRewardUpgradeOpen] = useState(false);
+  const [heroGrowthOpen, setHeroGrowthOpen] = useState(false);
+  const [rewardGoldEarned, setRewardGoldEarned] = useState<number | null>(null);
   const [inspection, setInspection] = useState<{ pieceId: number; sourceRect: DOMRect | null } | null>(null);
   const closeStatus = useCallback(() => setStatusOpen(false), []);
   const closeRewardUpgrade = useCallback(() => setRewardUpgradeOpen(false), []);
@@ -104,7 +108,7 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
     if (accepted && command.type === "claim_upgrade") setRewardUpgradeOpen(false);
     return accepted;
   }
-  const input = useGameInput({ state: snapshot, gate: { modalOpen: statusOpen || rewardOpen || ppongttaChoice || Boolean(inspectedPiece),
+  const input = useGameInput({ state: snapshot, gate: { modalOpen: statusOpen || rewardOpen || heroGrowthOpen || ppongttaChoice || Boolean(inspectedPiece),
     presentationBusy, inventoryInModal: rewardOpen && !statusOpen && !inspectedPiece },
     rewardUpgradeOpen, send, inspectEnemy, setError, closeRewardUpgrade,
     returnToBoard: () => {
@@ -112,6 +116,14 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
     },
   });
   const drag = useBoardDrag(snapshot, input, boardRef);
+  useEffect(() => {
+    if (cardMovement?.before.phase === "combat" && cardMovement.next.phase === "reward") {
+      const delta = cardMovement.next.gold - cardMovement.before.gold;
+      setRewardGoldEarned(delta > 0 ? delta : null);
+    } else if (state.phase !== "reward") {
+      setRewardGoldEarned(null);
+    }
+  }, [cardMovement, state.phase]);
   useEffect(() => {
     if (state.phase !== previousPhase.current) {
       if (state.phase !== "combat" && state.phase !== "rest") outcomeRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -124,11 +136,13 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
   }, [input.targetCard]);
   const rewardRevisit = state.phase === "reward" && state.map.nodes.some((node) => node.current && node.visited);
   const showMap = !simulator && (state.phase === "map" || rewardRevisit) && !rewardUpgradeOpen;
+  const heroMap = showMap && state.phase === "map" && getHeroGrowthView(state) !== null;
+  useEffect(() => { if (!heroMap) setHeroGrowthOpen(false); }, [heroMap]);
   const restView = state.phase === "rest" || rewardUpgradeOpen;
   const restPiece = state.rest_options.find((piece) => piece.id === input.restChoice?.id);
   const upgradeOpen = restView && !!restPiece && !restPiece.dead;
   const inventory = state.phase !== "combat" && !rewardUpgradeOpen
-    ? <InventoryPanel state={state} input={input} /> : null;
+    ? <InventoryPanel state={state} input={input} readOnly={heroMap} /> : null;
   const board = <RunBoard state={state} input={input} drag={drag} rewardUpgradeOpen={rewardUpgradeOpen}
     lastEnemyMove={lastEnemyMove} boardRevision={boardRevision} boardRef={boardRef} animation={animation} statusEffects={statusEffects}
     inspectEnemy={inspectEnemy} presentationBusy={presentationBusy}
@@ -138,7 +152,13 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
       <span className="expedition-gold" aria-label={`보유 금화 ${state.gold}`}><span aria-hidden="true">🪙</span>{state.gold}</span>
       {!presentationBusy && <button className="primary expedition-status-trigger" onClick={() => setStatusOpen(true)} aria-haspopup="dialog" aria-expanded={statusOpen}>원정 현황</button>}
     </div>, document.body)}
-    {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} inventory={rewardOpen ? null : inventory} /> : (
+    {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} inventory={rewardOpen ? null : <>
+      {heroMap && <div className="hero-growth-entry">
+        <button type="button" className="primary" aria-haspopup="dialog" disabled={presentationBusy}
+          onClick={() => setHeroGrowthOpen(true)}>기물 성장</button>
+      </div>}
+      {inventory}
+    </>} /> : (
       <main className="game-layout" data-phase={state.phase} data-mode={state.mode} data-game-mode={state.game_mode}
         data-has-cards={state.capabilities.has_cards} data-upgrade-open={upgradeOpen || undefined}>
         <nav className="node-navigation" aria-label="원정 위치">
@@ -171,7 +191,9 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
     {statusOpen && <ExpeditionStatus state={state} onClose={closeStatus} developerMode={developerMode}
       onUpgrade={(id, target) => { if (developerMode && !presentationBusy) dispatchCommand({ type: "developer_set_upgrade", id, target }); }} />}
     {rewardOpen && <BattleRewards state={state} send={send} revisit={!!rewardRevisit} embedded={debuggerMode} inventory={inventory}
+      goldEarned={rewardGoldEarned} compendiumPieces={compendiumPieces}
       onUpgrade={() => { input.reset(); setRewardUpgradeOpen(true); }} />}
+    {heroMap && heroGrowthOpen && <HeroGrowthPanel state={state} send={send} onClose={() => setHeroGrowthOpen(false)} />}
     {ppongttaChoice && !presentationBusy && <PpongttaChoice pieces={snapshot.ppongtta_options} send={send} />}
     {inspectedPiece && inspection && (
       <PieceInspectionScreen

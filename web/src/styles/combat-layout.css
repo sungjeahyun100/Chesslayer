@@ -397,12 +397,19 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
   color: inherit;
 }
 
-.inventory-items button {
+.inventory-items button,
+.inventory-summary {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
   width: 100%;
 }
+
+.inventory-summary { padding: 5px 7px; }
+.inventory-items small { margin-inline-start: auto; }
+.inventory-phase-note { margin: 6px 0 0; font-size: 12px; color: #6c7d6d; }
+.item-icon { display: inline-grid; place-items: center; inline-size: 1.5em; block-size: 1.5em; flex: none; }
+.item-icon-fallback { border: 1px solid #b6a76f; border-radius: 4px; color: #6c5829; background: #f3ecd7; }
 
 .inventory-panel button:disabled {
   opacity: 0.55;

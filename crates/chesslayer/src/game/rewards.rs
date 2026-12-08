@@ -79,7 +79,16 @@ impl Game {
     }
 
     pub(super) fn claim_reward_offer(&mut self, id: RewardId, finish: bool) -> Result<(), String> {
-        if !self.reward_is_active() {
+        self.claim_reward_offer_with(id, finish, self.definition.rewards.claim)
+    }
+
+    pub(crate) fn claim_reward_offer_with(
+        &mut self,
+        id: RewardId,
+        finish: bool,
+        claim: impl FnOnce(&mut Game, &RewardOffer) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !self.reward_is_active() || self.ppongtta_choice_pending() {
             return Err("지금은 보상을 선택할 수 없습니다.".into());
         }
         let index = self
@@ -93,7 +102,7 @@ impl Game {
         }
         let mut next = self.clone();
         next.battle.combat_events.clear();
-        (self.definition.rewards.claim)(&mut next, offer)?;
+        claim(&mut next, offer)?;
         next.reward_state.offers[index].claimed = true;
         if finish {
             next.finish_reward_stage()?;

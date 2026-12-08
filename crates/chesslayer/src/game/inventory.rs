@@ -10,19 +10,6 @@ impl Inventory {
     pub fn quantity(&self, id: &str) -> u32 {
         self.quantities.get(id).copied().unwrap_or(0)
     }
-
-    fn consume_one(&mut self, id: &'static str) -> Result<(), String> {
-        match self.quantity(id) {
-            0 => return Err("보유하지 않은 소모품입니다.".into()),
-            1 => {
-                self.quantities.remove(id);
-            }
-            quantity => {
-                self.quantities.insert(id, quantity - 1);
-            }
-        }
-        Ok(())
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +77,18 @@ impl Game {
         self.available_item_targets(item)
     }
 
+    pub(crate) fn consume_item(&mut self, id: &str, quantity: u32) -> Result<(), String> {
+        let item = self.item_definition(id).ok_or("등록되지 않은 소모품입니다.")?;
+        let remaining = self.inventory.quantity(id).checked_sub(quantity)
+            .ok_or("보유한 소모품 수량이 부족합니다.")?;
+        if remaining == 0 {
+            self.inventory.quantities.remove(item.id);
+        } else {
+            self.inventory.quantities.insert(item.id, remaining);
+        }
+        Ok(())
+    }
+
     fn available_item_targets(&self, item: &ItemDefinition) -> Vec<ItemTarget> {
         if self.inventory.quantity(item.id) == 0
             || !item.phases.contains(&self.phase)
@@ -149,7 +148,7 @@ impl Game {
         let mut next = self.clone();
         next.battle.combat_events.clear();
         (item.consume)(&mut next, target)?;
-        next.inventory.consume_one(item.id)?;
+        next.consume_item(item.id, 1)?;
         next.log(format!("소모품 사용: {}", item.name));
         if self.phase == RunPhase::Combat {
             next.battle.finish_forced_turn().map_err(engine_error)?;

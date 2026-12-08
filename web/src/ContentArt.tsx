@@ -10,6 +10,19 @@ const relics = import.meta.glob<string>("./assets/relics/*.svg", {
   query: "?url",
   import: "default",
 });
+const items = import.meta.glob<string>("./assets/items/*.{svg,webp,png}", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+
+export function ItemIcon({ image }: { image: string }) {
+  const src = items[`./assets/items/${image}.svg`]
+    ?? items[`./assets/items/${image}.webp`]
+    ?? items[`./assets/items/${image}.png`];
+  return src ? <img className="item-icon" src={src} alt="" draggable={false} />
+    : <span className="item-icon item-icon-fallback" aria-hidden="true">◆</span>;
+}
 
 export function CardArt({ kind, name }: { kind: string; name: string }) {
   const src = cards[`./assets/cards/${kind}.svg`] ?? cards[`./assets/cards/${kind}.webp`];

@@ -323,7 +323,7 @@ pub struct Game {
     hunger_protection_used: bool,
     pub log: Vec<String>,
     pub round: u32,
-    rng: Rng,
+    pub(crate) rng: Rng,
     reward_state: rewards::RewardState,
     last_cleared_node: Option<usize>,
     enemy_policy: EnemyPolicy,
@@ -1082,7 +1082,11 @@ impl Game {
                     NodeKind::Combat | NodeKind::Elite | NodeKind::Boss => self.start_battle()?,
                     NodeKind::Rest => {
                         self.phase = RunPhase::Rest;
-                        self.log("작은 쉼터 · 강화 또는 부활을 한 번 선택하세요.");
+                        self.log(if self.definition.rest_upgrades {
+                            "작은 쉼터 · 강화 또는 부활을 한 번 선택하세요."
+                        } else {
+                            "작은 쉼터 · 전사한 기물을 한 번 부활시킬 수 있습니다."
+                        });
                     }
                     NodeKind::Event => {
                         if let Some(enter_event) = self.definition.route.event {
@@ -1118,6 +1122,9 @@ impl Game {
             Command::RestUpgrade { id, target } => {
                 if self.phase != RunPhase::Rest {
                     return Err("쉼터에서만 강화할 수 있습니다.".into());
+                }
+                if !self.definition.rest_upgrades {
+                    return Err("이 부대는 쉼터에서 강화할 수 없습니다.".into());
                 }
                 self.upgrade_piece(id, target, "휴식")?;
                 self.complete_node();

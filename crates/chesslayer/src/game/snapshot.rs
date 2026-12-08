@@ -285,7 +285,7 @@ impl Game {
                 shop_bought,
             }
         });
-        let custom = self.mode_state().cloned();
+        let custom = self.mode_state().cloned().or_else(|| modes::hero::growth_view(self));
         let mode_state = (mode_cards.is_some() || custom.is_some()).then(|| ModeStateView {
             cards: mode_cards.clone(),
             custom,
@@ -373,7 +373,7 @@ impl Game {
                     upgrades: p.upgrades.clone(),
                     ward: self.battle.has_ward(p.id),
                     square: p.position.or(origin).map(square).unwrap_or_default(),
-                    can_upgrade: (self.phase == RunPhase::Rest || can_claim_upgrade)
+                    can_upgrade: ((self.phase == RunPhase::Rest && self.definition.rest_upgrades) || can_claim_upgrade)
                         && p.position.is_some()
                         && upgrade_tree.permanent_from(p.kind)
                             .any(|edge| upgrade_tree.has_requirements(catalog, &roster, edge)),

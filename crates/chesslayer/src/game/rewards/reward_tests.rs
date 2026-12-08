@@ -27,6 +27,7 @@ static GATED: ModeDefinition = ModeDefinition {
         UpgradeEdge { from: BISHOP, to: RIFLEMAN, key: "rifleman", effect: "", requirement: "", required_owned: &[] },
         UpgradeEdge { from: RIFLEMAN, to: SNIPER, key: "sniper", effect: "", requirement: "", required_owned: &[] },
     ],
+    rest_upgrades: true,
     combat_only_upgrades: &[],
     battle_rules: DEFINITION.battle_rules,
     configure_battle: DEFINITION.configure_battle,

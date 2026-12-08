@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { PieceImage } from "./PieceImage";
 import { PieceStatuses } from "./PieceStatuses";
 import { CardFace } from "./CardFace";
-import { RelicIcon } from "./ContentArt";
+import { ItemIcon, RelicIcon } from "./ContentArt";
 import { UpgradeTree } from "./UpgradeTree";
 import { floorLabel } from "./progress";
 import { rarityNames } from "./rarity";
@@ -85,15 +85,32 @@ export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgr
           <button className="expedition-status-close" ref={closeRef} onClick={onClose} aria-label="원정 현황 닫기">닫기 ×</button>
         </header>
         <div className="expedition-status-content">
-          <section className="status-section status-deck" aria-labelledby="status-deck-title">
-            <h3 id="status-deck-title">보유 카드 <span>{state.deck.length}</span></h3>
-            <div className="status-deck-list" aria-label="보유 카드 목록">
-              {state.deck.map((card) => <article key={card.id} className="playing-card status-deck-card" data-card-kind={card.definition.kind} data-rarity={card.definition.rarity ?? "common"}>
-                <CardFace card={card.definition} />
-              </article>)}
-              {state.deck.length === 0 && <p className="status-deck-empty">보유 카드가 없습니다.</p>}
-            </div>
-          </section>
+          {state.capabilities.has_cards && (
+            <section className="status-section status-deck" aria-labelledby="status-deck-title">
+              <h3 id="status-deck-title">보유 카드 <span>{state.deck.length}</span></h3>
+              <div className="status-deck-list" aria-label="보유 카드 목록">
+                {state.deck.map((card) => <article key={card.id} className="playing-card status-deck-card" data-card-kind={card.definition.kind} data-rarity={card.definition.rarity ?? "common"}>
+                  <CardFace card={card.definition} />
+                </article>)}
+                {state.deck.length === 0 && <p className="status-deck-empty">보유 카드가 없습니다.</p>}
+              </div>
+            </section>
+          )}
+          {state.capabilities.has_inventory && (
+            <section className="status-section status-inventory" aria-labelledby="status-inventory-title">
+              <h3 id="status-inventory-title">보유 소모품 <span>{state.inventory.reduce((sum, item) => sum + item.quantity, 0)}</span></h3>
+              <div className="status-relic-list">
+                {state.inventory.map((item) => (
+                  <div key={item.id} className="status-relic" title={item.description}>
+                    <ItemIcon image={item.image} />
+                    <span>{item.name}</span>
+                    <small>{item.quantity}개</small>
+                  </div>
+                ))}
+                {state.inventory.length === 0 && <p className="status-deck-empty">보유한 소모품이 없습니다.</p>}
+              </div>
+            </section>
+          )}
           <section className="status-section status-formation" aria-labelledby="status-formation-title">
             <h3 id="status-formation-title">전투 진입 포지션 <span>{state.next_battle_pieces.length}</span></h3>
             <div className="status-board" role="group" aria-label="다음 전투 시작 아군 배치">

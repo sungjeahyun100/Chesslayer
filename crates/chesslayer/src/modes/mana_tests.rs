@@ -25,6 +25,7 @@ pub(super) static MANA: ModeDefinition = ModeDefinition {
     archived_simulator_encounter: None,
     deploy: None,
     tech_tree: &[],
+    rest_upgrades: true,
     combat_only_upgrades: &[],
     battle_rules: BattleRules {
         player_movement: PlayerMovement::Mana(class_mana_cost),

@@ -1,6 +1,7 @@
 import { cellSquareName } from "../board/boardCoords";
 import type { GameInput } from "../game/useGameInput";
 import type { ItemTarget, Snapshot } from "../types";
+import { ItemIcon } from "../ContentArt";
 
 function targetName(state: Snapshot, target: ItemTarget) {
   if (target.type === "none") return "대상 없이 사용";
@@ -11,20 +12,26 @@ function targetName(state: Snapshot, target: ItemTarget) {
   return piece.cell === null ? piece.name : `${piece.name} · ${cellSquareName(piece.cell, state.subspace?.cells)}`;
 }
 
-export function InventoryPanel({ state, input }: { state: Snapshot; input: GameInput }) {
+export function InventoryPanel({ state, input, readOnly = false }: { state: Snapshot; input: GameInput; readOnly?: boolean }) {
   if (!state.inventory.length) return null;
   const { activeItem, policy } = input;
+  const allUnusable = !readOnly && state.inventory.every((item) => !item.usable);
   return <section className="inventory-panel" aria-label="소모품">
     <h3>소모품</h3>
     <ul className="inventory-items">
-      {state.inventory.map((item) => <li key={item.id}>
+      {state.inventory.map((item) => <li key={item.id}>{readOnly
+        ? <div className="inventory-summary" title={item.description}>
+            <ItemIcon image={item.image} /><span>{item.name}</span><small>{item.quantity}개</small>
+          </div>
+        : (
         <button type="button" title={item.description} disabled={!item.usable || !policy.item}
           aria-pressed={activeItem?.id === item.id} onClick={() => input.chooseItem(item.id)}>
-          <span>{item.name}</span><small>{item.quantity}개</small>
-        </button>
-      </li>)}
+          <ItemIcon image={item.image} /><span>{item.name}</span>
+          <small>{item.quantity}개{!item.usable ? " · 사용 불가" : ""}</small>
+        </button>)}</li>)}
     </ul>
-    {activeItem && <div className="inventory-targets">
+    {allUnusable && <p className="inventory-phase-note">현재 단계에서는 사용할 수 없습니다.</p>}
+    {!readOnly && activeItem && <div className="inventory-targets">
       <p role="status">{activeItem.name} 대상을 선택하세요.</p>
       <div>
         {activeItem.targets.map((target) => {

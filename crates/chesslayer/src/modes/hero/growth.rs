@@ -1,0 +1,214 @@
+use super::DEFINITION;
+use crate::game::{engine_error, Game, ItemDefinition, ItemTarget, RunPhase};
+use crate::{Phase, PieceId, PieceType, PlayerPiece};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+pub(super) const IMPERFECT_EVOLUTION: &str = "imperfect_evolution_stone";
+pub(super) const PERFECT_EVOLUTION: &str = "perfect_evolution_stone";
+pub(super) const PHILOSOPHERS: &str = "philosophers_stone";
+pub(super) const IMPERFECT_EXTRACTION: &str = "imperfect_extraction_stone";
+pub(super) const EXTRACTION: &str = "extraction_stone";
+
+const IMPERFECT_CHANCES: [usize; 3] = [50, 80, 95];
+const CONVERSION_COST: u32 = 4;
+const IMPERFECT_REFUND: u32 = 3;
+const PERFECT_REFUND: u32 = 1;
+const MAP_ONLY: &[RunPhase] = &[RunPhase::Map];
+
+pub(super) const ITEMS: &[ItemDefinition] = &[
+    ItemDefinition {
+        id: IMPERFECT_EVOLUTION,
+        name: "불완전한 진화석",
+        description: "1개 50%, 2개 80%, 3개 95% 확률로 기물을 한 단계 강화합니다.",
+        image: IMPERFECT_EVOLUTION,
+        phases: MAP_ONLY,
+        can_use: |_| false,
+        targets: |_| vec![],
+        consume: |_, _| Err("기물 성장 패널에서 진화석을 사용하세요.".into()),
+    },
+    ItemDefinition {
+        id: PERFECT_EVOLUTION,
+        name: "완전한 진화석",
+        description: "기물을 한 단계 확정 강화합니다.",
+        image: PERFECT_EVOLUTION,
+        phases: MAP_ONLY,
+        can_use: |_| false,
+        targets: |_| vec![],
+        consume: |_, _| Err("기물 성장 패널에서 진화석을 사용하세요.".into()),
+    },
+    ItemDefinition {
+        id: PHILOSOPHERS,
+        name: "현자의 돌",
+        description: "현자의 돌 1개와 불완전한 진화석 4개를 완전한 진화석 1개로 변환합니다.",
+        image: PHILOSOPHERS,
+        phases: MAP_ONLY,
+        can_use: |game| game.inventory().quantity(IMPERFECT_EVOLUTION) >= CONVERSION_COST,
+        targets: |_| vec![ItemTarget::None],
+        consume: |game, _| {
+            game.consume_item(IMPERFECT_EVOLUTION, CONVERSION_COST)?;
+            game.grant_item(PERFECT_EVOLUTION, 1)
+        },
+    },
+    ItemDefinition {
+        id: IMPERFECT_EXTRACTION,
+        name: "불완전한 경험 추출석",
+        description: "강화 기록을 초기화하고 거슬러 오른 단계마다 불완전한 진화석 3개를 얻습니다.",
+        image: IMPERFECT_EXTRACTION,
+        phases: MAP_ONLY,
+        can_use: |_| true,
+        targets: extraction_targets,
+        consume: |game, target| extract(game, target, IMPERFECT_EVOLUTION, IMPERFECT_REFUND),
+    },
+    ItemDefinition {
+        id: EXTRACTION,
+        name: "경험 추출석",
+        description: "강화 기록을 초기화하고 거슬러 오른 단계마다 완전한 진화석 1개를 얻습니다.",
+        image: EXTRACTION,
+        phases: MAP_ONLY,
+        can_use: |_| true,
+        targets: extraction_targets,
+        consume: |game, target| extract(game, target, PERFECT_EVOLUTION, PERFECT_REFUND),
+    },
+];
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum EvolutionStoneKind {
+    Imperfect,
+    Perfect,
+}
+
+pub(super) fn evolve(
+    game: &mut Game,
+    piece_id: PieceId,
+    target: PieceType,
+    stone: EvolutionStoneKind,
+    count: u32,
+) -> Result<(), String> {
+    if game.phase != RunPhase::Map || game.battle.phase != Phase::Finished {
+        return Err("지도에서만 진화석을 사용할 수 있습니다.".into());
+    }
+    let (item, chance) = match (stone, count) {
+        (EvolutionStoneKind::Imperfect, 1..=3) => {
+            (IMPERFECT_EVOLUTION, IMPERFECT_CHANCES[(count - 1) as usize])
+        }
+        (EvolutionStoneKind::Perfect, 1) => (PERFECT_EVOLUTION, 100),
+        _ => return Err("진화석 종류에 맞는 사용 수량을 선택하세요.".into()),
+    };
+    let roster = game.battle.outcome();
+    let piece = roster
+        .iter()
+        .find(|piece| piece.id == piece_id && piece.position.is_some())
+        .ok_or("살아 있는 아군 기물을 선택하세요.")?;
+    let tree = DEFINITION.upgrades();
+    let catalog = DEFINITION.piece_catalog();
+    let edge = tree
+        .permanent_from(piece.kind)
+        .find(|edge| edge.to == target)
+        .ok_or("이 기물에 정의된 강화 경로가 없습니다.")?;
+    if !tree.has_requirements(catalog, &roster, edge) {
+        return Err("영구 로스터의 강화 조건을 충족하지 않았습니다.".into());
+    }
+    if game.inventory().quantity(item) < count {
+        return Err("보유한 진화석 수량이 부족합니다.".into());
+    }
+    game.battle.combat_events.clear();
+    if chance < 100 && game.rng.index(100) >= chance {
+        return evolution_failed(game, piece.kind, count);
+    }
+    game.consume_item(item, count)?;
+    let source = game
+        .item_definition(item)
+        .expect("registered evolution stone")
+        .name;
+    game.upgrade_piece(piece_id, target, source)
+}
+
+fn evolution_failed(game: &mut Game, kind: PieceType, count: u32) -> Result<(), String> {
+    game.consume_item(IMPERFECT_EVOLUTION, count)?;
+    game.log(format!(
+        "{} 강화 실패 · 불완전한 진화석 {count}개 소모",
+        game.battle.piece_name(kind)
+    ));
+    Ok(())
+}
+
+fn extraction_lineage(piece: &PlayerPiece) -> Option<Vec<PieceType>> {
+    if piece.position.is_none() || piece.upgrades.is_empty() {
+        return None;
+    }
+    let lineage = DEFINITION.upgrades().upgrade_lineage(
+        DEFINITION.piece_catalog(),
+        piece.kind,
+        &piece.upgrades,
+    );
+    (lineage.len() - 1 == piece.upgrades.len()).then_some(lineage)
+}
+
+fn extraction_targets(game: &Game) -> Vec<ItemTarget> {
+    game.battle
+        .outcome()
+        .iter()
+        .filter(|piece| extraction_lineage(piece).is_some())
+        .map(|piece| ItemTarget::Piece { id: piece.id })
+        .collect()
+}
+
+fn extract(game: &mut Game, target: ItemTarget, refund: &str, per_node: u32) -> Result<(), String> {
+    let ItemTarget::Piece { id } = target else {
+        return Err("경험을 추출할 기물을 선택하세요.".into());
+    };
+    let mut roster = game.battle.outcome();
+    let piece = roster
+        .iter_mut()
+        .find(|piece| piece.id == id)
+        .ok_or("기물이 없습니다.")?;
+    let lineage =
+        extraction_lineage(piece).ok_or("유효한 강화 기록이 있는 생존 기물을 선택하세요.")?;
+    let count = (piece.upgrades.len() as u32) * per_node;
+    let previous_kind = piece.kind;
+    let root = *lineage.last().unwrap();
+    piece.kind = root;
+    piece.upgrades.clear();
+    game.battle
+        .replace_roster_at_rest(roster)
+        .map_err(engine_error)?;
+    game.grant_item(refund, count)?;
+    let item = game
+        .item_definition(refund)
+        .expect("registered extraction refund");
+    game.log(format!(
+        "경험 추출 · {} → {} · {} {count}개 획득",
+        game.battle.piece_name(previous_kind),
+        game.battle.piece_name(root),
+        item.name
+    ));
+    Ok(())
+}
+
+pub(super) fn view(game: &Game) -> Value {
+    let catalog = DEFINITION.piece_catalog();
+    let extractions: Vec<_> = game
+        .battle
+        .outcome()
+        .iter()
+        .filter_map(|piece| {
+            let mut lineage = extraction_lineage(piece)?;
+            let root = lineage.pop().unwrap();
+            lineage.reverse();
+            Some(json!({
+                "piece_id": piece.id,
+                "root_name": catalog.piece_name(root),
+                "acquired": lineage,
+                "imperfect": piece.upgrades.len() * IMPERFECT_REFUND as usize,
+                "perfect": piece.upgrades.len() * PERFECT_REFUND as usize,
+            }))
+        })
+        .collect();
+    json!({
+        "imperfect_chances": IMPERFECT_CHANCES,
+        "conversion_cost": CONVERSION_COST,
+        "extractions": extractions,
+    })
+}

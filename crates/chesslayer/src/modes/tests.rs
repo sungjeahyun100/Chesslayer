@@ -40,6 +40,7 @@ pub(super) static INVENTORY: ModeDefinition = ModeDefinition {
     archived_simulator_encounter: None,
     deploy: None,
     tech_tree: &[],
+    rest_upgrades: true,
     combat_only_upgrades: &[],
     battle_rules: CARDLESS.battle_rules,
     configure_battle: None,
@@ -169,6 +170,7 @@ pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
         requirement: "",
         required_owned: &[],
     }],
+    rest_upgrades: true,
     combat_only_upgrades: &[],
     battle_rules: BattleRules {
         player_movement: PlayerMovement::ActionBudget,
@@ -218,6 +220,7 @@ fn automatic_mode_routes_by_floor_tier_and_stable_encounter_id() {
         archived_simulator_encounter: None,
         deploy: None,
         tech_tree: &[],
+        rest_upgrades: true,
     combat_only_upgrades: &[],
         battle_rules: CARDLESS.battle_rules,
         configure_battle: None,

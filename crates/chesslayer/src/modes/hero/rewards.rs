@@ -1,0 +1,159 @@
+use super::growth::{
+    EXTRACTION, IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, PERFECT_EVOLUTION, PHILOSOPHERS,
+};
+use crate::game::{CustomReward, Game, Reward, RewardId, RewardOffer};
+use crate::map::NodeKind;
+use crate::modes::RewardRules;
+use crate::{PieceId, PieceType, ENEMY, PLAYER};
+use serde::Serialize;
+use serde_json::json;
+use std::collections::BTreeSet;
+
+const ITEM_REWARD: &str = "hero_growth_item";
+const RECRUIT_REWARD: &str = "hero_recruit";
+
+pub(super) const RULES: RewardRules = RewardRules {
+    victory_gold: |kind, _| drops(kind).map_or(0, |drop| drop.gold),
+    offers,
+    can_claim: |game, offer| match &offer.reward {
+        Reward::Custom(reward) if reward.kind == ITEM_REWARD => true,
+        Reward::Custom(reward) if reward.kind == RECRUIT_REWARD => !placements(game).is_empty(),
+        _ => false,
+    },
+    claim,
+    ..RewardRules::NONE
+};
+
+struct BattleDrops {
+    gold: u32,
+    guaranteed: &'static str,
+    bonus: &'static str,
+    chance: usize,
+}
+
+fn drops(kind: Option<NodeKind>) -> Option<BattleDrops> {
+    let (gold, guaranteed, bonus, chance) = match kind? {
+        NodeKind::Combat => (14, IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, 30),
+        NodeKind::Elite => (50, PHILOSOPHERS, IMPERFECT_EXTRACTION, 50),
+        NodeKind::Boss => (100, PERFECT_EVOLUTION, EXTRACTION, 30),
+        _ => return None,
+    };
+    Some(BattleDrops {
+        gold,
+        guaranteed,
+        bonus,
+        chance,
+    })
+}
+
+fn item_offer(game: &Game, id: &str) -> Reward {
+    let item = game
+        .item_definition(id)
+        .expect("registered hero reward item");
+    Reward::Custom(CustomReward {
+        kind: ITEM_REWARD,
+        name: item.name,
+        description: item.description,
+        image: Some(item.image),
+        data: json!({ "item_id": item.id, "quantity": 1 }),
+    })
+}
+
+fn offers(game: &mut Game) -> Vec<Reward> {
+    let Some(drop) = drops(game.node_kind()) else {
+        return vec![];
+    };
+    let mut offers = vec![item_offer(game, drop.guaranteed)];
+    if game.rng.index(100) < drop.chance {
+        offers.push(item_offer(game, drop.bonus));
+    }
+    let mut seen = BTreeSet::new();
+    for record in game.capture_records() {
+        if record.victim_owner != ENEMY
+            || record.captor_owner != Some(PLAYER)
+            || !seen.insert(record.victim_id)
+        {
+            continue;
+        }
+        if let Some(piece) = game.battle.piece_definition(record.victim_kind) {
+            offers.push(Reward::Custom(CustomReward {
+                kind: RECRUIT_REWARD,
+                name: piece.name,
+                description: piece.description,
+                image: Some(piece.key),
+                data: json!({ "piece_kind": piece.kind }),
+            }));
+        }
+    }
+    offers
+}
+
+fn claim(game: &mut Game, offer: &RewardOffer) -> Result<(), String> {
+    let Reward::Custom(reward) = &offer.reward else {
+        return Err("영웅 부대의 보상이 아닙니다.".into());
+    };
+    if reward.kind != ITEM_REWARD {
+        return Err("영입 기물을 배치할 칸을 선택하세요.".into());
+    }
+    let id = reward.data["item_id"]
+        .as_str()
+        .ok_or("등록되지 않은 소모품 보상입니다.")?;
+    game.grant_item(id, 1)?;
+    game.log(format!("전투 보상 · {} 1개 획득", reward.name));
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub(super) struct RecruitPlacement {
+    cell: usize,
+    replace_id: Option<PieceId>,
+}
+
+pub(super) fn placements(game: &Game) -> Vec<RecruitPlacement> {
+    let roster = game.battle.outcome();
+    (48..64)
+        .filter_map(|cell| {
+            let origin = crate::battle_position(cell)?;
+            let resident = roster.iter().find(|piece| piece.origin == origin);
+            if resident.is_some_and(|piece| game.battle.is_royal_piece(piece.id))
+                || roster
+                    .iter()
+                    .any(|piece| piece.position == Some(origin) && piece.origin != origin)
+            {
+                return None;
+            }
+            Some(RecruitPlacement {
+                cell,
+                replace_id: resident.map(|piece| piece.id),
+            })
+        })
+        .collect()
+}
+
+pub(super) fn recruit(
+    game: &mut Game,
+    offer_id: RewardId,
+    cell: usize,
+    replace_id: Option<PieceId>,
+) -> Result<(), String> {
+    game.claim_reward_offer_with(offer_id, false, |game, offer| {
+        let Reward::Custom(reward) = &offer.reward else {
+            return Err("영입 보상이 아닙니다.".into());
+        };
+        if reward.kind != RECRUIT_REWARD {
+            return Err("영입 보상이 아닙니다.".into());
+        }
+        let kind: PieceType = serde_json::from_value(reward.data["piece_kind"].clone())
+            .map_err(|_| "영입 기물 정보가 잘못되었습니다.")?;
+        let origin = crate::battle_position(cell).ok_or("보드 밖의 칸입니다.")?;
+        if !placements(game)
+            .iter()
+            .any(|placement| placement.cell == cell && placement.replace_id == replace_id)
+        {
+            return Err("영입 기물을 둘 수 없는 칸입니다.".into());
+        }
+        game.recruit_piece(kind, origin, replace_id)?;
+        game.log(format!("포획 영입 · {}", reward.name));
+        Ok(())
+    })
+}

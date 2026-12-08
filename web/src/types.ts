@@ -92,6 +92,7 @@ export interface Ability {
   icon?: string;
   condition?: string;
   copied_kind?: number | null;
+  mana_cost?: number | null;
   min_targets: number;
   max_targets: number;
   ordered_targets?: number[][];

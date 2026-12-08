@@ -95,7 +95,7 @@ export function PieceInspector({
         {selectedPiece.key === "tribal_dictator" && boss?.learned_abilities.map((ability) => <small className="effect-note" key={ability.name}><b>제왕학 · {ability.name}</b> — {ability.description}</small>)}
         {canUseAbility && !inspectedEnemy && abilities.map((ability) => <button key={ability.id} className={`ability-button ${activeAbility?.id === ability.id ? "selected" : ""}`}
           title={ability.description} onClick={() => onAbility(ability)}
-          disabled={!inputEnabled || ability.targets.length === 0}>{ability.name} <span>{ability.targets.length ? "대상 선택 →" : "대상 없음"}</span></button>)}
+          disabled={!inputEnabled || ability.targets.length === 0}>{ability.name}{ability.mana_cost != null && ability.mana_cost > 0 ? ` · 마나 ${ability.mana_cost}` : ""} <span>{ability.targets.length ? "대상 선택 →" : "대상 없음"}</span></button>)}
         <PieceStatuses statuses={selectedPiece.statuses} compact details />
         {typeof selectedPiece.hatch_turns_remaining === "number" && (
           <small className="effect-note hatch-note">
