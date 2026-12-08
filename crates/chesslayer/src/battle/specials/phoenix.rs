@@ -1,5 +1,5 @@
 //! Defeat and hatching reactions registered by the Phoenix and egg definitions.
-use super::*;
+use crate::battle::*;
 use pieces::{
     divine_egg, nova_phoenix, DIVINE_EGG, NOVA_PHOENIX, NOVA_PHOENIX_BODY_LAYER,
     NOVA_PHOENIX_EGG_LAYER,

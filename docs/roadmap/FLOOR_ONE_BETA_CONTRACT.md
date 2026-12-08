@@ -210,7 +210,7 @@ v28부터 생성형 지도로 시작한 베타 원정은 `"floor_one_beta_map":"
 | 영역 | 주요 파일 |
 | --- | --- |
 | 기물과 편성 | `content/pieces/floor_one_beta.rs`, `content/encounters/floor_one_beta.rs`, 각 레지스트리 |
-| 능력과 효과 | `battle/active_abilities.rs`, `battle/floor_one.rs`, `battle/effect_command.rs`, `battle/combat_state.rs` |
+| 능력과 효과 | `battle/active_abilities.rs`, `battle/specials/monopiece.rs`, `battle/effect_command.rs`, `battle/combat_state.rs` |
 | 지속 상태와 전투 제한 | `battle/timed_effects.rs`, `battle.rs`, `game.rs`, `game/battle_flow.rs`, `cards.rs`, 체섬블리 보드 |
 | 탐색과 명령 | `ai.rs`, `ai/analysis.rs`, `ai/evaluation.rs`, `game/enemy_turn.rs` |
 | WASM과 화면 계약 | `battle/presentation.rs`, `game/snapshot.rs`, `crates/chesslayer-web/src/lib.rs`, `web/src/types.ts`, `web/src/game/combatPlan.ts` |

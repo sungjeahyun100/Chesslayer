@@ -1,9 +1,9 @@
 //! Rules for the first-floor beta's piece-specific active effects.
-use super::*;
+use crate::battle::*;
 use crate::content::pieces::movement::{ALL_DIRECTIONS, KNIGHT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FloorOneAbility {
+pub(in crate::battle) enum FloorOneAbility {
     PositionShift,
     UnequalExchange,
     Vampirism,
@@ -258,7 +258,7 @@ mod tests {
 }
 
 impl FloorOneAbility {
-    pub(super) const fn id(self) -> ActiveAbilityId {
+    pub(in crate::battle) const fn id(self) -> ActiveAbilityId {
         match self {
             Self::PositionShift => ActiveAbilityId::PositionShift,
             Self::UnequalExchange => ActiveAbilityId::UnequalExchange,
@@ -272,7 +272,7 @@ impl FloorOneAbility {
         }
     }
 
-    pub(super) fn from_id(id: ActiveAbilityId) -> Option<Self> {
+    pub(in crate::battle) fn from_id(id: ActiveAbilityId) -> Option<Self> {
         Some(match id {
             ActiveAbilityId::PositionShift => Self::PositionShift,
             ActiveAbilityId::UnequalExchange => Self::UnequalExchange,
@@ -287,7 +287,7 @@ impl FloorOneAbility {
         })
     }
 
-    pub(super) const fn effect_id(self) -> &'static str {
+    pub(in crate::battle) const fn effect_id(self) -> &'static str {
         match self {
             Self::PositionShift => "position_shift",
             Self::UnequalExchange => "unequal_exchange",
@@ -303,7 +303,7 @@ impl FloorOneAbility {
 }
 
 impl Battle {
-    pub(super) fn floor_one_selections(
+    pub(in crate::battle) fn floor_one_selections(
         &self,
         actor: Piece,
         from: Position,
@@ -347,7 +347,7 @@ impl Battle {
         single_targets.into_iter().map(|at| vec![at]).collect()
     }
 
-    pub(super) fn floor_one_target_chances(
+    pub(in crate::battle) fn floor_one_target_chances(
         &self,
         action: &AbilityAction,
         ability: FloorOneAbility,
@@ -374,7 +374,7 @@ impl Battle {
         }
     }
 
-    pub(super) fn floor_one_preview(
+    pub(in crate::battle) fn floor_one_preview(
         &self,
         actor: Piece,
         action: &AbilityAction,
@@ -392,7 +392,7 @@ impl Battle {
         }
     }
 
-    pub(super) fn resolve_floor_one_ability(
+    pub(in crate::battle) fn resolve_floor_one_ability(
         &mut self,
         actor: Piece,
         action: &AbilityAction,
@@ -629,7 +629,7 @@ impl Battle {
         self.floor_one_damage(&victims[..count], 1, impact)
     }
 
-    pub(super) fn leave_movement_corpse(
+    pub(in crate::battle) fn leave_movement_corpse(
         &mut self,
         at: Position,
     ) -> Result<Option<CorpseChange>, Error> {

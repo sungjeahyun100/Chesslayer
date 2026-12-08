@@ -1,4 +1,4 @@
-use super::*;
+use crate::battle::*;
 use crate::{ActionStep, Effect};
 
 impl Battle {
@@ -205,7 +205,7 @@ impl Battle {
         self.spawn_allied_pawn(at, true)
     }
 
-    pub(super) fn summon_pawn(&mut self, at: Position) -> Result<PieceId, Error> {
+    pub(in crate::battle) fn summon_pawn(&mut self, at: Position) -> Result<PieceId, Error> {
         let id = self.spawn_allied_pawn(at, self.legacy_summons.is_some())?;
         if let Some(summons) = &mut self.legacy_summons {
             summons.insert(id, true);

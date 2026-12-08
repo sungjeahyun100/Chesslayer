@@ -1,5 +1,5 @@
 //! Piece-defined actions resolved by the Chesslayer battle rules.
-use super::floor_one::FloorOneAbility;
+use super::specials::monopiece::FloorOneAbility;
 use super::*;
 use crate::content::cell_effects::{FALLOUT, PLAGUE};
 use crate::{ActionStep, Effect};

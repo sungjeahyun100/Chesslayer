@@ -1,4 +1,4 @@
-use super::*;
+use crate::battle::*;
 
 #[derive(Clone, Debug)]
 pub struct BossState {
@@ -37,14 +37,14 @@ impl Battle {
         action.steps().any(|step| step.move_to != step.from)
     }
 
-    pub(super) fn is_boss_actor(&self, piece: Piece) -> bool {
+    pub(in crate::battle) fn is_boss_actor(&self, piece: Piece) -> bool {
         self.boss.is_some()
             && piece.owner == ENEMY
             && piece.id == self.boss_id
             && self.piece_catalog.has_boss_rules(piece.kind)
     }
 
-    pub(super) fn boss_slot_available(&self, movement: bool) -> bool {
+    pub(in crate::battle) fn boss_slot_available(&self, movement: bool) -> bool {
         self.boss.as_ref().is_some_and(|boss| {
             if movement {
                 !boss.movement_used
@@ -54,7 +54,7 @@ impl Battle {
         })
     }
 
-    pub(super) fn spend_boss_slot(&mut self, movement: bool) {
+    pub(in crate::battle) fn spend_boss_slot(&mut self, movement: bool) {
         if let Some(boss) = self.boss.as_mut() {
             if movement {
                 boss.movement_used = true;
@@ -64,7 +64,7 @@ impl Battle {
         }
     }
 
-    pub(super) fn boss_actions_spent(&self) -> bool {
+    pub(in crate::battle) fn boss_actions_spent(&self) -> bool {
         self.boss
             .as_ref()
             .is_some_and(|boss| boss.movement_used && boss.special_used)
@@ -92,7 +92,7 @@ impl Battle {
         proxy.hit_chance(from, to)
     }
 
-    pub(super) fn boss_copied_movement_actions(
+    pub(in crate::battle) fn boss_copied_movement_actions(
         &self,
         kind: PieceType,
         from: Position,
@@ -181,7 +181,7 @@ impl Battle {
         (area, targets)
     }
 
-    pub(super) fn boss_hit(&mut self, victim: Piece, at: Position, attacker: Option<PieceId>, origin: CaptureOrigin) -> Result<bool, Error> {
+    pub(in crate::battle) fn boss_hit(&mut self, victim: Piece, at: Position, attacker: Option<PieceId>, origin: CaptureOrigin) -> Result<bool, Error> {
         if victim.id != self.boss_id {
             return Ok(true);
         }
@@ -189,7 +189,7 @@ impl Battle {
         self.damage_boss(victim, at, attacker, damage, origin)
     }
 
-    pub(super) fn damage_boss(&mut self, victim: Piece, at: Position, attacker: Option<PieceId>, damage: i32, origin: CaptureOrigin) -> Result<bool, Error> {
+    pub(in crate::battle) fn damage_boss(&mut self, victim: Piece, at: Position, attacker: Option<PieceId>, damage: i32, origin: CaptureOrigin) -> Result<bool, Error> {
         let before = self.stats(victim.id).health;
         let allowed = hit_boss(
             &mut self.boss,
@@ -203,7 +203,7 @@ impl Battle {
         Ok(if self.boss.is_some() { health <= 0 } else { allowed })
     }
 
-    pub(super) fn boss_on_death(&mut self, victim: Piece, at: Position) {
+    pub(in crate::battle) fn boss_on_death(&mut self, victim: Piece, at: Position) {
         death_near_boss(
             &mut self.boss,
             &mut self.absorbed,
@@ -215,7 +215,7 @@ impl Battle {
         );
     }
 
-    pub(super) fn boss_copied_action(&mut self, action: &DefaultAction, movement: &mut MoveResolution) -> Result<bool, Error> {
+    pub(in crate::battle) fn boss_copied_action(&mut self, action: &DefaultAction, movement: &mut MoveResolution) -> Result<bool, Error> {
         let Some((kind, original)) = action
             .first
             .transition
@@ -250,7 +250,7 @@ impl Battle {
         Ok(true)
     }
 
-    pub(super) fn with_copied_kind<T>(
+    pub(in crate::battle) fn with_copied_kind<T>(
         &mut self,
         from: Position,
         actor: Piece,
@@ -274,7 +274,7 @@ impl Battle {
         result
     }
 
-    pub(super) fn boss_pull_hook(&mut self) -> Result<(), Error> {
+    pub(in crate::battle) fn boss_pull_hook(&mut self) -> Result<(), Error> {
         let Some(id) = self.boss.as_mut().and_then(|b| b.hook.take()) else {
             return Ok(());
         };
@@ -338,14 +338,14 @@ impl Battle {
         Ok(())
     }
 
-    pub(super) fn reload_boss(&mut self) -> Result<(), Error> {
+    pub(in crate::battle) fn reload_boss(&mut self) -> Result<(), Error> {
         let boss = self.boss.as_mut().ok_or(Error::IllegalAction)?;
         boss.ammo = pieces::tribal_dictator::MAGAZINE;
         self.events.push("부족의 독재자: 샷건 재장전 · 2/2.".into());
         Ok(())
     }
 
-    pub(super) fn fire_boss_shot(
+    pub(in crate::battle) fn fire_boss_shot(
         &mut self,
         actor: Piece,
         at: Position,

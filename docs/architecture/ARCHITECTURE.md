@@ -13,6 +13,8 @@
 | [`ai/*`](../../crates/chesslayer/src/ai/) | 조우별 적 정책, 탐색 예산과 평가. 현재 `Battle`에서 생성한 후보를 복제한 상태에 적용한다. |
 | [`chesslayer-web`](../../crates/chesslayer-web/src/lib.rs)와 [React](FRONTEND-ARCHITECTURE.md) | WASM은 JSON 명령·조회·재생 어댑터다. React는 입력과 화면 상태, 애니메이션, 브라우저 저장 슬롯과 Worker 수명을 관리한다. |
 
+일반 기물과 능력은 `content/pieces/`에 선언형으로 정의한다. 보드 구조·턴 규칙·기물이나 보스의 고유 상태 자체를 바꾸는 예외적인 전투 기믹만 `battle/specials/<이름>.rs`에 추가한다.
+
 ## 명령에서 화면까지
 
 1. 일반 원정과 전투 시뮬레이터는 `WebGame::dispatch`에서 JSON 명령을 디코딩하고 `Game::dispatch_for_history`로 전달한다. `Game::dispatch`가 원정 단계를 검사하고 전투·카드 또는 원정 처리를 호출한다. 디버거의 노드 지정·강제 전투 종료 같은 전용 조작도 Rust 어댑터에서 실행한다.

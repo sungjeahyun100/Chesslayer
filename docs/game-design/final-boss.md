@@ -9,7 +9,7 @@
 - 기본 행마는 킹의 이동이다. 적 턴에는 이동·포획과 사격·재장전·습득한 제자리 능력을 각각 한 번까지 사용한다. 순서는 AI가 정하고, 민첩으로 행동 슬롯을 늘릴 수 없다. 시체 섭취 등 기존 능력의 강제 턴 종료는 유지된다.
 - 게임 안의 샷건은 한 번의 사격에 탄약 1을 쓰고 정면과 양옆의 3개 탄도를 처리한다. 각 탄도는 최대 3칸에서 아군을 포함해 처음 만난 기물에 거리 1·2·3칸 기준 100·75·50% 명중률을 적용한다. 탄창은 2발이며, 빈 탄창은 별도 재장전 행동을 사용한다.
 
-독재자 기물 정의가 HP와 사망 흡수를 제공한다. 보스 전투는 공통 엔진의 행마·제거·사격·칸 효과 경로를 사용한다. 복제 후보는 이미 습득한 종류의 행마와 사용 가능한 능력 정의에서 생성한다. 정찰병의 전투 시작 민첩이나 영원한 주빈의 오라·종소리 같은 시작 보너스와 상시 규칙은 습득 효과에 포함되지 않는다. [독재자 기물 정의](../../crates/chesslayer/src/content/pieces/tribal_dictator.rs) · [보스 전투 처리](../../crates/chesslayer/src/battle/boss.rs)
+독재자 기물 정의가 HP와 사망 흡수를 제공한다. 보스 전투는 공통 엔진의 행마·제거·사격·칸 효과 경로를 사용한다. 복제 후보는 이미 습득한 종류의 행마와 사용 가능한 능력 정의에서 생성한다. 정찰병의 전투 시작 민첩이나 영원한 주빈의 오라·종소리 같은 시작 보너스와 상시 규칙은 습득 효과에 포함되지 않는다. [독재자 기물 정의](../../crates/chesslayer/src/content/pieces/tribal_dictator.rs) · [보스 전투 처리](../../crates/chesslayer/src/battle/specials/boss.rs)
 
 ## 행동 예고와 표시
 
@@ -21,4 +21,4 @@
 
 ## 확인
 
-기존 Rust 사례는 `cargo test -p chesslayer --lib battle::boss::tests`에서 HP·갈고리·샷건·행동 슬롯을 확인한다. 화면을 바꾼 경우 `tests/final-boss.spec.ts`와 `tests/combat-animation.spec.ts`에서 영향받은 사례를 확인한다. [테스트 정책](../development/TESTING.md)
+기존 Rust 사례는 `cargo test -p chesslayer --lib battle::specials::boss::tests`에서 HP·갈고리·샷건·행동 슬롯을 확인한다. 화면을 바꾼 경우 `tests/final-boss.spec.ts`와 `tests/combat-animation.spec.ts`에서 영향받은 사례를 확인한다. [테스트 정책](../development/TESTING.md)

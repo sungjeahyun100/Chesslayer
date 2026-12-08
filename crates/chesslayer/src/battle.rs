@@ -15,13 +15,10 @@ pub use abilities::{
     AbilityTrigger, AutomaticTargetOrder, BattleEvent,
 };
 mod active_abilities;
-mod floor_one;
 pub use active_abilities::{
     AbilityAction, AbilityCandidate, ActiveAbilityDefinition, ActiveAbilityId, BattleAction,
     CustomActiveAbility, CustomActiveAbilityId,
 };
-mod avenger;
-mod boss;
 mod cell_effects;
 mod capture;
 mod combat_state;
@@ -40,15 +37,15 @@ mod layers;
 mod mana;
 mod mechanics;
 mod movement;
-mod phoenix;
 mod presentation;
 use presentation::{ActionImpact, MoveResolution};
 pub use presentation::{
     ActionId, ActionResult, CombatEvent, CorpseChange, CorpseChangeKind, EffectHit, PieceRelocation,
     PieceRemoval, ShotgunHit, ShotgunRay, ShotgunResult,
 };
-pub use boss::BossState;
 pub(crate) mod shooting_profile;
+mod specials;
+pub use specials::BossState;
 pub use crate::content::statuses::StatusId;
 pub(crate) use mechanics::StatusChange;
 pub use mechanics::{EffectChoice, PieceStatus, VisibleStatus, VisibleStatusId};
