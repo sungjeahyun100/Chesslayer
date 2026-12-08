@@ -36,8 +36,14 @@ web/src/
     useBoardAnnotations.ts    우클릭 표식 및 드래그 화살표
   components/
     BattleHeading.tsx         전투·휴식 공통 제목과 턴 표시
+    CombatResources.tsx       마나·포탄량 등 전투 자원 표시
+    EnemyIntentPanel.tsx      적 행동 예고 표시
+    InventoryPanel.tsx        전투·보상·원정 소모품 목록과 대상 선택
     PieceInspector.tsx        선택한 기물의 정보와 능력 버튼
-    pieceInfo.ts              기존 행마·능력 설명
+    PieceInspectionScreen.tsx 기물 상세 검사 화면
+    pieceInspectionData.ts    Rust presentation·상태 기반 검사 뷰 조립
+    pieceInfo.ts              Rust presentation 기반 행마·특수능력 요약
+    MovementVisualizer.tsx    도감·검사용 행마 미리보기 보드
     CardHand.tsx              손패 및 카드 선택 전달
     ActionHint.tsx            대상 선택 안내·확인·취소
     RelicList.tsx             유물 목록
@@ -51,23 +57,30 @@ web/src/
 
 흐름은 **화면 → 입력 컨트롤러 → 게임 세션/WASM → 확정 Snapshot → 표시 계층 → 화면**이다. 렌더링 컴포넌트는 `WebGame`을 참조하지 않는다. 기물 테스트장은 별도의 `WebSandbox`와 입력 로직을 사용하며 `ChessBoard`·`BoardSquare` 등의 표현 컴포넌트를 공유한다. 시뮬레이터와 원정 디버거는 별도 페이지에서 같은 `WebGame` 규칙을 사용한다.
 
-## 게임 모드 세션
+## 게임 모드 세션과 능력 기반 UI
 
-부대 선택은 WASM의 `catalog()`에서 등록된 모드 목록을 읽는다. `WebGame.start_game_mode(gameMode, seed, floor, progress, format)`로 세션을 시작한다. `gameMode`는 등록된 부대 식별자이고 `format`은 `campaign` 또는 `endless`다. 시작과 복원 후 `Snapshot.game_mode`로 모드에 맞는 화면을 선택할 수 있다. 원정과 전투의 최상위 화면에도 `data-game-mode`가 있다. [세션 시작](../../web/src/game/useGameSession.ts) · [WASM API](../../crates/chesslayer-web/src/lib.rs)
+부대 선택은 WASM의 `catalog()`에서 등록된 모드 목록을 읽는다. `WebGame.start_game_mode(gameMode, seed, floor, progress, format)`로 세션을 시작한다. `gameMode`는 등록된 부대 식별자이고 `format`은 `campaign` 또는 `endless`다. 원정과 전투의 최상위 화면에는 `data-game-mode`와 `data-has-cards`가 설정된다. [세션 시작](../../web/src/game/useGameSession.ts) · [WASM API](../../crates/chesslayer-web/src/lib.rs)
 
-복수귀의 카드 상태는 `Snapshot.mode_state.cards`에 들어간다. 손패·덱·더미와 상점의 카드 정보가 포함된다. 카드 패널은 이 상태가 있을 때 표시한다. 전용 조회 상태를 제공하지 않는 모드는 `mode_state`를 생략한다. 기존 최상위 `mana`와 `mode_state.cards.mana`는 같은 전투 자원의 호환용 조회 값이다. [스냅샷과 TypeScript 타입](../../web/src/types.ts)
+공용 화면은 부대 ID(`"avenger"`) 문자열로 분기하지 않고 스냅샷이 선언하는 기능 플래그(`capabilities`)와 자원·목록 필드로 구동한다.
 
-모드 전용 명령은 공용 `dispatch`에 `{ type: "mode", game_mode: "avenger", command: { type: "play_card", id: 1 } }`처럼 전달한다. Rust가 활성 모드와 요청의 식별자를 대조하고 해당 모드의 처리기가 내부 명령을 검증한다. 기존 복수귀 UI와 저장 이력은 최상위 `play_card` 등 기존 형식으로도 동작한다. 영웅 UI는 전용 조회 상태를 `mode_state`에 연결하고 영웅 명령을 TypeScript의 `ModeCommand` 타입에 추가해 같은 경로를 사용할 수 있다. [명령 디스패치](../../crates/chesslayer/src/game.rs) · [TypeScript 명령 타입](../../web/src/types.ts)
+- `capabilities`: `has_cards`(손패 `CardHand` 표시), `can_end_turn`(수동 턴 종료 버튼 표시), `uses_mana_movement`(마나 기반 행마 안내), `uses_move_rights`(행마권 표시), `has_inventory`(소모품 사용 여부).
+- `resources.mana`와 `moves[].mana_cost`: 활성화된 마나량·회복 정책(`CombatResources.tsx`)과 합법 행마별 마나 비용(`data-mana-cost`)을 렌더링한다.
+- `inventory`: [`InventoryPanel.tsx`](../../web/src/components/InventoryPanel.tsx)가 전투·지도·보상 등 허용 단계에서 소모품 보유량과 대상 풀을 표시하고 `use_item` 명령을 전송한다.
+- `reward_offers`: [`BattleRewards.tsx`](../../web/src/BattleRewards.tsx)가 카드·유물·모드 전용(`custom`) 보상 후보의 수령 상태와 가용 여부를 렌더링하고 `claim_reward_offer`로 ID를 전달한다. `can_continue_reward`와 `can_claim_upgrade`로 진행·강화 버튼을 제어한다.
 
-공용 화면을 확장할 때 `resources.mana`에서 활성화된 마나, 현재량과 회복 정책을 읽는다. `moves[].mana_cost`는 엔진이 제공하는 합법 행마의 마나 비용이다. `inventory`는 소모품별 보유량과 사용 가능한 대상을 제공하며 `use_item`에 해당 ID와 대상을 전달한다. `reward_offers`에서 보상 ID와 수령 상태·가용 여부를 읽고, `claim_reward_offer`로 ID를 전달한다. `can_continue_reward`와 `can_claim_upgrade`는 보상 단계의 진행과 강화 가능 여부를 알려 준다. [Rust 스냅샷](../../crates/chesslayer/src/game/snapshot.rs) · [TypeScript 타입](../../web/src/types.ts)
+복수귀의 카드 상태는 `Snapshot.mode_state.cards`에, `ModeDefinition::starting_mode_state`로 초기화하는 부대 전용 영구 상태는 `Snapshot.mode_state.custom`에 들어간다. 전용 조회 상태가 없는 모드는 `mode_state`를 생략한다. 기존 최상위 `mana`와 `mode_state.cards.mana`는 같은 전투 자원의 호환용 조회 값이다. [Rust 스냅샷](../../crates/chesslayer/src/game/snapshot.rs) · [TypeScript 타입](../../web/src/types.ts)
 
-`pieces[].kind`와 `key`는 기물의 종류를 식별하고 `layer`는 현재 형태를 나타낸다. 전투판과 테스트장은 `image_key`와 진영을 `PieceImage`에 전달해 SVG를 선택한다. `movement`는 레이어의 Chesssembly 소스를 제공하며 명시적 네이티브 레이어는 `null`을 반환한다. `can_act`는 레이어와 행동 불능 상태를 반영한다. 합법 이동 및 능력 대상은 엔진이 계산한 `moves`와 `abilities`를 사용한다. `next_battle_pieces`는 새 전투의 초기 레이어를 표시한다. 신성의 알 카운트다운은 `hatch_turns_remaining`을 읽는다. [스냅샷](../../crates/chesslayer/src/game/snapshot.rs) · [기물 이미지](../../web/src/PieceImage.tsx)
+모드 전용 명령은 공용 `dispatch`에 `{ type: "mode", game_mode: "avenger", command: { type: "play_card", id: 1 } }`처럼 전달한다. Rust가 활성 모드와 요청의 식별자를 대조하고 해당 모드의 처리기가 내부 명령을 검증한다. 기존 복수귀 UI와 저장 이력은 최상위 `play_card` 등 기존 형식으로도 동작한다. 신규 부대 UI는 `mode_state.custom`과 TypeScript `ModeCommand` 타입을 통해 같은 경로를 사용할 수 있다. [명령 디스패치](../../crates/chesslayer/src/game.rs)
 
-브라우저 슬롯은 정규 원정과 무한 원정에 하나씩 있다. v32 저장에는 `game_mode`와 원정 형식인 `mode`가 기록된다. 브라우저는 `WebGame.can_resume`으로 저장의 모드와 형식을 확인하고 성공적으로 이어한 v23–31 복수귀 저장을 v32로 갱신한다. 도감과 테스트장에는 복수귀 콘텐츠의 기존 조회 경로가 제공된다. [저장 슬롯](../../web/src/game/useRunStorage.ts) · [저장 호환](ARCHITECTURE.md#저장과-호환성)
+기물·능력의 표시 메타데이터는 Rust([`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs))가 단일 진실 원천(SSOT)이다. 과거 프론트엔드 중복 카탈로그(`pieceAbilityCatalog.ts`)는 제거되었으며, [`pieceInfo.ts`](../../web/src/components/pieceInfo.ts), [`pieceInspectionData.ts`](../../web/src/components/pieceInspectionData.ts), [`PieceInspector.tsx`](../../web/src/components/PieceInspector.tsx), [`Compendium.tsx`](../../web/src/Compendium.tsx)는 모두 스냅샷·도감 응답의 `presentation`, `active_ability_info`, `movement_override`, `rolled_movement`를 그대로 표시한다.
+
+`pieces[].kind`와 `key`는 기물의 종류를 식별하고 `layer`는 현재 형태를 나타낸다. 전투판과 테스트장은 `image_key`와 진영을 `PieceImage`에 전달해 SVG를 선택한다. `movement`는 레이어의 Chesssembly 소스를 제공하며 명시적 네이티브 레이어는 `null`을 반환한다. `can_act`는 레이어와 행동 불능 상태를 반영한다. 합법 이동 및 능력 대상은 엔진이 계산한 `moves`와 `abilities`를 사용한다. `next_battle_pieces`는 새 전투의 초기 레이어를 표시한다. 신성의 알 카운트다운은 `hatch_turns_remaining`을 읽는다. [기물 이미지](../../web/src/PieceImage.tsx)
+
+브라우저 슬롯은 정규 원정과 무한 원정에 하나씩 있다. v32 저장에는 `game_mode`와 원정 형식인 `mode`가 기록된다. 브라우저는 `WebGame.can_resume`으로 저장의 모드와 형식을 확인하고 성공적으로 이어한 v23–31 복수귀 저장을 v32로 갱신한다. 도감과 테스트장에는 등록된 모드와 전역 기물 레지스트리 조회 경로가 제공된다. [저장 슬롯](../../web/src/game/useRunStorage.ts) · [저장 호환](ARCHITECTURE.md#저장과-호환성)
 
 ## 입력 상태
 
-`InputState`는 `idle`, `piece`, `enemy`, `ability`, `card`, `promotion`, `rest`의 판별 유니언이다. 기물 선택 모드는 엔진의 `moves`를 이동 대상으로 사용한다. 카드 모드 안에 선택 순서, 복수 대상, 기물별 강화 경로와 현재 강화 대상을 보존하고, 능력 모드 안에 대상 목록과 hover를 보존한다. 모드 전환 시 다른 모드의 데이터가 남지 않는다.
+`InputState`는 `idle`, `piece`, `enemy`, `ability`, `card`, `item`, `promotion`, `rest`의 판별 유니언이다. 기물 선택 모드는 엔진의 `moves`를 이동 대상으로 사용한다. 카드 모드 안에 선택 순서, 복수 대상, 기물별 강화 경로와 현재 강화 대상을 보존하고, 능력 모드 안에 대상 목록과 hover를, 소모품 모드(`item`) 안에 선택한 소모품 ID를 보존한다. 모드 전환 시 다른 모드의 데이터가 남지 않는다.
 
 `useGameInput`은 클릭·확인·취소와 드롭 의도를 해석한다. `useBoardDrag`는 포인터 위치, 대상 표시, 잘못된 드롭의 복귀 등 시각 처리를 소유한다. 대상과 이동의 합법성은 엔진의 `moves`, `targets`, `abilities`, `effect_choice`를 사용하며, 전투 판정을 재구현하지 않는다. 엔진이 명령을 거절하면 오류를 표시하고 선택을 유지한다. 명령 성공, 워커 응답, 새 원정과 복원 시 선택을 초기화한다.
 
@@ -119,4 +132,4 @@ type EnemyIntent =
 
 ## 검증
 
-입력, 드래그, 전투 애니메이션이나 상태 표시를 수정하면 해당 웹 테스트와 화면을 확인한다. 전체 실행 범위는 [테스트 정책](../development/TESTING.md)을 따른다. [UI 구조 개편 당시의 검증 기록](../archive/REFACTOR_VALIDATION.md#ui-구조-개편-당시의-검증-기록)
+입력, 드래그, 전투 애니메이션이나 상태 표시를 수정하면 해당 웹 테스트와 화면을 확인한다. 카드 없는 마나 모드에서 `capabilities`, `resources.mana`, `moves[].mana_cost`, `inventory`(`InventoryPanel.tsx`), `reward_offers`의 공용 화면 동작은 [`web/tests/mode-capabilities.spec.ts`](../../web/tests/mode-capabilities.spec.ts)로 검증한다. 전체 실행 범위는 [테스트 정책](../development/TESTING.md)을 따른다. [UI 구조 개편 당시의 검증 기록](../archive/REFACTOR_VALIDATION.md#ui-구조-개편-당시의-검증-기록)

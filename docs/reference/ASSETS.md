@@ -1,6 +1,6 @@
 # 기물 에셋과 출처 기록
 
-현행 기물 이미지는 [PieceImage.tsx](../../web/src/PieceImage.tsx)가 [SVG 폴더](../../web/src/assets/pieces/)에서 키와 진영으로 조회한다. 파일별 출처, 변경 이력, 권리 확인 상태는 [provenance.json](../../web/src/assets/pieces/provenance.json)을 본다. 양측 번들 이미지의 등록 여부는 [에셋 테스트](../../web/tests/content-art.spec.ts)에서 확인할 수 있다.
+현행 기물 이미지는 [PieceImage.tsx](../../web/src/PieceImage.tsx)가 [SVG 폴더](../../web/src/assets/pieces/)에서 키와 진영으로 조회한다. 파일별 출처, 변경 이력, 권리 확인 상태는 [provenance.json](../../web/src/assets/pieces/provenance.json)을 본다. 전역 기물·레이어 `image_key`별 SVG 존재 여부는 [콘텐츠 계약 테스트](../../crates/chesslayer/tests/content_contracts.rs)에서, 웹 번들 연결은 [에셋 테스트](../../web/tests/content-art.spec.ts)에서 확인할 수 있다.
 
 아래에는 2026-10-23 이후 원본을 골라 적용한 시점별 기록과 당시 확인한 라이선스 근거를 보존한다. 수량은 각 작업 시점 기준이다.
 

@@ -47,7 +47,7 @@
 
 [`enemyWorker.ts`](../../web/src/enemyWorker.ts)는 브라우저 어댑터의 저장 JSON을 복원해 추천만 반환한다. [`useEnemyTurn.ts`](../../web/src/game/useEnemyTurn.ts)는 현재 Worker와 저장 상태가 응답 요청 당시와 일치할 때만 엔진으로 전송한다. 추천 이동은 출발 칸과 인덱스, 추천 능력은 능력 ID·대상·복제 종류로 전달한다. 엔진은 현재 합법 수와 예고 종류를 검증하고 실제 실행 선택을 저장용으로 기록한다. [적 턴 실행](../../crates/chesslayer/src/game/enemy_turn.rs)
 
-v30 저장은 기록된 명령과 슬롯별 시드로 패턴 예고를 원래 턴 시작 시점에 복원한다. 저장 봉투의 `enemy_intent_history`는 이전 탐색 기반 예고를 적용한 이력 구간을 표시한다. 그 구간은 당시의 예고로 검증하고, 재개 시 남은 슬롯을 이어서 실행한 뒤 다음 예고부터 행동표를 사용한다. v23–29 구간은 기존 실행 규칙으로 재생하고 전환 시 남은 독재자 슬롯을 행동 종류로 이관한다. [저장 어댑터](../../crates/chesslayer-web/src/lib.rs) · [저장과 재생](../roadmap/SAVE_AND_REPLAY_DESIGN.md)
+v30 이상 저장(현행 v32)은 기록된 명령과 슬롯별 시드로 패턴 예고를 원래 턴 시작 시점에 복원한다. 저장 봉투의 `enemy_intent_history`는 이전 탐색 기반 예고를 적용한 이력 구간을 표시한다. 그 구간은 당시의 예고로 검증하고, 재개 시 남은 슬롯을 이어서 실행한 뒤 다음 예고부터 행동표를 사용한다. v23–29 구간은 기존 실행 규칙으로 재생하고 전환 시 남은 독재자 슬롯을 행동 종류로 이관한다. [저장 어댑터](../../crates/chesslayer-web/src/lib.rs) · [저장과 재생](../roadmap/SAVE_AND_REPLAY_DESIGN.md)
 
 ## 검증
 

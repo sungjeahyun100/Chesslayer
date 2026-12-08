@@ -1,10 +1,16 @@
-# 기물 추가
+# 기물과 테크트리 추가
 
-모든 부대는 `crates/chesslayer/src/content/pieces/`의 전역 레지스트리를 공유한다. `PieceDefinition`에 숫자 ID, Chesssembly 키, 표시 정보, 행마, AI 가치와 전투 효과를 작성한다. 부대는 `ModeDefinition.tech_tree`에 강화 경로를 연결한다. [전역 기물 레지스트리](../../crates/chesslayer/src/content/pieces/mod.rs) · [복수귀 테크트리](../../crates/chesslayer/src/modes/avenger/tech_tree.rs)
+모든 부대는 `crates/chesslayer/src/content/pieces/`의 전역 레지스트리를 공유한다. `PieceDefinition`에는 숫자 ID, Chesssembly 키, 표시 메타데이터(`presentation`), 행마, AI 가치와 전투 효과만 1회 작성하며, `upgrades`나 `required_owned` 필드는 갖지 않는다. 각 부대가 `ModeDefinition.tech_tree`에 `UpgradeEdge`로 성장 연결도를 독립 선언한다. [전역 기물 레지스트리](../../crates/chesslayer/src/content/pieces/mod.rs) · [표시 메타데이터 SSOT](../../crates/chesslayer/src/content/pieces/presentation.rs) · [테크트리 타입](../../crates/chesslayer/src/modes/tech_tree.rs) · [복수귀 테크트리](../../crates/chesslayer/src/modes/avenger/tech_tree.rs)
 
-새 기물은 `crates/chesslayer/src/content/pieces/<piece>.rs`에 작성하고 같은 폴더의 `mod.rs`에 모듈과 `ALL` 항목을 추가한다. 기존 폰에서 새 기물로 강화하려면 해당 부대의 테크트리 파일에 `UpgradeEdge`를 한 줄 추가한다. 이미 등록된 기물끼리 연결할 때는 해당 부대의 테크트리만 수정한다.
+## 최소 수정 체크리스트
 
-일반 기물과 능력은 `content/pieces/`에 선언형으로 정의한다. 보드 구조·턴 규칙·기물이나 보스의 고유 상태 자체를 바꾸는 예외적인 전투 기믹만 `battle/specials/<이름>.rs`에 추가한다.
+- [ ] **기물 정의 작성**: `crates/chesslayer/src/content/pieces/<piece>.rs`에 고유 `kind`·`key`·`movement`·`abilities`/`active_abilities`·`presentation`을 작성한다. 프론트엔드 카탈로그 파일(`pieceAbilityCatalog.ts`는 삭제됨)을 따로 수정할 필요가 없다.
+- [ ] **전역 레지스트리 등록**: `crates/chesslayer/src/content/pieces/mod.rs`에 모듈 선언, `pub use`, `ALL` 항목을 추가한다.
+- [ ] **SVG 에셋 추가**: `web/src/assets/pieces/<image_key>-white.svg`와 `<image_key>-black.svg`를 추가하고(레이어가 별도 `image_key`를 쓰면 함께 추가) `web/src/assets/pieces/provenance.json`에 출처를 기록한다.
+- [ ] **부대 테크트리 연결 (강화 기물일 때)**: 해당 부대의 `tech_tree` 슬라이스(예: `modes/avenger/tech_tree.rs`)에 `UpgradeEdge`를 추가한다. 이미 등록된 기물끼리 연결할 때는 테크트리만 수정한다.
+- [ ] **계약 검증**: `cargo test -p chesslayer --test content_contracts`와 `cargo test -p chesslayer --test content`를 실행한다.
+
+일반 기물과 능력은 `content/pieces/`에 선언형으로 정의한다. 보드 구조·턴 규칙·기물이나 보스의 고유 상태 자체를 바꾸는 예외적이고 무거운 기믹만 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)(`avenger.rs`, `boss.rs`, `phoenix.rs`, `monopiece.rs`)에 격리한다.
 
 ## 1. 완전한 정의 파일 만들기
 
@@ -52,6 +58,7 @@ fn movement() -> String {
 | `enemy_policy: Option<EnemyPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 AI 정책. 기본 탐색 예산은 전투 노드 등급을 따른다. |
 | `enemy_intents: Option<IntentPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 행동 예고 정책. 비어 있으면 편성에 공통 기본값을 적용한다. |
 | `description: &'static str` | `""` | 실제 능력 설명. 등록 시 반드시 작성하며 UI가 그대로 표시 |
+| `presentation: PiecePresentation` | `PiecePresentation::EMPTY` | 도감·검사 화면·전투 사이드바에서 공유하는 행마 유형·보조 안내·지속 특성 표시 메타데이터([`presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs) SSOT) |
 | `promotions: &'static [PieceType]` | `&[]` | 최종 랭크 승격 대상. 휴식 강화와 독립적인 목록 |
 | `initial_double_step: bool` | `false` | 기존 폰 첫 두 칸 규칙 재사용. 일반 행마는 별도로 정의 |
 | `royal`, `pawn`, `infantry`, `monster_only` | `false` | 전투 분류와 도감의 기본 역할. 부대가 시작 로스터나 영구 강화에 사용하는 기물은 그 부대의 아군 항목에 표시된다. |
@@ -121,7 +128,7 @@ fn movement() -> String {
 
 ### 적 편성 — 선택한 전투에 출현시키려면
 
-`modes/avenger/content/encounters/floorN/encounter_*.rs`에서 목표 전투의 `EncounterDefinition.placements`에 배치를 추가한다. 예를 들어 다음 항목은 c7에 예시 기물을 배치한다.
+대상 부대의 조우 정의 파일(신규 조우는 의미 있는 파일명 권장, 기존 복수귀 레거시 조우는 `modes/avenger/content/encounters/floorN/encounter_*.rs`)에서 `EncounterDefinition.placements`에 배치를 추가한다. 예를 들어 다음 항목은 c7에 예시 기물을 배치한다.
 
 ```rust
 Placement::new(DANCER, 2, 1),
@@ -155,15 +162,15 @@ UpgradeEdge {
 - 기존 DSL로 표현 가능한 조건부 행마·제자리 포획·교환·종류 변환은 정의의 `movement()`에서 작성할 수 있다. 기존 액션 적용기가 실행한다.
 - `initial_double_step: true`는 일반 폰/바운싱 폰의 첫 두 칸 규칙을 재사용한다. 이동한 적이 없고 플레이어 rank 6 / 적 rank 1일 때, 두 칸 모두 비어 있는 후보만 일반 후보 뒤에 붙인다. DSL은 `movement.rs`, 이동 이력 검사는 `Battle`이 담당한다.
 - 가호·역습·로얄 보호는 종류별 행마가 아니라 공통 전투 규칙이다. 새 기물에도 기존 규칙이 적용된다.
-- 행동 완료와 시체 포획 반응은 기물 정의의 `abilities`에 등록한다. `AbilityDefinition`에 ID, 시점, 조건, 대상, 횟수 제한과 효과 목록을 지정한다. 예를 들어 살육의 수레는 도살 수레의 자원 보상과 시체자루 획득을 순서대로 등록한다. 아군의 시체 포획을 관찰하는 능력은 `AfterAlliedCorpseCapture`를 쓴다. 같은 효과를 물려받는 강화형은 동일한 `AbilityId`와 정의를 참조할 수 있다.
+- 반응형 능력은 기물 정의의 `abilities`에 등록한다. [`AbilityDefinition`](../../crates/chesslayer/src/battle/abilities.rs)에 `AbilityId`, `AbilityTrigger`(`AfterPieceAction`, `AfterCorpseCapture`, `AfterAlliedCorpseCapture`, `OnMove`, `OnCapture`, `OnDamaged`, `OnTurnStart`, `OnTurnEnd`, `OnDefeat`), `AbilityCondition`, `AbilityTargeting`(`Actor`, `Other`, `RandomAlly`, `Ally`, `EnemyNonroyal`), `AbilityLimit`과 `AbilityEffect`(`GrantMoveRights`, `RemovePiece`, `GrantStatus`, `ReduceStatus`, `PlayerResources`, `CurrentPlayerResource`, `Damage`, `Heal`, `Summon`, `ApplyCellEffect`, `TransitionLayer`, `Resources`) 목록을 조합한다. 같은 효과를 물려받는 강화형은 동일한 `AbilityId`와 정의를 참조할 수 있다.
 - 직접 선택하는 능력은 `active_abilities`에서 후보 생성과 실행 동작을 연결한다. 사격 프로필을 쓰는 기물은 같은 정의에서 프로필을 선택한다. 살아 있는 기물이 제공하는 진영 규칙은 `passive_abilities`에 연결한다. 정찰병의 시작 보너스, 기수의 행마 주사위, 언덕의 왕의 승리 칸, 창고의 폭발에는 각각 `starting_bonuses`, `rolled_movement`, `movement_goal`, `on_defeat`가 있다. [전투 능력과 효과](../architecture/BATTLE_ENGINE.md)
-- 기물 전용 능동 능력은 같은 파일에서 `ActiveAbilityDefinition::custom(CustomActiveAbility { ... })`로 등록할 수 있다. 검사 화면의 공통 표시 정보는 `PieceDefinition.presentation` 또는 `PieceLayer.presentation`에 둔다. 반응 효과의 설명은 `AbilityDefinition::with_presentation`으로 등록하고, 도감에 별도 설명을 표시하려면 `PassivePresentation::in_compendium()`을 사용한다.
+- 기물 전용 능동 능력은 같은 파일에서 `ActiveAbilityDefinition::custom(CustomActiveAbility { ... })`로 등록할 수 있다. 검사 화면·사이드바·도감의 표시 정보는 Rust의 [`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs)가 단일 진실 원천(SSOT)이므로 `PieceDefinition.presentation` 또는 `PieceLayer.presentation`에 둔다. 반응 효과의 설명은 `AbilityDefinition::with_presentation`으로 등록하고, 도감에 별도 설명을 표시하려면 `PassivePresentation::in_compendium()`을 사용한다.
 - `transition(name)`은 등록된 `key`로 전투 보드의 종류를 변환한다. 최종 랭크 승격은 Battle이 `promotions`를 확인해 같은 효과를 붙인다. 로얄은 전투 중 인스턴스 ID로 추적한다. 다음 전투의 아군 로얄은 영구 `royal` 지정과 로얄 종류 정의로 확인한다.
 - 로얄 포획과 승패는 전투 엔진에서 판정한다. 캐슬링과 앙파상 카드는 전투 엔진의 능력 경로를 사용한다. [카드 정의와 효과](adding-cards.md)
 
 ### 레이어와 포획조건
 
-형태가 바뀌는 기물은 `PieceDefinition.layers`에 필요한 재정의만 추가한다. `PieceLayer::new(id)`에서 생략한 `image_key`, `name`, `description`, `movement`, `can_act`와 `capture_condition`은 기물 정의의 값을 사용한다. `initial_layer`는 기물을 배치할 때 사용하며 기본 레이어 0도 필요에 따라 명시적으로 정의할 수 있다. 행마 재정의는 `LayerMovement::Program(행마_함수)` 또는 `LayerMovement::Native(후보_함수)`를 사용한다.
+형태가 바뀌는 기물은 `PieceDefinition.layers`에 필요한 재정의만 추가한다. `PieceLayer::new(id)`에서 생략한 `image_key`, `name`, `description`, `presentation`, `movement`, `can_act`, `capture_condition`, `active_abilities`, `abilities`, `passive_abilities`는 기물 정의의 값을 상속한다. 능력 슬라이스를 `Some(&[])`로 지정하면 해당 형태에서 기본 정의의 능력을 비운다. `initial_layer`는 기물을 배치할 때 사용하며 기본 레이어 0도 필요에 따라 명시적으로 정의할 수 있다. 행마 재정의는 `LayerMovement::Program(행마_함수)` 또는 `LayerMovement::Native(후보_함수)`를 사용한다. `on_turn_end`는 아군과 적군 양 진영의 턴 종료에 모두 실행된다.
 
 기물 정의나 레이어의 `CaptureCondition::Custom(fn(&CaptureContext<'_>) -> bool)`에서 피격자·활성 레이어·최종 체력·원인과 관련 상태를 읽어 판정한다. `Default`는 유효 체력이 0 이하이거나 시체화될 때 포획으로 본다. 효과에서 형태를 바꿀 때는 `Battle::transition_piece_layer(at, layer)`를 호출한다. 전환 시 `PieceLayer.starting_stats`를 만나면 체력과 공격력을 적용하며 최초 배치에는 기물 정의의 `starting_stats`를 우선한다.
 

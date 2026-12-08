@@ -1,6 +1,6 @@
 # 나이트라이더·유니콘·바운싱 나이트라이더·구행·텐쿠·추기경
 
-> 고급 행마가 도입됐을 때의 구현 기록이다. 아래 DSL과 동작 설명은 당시 기준이다. 현재 반사벽과 행마권 처리 및 소스의 위치는 [체섬블리 구현 대조 기록](CHESSEMBLY-NOTES.md#고급-행마-예제의-현재-위치)에서 확인한다.
+> 고급 행마가 도입됐을 때의 구현 기록이다. 아래 DSL과 동작 설명은 당시 기준이며, 강화 연결은 현재 `PieceDefinition`이 아니라 부대별 테크트리([`modes/avenger/tech_tree.rs`](../../crates/chesslayer/src/modes/avenger/tech_tree.rs))에서 선언한다. 현재 반사벽과 행마권 처리 및 소스의 위치는 [체섬블리 구현 대조 기록](CHESSEMBLY-NOTES.md#고급-행마-예제의-현재-위치)에서 확인한다.
 
 기존 `PieceDefinition.upgrades`와 `Game::snapshot().upgrade_paths`를 통해 휴식 UI에 연결한다. 추기경 외의 후보는 Chesssembly `Program`이 생성하고, 추기경은 기물 전용 계산기가 같은 `DefaultAction`을 생성한다. 실제 이동은 기존 `Battle::apply_piece_action`과 `apply_default_action`이 다시 검증한다. 두 진영은 같은 기물 정의를 사용한다. DSL 기물은 Chesssembly가, 추기경은 전용 계산기가 상대 좌표의 두 축을 진영에 맞게 뒤집는다.
 

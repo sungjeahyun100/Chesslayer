@@ -1,6 +1,6 @@
 # 미들(2F) — 플레인형 몬스터
 
-**상태** 확정 기획 · 구현 예정. 이 계약은 새 정규 원정의 2층에 적용한다. 현행 2층의 편성과 등장은 [몬스터 편성과 출현 경로](../game-design/encounters.md#현행-원정과-무한-모드)에서 확인한다. [정규 원정 개편 기준](FLOOR_MONSTER_TEMPLATE.md#정규-원정-개편-기준)
+**상태** 구현됨 (단계별 비균등 가중치만 보류). 정규 2층 플레인형 편성과 양측 아비터는 [`modes/avenger/content/encounters/plain.rs`](../../crates/chesslayer/src/modes/avenger/content/encounters/plain.rs)와 `StartRule::Arbiter`로 구현되어 있다. 현행 층별 편성과 등장은 [몬스터 편성과 출현 경로](../game-design/encounters.md#현행-원정과-무한-모드)에서 확인한다. [정규 원정 개편 기준](FLOOR_MONSTER_TEMPLATE.md#정규-원정-개편-기준)
 
 ## 공통 규칙과 출현 풀
 
@@ -266,5 +266,5 @@
 
 ## 구현 시 검증
 
-- [현행 2층 등록](../../crates/chesslayer/src/content/encounters/floor2)에는 `2F-N01`~`2F-N04`(인덱스 `9`~`12`), `2F-E01`~`2F-E03`(인덱스 `13`~`15`), `2F-B01`~`2F-B03`(인덱스 `16`, `17`, `19`)이 이미 있다. 기획 ID와 겹치는 항목을 확인하고, 새 편성을 연결한 뒤에도 기존 저장 인덱스와 명령 리플레이가 원래 조우를 가리키는지 검증한다. [현행 저장·재생 계약](SAVE_AND_REPLAY_DESIGN.md#현재-계약)
+- [이전 2층 레거시 등록](../../crates/chesslayer/src/modes/avenger/content/encounters/floor2)의 `2F-N01`~`2F-N04`(인덱스 `9`~`12`), `2F-E01`~`2F-E03`(인덱스 `13`~`15`), `2F-B01`~`2F-B03`(인덱스 `16`, `17`, `19`)은 기존 저장 호환용으로 보존하며, 정규 2층 플레인형 편성은 [`plain.rs`](../../crates/chesslayer/src/modes/avenger/content/encounters/plain.rs)에 별도 ID(`plain-2F-*`)와 인덱스로 등록되어 있다. [현행 저장·재생 계약](SAVE_AND_REPLAY_DESIGN.md#현재-계약)
 - 양측의 시작 배치와 전투 중 생성에서 아비터가 부여되는지 확인한다. 실전과 AI 예측에서 일반·포획 행마의 후속 효과와 필수 선택을 마친 뒤 해당 진영의 턴이 종료되는지 확인한다. 강제 이동과 독립 특수능력, 다른 층과 최종 결전 및 무한 모드에는 기존 행동 규칙을 적용한다.

@@ -1,5 +1,7 @@
 # 1층 리워크 베타 · 네온 연동 계약
 
+> **상태** 모노피스형 몬스터·능력·화면 계약은 구현되어 정규 캠페인 3층([`modes/avenger/content/encounters/monopiece.rs`](../../crates/chesslayer/src/modes/avenger/content/encounters/monopiece.rs))으로 편입되었다. 독립 `floor_one_beta` 원정 모드는 종료되었으며(`floor_one_beta_retired`), 구형 시뮬레이터 호환 조우는 [`legacy_monopiece.rs`](../../crates/chesslayer/src/modes/avenger/content/encounters/legacy_monopiece.rs)에 보존한다. 아래 본문은 당시 베타 연동 계약과 JSON 이벤트 형식을 기록한다.
+
 ## 시작과 이어하기
 
 기존 `WebGame.start_run_with_mode("avenger", seed, 1, "{}", "floor_one_beta")`로 시작한다. 세션에서는 `start("avenger", 1, "floor_one_beta")`, `resume("floor_one_beta")`, `storage.hasBetaSave`를 사용한다. WASM 명령, 적 Worker, `save()`, `restore(saved)`는 기존 원정과 같다. 브라우저는 베타 이력과 개발자 실행 여부를 `chesslayer.floor_one_beta.run.v1`에 함께 저장한다.
@@ -205,29 +207,13 @@ v28부터 생성형 지도로 시작한 베타 원정은 `"floor_one_beta_map":"
 
 킬러 퀸은 일반 탐색 예산을 쓰고, 신성 불사조는 기존 엘리트 예산을 쓴다. 신규 능력도 공통 AI가 실전 전투 규칙으로 평가한다. 무작위 선택은 작은 경우의 수를 분기해 평가하고, 경우의 수가 많으면 실전 시드와 독립적인 표본으로 기대값을 근사한다. 정식 1층의 출현 단계·가중치, 콘텐츠 점수와 몬스터별 AI 튜닝은 미정이다.
 
-## 추가 구현 변경 파일
+## 현재 구현 파일 위치
 
 | 영역 | 주요 파일 |
 | --- | --- |
-| 기물과 편성 | `content/pieces/floor_one_beta.rs`, `content/encounters/floor_one_beta.rs`, 각 레지스트리 |
-| 능력과 효과 | `battle/active_abilities.rs`, `battle/specials/monopiece.rs`, `battle/effect_command.rs`, `battle/combat_state.rs` |
-| 지속 상태와 전투 제한 | `battle/timed_effects.rs`, `battle.rs`, `game.rs`, `game/battle_flow.rs`, `cards.rs`, 체섬블리 보드 |
+| 기물과 편성 | `content/pieces/monopiece.rs`, `content/pieces/killer_queen.rs`, `content/pieces/nova_phoenix.rs`, `content/pieces/divine_egg.rs`, `modes/avenger/content/encounters/monopiece.rs`, `modes/avenger/content/encounters/legacy_monopiece.rs` |
+| 능력과 격리 기믹 | `battle/active_abilities.rs`, `battle/specials/monopiece.rs`, `battle/specials/phoenix.rs`, `battle/layers.rs`, `battle/effect_command.rs`, `battle/combat_state.rs` |
+| 지속 상태와 전투 제한 | `battle/timed_effects.rs`, `battle/fog.rs`, `battle.rs`, `game.rs`, `game/battle_flow.rs`, `cards.rs`, 체섬블리 보드 |
 | 탐색과 명령 | `ai.rs`, `ai/analysis.rs`, `ai/evaluation.rs`, `game/enemy_turn.rs` |
 | WASM과 화면 계약 | `battle/presentation.rs`, `game/snapshot.rs`, `crates/chesslayer-web/src/lib.rs`, `web/src/types.ts`, `web/src/game/combatPlan.ts` |
-| 베타 접근 | `game/progression.rs`, `web/src/ActMap.tsx`, 시뮬레이터 카탈로그 |
-| 회귀 검증 | `crates/chesslayer/tests/timed_monsters.rs`, `crates/chesslayer/tests/simulator.rs`, 전투·편성·저장 테스트 |
-
-## 초기 구현 변경 파일
-
-| 디렉터리 | 파일 |
-| --- | --- |
-| `crates/chesslayer/src/content/encounters/` | `floor_one_beta.rs`, `mod.rs` |
-| `crates/chesslayer/src/content/pieces/` | `killer_queen.rs`, `nova_phoenix.rs`, `divine_egg.rs`, `queen.rs`, `mod.rs` |
-| `crates/chesslayer/src/content/` | `statuses.rs`, `cards/avenger.rs` |
-| `crates/chesslayer/src/` | `game.rs`, `game/battle_flow.rs`, `game/progression.rs`, `game/snapshot.rs`, `map.rs`, `battle.rs` |
-| `crates/chesslayer/src/battle/` | `phoenix.rs`, `active_abilities.rs`, `combat_state.rs`, `effect_command.rs`, `effects.rs`, `mechanics.rs`, `presentation.rs` |
-| `crates/chesslayer/src/battle/mechanics/` | `combat.rs`, `shooting.rs`, `statuses.rs`, `status_view.rs` |
-| `crates/chesslayer/src/ai/` | `evaluation.rs`, `tests.rs` |
-| `crates/chesslayer-web/src/` | `lib.rs` |
-| `web/src/` | `game/useRunStorage.ts`, `types.ts` |
-| `docs/roadmap/` | `FLOOR_ONE_BETA_CONTRACT.md` |
+| 회귀 검증 | `crates/chesslayer/tests/timed_monsters.rs`, `crates/chesslayer/tests/simulator.rs`, `crates/chesslayer/tests/content_contracts.rs`, 전투·편성·저장 테스트 |

@@ -2,7 +2,7 @@
 
 ## 유물
 
-유물 정의에는 `Relic`의 저장 ID, 표시 정보, 희귀도, 보상 풀, `effects()`로 연결되는 규칙이 있다. 획득 경로는 부대의 `relic_pool`, 시작 유물과 지도 보상에서 확인한다. 현재 복수귀는 호신용품으로 시작하고, 부대의 보물 노드는 복수귀 유물 풀을 사용한다. 복수귀의 일반 전투 선택 보상은 카드 후보를 사용하며 유물 획득과 중복 유물 대체 지급은 원정 보상부가 처리한다. [유물 정의](../../crates/chesslayer/src/content/relics.rs) · [원정 보상 처리](../../crates/chesslayer/src/game/rewards.rs)
+유물 정의에는 `Relic`의 저장 ID, 표시 정보, 희귀도, 보상 풀, `effects()`로 연결되는 규칙이 있다. 획득 경로는 부대의 `ModeDefinition.rewards.relics`(`relic_reward_pool()`), 시작 유물과 지도 보상에서 확인한다. 현재 복수귀는 호신용품으로 시작하고, 부대의 보물 노드는 복수귀 유물 풀을 사용한다. 복수귀의 일반 전투 선택 보상은 카드 후보를 사용하며 유물 획득과 중복 유물 대체 지급은 원정 보상부가 처리한다. [유물 정의](../../crates/chesslayer/src/content/relics.rs) · [원정 보상 처리](../../crates/chesslayer/src/game/rewards.rs)
 
 | 규칙 | 정의와 처리 |
 | --- | --- |

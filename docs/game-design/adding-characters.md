@@ -1,11 +1,20 @@
 # 부대 게임 모드 추가
 
-기본 캠페인 부대를 추가할 때는 `crates/chesslayer/src/modes/<squad>/mod.rs`를 만들고, `crates/chesslayer/src/modes/mod.rs`에 `mod <squad>;`와 `MODES`의 `&<squad>::DEFINITION` 항목을 추가한다. 기존 기물과 SVG를 재사용한다면 새 파일은 부대 모듈 하나다. 부대 선택, 도감, 시뮬레이터는 등록된 모드를 읽는다. [모드 등록부](../../crates/chesslayer/src/modes/mod.rs) · [복수귀 모드](../../crates/chesslayer/src/modes/avenger/mod.rs)
+기본 캠페인 부대를 추가할 때는 `crates/chesslayer/src/modes/<squad>/mod.rs`를 만들고, `crates/chesslayer/src/modes/mod.rs`에 `mod <squad>;`와 `MODES`의 `&<squad>::DEFINITION` 항목을 추가한다. 기존 기물과 SVG를 재사용한다면 새 파일은 부대 모듈 하나다. 부대 선택, 도감, 시뮬레이터는 등록된 모드를 읽으며, 공용 UI는 부대 ID 하드코딩 없이 스냅샷의 `capabilities`·자원·인벤토리·보상 필드로 구동된다. [모드 등록부](../../crates/chesslayer/src/modes/mod.rs) · [복수귀 모드](../../crates/chesslayer/src/modes/avenger/mod.rs)
 
-1. 고유 문자열 ID와 이름, 설명을 정하고 시작 로스터 함수와 시작 유물을 등록한다. 초기 로스터가 기물의 인스턴스 ID와 전투 간에 유지되는 시작 칸을 결정한다.
-2. 시작 로스터와 조우의 적 종류는 전역 기물 레지스트리의 ID로 지정한다. 이 부대의 영구 강화는 `tech_tree: &[UpgradeEdge { from, to, key, effect, requirement, required_owned }]`로 선언한다. 시작 로스터에서 등록한 영구 강화 경로에 도달할 수 있어야 한다. 성장 경로와 별도 전투용 연결이 없는 부대는 `tech_tree: &[]`, `combat_only_upgrades: &[]`로 시작한다. [기물 추가](adding-pieces.md) · [복수귀 테크트리](../../crates/chesslayer/src/modes/avenger/tech_tree.rs)
-3. `encounters`에 `&[EncounterDefinition]`을 등록한다. 예를 들어 1층 부대는 `RouteRules`에서 `last_floor: |_| 1`, `campaign: None`을 지정하고, 1층 일반·엘리트·보스 정의를 하나 이상씩 제공한다. 공용 지도 생성기가 각 정의의 `floor`와 `tier`로 후보를 구성한다. `campaign_encounter_visible`, `legacy_setup_encounter`, `archived_simulator_encounter`의 기본값도 `None`이다. 별도 결전이나 무한 원정을 제공할 때 `finale`, `endless`, `endless_scaling`을 지정한다. [조우 등록](encounters.md)
-4. `battle_rules`에 행동 규칙을 지정한다. 기본 부대는 `BattleRules::default()`, `ShopRules::NONE`, `RewardRules::NONE`, `items: &[]`, `cards: None`으로 시작할 수 있다. 카드나 마나 등 사용하는 기능의 정책과 전용 명령을 부대 모듈에 등록한다. [카드 추가](adding-cards.md)
+## 최소 수정 체크리스트
+
+- [ ] **부대 정의 작성**: `crates/chesslayer/src/modes/<squad>/mod.rs`에 `ModeDefinition` 작성(`character`, `starting_roster`, `tech_tree`, `encounters`, `battle_rules`, `shop`, `rewards`, `route`).
+- [ ] **모드 등록**: `crates/chesslayer/src/modes/mod.rs`에 `mod <squad>;`와 `MODES` 항목 추가.
+- [ ] **전용 상태·명령 (필요 시)**: 원정 영구 상태가 필요하면 `starting_mode_state`로 `mode_state.custom` 초기값을 제공하고, 전용 명령이 있으면 `dispatch` 핸들러를 등록한다.
+- [ ] **계약 검증**: `cargo test -p chesslayer --test content_contracts`로 로스터·테크트리·층 풀·기물 등록을 검증하고, 공용 UI 능력 조합을 바꿨으면 `npm run test:e2e --prefix web -- tests/mode-capabilities.spec.ts`를 실행한다.
+
+## 정의 항목 구성
+
+1. 고유 문자열 ID와 이름, 설명을 정하고 시작 로스터 함수(`starting_roster`)와 시작 유물을 등록한다. 초기 로스터가 기물의 인스턴스 ID와 전투 간에 유지되는 시작 칸을 결정한다.
+2. 시작 로스터와 조우의 적 종류는 전역 기물 레지스트리(`content/pieces/`)의 ID로 지정한다. 이 부대의 영구 강화는 `tech_tree: &'static [UpgradeEdge]`(`from`, `to`, `key`, `effect`, `requirement`, `required_owned`)로 독립 선언한다. 시작 로스터에서 등록한 영구 강화 경로에 도달할 수 있어야 하며 순환이 없어야 한다. 성장 경로와 별도 전투용 연결이 없는 부대는 `tech_tree: &[]`, `combat_only_upgrades: &[]`로 시작한다. [기물 추가](adding-pieces.md) · [테크트리 타입](../../crates/chesslayer/src/modes/tech_tree.rs) · [복수귀 테크트리](../../crates/chesslayer/src/modes/avenger/tech_tree.rs)
+3. `encounters`에 `&[EncounterDefinition]`을 등록한다. 예를 들어 1층 부대는 `RouteRules`에서 `last_floor: |_| 1`, `campaign: None`을 지정하고, 1층 일반·엘리트·보스 정의를 하나 이상씩 제공한다. 공용 지도 생성기가 `(floor, tier)` 기반 [`FloorPool::for_floor`](../../crates/chesslayer/src/content/encounters/mod.rs)로 후보를 자동 구성한다. `campaign_encounter_visible`, `legacy_setup_encounter`, `archived_simulator_encounter`의 기본값도 `None`이다. 별도 결전이나 무한 원정을 제공할 때 `finale`, `endless`, `endless_scaling`을 지정한다. [조우 등록](encounters.md)
+4. `battle_rules`에 행동·마나 규칙을, `shop`에 [`ShopRules`](../../crates/chesslayer/src/game/shop.rs)(`offers: fn(&mut Game) -> Vec<ShopOffer>`와 `card_burn_cost`)를, `starting_mode_state`에 부대 전용 원정 초기 상태(`Option<fn(u32) -> serde_json::Value>`)를 지정한다. 기본 부대는 `BattleRules::default()`, `ShopRules::NONE`, `RewardRules::NONE`, `starting_mode_state: None`, `items: &[]`, `cards: None`으로 시작할 수 있다. 카드나 마나 등 사용하는 기능의 정책과 전용 명령을 부대 모듈에 등록한다. [카드 추가](adding-cards.md)
 
 ## 보상과 성장
 
@@ -17,17 +26,17 @@
 
 1. 승전 보상 후보를 만드는 `RewardRules::offers`에서 `game.capture_records()`를 읽는다. 마지막 로얄 포획을 포함한 이번 전투의 모든 확정 포획이 순서대로 들어 있다. 최종 위치나 보드 상태도 필요하면 `ModeDefinition::on_battle_finished`에 `fn(&mut Game)`을 등록한다. 원정에서 승패가 확정되면 이 함수를 보드·로스터 정리 전에 호출하며, 시뮬레이터는 최종 전투판을 그대로 표시한다. 포획 목록은 다음 전투가 시작될 때 교체되므로 보상 이후에도 필요한 항목은 모드의 보상 데이터나 전용 상태에 보관한다.
 2. `victim_owner`, `captor_owner`, `cause`에 모드의 영입 조건을 적용한다. 상태·환경·자폭·기타 효과로 포획된 기물도 기록될 수 있고, 원인에 따라 포획자나 귀속 진영이 비어 있을 수 있다. 행동의 피격 대상과 `CombatEvent`는 화면에 사용한다.
-3. `game.battle.piece_catalog().definition(record.victim_kind)`로 영입할 기물의 정의를 읽는다. `record.victim_layer`는 포획 당시 형태를 보존하며 영입할 기물은 정의의 `initial_layer`로 시작한다. 예를 들어 신성의 알을 부순 기록의 `victim_kind`는 신성 불사조다. 영입을 수락하는 명령에서 `game.recruit_piece(kind, origin, replace_id)`를 호출하면 공용 로스터가 새 인스턴스 ID와 시작 칸을 기록한다. [영입 처리](../../crates/chesslayer/src/game/roster.rs) · [포획 데이터](../../crates/chesslayer/src/battle/capture.rs)
+3. `game.battle.piece_catalog().definition(record.victim_kind)`로 영입할 기물의 정의를 읽는다. `record.victim_layer`는 포획 당시 형태를 보존하며 영입할 기물은 정의의 `initial_layer`로 시작한다. 예를 들어 신성의 알을 부순 기록의 `victim_kind`는 신성 불사조다. 영입을 수락하는 명령에서 `game.recruit_piece(kind, origin, replace_id)`를 호출하면 전투 사이의 아군 1~2랭크(`rank` 6·7) 빈 칸에 새 인스턴스 ID와 시작 칸을 배정하거나 기존 비로얄 아군 기물을 교체한다(로얄 기물은 교체할 수 없으며, 로얄 종류를 영입해도 기존 플레이어 로얄 목표를 유지한다). [영입 처리](../../crates/chesslayer/src/game/roster.rs) · [포획 데이터](../../crates/chesslayer/src/battle/capture.rs)
 
 ## 소모품 등록
 
 1. 모드의 `ModeDefinition.items`에 고유 ID, 이름, 설명, 이미지 키와 사용 가능한 원정 단계를 담은 `ItemDefinition`을 추가한다.
-2. `can_use`와 `targets`에서 조건과 후보를 계산한다. 대상이 없는 소모품은 후보로 `vec![ItemTarget::None]`을 반환한다. 기물은 인스턴스 ID, 칸은 보드 인덱스로 지정한다. 후보 순서를 고정하고 같은 조회를 명령 검증과 화면에 사용한다.
+2. `can_use`와 `targets`에서 조건과 후보를 계산한다. 대상이 없는 소모품은 후보로 `vec![ItemTarget::None]`을 반환한다. 기물은 인스턴스 ID, 칸은 보드 인덱스로 지정한다. 후보 순서를 고정하고 같은 조회를 명령 검증과 화면([`InventoryPanel.tsx`](../../web/src/components/InventoryPanel.tsx))에 사용한다.
 3. `consume`에서 효과를 기존 `Game`·`Battle` API를 통해 적용한다. 사용과 후처리가 모두 성공하면 효과가 확정되고 수량이 하나 줄어든다.
 4. 지급 정책은 `Game::grant_item(id, quantity)`을 호출한다. 성공한 지급의 출발점은 보상 수령처럼 리플레이할 수 있는 명령에 둔다. 보유 수량은 `Game::inventory().quantity(id)`, 사용 후보는 `Game::item_targets(id)`로 조회한다. [인벤토리 구현](../../crates/chesslayer/src/game/inventory.rs)
 
 ## 마나 기반 행마
 
-`BattleRules.mana`에 `ManaPolicy`의 초기값과 턴 회복 규칙을 지정한다. 회복은 `ManaRecovery::Reset` 또는 `ManaRecovery::Add`로 등록한다. `player_movement`에 `PlayerMovement::Mana(class_mana_cost)`를 선택하면 폰 1, 마이너 2, 메이저·로얄 3을 적용한다. 모드 전용 비용은 같은 시그니처의 함수로 교체할 수 있다. 카드 없는 모드는 `cards: None`을 그대로 사용할 수 있다. [전투 규칙](../../crates/chesslayer/src/battle.rs)
+`BattleRules.mana`에 `ManaPolicy`의 초기값과 턴 회복 규칙을 지정한다. 회복은 `ManaRecovery::Reset` 또는 `ManaRecovery::Add`로 등록한다. `player_movement`에 `PlayerMovement::Mana(class_mana_cost)`를 선택하면 폰 1, 마이너 2, 메이저·로얄 3을 적용한다. 모드 전용 비용은 같은 시그니처의 함수로 교체할 수 있다. 아군 능동 능력에도 공용 마나를 소비하려면 `BattleRules.ability_mana_cost`에 `Some(fn(&Battle, Piece, ActiveAbilityId) -> u32)`를 등록한다. 카드 없는 모드는 `cards: None`을 그대로 사용할 수 있다. [전투 규칙](../../crates/chesslayer/src/battle.rs) · [마나 처리](../../crates/chesslayer/src/battle/mana.rs)
 
-출시된 모드 ID, 시작 진형·덱 순서, 테크트리의 `key`와 연결 순서, 조우 목록과 배치 순서, 보상 후보 순서와 난수 소비 시점은 명령 기반 복원에 영향을 준다. 전역 기물 레지스트리와 부대별 강화·조우는 `cargo test -p chesslayer --test content_contracts`로 확인한다. 저장 재생에 영향을 주는 변경은 `cargo test -p chesslayer-web --lib save_tests`로 확인한다. [테스트 정책](../development/TESTING.md)
+출시된 모드 ID, 시작 진형·덱 순서, 테크트리의 `key`와 연결 순서, 조우 목록과 배치 순서, 보상 후보 순서와 난수 소비 시점은 명령 기반 복원에 영향을 준다. 전역 기물 레지스트리와 부대별 강화·조우는 `cargo test -p chesslayer --test content_contracts`, 공용 UI의 능력 플래그(`capabilities`)·마나·소모품·보상 동작은 `npm run test:e2e --prefix web -- tests/mode-capabilities.spec.ts`, 저장 재생에 영향을 주는 변경은 `cargo test -p chesslayer-web --lib save_tests`로 확인한다. [테스트 정책](../development/TESTING.md)

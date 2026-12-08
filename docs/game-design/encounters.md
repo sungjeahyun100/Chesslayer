@@ -1,14 +1,15 @@
 # 몬스터 편성과 출현 경로
 
-모드별 몬스터 등록부는 층별 편성과 최종 결전을 포함한다. 각 편성 파일의 `EncounterDefinition`에 표시 이름, 층과 등급, 적 기물 배치, 로얄 선정 방식과 시작 규칙을 둔다. [복수귀 몬스터 등록부](../../crates/chesslayer/src/modes/avenger/content/encounters/mod.rs)
+모드별 몬스터 등록부는 층별 편성과 최종 결전을 포함한다. 각 편성 파일의 `EncounterDefinition`에 표시 이름, 층과 등급, 적 기물 배치, 로얄 선정 방식과 시작 규칙을 둔다. [공용 조우 정의와 `FloorPool`](../../crates/chesslayer/src/content/encounters/mod.rs) · [복수귀 몬스터 등록부](../../crates/chesslayer/src/modes/avenger/content/encounters/mod.rs)
 
-## 몬스터와 조우 추가
+## 몬스터 + 조우 추가 최소 수정 체크리스트
 
-1. 새 몬스터는 `crates/chesslayer/src/content/pieces/<monster>.rs`에 정의한다. `monster_only: true`를 지정하고 같은 폴더 `mod.rs`의 전역 레지스트리에 등록한다. 새 이미지 키를 사용하면 `web/src/assets/pieces/<image_key>-white.svg`와 `<image_key>-black.svg`를 추가한다. 등록된 몬스터를 재사용하는 편성은 조우 정의만 추가한다. [기물과 이미지 등록](adding-pieces.md)
-2. `crates/chesslayer/src/modes/<squad>/content/encounters/<encounter>.rs`에 `EncounterDefinition`을 작성한다. 고유한 `index`와 `id`, 대상 `floor`, `tier: EncounterTier::{Normal, Elite, Boss}` 중 하나, `placements`와 로얄 설정을 지정한다. 복수귀에서는 기존 인덱스 뒤의 다음 번호를 사용한다.
-3. 같은 폴더의 `mod.rs`에 `mod <encounter>;`를 선언하고, 모드가 사용하는 `ENCOUNTERS` 슬라이스 끝에 `<encounter>::DEFINITION`을 등록한다. 새 캠페인의 지도 후보는 `FloorPool`이 `floor`와 `tier`로 구성한다. 2·3층 복수귀 엠부쉬도 해당 층의 엘리트 후보를 사용한다.
+- [ ] **몬스터 기물 등록 (신규 기물일 때)**: `crates/chesslayer/src/content/pieces/<monster>.rs`에 `monster_only: true`와 `presentation`을 작성하고 같은 폴더 `mod.rs`의 전역 레지스트리에 등록한다. 새 이미지 키를 사용하면 `web/src/assets/pieces/<image_key>-white.svg`·`<image_key>-black.svg`와 `provenance.json`을 추가한다. 기존 몬스터를 재사용하면 이 단계를 생략한다. [기물과 이미지 등록](adding-pieces.md)
+- [ ] **조우 정의 파일 작성**: `crates/chesslayer/src/modes/<squad>/content/encounters/<의미_있는_이름>.rs`에 `EncounterDefinition`을 작성한다. 기존 복수귀의 `floor1/encounter_00.rs` 등은 과거 번호 체계이며, **신규 조우는 진형이나 기믹이 드러나는 의미 있는 파일명**(예: `iron_wall.rs`, `bone_bridge.rs`)을 권장한다. 고유한 `index`와 `id`, 대상 `floor`, `tier: EncounterTier::{Normal, Elite, Boss}`, `placements`와 로얄 설정을 지정한다. 복수귀에서는 기존 인덱스 뒤의 다음 번호를 사용한다.
+- [ ] **조우 목록 끝에 등록**: 같은 폴더의 `mod.rs`에 모듈을 선언하고, 모드가 사용하는 `ENCOUNTERS` 슬라이스 **끝**에 `<모듈>::DEFINITION`을 추가한다. `(floor, tier)` 기반 [`FloorPool::for_floor`](../../crates/chesslayer/src/content/encounters/mod.rs)가 새 캠페인의 층별 일반·엘리트·보스 풀을 자동으로 구성한다(2·3층 복수귀 엠부쉬도 해당 층의 엘리트 풀을 사용한다).
+- [ ] **계약 검증**: `cargo test -p chesslayer --test content_contracts`로 층별 풀 완전성·인덱스/ID 유일성·적 기물 등록·SVG 존재를 확인하고, 전투 진입은 `cargo test -p chesslayer --test simulator`로 확인한다.
 
-새 캠페인 저장은 원정 시작 시의 조우 목록 길이를 기록한다. 출시된 `index`와 목록 순서, 편성 배치 순서를 유지하고 새 정의를 목록 끝에 추가한다. 별도 `finale`에 연결한 `StartRule::FinalBoss` 조우는 층별 보스 후보에서 제외한다.
+새 캠페인 저장은 원정 시작 시의 조우 목록 길이를 기록한다. 출시된 `index`와 목록 순서, 편성 배치 순서를 유지하고 새 정의를 목록 끝에 추가한다. 별도 `finale`에 연결한 `StartRule::FinalBoss` 조우는 `FloorPool::for_floor`의 층별 보스 후보에서 자동 제외된다.
 
 ## 현행 원정과 무한 모드
 

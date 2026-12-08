@@ -31,12 +31,19 @@
 | 확인할 변경 | 명령 예시 |
 | --- | --- |
 | Chesssembly 문법·행마 계산 | `cargo test -p chessembly` |
-| 콘텐츠 등록·강화 그래프 | `cargo test -p chesslayer --test content` |
+| 전역 기물·SVG·부대 테크트리·층 풀 계약 | `cargo test -p chesslayer --test content_contracts` |
+| 콘텐츠 등록·DSL 파싱·도감 연결 | `cargo test -p chesslayer --test content` |
 | 편성과 적 로얄 선정 | `cargo test -p chesslayer --test encounters` |
 | 비용 부족과 실패 시 원상 보존 | `cargo test -p chesslayer --test avenger resources_exhaustion_and_failure_rollback` |
 | 웹 어댑터의 저장 재생·마이그레이션 | `cargo test -p chesslayer-web --lib save_tests` |
+| 부대 능력 플래그(`capabilities`)·마나·소모품·보상 UI 계약 | `npm run test:e2e --prefix web -- tests/mode-capabilities.spec.ts` |
 | 카드 드래그 입력 | `npm run test:e2e --prefix web -- tests/drag-drop.spec.ts` |
 | 게임·시뮬레이터·원정 디버거 스모크 | `npm run test:smoke --prefix web` |
+
+### 콘텐츠·UI 계약 테스트
+
+- [`crates/chesslayer/tests/content_contracts.rs`](../../crates/chesslayer/tests/content_contracts.rs): 전역 기물 레지스트리의 ID·키 유일성과 모든 모드의 레지스트리 공유, 부대별 `tech_tree` 비순환성과 시작 로스터 도달 가능성, 모든 캠페인 층의 일반·엘리트·보스 풀과 적 기물 등록 여부, 전역 기물·레이어 `image_key`별 SVG 파일 존재 여부를 검증한다. 기물·테크트리·조우·부대를 추가하거나 수정했을 때 가장 먼저 실행한다.
+- [`web/tests/mode-capabilities.spec.ts`](../../web/tests/mode-capabilities.spec.ts): 카드 없는 마나 기반 모드에서 공용 화면이 부대 ID 하드코딩 없이 `capabilities`, `resources.mana`, `moves[].mana_cost`, `inventory`([`InventoryPanel.tsx`](../../web/src/components/InventoryPanel.tsx)), `reward_offers`만으로 동작하는지 검증한다. 공용 전투·보상·인벤토리 UI나 스냅샷 능력 계약을 바꿨을 때 실행한다.
 
 웹 패키지와 WASM의 최초 준비는 [빌드와 배포](experimental-deployment.md#로컬-빌드)를 따른다. Playwright용 Chromium은 `(cd web && npx playwright install chromium)`으로 설치한다. 설치된 Chrome을 쓰려면 `CHESSLAYER_CHROME=/usr/bin/google-chrome`을 테스트 명령 앞에 붙인다. 테스트는 로컬 HTTP 서버와 브라우저를 실행한다.
 
