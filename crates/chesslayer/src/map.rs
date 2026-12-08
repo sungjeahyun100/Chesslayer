@@ -1,8 +1,9 @@
 //! One immutable, seeded Act graph. Run traversal is kept separately by Game.
 use crate::content::{
-    encounters::{self, EncounterTier, StartRule, ELITES, FLOOR_TWO_ELITES, FLOOR_TWO_NORMALS},
-    Relic, Rng, ENCOUNTERS, RELIC_REWARD_POOL,
+    encounters::{self, EncounterDefinition, EncounterTier, StartRule},
+    Relic, Rng,
 };
+use crate::modes::avenger::floors;
 use serde::{Deserialize, Serialize};
 
 pub const MAP_ROWS: usize = 15;
@@ -42,25 +43,22 @@ pub struct MapNode {
 }
 impl MapNode {
     pub fn name(&self) -> &'static str {
+        self.name_with(self.encounter.and_then(encounters::simulator_definition))
+    }
+    pub(crate) fn name_with(&self, encounter: Option<&EncounterDefinition>) -> &'static str {
         match self.kind {
             NodeKind::Rest => "작은 쉼터",
             NodeKind::Treasure => "남겨진 보물",
             NodeKind::Event => "미지의 사건",
             NodeKind::Shop => "원정 상점",
-            _ => {
-                let index = self.encounter.expect("combat node has encounter");
-                encounters::simulator_definition(index)
-                    .expect("registered encounter")
-                    .name
-            }
+            _ => encounter.map_or("등록되지 않은 전투 상대", |definition| definition.name),
         }
     }
     pub fn description(&self) -> String {
-        if let Some(definition) = self
-            .encounter
-            .and_then(encounters::simulator_definition)
-            .filter(|definition| definition.has_start_rule(StartRule::AuthoredFormation))
-        {
+        self.description_with(self.encounter.and_then(encounters::simulator_definition))
+    }
+    pub(crate) fn description_with(&self, encounter: Option<&EncounterDefinition>) -> String {
+        if let Some(definition) = encounter.filter(|definition| definition.has_start_rule(StartRule::AuthoredFormation)) {
             return definition.description.into();
         }
         match self.kind {
@@ -72,9 +70,9 @@ impl MapNode {
                 "생존 아군 기물 하나 강화 또는 사망 기물 하나 부활. 점유된 초기 칸에는 부활할 수 없습니다."
                     .into()
             }
-            NodeKind::Treasure => format!(
-                "{}을 얻습니다. 이미 가진 유물이면 가호 카드 1장을 얻습니다.",
-                self.relic.unwrap().name()
+            NodeKind::Treasure => self.relic.map_or_else(
+                || "보물방을 탐색합니다.".into(),
+                |relic| format!("{}을 얻습니다. 이미 가진 유물이면 가호 카드 1장을 얻습니다.", relic.name()),
             ),
             NodeKind::Boss => "격파하면 다음 층과 보스 부대를 해금하고 이번 런을 마칩니다.".into(),
             NodeKind::Event => "뜻밖의 보상이나 위험이 기다립니다. 진입 후 사건과 선택지를 확인하세요.".into(),
@@ -92,47 +90,10 @@ impl ActMap {
         Self::generate_for_floor(seed, 1)
     }
     pub fn generate_endless(seed: u32, floor: u32) -> Self {
-        let seed = seed ^ floor.wrapping_mul(0x9e37_79b9);
-        let mut map = Self::generate(seed);
-        let mut rng = Rng::new(seed ^ 0xe0d1_e55a);
-        // Catalog IDs already identify normal, elite and boss encounters across
-        // every floor (including the finale). Reuse their original definitions.
-        let pools = ["-N", "-E", "-B"].map(|category| {
-            ENCOUNTERS[..encounters::LEGACY_ENCOUNTER_COUNT]
-                .iter()
-                .enumerate()
-                .filter_map(|(index, encounter)| encounter.id.contains(category).then_some(index))
-                .collect::<Vec<_>>()
-        });
-        for node in &mut map.nodes {
-            let pool = match node.kind {
-                NodeKind::Combat => &pools[0],
-                NodeKind::Elite => &pools[1],
-                NodeKind::Boss => &pools[2],
-                _ => continue,
-            };
-            node.encounter = Some(pool[rng.index(pool.len())]);
-        }
-        map
-    }
-    pub(crate) fn generate_revised_campaign(seed: u32, floor: u8) -> Self {
-        let mut map = Self::generate_for_floor(seed, floor);
-        if let Some(pool) = encounters::revised_floor(u32::from(floor)) {
-            // Choose opponents separately to preserve the seeded graph and relic slots.
-            let mut rng = Rng::new(seed ^ 0x3fac_2701 ^ u32::from(floor));
-            for node in &mut map.nodes {
-                node.encounter = match node.kind {
-                    NodeKind::Combat => Some(pool.normals[rng.index(pool.normals.len())]),
-                    NodeKind::Elite => Some(pool.elites[rng.index(pool.elites.len())]),
-                    NodeKind::Boss => Some(pool.boss),
-                    _ => None,
-                };
-            }
-        }
-        map
+        floors::endless(seed, floor)
     }
 
-    pub(crate) fn final_battle() -> Self {
+    pub(crate) fn single_boss(encounter: usize) -> Self {
         Self {
             rows: 1,
             nodes: vec![MapNode {
@@ -140,7 +101,7 @@ impl ActMap {
                 row: 0,
                 lane: 2,
                 kind: NodeKind::Boss,
-                encounter: Some(encounters::DICTATOR_BOSS),
+                encounter: Some(encounter),
                 relic: None,
                 next: vec![],
             }],
@@ -148,6 +109,16 @@ impl ActMap {
     }
 
     pub fn generate_for_floor(seed: u32, floor: u8) -> Self {
+        floors::legacy(seed, floor)
+    }
+
+    pub(crate) fn generate_floor(
+        seed: u32,
+        floor: u8,
+        encounter_for: impl Fn(NodeKind, usize, &mut Rng, &mut Rng) -> Option<usize>,
+        boss: usize,
+        relic_pool: &[Relic],
+    ) -> Self {
         // Map creation never consumes the combat/deck RNG stream.
         let mut rng = Rng::new(seed ^ 0x41c7_9e35 ^ (u32::from(floor - 1) << 24));
         let mut elite_rng = Rng::new(seed ^ 0xe11e_0001 ^ (u32::from(floor - 1) << 24));
@@ -193,31 +164,9 @@ impl ActMap {
                         _ => NodeKind::Shop,
                     },
                 };
-                let encounter = match kind {
-                    NodeKind::Elite => Some(if floor == 1 {
-                        match elite_rng.index(4) {
-                            0 | 1 => ELITES[0],
-                            2 => ELITES[1],
-                            _ => ELITES[2],
-                        }
-                    } else if floor == 2 {
-                        FLOOR_TWO_ELITES[elite_rng.index(FLOOR_TWO_ELITES.len())]
-                    } else {
-                        let pool = encounters::floor_elites(floor);
-                        pool[elite_rng.index(pool.len())]
-                    }),
-                    NodeKind::Combat if floor == 1 && row == 0 => Some(rng.index(2)),
-                    NodeKind::Combat if floor == 1 => Some(1 + rng.index(3)),
-                    NodeKind::Combat => Some(if floor == 2 {
-                        FLOOR_TWO_NORMALS[rng.index(FLOOR_TWO_NORMALS.len())]
-                    } else {
-                        let pool = encounters::floor_normals(floor);
-                        pool[rng.index(pool.len())]
-                    }),
-                    _ => None,
-                };
-                let relic = matches!(kind, NodeKind::Elite | NodeKind::Treasure)
-                    .then(|| RELIC_REWARD_POOL[rng.index(RELIC_REWARD_POOL.len())]);
+                let encounter = encounter_for(kind, row, &mut rng, &mut elite_rng);
+                let relic = (!relic_pool.is_empty() && matches!(kind, NodeKind::Elite | NodeKind::Treasure))
+                    .then(|| relic_pool[rng.index(relic_pool.len())]);
                 let id = nodes.len();
                 ids[row][lane] = Some(id);
                 nodes.push(MapNode {
@@ -249,12 +198,7 @@ impl ActMap {
             row: BOSS_ROW,
             lane: MAP_LANES / 2,
             kind: NodeKind::Boss,
-            encounter: Some(match floor {
-                1 => encounters::VANGUARD_BOSS,
-                2 => encounters::HERETIC_BOSS,
-                3 => encounters::ARTILLERY_BOSS,
-                _ => encounters::SPECIAL_BOSS,
-            }),
+            encounter: Some(boss),
             relic: None,
             next: vec![],
         });

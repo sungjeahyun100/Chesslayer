@@ -99,7 +99,7 @@ fn catalog_entries_are_unique_and_connected() {
         assert!(!character.id.is_empty());
         assert!(ids.insert(character.id), "duplicate character ID");
         let game = Game::new(character.id, 2026).unwrap();
-        assert_eq!(game.character, character.name);
+        assert_eq!(game.snapshot().character, character.name);
         assert_eq!(game.relics, vec![character.relic]);
         assert!(game
             .map

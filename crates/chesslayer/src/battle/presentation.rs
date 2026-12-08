@@ -196,8 +196,13 @@ impl MoveResolution {
         }
     }
 
-    pub(super) fn record_stealth_hit(&mut self, actor: Piece, hit: EffectHit) {
-        if self.record && is_stealth_enemy(actor) {
+    pub(super) fn record_stealth_hit(
+        &mut self,
+        catalog: &PieceCatalog,
+        actor: Piece,
+        hit: EffectHit,
+    ) {
+        if self.record && fog::is_stealth_enemy(catalog, actor) {
             self.hits.push(hit);
         }
     }
@@ -206,11 +211,17 @@ impl MoveResolution {
         if !self.record {
             return;
         }
-        let removals = if is_stealth_enemy(actor) {
-            self.targets.iter().filter_map(|&(at, id)| {
-                let piece_id = id?;
-                battle.piece_position(piece_id).is_none().then_some(PieceRemoval { at, piece_id })
-            }).collect()
+        let removals = if battle.is_stealth_enemy(actor) {
+            self.targets
+                .iter()
+                .filter_map(|&(at, id)| {
+                    let piece_id = id?;
+                    battle
+                        .piece_position(piece_id)
+                        .is_none()
+                        .then_some(PieceRemoval { at, piece_id })
+                })
+                .collect()
         } else {
             vec![]
         };

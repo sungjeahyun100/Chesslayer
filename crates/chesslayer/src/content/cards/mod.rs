@@ -1,10 +1,19 @@
 //! Card IDs and their execution rules.
-pub mod avenger;
+pub use crate::modes::avenger::content::cards as avenger;
 use crate::{
     cards::{Card, CardEffectContext, CardResourceView},
     Battle, PieceId, PieceType,
 };
 use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rarity {
+    Common,
+    Rare,
+    Epic,
+    Legendary,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -95,7 +104,7 @@ impl CardSelection {
 
 #[derive(Clone, Serialize)]
 pub struct CardDefinition {
-    pub rarity: avenger::Rarity,
+    pub rarity: Rarity,
     pub kind: CardKind,
     pub name: &'static str,
     pub cost: u32,
@@ -134,7 +143,7 @@ impl CardDefinition {
         effect: CardEffect,
     ) -> Self {
         Self {
-            rarity: avenger::Rarity::Common,
+            rarity: Rarity::Common,
             kind,
             name,
             cost,
@@ -185,11 +194,7 @@ pub fn starter_deck() -> Vec<Card> {
 }
 
 pub fn reward_pool(character: &str) -> &'static [CardKind] {
-    if character == "avenger" {
-        avenger::REWARD_POOL
-    } else {
-        &[]
-    }
+    crate::content::characters::definition(character).map_or(&[], |squad| squad.card_pool)
 }
 
 pub fn starting_deck(character: &str) -> Vec<Card> {

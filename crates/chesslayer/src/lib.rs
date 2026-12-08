@@ -5,6 +5,7 @@ pub mod cards;
 pub mod content;
 pub mod game;
 pub mod map;
+pub mod modes;
 pub mod sandbox;
 pub use ai::EnemyIntent;
 pub use battle::*;

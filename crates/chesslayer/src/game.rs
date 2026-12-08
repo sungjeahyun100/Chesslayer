@@ -5,6 +5,7 @@ use crate::{
     cards::*,
     content::*,
     map::*,
+    modes::{self, ModeDefinition},
     *,
 };
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,7 @@ mod dictator_turn;
 mod enemy_turn;
 mod card_play;
 mod debugger;
+#[path = "modes/avenger/events/mod.rs"]
 mod events;
 mod expansion;
 mod progression;
@@ -40,22 +42,6 @@ pub enum RunMode {
 pub enum CampaignRoute {
     Legacy,
     ThreeFloors,
-}
-
-impl CampaignRoute {
-    fn last_floor(self) -> u8 {
-        match self {
-            Self::Legacy => 4,
-            Self::ThreeFloors => 3,
-        }
-    }
-
-    fn map(self, seed: u32, floor: u8) -> ActMap {
-        match self {
-            Self::Legacy => ActMap::generate_for_floor(seed, floor),
-            Self::ThreeFloors => ActMap::generate_revised_campaign(seed, floor),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -99,6 +85,10 @@ pub enum Reward {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
+    Mode {
+        game_mode: String,
+        command: serde_json::Value,
+    },
     Move {
         from: usize,
         to: usize,
@@ -235,6 +225,33 @@ pub struct SimulatorConfig {
     pub relics: Vec<Relic>,
     pub upgrades: Vec<CardUpgradeChoice>,
 }
+/// State allocated only for modes that use cards.
+#[derive(Clone)]
+pub struct CardRunState {
+    pub combat: CardCombat,
+    pub deck: Vec<Card>,
+    next_card_id: u32,
+    cards_burned: u32,
+    shop_offers: Vec<CardKind>,
+    shop_bought: Vec<usize>,
+}
+
+impl CardRunState {
+    fn new(starting_deck: &[CardKind]) -> Self {
+        let deck = starting_deck.iter().enumerate()
+            .map(|(index, &kind)| Card { id: index as u32 + 1, kind })
+            .collect();
+        Self {
+            combat: CardCombat::default(),
+            deck,
+            next_card_id: starting_deck.len() as u32 + 1,
+            cards_burned: 0,
+            shop_offers: vec![],
+            shop_bought: vec![],
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Game {
     pub simulator: bool,
@@ -245,8 +262,8 @@ pub struct Game {
     pub endless_scaling: Option<content::endless::Scaling>,
     pub bosses_defeated: u32,
     pub battle: Battle,
-    pub cards: CardCombat,
-    pub deck: Vec<Card>,
+    definition: &'static ModeDefinition,
+    card_state: Option<CardRunState>,
     /// Acquisition order, including the starter. Existing relics are never reordered.
     pub relics: Vec<Relic>,
     carried_health: BTreeMap<PieceId, (i32, i32)>,
@@ -263,21 +280,15 @@ pub struct Game {
     campaign_route: CampaignRoute,
     pub cleared_stages: u64,
     last_counted_node: Option<usize>,
-    pub character: String,
-    pub squad_id: String,
     pub progress: Progress,
     pub final_battle: bool,
     pub gold: u32,
-    pub cards_burned: u32,
     pub ammo: Option<u32>,
     reinforcement_used: bool,
     hunger_protection_used: bool,
-    shop_offers: Vec<CardKind>,
-    shop_bought: Vec<usize>,
     pub log: Vec<String>,
     pub round: u32,
     rng: Rng,
-    next_card_id: u32,
     rewards: Vec<Reward>,
     reward_node: Option<usize>,
     reward_choice: Option<usize>,
@@ -316,35 +327,67 @@ fn enemy_pos(index: usize) -> Result<Position, String> {
     crate::battle_position(index).ok_or_else(|| "보드 밖의 칸입니다.".into())
 }
 impl Game {
+    /// Stable mode identity, independent of the expedition format in `mode`.
+    pub fn mode_id(&self) -> &'static str {
+        self.definition.character.id
+    }
+
+    pub fn card_state(&self) -> Option<&CardRunState> {
+        self.card_state.as_ref()
+    }
+
+    pub fn card_state_mut(&mut self) -> Option<&mut CardRunState> {
+        self.card_state.as_mut()
+    }
+
+    fn deck(&self) -> &[Card] {
+        self.card_state().map_or(&[], |state| state.deck.as_slice())
+    }
+
+    pub(crate) fn node_kind(&self) -> Option<NodeKind> {
+        self.current_node.map(|id| self.map.nodes[id].kind)
+    }
+
+    pub(crate) fn is_ambush(&self) -> bool {
+        self.event_state.ambush_combat
+    }
+
     /// Retain legacy command decoding while retiring cards from the live run.
     pub fn remove_retired_cards(&mut self) {
+        let Some(state) = &mut self.card_state else { return };
         let retired = |kind| matches!(kind, CardKind::Rename | CardKind::EnPassant);
-        let removed_ids: HashSet<_> = self
-            .deck
-            .iter()
-            .filter(|card| retired(card.kind))
-            .map(|card| card.id)
-            .collect();
-        self.deck.retain(|card| !retired(card.kind));
-        self.cards.hand.retain(|card| !retired(card.kind));
-        self.cards.draw.retain(|card| !retired(card.kind));
-        self.cards.discard.retain(|card| !retired(card.kind));
-        self.cards.exhausted.retain(|card| !retired(card.kind));
-        self.cards
-            .cost_overrides
-            .retain(|id, _| !removed_ids.contains(id));
-        self.shop_offers.retain(|kind| !retired(*kind));
+        let removed_ids: HashSet<_> = state.deck.iter()
+            .filter(|card| retired(card.kind)).map(|card| card.id).collect();
+        state.deck.retain(|card| !retired(card.kind));
+        state.combat.hand.retain(|card| !retired(card.kind));
+        state.combat.draw.retain(|card| !retired(card.kind));
+        state.combat.discard.retain(|card| !retired(card.kind));
+        state.combat.exhausted.retain(|card| !retired(card.kind));
+        state.combat.cost_overrides.retain(|id, _| !removed_ids.contains(id));
+        state.shop_offers.retain(|kind| !retired(*kind));
     }
+
     pub fn new(character: &str, seed: u32) -> Result<Self, String> {
-        let squad = content::characters::definition(character).ok_or("캐릭터를 선택하세요.")?;
-        let choice = squad.character;
-        let deck = content::cards::starting_deck(character);
-        let next_card_id = deck.iter().map(|card| card.id).max().unwrap_or(0) + 1;
-        let battle = Battle::new(BattleStart {
-            players: content::characters::roster(character),
-            encounter: encounter(0),
-        })
-        .map_err(engine_error)?;
+        let definition = modes::definition(character).ok_or("캐릭터를 선택하세요.")?;
+        Self::from_definition(definition, seed)
+    }
+
+    fn from_definition(definition: &'static ModeDefinition, seed: u32) -> Result<Self, String> {
+        let players = (definition.starting_roster)();
+        let catalog = definition.piece_catalog();
+        let battle = if let Some(index) = definition.legacy_setup_encounter {
+            let encounter = definition.encounters.get(index).ok_or("등록된 전투 상대가 없습니다.")?;
+            Battle::with_mode(
+                BattleStart { players, encounter: encounter.encounter() },
+                BattleOptions::default(),
+                &mut Rng::new(0),
+                catalog,
+                BattleRules::default(),
+            )
+        } else {
+            Battle::for_roster(players, catalog)
+        }.map_err(engine_error)?;
+        let ammo = definition.ammo_capacity.map(|capacity| capacity(&battle));
         let mut game = Self {
             simulator: false,
             expedition_debugger: false,
@@ -354,14 +397,14 @@ impl Game {
             endless_scaling: None,
             bosses_defeated: 0,
             battle,
-            cards: CardCombat::default(),
-            deck,
-            relics: vec![choice.relic],
+            definition,
+            card_state: definition.cards.as_ref().map(|rules| CardRunState::new(rules.starting_deck)),
+            relics: definition.character.relic.into_iter().collect(),
             carried_health: BTreeMap::new(),
             carried_attack: BTreeMap::new(),
             ppongtta_piece: None,
             phase: RunPhase::Map,
-            map: ActMap::generate(seed),
+            map: (definition.route.campaign)(CampaignRoute::ThreeFloors, seed, 1),
             current_node: None,
             path: vec![],
             completed: vec![],
@@ -371,21 +414,15 @@ impl Game {
             campaign_route: CampaignRoute::ThreeFloors,
             cleared_stages: 0,
             last_counted_node: None,
-            character: choice.name.into(),
-            squad_id: character.into(),
             progress: Progress::default(),
             final_battle: false,
             gold: 0,
-            cards_burned: 0,
-            ammo: Some(10),
+            ammo,
             reinforcement_used: false,
             hunger_protection_used: false,
-            shop_offers: vec![],
-            shop_bought: vec![],
             log: vec![],
             round: 1,
             rng: Rng::new(seed),
-            next_card_id,
             rewards: vec![],
             reward_node: None,
             reward_choice: None,
@@ -418,36 +455,13 @@ impl Game {
         Self::new_run_with_mode(character, seed, floor, progress, RunMode::Campaign)
     }
     pub fn new_simulator(config: &SimulatorConfig) -> Result<Self, String> {
-        let definition = content::encounters::simulator_definition(config.encounter)
+        let mode = modes::definition(&config.squad).ok_or("등록되지 않은 부대입니다.")?;
+        let definition = (mode.simulator_encounter)(config.encounter)
             .ok_or("등록되지 않은 전투 상대입니다.")?;
-        let squad =
-            content::characters::definition(&config.squad).ok_or("등록되지 않은 부대입니다.")?;
-        let allowed_cards: HashSet<_> = squad
-            .starting_deck
-            .iter()
-            .copied()
-            .chain(squad.card_pool.iter().copied())
-            .collect();
-        if config.deck.iter().any(|kind| !allowed_cards.contains(kind)) {
-            return Err("이 부대에서 사용할 수 없는 카드가 있습니다.".into());
-        }
-        if config.relics.iter().copied().collect::<HashSet<_>>().len() != config.relics.len() {
-            return Err("같은 유물을 중복 장착할 수 없습니다.".into());
-        }
-        if config
-            .relics
-            .iter()
-            .any(|relic| *relic != squad.character.relic && !squad.relic_pool.contains(relic))
-        {
-            return Err("이 부대에서 획득할 수 없는 유물이 있습니다.".into());
-        }
-        let mut game = Self::new(&config.squad, config.seed)?;
+        Self::validate_config(mode, &config.deck, &config.relics)?;
+        let mut game = Self::from_definition(mode, config.seed)?;
         game.simulator = true;
-        game.deck.clear();
-        game.next_card_id = 1;
-        for &kind in &config.deck {
-            game.add_card(kind);
-        }
+        game.configure_deck(&config.deck, 0);
         game.relics = config.relics.clone();
         let mut upgraded = HashSet::new();
         for upgrade in &config.upgrades {
@@ -469,7 +483,7 @@ impl Game {
             }],
         };
         game.floor = u32::from(definition.floor.max(1));
-        game.final_battle = config.encounter == content::encounters::DICTATOR_BOSS;
+        game.final_battle = mode.route.finale.as_ref().is_some_and(|finale| finale.encounter == config.encounter);
         game.current_node = Some(0);
         game.log.clear();
         game.start_battle()?;
@@ -501,53 +515,94 @@ impl Game {
         mode: RunMode,
         campaign_route: CampaignRoute,
     ) -> Result<Self, String> {
-        if character != "avenger" {
-            return Err("이 버전에서는 복수귀 부대만 플레이할 수 있습니다.".into());
-        }
-        if floor > campaign_route.last_floor() {
+        let definition = modes::definition(character).ok_or("등록되지 않은 부대입니다.")?;
+        let last_floor = (definition.route.last_floor)(campaign_route);
+        if floor > last_floor || (floor == 0 && definition.route.finale.is_none()) {
             return Err("존재하지 않는 층입니다.".into());
         }
         if mode == RunMode::Endless && floor != 1 {
             return Err("무한 원정은 1층에서 시작합니다.".into());
         }
-        let mut game = Self::new(character, seed)?;
+        let mut game = Self::from_definition(definition, seed)?;
         game.mode = mode;
         game.campaign_route = campaign_route;
         game.progress = progress;
         game.final_battle = floor == 0;
-        game.floor = u32::from(if game.final_battle {
-            campaign_route.last_floor()
-        } else {
-            floor
-        });
-        game.map = if mode == RunMode::Endless {
-            ActMap::generate_endless(seed, game.floor)
-        } else if game.final_battle {
-            ActMap::final_battle()
-        } else {
-            campaign_route.map(seed, floor)
-        };
+        game.floor = u32::from(if game.final_battle { last_floor } else { floor });
+        game.map = game.generate_map(seed)?;
         game.assign_map_relics();
         Ok(game)
     }
 
-    fn ammo_capacity(&self) -> Option<u32> {
-        self.ammo.map(|_| {
-            10 + self
-                .battle
-                .player_pieces()
-                .iter()
-                .filter(|p| p.kind == content::pieces::WAREHOUSE && p.position.is_some())
-                .count() as u32
-                * 200
-        })
+    fn campaign_last_floor(&self) -> u8 {
+        (self.definition.route.last_floor)(self.campaign_route)
     }
+
+    fn generate_map(&self, seed: u32) -> Result<ActMap, String> {
+        let route = &self.definition.route;
+        if self.mode == RunMode::Endless {
+            return route.endless.map(|generate| generate(seed, self.floor))
+                .ok_or_else(|| "이 게임 모드는 무한 원정을 지원하지 않습니다.".into());
+        }
+        if self.final_battle {
+            return route.finale.as_ref().map(|finale| ActMap::single_boss(finale.encounter))
+                .ok_or_else(|| "이 게임 모드에 최종 결전이 없습니다.".into());
+        }
+        Ok((route.campaign)(self.campaign_route, seed, self.floor as u8))
+    }
+
+    fn scaling_for_node(&self, stage: u64, kind: NodeKind) -> Option<content::endless::Scaling> {
+        if self.mode == RunMode::Endless {
+            self.definition.route.endless_scaling.map(|scale| scale(self.seed, stage, kind))
+        } else {
+            None
+        }
+    }
+
+    fn encounter_definition(&self, index: usize) -> Option<&'static content::encounters::EncounterDefinition> {
+        if self.simulator {
+            (self.definition.simulator_encounter)(index)
+        } else {
+            self.definition.encounters.get(index)
+        }
+    }
+
+    fn validate_config(mode: &ModeDefinition, deck: &[CardKind], relics: &[Relic]) -> Result<(), String> {
+        if deck.iter().any(|kind| mode.cards.as_ref().is_none_or(|rules| {
+            !rules.starting_deck.contains(kind) && !(rules.pool)(false, false).contains(kind)
+        })) {
+            return Err("이 부대에서 사용할 수 없는 카드가 있습니다.".into());
+        }
+        if relics.iter().copied().collect::<HashSet<_>>().len() != relics.len() {
+            return Err("같은 유물을 중복 장착할 수 없습니다.".into());
+        }
+        if relics.iter().any(|relic| Some(*relic) != mode.character.relic
+            && !(mode.rewards.relics)(false).contains(relic))
+        {
+            return Err("이 부대에서 획득할 수 없는 유물이 있습니다.".into());
+        }
+        Ok(())
+    }
+
+    fn configure_deck(&mut self, deck: &[CardKind], cards_burned: u32) {
+        if let Some(state) = &mut self.card_state {
+            *state = CardRunState::new(deck);
+            state.cards_burned = cards_burned;
+        }
+    }
+
+    fn ammo_capacity(&self) -> Option<u32> {
+        self.ammo.and(self.definition.ammo_capacity.map(|capacity| capacity(&self.battle)))
+    }
+
     fn resource_effects(&mut self) {
         let (draw, mana, ammo) = self.battle.take_resource_effects();
-        if self.battle.time_stop().is_none() {
-            self.cards.draw_cards(draw as usize, &mut self.rng);
+        if let Some(state) = &mut self.card_state {
+            if self.battle.time_stop().is_none() {
+                state.combat.draw_cards(draw as usize, &mut self.rng);
+            }
+            state.combat.mana = state.combat.mana.saturating_add_signed(mana);
         }
-        self.cards.mana = self.cards.mana.saturating_add_signed(mana);
         if let Some(current) = &mut self.ammo {
             *current = current.saturating_add_signed(ammo);
         }
@@ -582,16 +637,18 @@ impl Game {
         if !self.expedition_debugger {
             return;
         }
+        let cards = self.card_state().map(|state| &state.combat);
         let state = serde_json::json!({
             "phase": self.phase, "floor": self.floor, "current_node": self.current_node,
-            "gold": self.gold, "deck": self.deck, "relics": self.relics,
+            "gold": self.gold, "deck": self.deck(), "relics": self.relics,
             "roster": self.battle.outcome().iter().map(|p| serde_json::json!({
                 "id": p.id, "kind": p.kind, "alive": p.position.is_some(),
                 "position": p.position.map(cell), "persistent": p.persistent,
             })).collect::<Vec<_>>(),
-            "cards": {"mana": self.cards.mana, "hand": self.cards.hand,
-                "draw": self.cards.draw, "discard": self.cards.discard,
-                "exhausted": self.cards.exhausted},
+            "cards": cards.map(|cards| serde_json::json!({
+                "mana": cards.mana, "hand": cards.hand, "draw": cards.draw,
+                "discard": cards.discard, "exhausted": cards.exhausted,
+            })),
             "battle": self.battle.debug_state(), "round": self.round,
             "cleared_stages": self.cleared_stages,
         });
@@ -655,7 +712,14 @@ impl Game {
         result
     }
 
-    fn dispatch_command(&mut self, command: Command) -> Result<(), String> {
+    pub(crate) fn dispatch_command(&mut self, command: Command) -> Result<(), String> {
+        if let Command::Mode { game_mode, command } = command {
+            if game_mode != self.mode_id() {
+                return Err("활성 게임 모드의 명령이 아닙니다.".into());
+            }
+            let dispatch = self.definition.dispatch.ok_or("이 게임 모드에 전용 명령이 없습니다.")?;
+            return dispatch(self, command);
+        }
         if self.phase == RunPhase::Combat
             && self.battle.time_stop().is_some()
             && (matches!(command, Command::ResolveEffect { .. })
@@ -678,6 +742,7 @@ impl Game {
             self.battle.combat_events.clear();
         }
         match command {
+            Command::Mode { .. } => unreachable!("mode commands are dispatched above"),
             Command::Move {
                 from,
                 to,
@@ -688,7 +753,7 @@ impl Game {
                 let to = pos(to)?;
                 let promotion_key = promotion
                     .map(|kind| {
-                        content::pieces::definition(kind)
+                        self.battle.piece_definition(kind)
                             .map(|d| d.key)
                             .ok_or("등록되지 않은 승격 대상입니다.")
                     })
@@ -806,7 +871,7 @@ impl Game {
                     return Err("지금은 충원할 수 없습니다.".into());
                 }
                 let mut roster = self.battle.outcome();
-                let baseline = content::characters::roster(&self.squad_id);
+                let baseline = (self.definition.starting_roster)();
                 let base = baseline
                     .iter()
                     .find(|p| p.id == id)
@@ -855,15 +920,15 @@ impl Game {
             }
             Command::EventChoice { choice, instance_id } => self.choose_event(&choice, instance_id)?,
             Command::ShopBuy { index } => {
-                if self.phase != RunPhase::Shop || self.shop_bought.contains(&index) {
+                if self.phase != RunPhase::Shop || self.card_state().is_some_and(|state| state.shop_bought.contains(&index)) {
                     return Err("구입할 수 없는 상품입니다.".into());
                 }
-                let kind = *self.shop_offers.get(index).ok_or("상품이 없습니다.")?;
+                let kind = *self.card_state().and_then(|state| state.shop_offers.get(index)).ok_or("상품이 없습니다.")?;
                 if self.gold < 20 {
                     return Err("금화가 부족합니다.".into());
                 }
                 self.gold -= 20;
-                self.shop_bought.push(index);
+                self.card_state_mut().expect("product requires card state").shop_bought.push(index);
                 self.add_card(kind);
                 self.log(format!("상점: {} 구입 · 금화 20", kind.definition().name));
             }
@@ -871,7 +936,7 @@ impl Game {
                 if self.phase != RunPhase::Shop {
                     return Err("상점에 있지 않습니다.".into());
                 }
-                if !self.deck.iter().any(|card| card.id == id) {
+                if !self.deck().iter().any(|card| card.id == id) {
                     return Err("소각할 카드가 없습니다.".into());
                 }
                 let cost = self.next_burn_cost();
@@ -879,7 +944,8 @@ impl Game {
                     return Err("금화가 부족합니다.".into());
                 }
                 self.gold -= cost;
-                self.cards_burned = self.cards_burned.saturating_add(1);
+                let state = self.card_state_mut().expect("burning requires a card");
+                state.cards_burned = state.cards_burned.saturating_add(1);
                 let card = self.burn_card(id)?;
                 self.log(format!(
                     "상점: {} 소각 · 금화 {cost}",
@@ -899,8 +965,8 @@ impl Game {
                 self.events();
                 self.check_finish()?;
                 if self.phase == RunPhase::Combat {
-                    if !frozen {
-                        self.cards.end_turn();
+                    if let Some(state) = self.card_state.as_mut().filter(|_| !frozen) {
+                        state.combat.end_turn();
                     }
                     self.log("플레이어가 턴을 마쳤습니다.");
                 }
@@ -966,7 +1032,11 @@ impl Game {
                         self.log("작은 쉼터 · 강화 또는 부활을 한 번 선택하세요.");
                     }
                     NodeKind::Event => {
-                        self.enter_random_event();
+                        if let Some(enter_event) = self.definition.route.event {
+                            enter_event(self);
+                        } else {
+                            self.complete_node();
+                        }
                     }
                     NodeKind::Shop => {
                         self.phase = RunPhase::Shop;
@@ -1091,31 +1161,32 @@ mod save_tests {
     fn retired_cards_leave_legacy_deck_combat_piles_and_shop() {
         let mut game = Game::new("avenger", 7).unwrap();
         let retired = [CardKind::Rename, CardKind::EnPassant];
+        let state = game.card_state_mut().unwrap();
         for (index, kind) in retired.into_iter().enumerate() {
             let card = Card {
                 id: 900 + index as u32,
                 kind,
             };
-            game.deck.push(card.clone());
-            game.cards.hand.push(card.clone());
-            game.cards.draw.push(card.clone());
-            game.cards.discard.push(card.clone());
-            game.cards.exhausted.push(card.clone());
-            game.cards.cost_overrides.insert(card.id, 0);
-            game.shop_offers.push(kind);
+            state.deck.push(card.clone());
+            state.combat.hand.push(card.clone());
+            state.combat.draw.push(card.clone());
+            state.combat.discard.push(card.clone());
+            state.combat.exhausted.push(card.clone());
+            state.combat.cost_overrides.insert(card.id, 0);
+            state.shop_offers.push(kind);
         }
         game.remove_retired_cards();
-        assert!(game.deck.iter().all(|card| !retired.contains(&card.kind)));
-        assert!(game
-            .cards
+        let state = game.card_state().unwrap();
+        assert!(state.deck.iter().all(|card| !retired.contains(&card.kind)));
+        assert!(state.combat
             .hand
             .iter()
-            .chain(&game.cards.draw)
-            .chain(&game.cards.discard)
-            .chain(&game.cards.exhausted)
+            .chain(&state.combat.draw)
+            .chain(&state.combat.discard)
+            .chain(&state.combat.exhausted)
             .all(|card| !retired.contains(&card.kind)));
-        assert!(game.cards.cost_overrides.is_empty());
-        assert!(game.shop_offers.iter().all(|kind| !retired.contains(kind)));
+        assert!(state.combat.cost_overrides.is_empty());
+        assert!(state.shop_offers.iter().all(|kind| !retired.contains(kind)));
     }
 }
 #[cfg(test)]
@@ -1298,7 +1369,7 @@ mod final_boss_tests {
                 || snapshot["boss"]["plans"].is_null()
         );
 
-        let playable = game.cards.hand.first().unwrap().id;
+        let playable = game.card_state().unwrap().combat.hand.first().unwrap().id;
         game.dispatch(Command::PlayCard {
             id: playable,
             target: Some(game.battle.king_id),

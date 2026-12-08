@@ -69,7 +69,8 @@ impl Battle {
         self.apply_battle_action_effect_only(&action)
             .map_err(|e| format!("{e:?}"))?;
         self.forced_turn_end |= shooting;
-        self.events.push(format!("{} 반격.", piece_name(p.kind)));
+        self.events
+            .push(format!("{} 반격.", self.piece_name(p.kind)));
         Ok(())
     }
     pub(in crate::battle) fn apply_mechanics_action(
@@ -89,7 +90,9 @@ impl Battle {
                         || (self.self_defense_target == Some(p.id)
                             && self.board.piece_at(s.from).ok().flatten()
                                 .is_some_and(|actor| actor.kind == pieces::NOVA_PHOENIX))
-                        || pieces::definition(p.kind).is_some_and(|d| d.on_defeat.is_some())
+                        || self
+                            .piece_definition(p.kind)
+                            .is_some_and(|d| d.on_defeat.is_some())
                         || self.status(p.id).ingredient
                 })
         });
@@ -110,18 +113,23 @@ impl Battle {
                     self.boss_on_death(victim, step.take);
                     self.eat_corpse(captor.id)?;
                     self.forced_turn_end = true;
-                } else if !pieces::has_boss_rules(victim.kind) && {
+                } else if !self.piece_catalog.has_boss_rules(victim.kind) && {
                     let damage = self.stats(captor.id).attack.max(0);
+                    let catalog = self.piece_catalog;
                     let stats = self.stats_mut(victim.id);
                     let hp_before = stats.health;
-                    stats.health = stats.health.saturating_sub(damage);
+                    stats.health = hp_before.saturating_sub(damage);
                     if stats.health < hp_before {
-                        movement.record_stealth_hit(captor, EffectHit {
-                            at: step.take,
-                            piece_id: victim.id,
-                            hp_before,
-                            hp_after: stats.health.max(0),
-                        });
+                        movement.record_stealth_hit(
+                            catalog,
+                            captor,
+                            EffectHit {
+                                at: step.take,
+                                piece_id: victim.id,
+                                hp_before,
+                                hp_after: stats.health.max(0),
+                            },
+                        );
                     }
                     stats.health > 0
                 } || !self.boss_hit(victim, Some(captor.id))
@@ -295,7 +303,7 @@ impl Battle {
         piece: Piece,
         at: Position,
     ) -> Result<(), Error> {
-        if let Some(react) = pieces::definition(piece.kind).and_then(|d| d.on_defeat) {
+        if let Some(react) = self.piece_definition(piece.kind).and_then(|d| d.on_defeat) {
             react(self, piece, at)?;
         }
         Ok(())

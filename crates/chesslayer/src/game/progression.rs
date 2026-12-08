@@ -12,7 +12,7 @@ impl Game {
         let mut rng = Rng::new(self.seed ^ 0x0300_00ab);
         for node in &mut self.map.nodes {
             if node.relic.is_some() {
-                node.relic = Some(pool[rng.index(pool.len())]);
+                node.relic = (!pool.is_empty()).then(|| pool[rng.index(pool.len())]);
             }
         }
     }
@@ -97,7 +97,8 @@ impl Game {
         }
         if self.final_battle {
             self.phase = RunPhase::Victory;
-            self.log("부족의 독재자를 쓰러뜨렸습니다. 원정을 완수했습니다.");
+            self.log(self.definition.route.finale.as_ref()
+                .map_or("원정을 완수했습니다.", |finale| finale.victory_message));
             self.debug_event("floor_transition_after", None, None, "최종 원정 완료");
             return Ok(());
         }
@@ -109,8 +110,14 @@ impl Game {
         self.battle
             .replace_roster_at_rest(roster)
             .map_err(engine_error)?;
-        self.final_battle = self.mode == RunMode::Campaign
-            && self.floor == u32::from(self.campaign_route.last_floor());
+        if self.mode == RunMode::Campaign && self.floor == u32::from(self.campaign_last_floor()) {
+            if self.definition.route.finale.is_none() {
+                self.phase = RunPhase::Victory;
+                self.log("원정을 완수했습니다.");
+                return Ok(());
+            }
+            self.final_battle = true;
+        }
         if !self.final_battle {
             self.floor += 1;
         }
@@ -123,16 +130,12 @@ impl Game {
         self.last_counted_node = None;
         self.upgrade_claimed = false;
         self.phase = RunPhase::Map;
-        self.map = if self.mode == RunMode::Endless {
-            ActMap::generate_endless(self.seed, self.floor)
-        } else if self.final_battle {
-            ActMap::final_battle()
+        let seed = if self.mode == RunMode::Endless {
+            self.seed
         } else {
-            self.campaign_route.map(
-                self.seed ^ self.floor.wrapping_mul(0x9e37_79b9),
-                self.floor as u8,
-            )
+            self.seed ^ self.floor.wrapping_mul(0x9e37_79b9)
         };
+        self.map = self.generate_map(seed)?;
         self.assign_map_relics();
         self.log(if self.final_battle {
             "최종 결전으로 향합니다."
@@ -173,21 +176,12 @@ impl Game {
             self.save_carried_stats();
             self.battle.reset_after_battle().map_err(engine_error)?;
             self.debug_event("roster_reset", None, None, "생존 위치와 전투 상태 정리");
-            self.cards = CardCombat::default();
+            if let Some(state) = &mut self.card_state { state.combat = CardCombat::default(); }
             self.debug_event("combat_cards_reset", None, None, "전투 카드 상태 초기화");
             if winner == PLAYER {
                 self.record_node_clear();
                 self.phase = RunPhase::Reward;
-                self.gold += if self.event_state.ambush_combat {
-                    AMBUSH_GOLD
-                } else if self
-                    .current_node
-                    .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Combat)
-                {
-                    15
-                } else {
-                    30
-                };
+                self.gold += (self.definition.rewards.victory_gold)(self.node_kind(), self.is_ambush());
                 self.reinforcement_used = false;
                 self.hunger_protection_used = false;
                 if self
@@ -197,7 +191,7 @@ impl Game {
                     self.bosses_defeated += 1;
                     self.unlock_boss();
                 }
-                self.generate_rewards();
+                self.rewards = (self.definition.rewards.offers)(self);
                 self.debug_event("reward_generated", None, None, "실제 보상 생성 완료");
                 self.event_state.ambush_combat = false;
                 self.reward_node = self.current_node;
@@ -359,7 +353,7 @@ mod tests {
             (RunPhase::Map, 3, 3)
         );
         assert!(game.final_battle);
-        assert_eq!(game.map, ActMap::final_battle());
+        assert_eq!(game.map, ActMap::single_boss(content::encounters::DICTATOR_BOSS));
         assert_eq!(game.snapshot().campaign_last_floor, Some(3));
         assert!(game.battle.piece_position(1).is_some());
         assert_eq!(game.ammo, game.ammo_capacity());
@@ -417,7 +411,7 @@ mod tests {
         .unwrap();
         battle.set_ammunition(10);
         game.battle = battle;
-        game.cards.mana = 3;
+        game.card_state_mut().unwrap().combat.mana = 3;
         let from = Position::new(4, 6);
         let shot = game
             .battle
@@ -428,7 +422,7 @@ mod tests {
         game.battle.apply_piece_action(&shot).unwrap();
         game.resource_effects();
         assert_eq!(game.ammo, Some(9));
-        assert_eq!(game.cards.mana, 3);
+        assert_eq!(game.card_state().unwrap().combat.mana, 3);
         game.ammo = Some(0);
         game.battle.set_ammunition(0);
         assert!(game.battle.special_actions(from).is_empty());
@@ -452,14 +446,14 @@ mod tests {
             .unwrap();
         game.debug_finish_battle(PLAYER).unwrap();
         assert_eq!(game.phase, RunPhase::Reward);
-        let deck = game.deck.clone();
+        let deck = game.card_state().unwrap().deck.clone();
         let gold = game.gold;
         game.dispatch(Command::ContinueReward).unwrap();
         assert_eq!((game.phase, game.floor), (RunPhase::Map, 2));
         assert!(game.current_node.is_none());
         assert!(!game.available_nodes().is_empty());
         assert_eq!(game.ammo, game.ammo_capacity());
-        assert_eq!(game.deck, deck);
+        assert_eq!(game.card_state().unwrap().deck, deck);
         assert_eq!(game.gold, gold);
     }
 }

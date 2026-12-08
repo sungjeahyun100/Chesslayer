@@ -82,7 +82,7 @@ fn impact_hint(battle: &Battle, action: &BattleAction) -> ActionHint {
         let value = if objective(battle, victim) {
             10_000
         } else {
-            base_value(victim.kind).max(1)
+            base_value(battle, victim.kind).max(1)
         };
         // Direct contact is a ranking hint. Actual damage, protections, and
         // secondary effects are determined by the projected engine transition.
@@ -113,7 +113,8 @@ fn impact_hint(battle: &Battle, action: &BattleAction) -> ActionHint {
         && ((actor.owner == ENEMY
             && battle.is_enemy_royal(actor.id)
             && battle.enemy_racing_goal == Some(destination.rank))
-            || pieces::definition(actor.kind)
+            || battle
+                .piece_definition(actor.kind)
                 .and_then(|definition| definition.movement_goal)
                 .is_some_and(|goal| goal(actor, destination).is_some()));
     hint.attack = hint.targets != 0 || reaches_goal;
@@ -332,7 +333,7 @@ impl SideAnalysis {
 /// response independently through the engine, without expanding card plays or
 /// summing the granted rights as a multi-move line.
 fn prospective_player_moves(battle: &Battle) -> Result<Option<Battle>, Error> {
-    if battle.turn != PLAYER || !battle.card_movement() || battle.time_stop().is_some() {
+    if battle.turn != PLAYER || !battle.uses_move_rights() || battle.time_stop().is_some() {
         return Ok(None);
     }
     let mut projected = None;
@@ -532,7 +533,7 @@ impl CombatPosition {
             .collect();
         for &piece in &living {
             let side = usize::from(piece.owner);
-            totals[side] += base_value(piece.kind);
+            totals[side] += base_value(battle, piece.kind);
             royals[side] += i32::from(objective(battle, piece));
         }
         let pieces = living
@@ -541,9 +542,9 @@ impl CombatPosition {
                 let stats = battle.stats(piece.id);
                 let side = usize::from(piece.owner);
                 let value = if objective(battle, piece) {
-                    base_value(piece.kind).max(totals[side] / royals[side].max(1))
+                    base_value(battle, piece.kind).max(totals[side] / royals[side].max(1))
                 } else {
-                    base_value(piece.kind)
+                    base_value(battle, piece.kind)
                 };
                 ObservedPiece {
                     piece,
@@ -587,7 +588,8 @@ impl CombatPosition {
                     let form_loss = if after.kind == piece.kind {
                         0
                     } else {
-                        let change = (base_value(piece.kind) - base_value(after.kind)).max(0);
+                        let change =
+                            (base_value(next, piece.kind) - base_value(next, after.kind)).max(0);
                         change.max(if attack > 0 && stats.attack == 0 {
                             value / 3
                         } else {

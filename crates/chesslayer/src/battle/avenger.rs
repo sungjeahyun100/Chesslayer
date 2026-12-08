@@ -113,7 +113,8 @@ impl Battle {
                         in_current_battle: true,
                     });
                 let mut path = player.upgrades.clone();
-                if let Some(edge) = pieces::definition(player.kind)
+                if let Some(edge) = self
+                    .piece_definition(player.kind)
                     .and_then(|d| d.upgrades.iter().find(|u| u.target == target))
                 {
                     path.push(edge.key.into());

@@ -55,9 +55,9 @@ fn game() -> Game {
     g
 }
 fn hand(g: &mut Game, kinds: &[CardKind]) {
-    g.cards = CardCombat::default();
-    g.cards.mana = 20;
-    g.cards.hand = kinds
+    g.card_state_mut().unwrap().combat = CardCombat::default();
+    g.card_state_mut().unwrap().combat.mana = 20;
+    g.card_state_mut().unwrap().combat.hand = kinds
         .iter()
         .enumerate()
         .map(|(i, &kind)| Card {
@@ -69,22 +69,22 @@ fn hand(g: &mut Game, kinds: &[CardKind]) {
 #[test]
 fn test_squad_draws_five_and_discards_the_unused_hand() {
     let mut g = game();
-    assert_eq!(g.cards.hand.len(), 5);
-    assert_eq!(g.cards.draw.len(), 5);
-    assert_eq!(g.cards.turn_rule, CardTurnRule::FreshFive);
+    assert_eq!(g.card_state().unwrap().combat.hand.len(), 5);
+    assert_eq!(g.card_state().unwrap().combat.draw.len(), 5);
+    assert_eq!(g.card_state().unwrap().combat.turn_rule, CardTurnRule::FreshFive);
 
-    let unused: Vec<_> = g.cards.hand.iter().map(|card| card.id).collect();
+    let unused: Vec<_> = g.card_state().unwrap().combat.hand.iter().map(|card| card.id).collect();
     g.dispatch(Command::EndTurn).unwrap();
-    assert!(g.cards.hand.is_empty());
-    assert_eq!(g.cards.discard.len(), 5);
+    assert!(g.card_state().unwrap().combat.hand.is_empty());
+    assert_eq!(g.card_state().unwrap().combat.discard.len(), 5);
     assert!(unused
         .iter()
-        .all(|id| g.cards.discard.iter().any(|card| card.id == *id)));
+        .all(|id| g.card_state().unwrap().combat.discard.iter().any(|card| card.id == *id)));
     g.dispatch(Command::EnemyStep).unwrap();
     assert_eq!(g.battle.turn, PLAYER);
-    assert_eq!(g.cards.hand.len(), 5);
-    assert_eq!(g.cards.draw.len(), 0);
-    assert_eq!(g.cards.discard.len(), 5);
+    assert_eq!(g.card_state().unwrap().combat.hand.len(), 5);
+    assert_eq!(g.card_state().unwrap().combat.draw.len(), 0);
+    assert_eq!(g.card_state().unwrap().combat.discard.len(), 5);
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn anarchist_and_elitist_each_allow_one_play_across_copies_and_redraws() {
     play(&mut g, 2, king).unwrap();
     play(&mut g, 3, None).unwrap(); // Redraws Exile and the Anarchist just played.
 
-    let hand = g.cards.hand.clone();
+    let hand = g.card_state().unwrap().combat.hand.clone();
     let snapshot = g.snapshot();
     for (id, target) in [(2, king), (4, king), (5, None)] {
         let card = snapshot.hand.iter().find(|card| card.id == id).unwrap();
@@ -185,15 +185,15 @@ fn anarchist_and_elitist_each_allow_one_play_across_copies_and_redraws() {
             card.disabled_reason.unwrap()
         );
     }
-    assert_eq!(g.cards.hand, hand);
-    assert_eq!(g.cards.mana, 6);
+    assert_eq!(g.card_state().unwrap().combat.hand, hand);
+    assert_eq!(g.card_state().unwrap().combat.mana, 6);
     assert_eq!(g.battle.stats(g.battle.king_id).move_rights, 1);
 
     g.dispatch(Command::EndTurn).unwrap();
     g.dispatch(Command::EnemyStep).unwrap();
     play(&mut g, 4, king).unwrap();
     play(&mut g, 5, None).unwrap();
-    assert_eq!(g.cards.mana, 6);
+    assert_eq!(g.card_state().unwrap().combat.mana, 6);
     assert_eq!(g.battle.stats(g.battle.king_id).move_rights, 1);
 }
 
@@ -516,14 +516,14 @@ fn resources_exhaustion_and_failure_rollback() {
     .unwrap();
     assert!(!g.battle.status(1).death_threshold);
     assert!(!g.battle.stats(1).disarmed);
-    assert_eq!(g.cards.exhausted.len(), 1);
-    assert_eq!(g.deck.len(), 10);
+    assert_eq!(g.card_state().unwrap().combat.exhausted.len(), 1);
+    assert_eq!(g.card_state().unwrap().deck.len(), 10);
     g.dispatch(Command::PlayCard {
         id: 3,
         target: None,
     })
     .unwrap();
-    assert_eq!(g.cards.exhausted.len(), 2);
+    assert_eq!(g.card_state().unwrap().combat.exhausted.len(), 2);
     assert_eq!(g.phase, RunPhase::Combat);
 }
 
@@ -531,7 +531,7 @@ fn resources_exhaustion_and_failure_rollback() {
 fn invalid_legacy_named_card_preserves_the_hand_cost_and_battle() {
     let mut g = game();
     hand(&mut g, &[CardKind::Rename]);
-    g.cards.cost_overrides.insert(1, 2);
+    g.card_state_mut().unwrap().combat.cost_overrides.insert(1, 2);
     let before = serde_json::to_string(&g.snapshot()).unwrap();
     assert!(g
         .dispatch(Command::PlayNamedCard {
@@ -541,8 +541,8 @@ fn invalid_legacy_named_card_preserves_the_hand_cost_and_battle() {
         })
         .is_err());
     assert_eq!(before, serde_json::to_string(&g.snapshot()).unwrap());
-    assert_eq!(g.cards.cost_overrides.get(&1), Some(&2));
-    assert!(g.cards.discard.is_empty());
+    assert_eq!(g.card_state().unwrap().combat.cost_overrides.get(&1), Some(&2));
+    assert!(g.card_state().unwrap().combat.discard.is_empty());
 
     let name = piece_name(KING);
     g.dispatch(Command::PlayNamedCard {
@@ -552,8 +552,8 @@ fn invalid_legacy_named_card_preserves_the_hand_cost_and_battle() {
     })
     .unwrap();
     assert_eq!(g.battle.stats(1).name.as_deref(), Some(name));
-    assert_eq!(g.cards.mana, 18);
-    assert_eq!(g.cards.discard[0].id, 1);
+    assert_eq!(g.card_state().unwrap().combat.mana, 18);
+    assert_eq!(g.card_state().unwrap().combat.discard[0].id, 1);
 }
 
 #[test]
@@ -573,14 +573,14 @@ fn draw_effect_cannot_redraw_itself_and_bad_hand_blocks_further_draws() {
         target: None,
     })
     .unwrap();
-    assert!(g.cards.hand.is_empty());
-    assert_eq!(g.cards.discard.len(), 1);
+    assert!(g.card_state().unwrap().combat.hand.is_empty());
+    assert_eq!(g.card_state().unwrap().combat.discard.len(), 1);
 
     let mut kinds = vec![CardKind::PawnOrder; content::HAND_LIMIT];
     kinds[0] = CardKind::PotOfGreed;
     hand(&mut g, &kinds);
     let next_id = content::HAND_LIMIT as u32 + 1;
-    g.cards.draw = vec![Card {
+    g.card_state_mut().unwrap().combat.draw = vec![Card {
         id: next_id,
         kind: CardKind::MajorOrder,
     }];
@@ -589,12 +589,12 @@ fn draw_effect_cannot_redraw_itself_and_bad_hand_blocks_further_draws() {
         target: None,
     })
     .unwrap();
-    assert_eq!(g.cards.hand.len(), content::HAND_LIMIT);
-    assert!(g.cards.hand.iter().any(|card| card.id == next_id));
-    assert_eq!(g.cards.discard[0].id, 1);
+    assert_eq!(g.card_state().unwrap().combat.hand.len(), content::HAND_LIMIT);
+    assert!(g.card_state().unwrap().combat.hand.iter().any(|card| card.id == next_id));
+    assert_eq!(g.card_state().unwrap().combat.discard[0].id, 1);
 
     hand(&mut g, &[CardKind::BadHand, CardKind::PotOfGreed]);
-    g.cards.draw = vec![
+    g.card_state_mut().unwrap().combat.draw = vec![
         Card {
             id: 8,
             kind: CardKind::PawnOrder,
@@ -613,17 +613,17 @@ fn draw_effect_cannot_redraw_itself_and_bad_hand_blocks_further_draws() {
         target: None,
     })
     .unwrap();
-    assert_eq!(g.cards.hand.len(), 3);
-    assert!(g.cards.draw_locked);
+    assert_eq!(g.card_state().unwrap().combat.hand.len(), 3);
+    assert!(g.card_state().unwrap().combat.draw_locked);
     g.dispatch(Command::PlayCard {
         id: 2,
         target: None,
     })
     .unwrap();
-    assert_eq!(g.cards.hand.len(), 2);
-    assert_eq!(g.cards.draw.len(), 1);
+    assert_eq!(g.card_state().unwrap().combat.hand.len(), 2);
+    assert_eq!(g.card_state().unwrap().combat.draw.len(), 1);
     g.dispatch(Command::EndTurn).unwrap();
-    assert!(!g.cards.draw_locked);
+    assert!(!g.card_state().unwrap().combat.draw_locked);
 }
 #[test]
 fn limiter_does_not_kill_on_third_move_but_at_next_player_turn_and_can_be_cured() {
@@ -757,7 +757,7 @@ fn pawn_order_includes_en_passant_after_the_last_double_step() {
         Position::new(3, 2)
     );
     assert!(legacy.battle.piece_position(101).is_none());
-    assert_eq!(legacy.cards.discard[0].id, 1);
+    assert_eq!(legacy.card_state().unwrap().combat.discard[0].id, 1);
 
     g.dispatch(Command::PlayCard {
         id: 1,
@@ -948,7 +948,7 @@ fn divinity_upgrades_each_eligible_ally_once_with_reproducible_paths() {
     assert!(g.battle.has_ward(4));
     assert_eq!(g.battle.status(4).agility, 1);
     assert_eq!(g.battle.turn, PLAYER);
-    assert_eq!(g.cards.mana, 18);
+    assert_eq!(g.card_state().unwrap().combat.mana, 18);
     assert!(content::cards::reward_pool("avenger").contains(&CardKind::Divinity));
     assert!(content::relics::reward_pool("avenger").contains(&Relic::Omnipotence));
 

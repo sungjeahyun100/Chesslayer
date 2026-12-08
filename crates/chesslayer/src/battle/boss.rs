@@ -20,7 +20,7 @@ impl Battle {
 
     pub fn boss_battle_action_candidates(&self) -> Vec<BattleAction> {
         self.piece_position(self.boss_id)
-            .filter(|(_, p)| pieces::has_boss_rules(p.kind))
+            .filter(|(_, p)| self.piece_catalog.has_boss_rules(p.kind))
             .and_then(|(at, _)| self.battle_actions_from(at, false).ok())
             .unwrap_or_default()
     }
@@ -41,7 +41,7 @@ impl Battle {
         self.boss.is_some()
             && piece.owner == ENEMY
             && piece.id == self.boss_id
-            && pieces::has_boss_rules(piece.kind)
+            && self.piece_catalog.has_boss_rules(piece.kind)
     }
 
     pub(super) fn boss_slot_available(&self, movement: bool) -> bool {
@@ -160,8 +160,10 @@ impl Battle {
         from: Position,
         toward: Position,
     ) -> (Vec<Position>, Vec<Position>) {
-        let Some((directions, profile)) = Self::boss_shot_directions(from, toward)
-            .zip(pieces::shot_profile(pieces::TRIBAL_DICTATOR))
+        let profile = self
+            .piece_position(self.boss_id)
+            .and_then(|(_, piece)| self.piece_catalog.shot_profile(piece.kind));
+        let Some((directions, profile)) = Self::boss_shot_directions(from, toward).zip(profile)
         else {
             return (vec![], vec![]);
         };
@@ -230,7 +232,7 @@ impl Battle {
         let Some(piece) = self.board.piece_at(from)? else {
             return Err(Error::IllegalAction);
         };
-        if piece.id != self.boss_id || !pieces::has_boss_rules(piece.kind) {
+        if piece.id != self.boss_id || !self.piece_catalog.has_boss_rules(piece.kind) {
             return Err(Error::IllegalAction);
         }
         self.board.set_piece(from, Some(Piece { kind, ..piece }))?;
@@ -241,7 +243,7 @@ impl Battle {
             self.board.set_piece(
                 at,
                 Some(Piece {
-                    kind: pieces::TRIBAL_DICTATOR,
+                    kind: piece.kind,
                     ..current
                 }),
             )?;
@@ -303,7 +305,7 @@ impl Battle {
             });
             self.events.push(format!(
                 "갈고리 반격: {}을 {}에서 {}로 끌어왔습니다.",
-                piece_name(target.kind),
+                self.piece_name(target.kind),
                 square(target_at),
                 square(to)
             ));
@@ -360,7 +362,7 @@ impl Battle {
                             triggered_wards.push((victim.id, target));
                             self.events.push(format!(
                                 "가호: {}에게 명중한 사격을 막았습니다.",
-                                piece_name(victim.kind)
+                                self.piece_name(victim.kind)
                             ));
                         } else {
                             let damage = self.stats(actor.id).attack.max(0);

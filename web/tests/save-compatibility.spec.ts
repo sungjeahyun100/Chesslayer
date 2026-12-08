@@ -22,6 +22,8 @@ test("지원하는 이전 복수귀 저장은 이어하기에서 전투로 복�
   await page.addInitScript(value => localStorage.setItem("chesslayer.run.v1", value), saved);
   await page.goto("/");
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
-  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+  await expect(page.locator('main[data-phase="combat"][data-game-mode="avenger"]')).toBeVisible();
   await expect(page.locator(".hand [data-card-id]").first()).toBeVisible();
+  const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("chesslayer.run.v1")!));
+  expect(migrated).toMatchObject({ game_mode: "avenger", mode: "campaign" });
 });

@@ -344,8 +344,8 @@ pub const HEDGEHOG: [(i32, i32); 16] = [
 ];
 
 impl Relic {
-    pub fn rarity(self) -> crate::content::cards::avenger::Rarity {
-        use crate::content::cards::avenger::Rarity::*;
+    pub fn rarity(self) -> crate::content::cards::Rarity {
+        use crate::content::cards::Rarity::*;
         match self {
             Self::DesireBag => Common,
             Self::GhostBoots => Rare,
@@ -502,25 +502,4 @@ pub const ALEKHINE_MUZZLE: [(i32, i32); 16] = [
     (6, 6),
     (7, 6),
 ];
-pub const AVENGER_RELICS: &[Relic] = &[
-    Relic::Omnipotence,
-    Relic::SelfDefense,
-    Relic::KingsIndian,
-    Relic::QueensIndian,
-    Relic::Hedgehog,
-    Relic::IceCream,
-    Relic::Initiative,
-    Relic::DesireBag,
-    Relic::GhostBoots,
-    Relic::FullyArmed,
-    Relic::Pride,
-    Relic::AlekhineMuzzle,
-    Relic::PalaceFamily,
-    Relic::DevilSugar,
-    Relic::Sugar,
-    Relic::StrawberryIceCream,
-    Relic::BlueberryIceCream,
-    Relic::PpongttaIceCream,
-];
-pub(crate) const LEGACY_AVENGER_RELICS: &[Relic] =
-    AVENGER_RELICS.split_at(AVENGER_RELICS.len() - 3).0;
+pub use crate::modes::avenger::content::RELIC_POOL as AVENGER_RELICS;

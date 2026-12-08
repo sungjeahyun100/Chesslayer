@@ -1,10 +1,10 @@
 import { RelicIcon } from "./ContentArt";
 import type { EncounterEntry } from "./encounters";
 import { bossNames, floorLabel } from "./progress";
-import type { Character, Progress, RunMode } from "./types";
+import type { Character, GameModeId, Progress, RunMode } from "./types";
 
 export function SquadSelection({ choices, encounters, character, onCharacter, floor, onFloor, progress, mode, developerMode, onBack, onStart, onToggleDeveloperMode, ready }: {
-  choices: Character[]; encounters?: EncounterEntry[]; character: string | null; onCharacter: (id: string) => void;
+  choices: Character[]; encounters?: EncounterEntry[]; character: GameModeId | null; onCharacter: (id: GameModeId) => void;
   floor: number; onFloor: (floor: number) => void; progress: Progress;
   mode: RunMode; developerMode: boolean; onBack: () => void; onStart: () => void;
   onToggleDeveloperMode: () => void; ready: boolean;
@@ -16,14 +16,14 @@ export function SquadSelection({ choices, encounters, character, onCharacter, fl
     <h1>원정에 나설 부대</h1>
     <p className="muted">{mode === "endless"
       ? "무한 모드 · 패배할 때까지 원정이 이어집니다."
-      : "복수귀 부대를 선택하고 원정을 시작하세요."}</p>
+      : choices.length > 1 ? "부대를 선택하고 원정을 시작하세요." : "복수귀 부대를 선택하고 원정을 시작하세요."}</p>
     <div className="characters">
-      {choices.filter((choice) => choice.id === "avenger").map((choice) => <button key={choice.id}
+      {choices.map((choice) => <button key={choice.id}
         type="button" className={`character ${character === choice.id ? "chosen" : ""}`}
         data-squad-id={choice.id} aria-pressed={character === choice.id} onClick={() => onCharacter(choice.id)}>
-        <RelicIcon id={choice.relic} name={choice.name} className="character-icon" />
+        {choice.relic && <RelicIcon id={choice.relic} name={choice.name} className="character-icon" />}
         <span className="eyebrow">{choice.title}</span><h2>{choice.name}</h2>
-        <p>{choice.description}</p><small className="squad-tactics">카드 행마권 · 연속 이동 · 수동 턴 종료</small>
+        <p>{choice.description}</p>{choice.id === "avenger" && <small className="squad-tactics">카드 행마권 · 연속 이동 · 수동 턴 종료</small>}
         <span className="character-radio">{character === choice.id ? "● 선택됨" : "○ 선택하기"}</span>
       </button>)}
     </div>
@@ -43,7 +43,7 @@ export function SquadSelection({ choices, encounters, character, onCharacter, fl
         aria-pressed={floor === 0} onClick={() => onFloor(0)}><strong>최종 결전 · 부족의 독재자</strong></button>}
     </div>}
     <div className="launch"><span className="muted">{selected?.name ?? "부대를 선택하세요"} · {mode === "endless" ? "무한 원정 · 1층 출발" : floorLabel(floor)}</span>
-      <button className="primary large" onClick={onStart} disabled={!ready || character !== "avenger"}>런 시작 <span>→</span></button>
+      <button className="primary large" onClick={onStart} disabled={!ready || !selected}>런 시작 <span>→</span></button>
     </div>
   </main>;
 }

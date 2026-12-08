@@ -21,6 +21,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
   const corpseCount = state.pieces.filter((piece) => piece.key === "corpse").length;
   const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
   const concealedEnemies = state.phase === "combat" ? (state.concealed_enemies ?? []) : [];
+  const cardResources = state.mode_state?.cards;
   return <>
     <aside className="battle-hud-left">
       <div className="battle-hud-left-top">
@@ -29,16 +30,16 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         {state.relics.some(r => r.id === "omnipotence") && <p className="battle-rule-note">전능: 적 로얄의 1랭크 도착을 막으세요.</p>}
         <EnemyIntentPanel state={state} />
       </div>
-      {state.phase === "combat" && (
+      {state.phase === "combat" && (cardResources || state.ammo !== null) && (
         <div className="battle-hud-left-resources">
           <CombatResources
-            mana={state.mana}
+            mana={cardResources?.mana ?? null}
             ammo={state.ammo}
             ammoCapacity={state.ammo_capacity}
             round={state.round}
             turn={state.turn}
             encounter={state.encounter}
-            manaRule={state.mana_rule}
+            manaRule={cardResources?.mana_rule}
           />
         </div>
       )}
@@ -76,7 +77,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
           </section>
         ))}
       </div>
-      {state.phase === "combat" && state.squad_id === "avenger" && (
+      {state.phase === "combat" && state.game_mode === "avenger" && (
         <div className="battle-hud-right-actions" data-time-stop={timeStopped ? "active" : undefined}>
           <button
             className="primary turn-end-button"
@@ -88,7 +89,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         </div>
       )}
     </aside>
-    {state.phase === "combat" && <CardHand state={cardState} movement={cardMovement} selectedCardId={targetCard?.id} selectedCount={input.stagedCount}
+    {state.phase === "combat" && cardState.mode_state?.cards && <CardHand state={cardState} movement={cardMovement} selectedCardId={targetCard?.id} selectedCount={input.stagedCount}
       onChoose={input.chooseCard} onDragStart={drag.startCard} draggingCard={drag.drag} disabled={!input.policy.act} />}
   </>;
 }

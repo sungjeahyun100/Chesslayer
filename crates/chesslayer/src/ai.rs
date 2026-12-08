@@ -64,13 +64,14 @@ impl EnemyPolicy {
         encounter: &crate::Encounter,
         node: crate::map::NodeKind,
         scaling: Option<&crate::content::endless::Scaling>,
+        catalog: &crate::content::pieces::PieceCatalog,
     ) -> Self {
-        use crate::content::{endless::Modifier, pieces};
+        use crate::content::endless::Modifier;
         if let Some(policy) = encounter
             .enemies
             .iter()
             .find(|p| p.id == encounter.royal_id)
-            .and_then(|p| pieces::definition(p.kind))
+            .and_then(|p| catalog.definition(p.kind))
             .and_then(|d| d.enemy_policy)
         {
             return policy;

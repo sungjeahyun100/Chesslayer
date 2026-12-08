@@ -1,5 +1,5 @@
 //! Playable troops with independent rosters, card pools and relics.
-mod avenger;
+use crate::modes::avenger::content as avenger;
 
 use super::Relic;
 use serde::Serialize;
@@ -14,7 +14,7 @@ pub struct Character {
     /// Defeat this floor's boss to unlock; zero is available from the beginning.
     pub unlock_floor: u8,
 }
-pub const ALL: &[Character] = &[avenger::DEFINITION];
+pub const ALL: &[Character] = &[avenger::CHARACTER];
 
 /// All content and entry rules needed to register an existing or new squad.
 #[derive(Clone, Copy)]

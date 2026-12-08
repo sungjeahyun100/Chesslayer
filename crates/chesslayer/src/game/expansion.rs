@@ -1,4 +1,5 @@
 use super::*;
+use content::cards::Rarity;
 
 impl Game {
     pub fn set_legacy_summon_replay(&mut self, enabled: bool) -> Result<(), String> {
@@ -38,27 +39,13 @@ impl Game {
         }
     }
 
-    pub(super) fn roll_reward_card(
-        &mut self,
-        minimum: content::cards::avenger::Rarity,
-    ) -> CardKind {
-        let pool = self.card_pool();
-        self.roll_card_candidates(pool, minimum)
-    }
     pub(super) fn roll_card_candidates(
         &mut self,
         pool: &[CardKind],
-        minimum: content::cards::avenger::Rarity,
+        minimum: Rarity,
+        rarity_for_roll: fn(usize) -> Rarity,
     ) -> CardKind {
-        use content::cards::avenger::Rarity::*;
-        let roll = self.rng.index(100);
-        let rarity = match roll {
-            0..=53 => Common,
-            54..=83 => Rare,
-            84..=98 => Epic,
-            _ => Legendary,
-        }
-        .max(minimum);
+        let rarity = rarity_for_roll(self.rng.index(100)).max(minimum);
         let mut candidates: Vec<_> = pool
             .iter()
             .copied()
@@ -80,31 +67,30 @@ impl Game {
         &mut self,
         pool: &[CardKind],
         count: usize,
-        minimum: content::cards::avenger::Rarity,
+        minimum: Rarity,
+        rarity_for_roll: fn(usize) -> Rarity,
     ) -> Vec<CardKind> {
         let mut available = pool.to_vec();
         available.sort_unstable();
         available.dedup();
         let mut chosen = Vec::with_capacity(count.min(available.len()));
         for _ in 0..count.min(available.len()) {
-            let kind = self.roll_card_candidates(&available, minimum);
+            let kind = self.roll_card_candidates(&available, minimum, rarity_for_roll);
             available.retain(|candidate| *candidate != kind);
             chosen.push(kind);
         }
         chosen
     }
     pub(super) fn configure_expansion(&mut self, opening: &RelicOpening) -> Result<(), String> {
-        if content::characters::definition(&self.squad_id).is_some_and(|squad| squad.card_movement)
-        {
-            self.battle.enable_card_movement();
-        }
         if let Some(id) = self.ppongtta_piece {
             self.battle.set_ppongtta_piece(id);
         }
-        if let Some(mana) = opening.initial_mana {
-            self.cards.mana = mana;
+        if let Some(state) = &mut self.card_state {
+            if let Some(mana) = opening.initial_mana {
+                state.combat.mana = mana;
+            }
+            state.combat.draw_cards(opening.draw, &mut self.rng);
         }
-        self.cards.draw_cards(opening.draw, &mut self.rng);
         let allies: Vec<_> = self
             .battle
             .board

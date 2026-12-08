@@ -19,7 +19,7 @@ export function TurnPill({ state, rewardUpgradeOpen = false }: {
           {turn ? "나의 턴" : "적의 턴"}
           <small>{timeStopped && turn
             ? `시간정지 · 남은 ${state.time_stop!.remaining}수 · 턴 종료만 가능`
-            : state.squad_id === "avenger" && turn
+            : state.game_mode === "avenger" && turn
               ? `행마권 ${state.pieces.reduce((n, p) => n + (p.stats?.move_rights ?? 0), 0)}${arbiter ? " · 행마 후 턴 종료" : " · 수동 턴 종료"}`
               : `${state.actions_left}회 행동`}</small>
         </>
@@ -56,7 +56,7 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
           </div>
         </div>}
         {!compactCombat && <TurnPill state={state} rewardUpgradeOpen={rewardUpgradeOpen} />}
-        {!compactCombat && state.phase === "combat" && state.squad_id === "avenger" && onEndTurn && <button className="primary turn-end-button" disabled={endTurnDisabled} onClick={onEndTurn}>턴 종료</button>}
+        {!compactCombat && state.phase === "combat" && state.game_mode === "avenger" && onEndTurn && <button className="primary turn-end-button" disabled={endTurnDisabled} onClick={onEndTurn}>턴 종료</button>}
       </div>
     </div>
   );

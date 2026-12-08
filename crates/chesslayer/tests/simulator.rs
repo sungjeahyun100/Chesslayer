@@ -105,7 +105,7 @@ fn stealth_bishop_reveals_and_hides_without_disclosing_boundary_paths() {
     assert_eq!(impact["hits"][0]["hp_after"], 0);
     assert_eq!(impact["removals"][0]["cell"], 52);
 
-    let card = game.cards.hand.iter().find(|card| card.kind == CardKind::PawnOrder).unwrap().id;
+    let card = game.card_state().unwrap().combat.hand.iter().find(|card| card.kind == CardKind::PawnOrder).unwrap().id;
     game.dispatch(Command::PlayCard { id: card, target: Some(victim) }).unwrap();
     game.dispatch(Command::Move { from: 52, to: 43, promotion: None }).unwrap();
     let direct = serde_json::to_value(game.snapshot()).unwrap();
@@ -225,8 +225,7 @@ fn summoned_rank_stays_on_the_battle_board_through_cards_and_turns() {
     assert!(!before.pieces.iter().any(|p| p.id >= 1_000_000));
     assert_snapshot_board_sync(&game);
     let target = (CardKind::BabyRank.definition().target_candidates)(&game.battle)[0];
-    let card = game
-        .cards
+    let card = game.card_state().unwrap().combat
         .hand
         .iter()
         .find(|c| c.kind == CardKind::BabyRank)
@@ -262,8 +261,7 @@ fn summoned_rank_stays_on_the_battle_board_through_cards_and_turns() {
         .filter(|id| game.battle.piece_position(*id).is_some())
         .collect();
     assert!(!survivors.is_empty());
-    let other = game
-        .cards
+    let other = game.card_state().unwrap().combat
         .hand
         .iter()
         .find(|c| c.kind == CardKind::PawnOrder)
@@ -287,8 +285,7 @@ fn summoned_rank_stays_on_the_battle_board_through_cards_and_turns() {
         .filter(|p| p.id >= 1_000_000)
         .map(|p| p.id)
         .collect();
-    let second = game
-        .cards
+    let second = game.card_state().unwrap().combat
         .hand
         .iter()
         .find(|c| c.kind == CardKind::BabyRank)

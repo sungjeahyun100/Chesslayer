@@ -193,7 +193,7 @@ impl Battle {
         }
         self.events.push(format!(
             "{}: 적 기물 {}기의 위치를 바꾸었습니다.",
-            piece_name(actor.kind),
+            self.piece_name(actor.kind),
             targets.len()
         ));
         Ok(())
@@ -311,7 +311,7 @@ impl Battle {
         let piece = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
         if enforce_turn
             && piece.owner != self.turn
-            && !(self.card_movement && self.turn == PLAYER && self.player_controls(piece))
+            && !(self.uses_move_rights() && self.turn == PLAYER && self.player_controls(piece))
         {
             return Err(Error::WrongTurn);
         }
@@ -323,7 +323,7 @@ impl Battle {
             return Ok(vec![]);
         }
         if enforce_turn
-            && !(self.card_movement && self.turn == PLAYER)
+            && !(self.uses_move_rights() && self.turn == PLAYER)
             && self.normal_actions_used >= self.side_actions(piece.owner)
             && self.agility(piece.id) == 0
             && !self.limiter.contains_key(&piece.id)
@@ -338,7 +338,7 @@ impl Battle {
             return Ok(vec![]);
         }
         if enforce_turn
-            && !(self.card_movement && self.turn == PLAYER)
+            && !(self.uses_move_rights() && self.turn == PLAYER)
             && self.limiter_turn
             && !self.limiter.contains_key(&piece.id)
             && self.agility(piece.id) == 0
@@ -347,7 +347,9 @@ impl Battle {
             return Ok(vec![]);
         }
         let movement_override = self.uses_movement_god(piece);
-        let definition = pieces::definition(piece.kind).ok_or(Error::InvalidSetup)?;
+        let definition = self
+            .piece_definition(piece.kind)
+            .ok_or(Error::InvalidSetup)?;
         let rolled = definition
             .rolled_movement
             .filter(|_| !movement_override)
@@ -360,7 +362,7 @@ impl Battle {
         };
         let mut actions = self.piece_actions(movement_kind, from)?;
         if !movement_override
-            && self.card_movement
+            && self.uses_move_rights()
             && self.turn == PLAYER
             && self.stats(piece.id).move_rights > 0
         {
@@ -479,12 +481,13 @@ impl Battle {
             // A promotion is part of the validated move, including royal captures.
             if destination.rank == last_rank && !definition.promotions.is_empty() {
                 for &kind in definition.promotions {
+                    let promotion = self.piece_definition(kind).ok_or(Error::InvalidSetup)?;
                     let mut promoted = action.clone();
                     let step = promoted
                         .continuation
                         .last_mut()
                         .unwrap_or(&mut promoted.first);
-                    step.transition = Some(pieces::definition(kind).unwrap().key.into());
+                    step.transition = Some(promotion.key.into());
                     append_move(promoted);
                 }
             } else {
@@ -511,7 +514,7 @@ impl Battle {
                 })
             });
         }
-        if enforce_turn && self.card_movement && self.turn == PLAYER {
+        if enforce_turn && self.uses_move_rights() && self.turn == PLAYER {
             result.retain(|action| match action {
                 BattleAction::Move(action) => {
                     action.free_move || self.stats(piece.id).move_rights > 0
@@ -573,7 +576,7 @@ impl Battle {
         kind: PieceType,
         from: Position,
     ) -> Result<Vec<DefaultAction>, Error> {
-        let definition = pieces::definition(kind).ok_or(Error::InvalidSetup)?;
+        let definition = self.piece_definition(kind).ok_or(Error::InvalidSetup)?;
         let subspace = self.subspace();
         let collapsing = subspace.is_some_and(|space| space.remaining == 0);
         let core_board = subspace.and_then(|space| {
@@ -610,7 +613,10 @@ impl Battle {
         kind: PieceType,
         from: Position,
     ) -> Result<Vec<DefaultAction>, Error> {
-        let Some(jump) = pieces::definition(kind).and_then(|piece| piece.follower_jump) else {
+        let Some(jump) = self
+            .piece_definition(kind)
+            .and_then(|piece| piece.follower_jump)
+        else {
             return Ok(vec![]);
         };
         let owner = self
@@ -628,7 +634,8 @@ impl Battle {
                 let occupant = self.board.piece_at(square)?;
                 if occupant.is_some_and(|piece| {
                     piece.owner == owner
-                        && pieces::definition(piece.kind)
+                        && self
+                            .piece_definition(piece.kind)
                             .is_some_and(|definition| definition.allows_ally_jump_over)
                 }) {
                     crossed_follower = true;
@@ -750,30 +757,33 @@ impl Battle {
         else {
             return vec![];
         };
-        pieces::definition(piece.kind).map_or_else(Vec::new, |definition| {
-            definition
-                .upgrades
-                .iter()
-                .filter(|upgrade| self.can_temporary_upgrade(piece, upgrade.target))
-                .map(|upgrade| upgrade.target)
-                .collect()
-        })
+        self.piece_definition(piece.kind)
+            .map_or_else(Vec::new, |definition| {
+                definition
+                    .upgrades
+                    .iter()
+                    .filter(|upgrade| self.can_temporary_upgrade(piece, upgrade.target))
+                    .map(|upgrade| upgrade.target)
+                    .collect()
+            })
     }
     pub(in crate::battle) fn can_temporary_upgrade(&self, piece: Piece, target: PieceType) -> bool {
         piece.owner == PLAYER
-            && pieces::definition(piece.kind).is_some_and(|definition| {
+            && self.piece_definition(piece.kind).is_some_and(|definition| {
                 definition
                     .upgrades
                     .iter()
                     .any(|upgrade| upgrade.target == target)
             })
-            && pieces::required_owned(target).iter().all(|&kind| {
-                self.players.iter().any(|owned| owned.kind == kind)
-                    || self.board.cells().iter().flatten().any(|donor| {
-                        donor.owner == PLAYER
-                            && donor.kind == kind
-                            && self.has_temporary_upgrade(donor.id)
-                    })
+            && self.piece_definition(target).is_some_and(|definition| {
+                definition.required_owned.iter().all(|&kind| {
+                    self.players.iter().any(|owned| owned.kind == kind)
+                        || self.board.cells().iter().flatten().any(|donor| {
+                            donor.owner == PLAYER
+                                && donor.kind == kind
+                                && self.has_temporary_upgrade(donor.id)
+                        })
+                })
             })
     }
 }

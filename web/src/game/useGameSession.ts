@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import init, { WebGame, catalog, compendium, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
-import type { Character, Command, EnemyInspection, RunMode, Snapshot } from "../types";
+import type { Character, Command, EnemyInspection, GameModeId, RunMode, Snapshot } from "../types";
 import type { CompendiumSquad } from "../Compendium";
 import type { EncounterEntry } from "../encounters";
 import type { StatusCatalogEntry } from "./statusCatalog";
@@ -71,12 +71,12 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     persist(game.save(), next, isDeveloperRun);
     setError("");
   }
-  function start(character: string, floor: number, mode: RunMode = "campaign") {
+  function start(gameMode: GameModeId, floor: number, format: RunMode = "campaign") {
     try {
       const progress = storage.developerMode ? developerProgress(storage.progress, choices.map((choice) => choice.id)) : storage.progress;
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      const game = WebGame.start_run_with_mode(character, seed, mode === "endless" ? 1 : floor, JSON.stringify(progress), mode);
-      if (mode === "endless") storage.beginEndlessRun();
+      const game = WebGame.start_game_mode(gameMode, seed, format === "endless" ? 1 : floor, JSON.stringify(progress), format);
+      if (format === "endless") storage.beginEndlessRun();
       install(game, storage.developerMode, "start");
     } catch (cause) { setError(String(cause)); }
   }

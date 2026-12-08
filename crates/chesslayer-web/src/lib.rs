@@ -1,5 +1,6 @@
 use chesslayer::game::{CampaignRoute, Command, ExpeditionDebugConfig, Game, Progress, RunMode, SimulatorConfig};
 use chesslayer::map::NodeKind;
+use chesslayer::modes;
 use chesslayer::{ActiveAbilityId, Encounter, Position};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -9,6 +10,8 @@ use wasm_bindgen::prelude::*;
 struct SavedRun {
     version: u32,
     character: String,
+    #[serde(default)]
+    game_mode: Option<String>,
     seed: u32,
     floor: u8,
     #[serde(default)]
@@ -92,7 +95,8 @@ impl DebugOp {
     }
 }
 
-const SAVE_VERSION: u32 = 31;
+const SAVE_VERSION: u32 = 32;
+const EXPLICIT_GAME_MODE_VERSION: u64 = 32;
 const RETIRED_BETA_SAVE: &str = "floor_one_beta_retired";
 
 /// The only browser state owner. JavaScript sends intentions and renders snapshots.
@@ -128,21 +132,32 @@ impl WebGame {
         progress: &str,
         mode: &str,
     ) -> Result<WebGame, JsValue> {
-        let mode = match mode {
+        Self::start_game_mode(character, seed, floor, progress, mode)
+    }
+    pub fn start_game_mode(
+        game_mode: &str,
+        seed: u32,
+        floor: u8,
+        progress: &str,
+        format: &str,
+    ) -> Result<WebGame, JsValue> {
+        let mode = match format {
             "campaign" => RunMode::Campaign,
             "endless" => RunMode::Endless,
-            _ => return Err(JsValue::from_str("존재하지 않는 원정 모드입니다.")),
+            _ => return Err(JsValue::from_str("존재하지 않는 원정 형식입니다.")),
         };
         let progress: Progress = serde_json::from_str(progress)
             .map_err(|_| JsValue::from_str("해금 정보를 읽을 수 없습니다."))?;
-        let game = Game::new_run_with_mode(character, seed, floor, progress.clone(), mode)
+        let game = Game::new_run_with_mode(game_mode, seed, floor, progress.clone(), mode)
             .map_err(|e| JsValue::from_str(&e))?;
+        let game_mode = game.mode_id();
         Ok(Self {
             game,
             developer_mode: false,
             save: SavedRun {
                 version: SAVE_VERSION,
-                character: character.into(),
+                character: game_mode.into(),
+                game_mode: Some(game_mode.into()),
                 seed,
                 floor,
                 mode,
@@ -171,12 +186,14 @@ impl WebGame {
         let config: SimulatorConfig = serde_json::from_str(config)
             .map_err(|e| JsValue::from_str(&format!("시뮬레이터 설정을 읽을 수 없습니다: {e}")))?;
         let game = Game::new_simulator(&config).map_err(|e| JsValue::from_str(&e))?;
+        let game_mode = game.mode_id();
         Ok(Self {
             game,
             developer_mode: false,
             save: SavedRun {
                 version: SAVE_VERSION,
                 character: config.squad.clone(),
+                game_mode: Some(game_mode.into()),
                 seed: config.seed,
                 floor: 1,
                 mode: RunMode::Campaign,
@@ -205,12 +222,14 @@ impl WebGame {
         let config: ExpeditionDebugConfig = serde_json::from_str(config)
             .map_err(|e| JsValue::from_str(&format!("원정 디버거 설정 오류: {e}")))?;
         let game = Game::new_expedition_debugger(&config).map_err(|e| JsValue::from_str(&e))?;
+        let game_mode = game.mode_id();
         Ok(Self {
             game,
             developer_mode: true,
             save: SavedRun {
                 version: SAVE_VERSION,
                 character: config.squad.clone(),
+                game_mode: Some(game_mode.into()),
                 seed: config.seed,
                 floor: config.floor,
                 mode: RunMode::Campaign,
@@ -309,6 +328,17 @@ impl WebGame {
     pub fn save(&self) -> String {
         serde_json::to_string(&self.save).expect("run history is serializable")
     }
+    /// Check whether an ordinary browser slot can offer this save before replay.
+    pub fn can_resume(saved: &str, format: &str) -> bool {
+        let Ok(header) = serde_json::from_str::<serde_json::Value>(saved) else {
+            return false;
+        };
+        matches!(format, "campaign" | "endless")
+            && header.get("mode").map_or(Some("campaign"), |mode| mode.as_str()) == Some(format)
+            && header.get("simulator").is_none_or(serde_json::Value::is_null)
+            && header.get("expedition_debugger").is_none_or(serde_json::Value::is_null)
+            && saved_run_mode(&header).is_ok()
+    }
     /// Throws `floor_one_beta_retired` for the retired standalone expedition.
     pub fn restore(saved: &str) -> Result<WebGame, JsValue> {
         let (game, save) = restore_saved_run(saved).map_err(|e| JsValue::from_str(&e))?;
@@ -321,26 +351,45 @@ impl WebGame {
     }
 }
 
-fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
-    let header: serde_json::Value =
-        serde_json::from_str(saved).map_err(|_| "저장된 원정을 읽을 수 없습니다.")?;
+fn saved_run_mode(header: &serde_json::Value) -> Result<(u64, &str), String> {
     // Detect the retired mode before parsing commands or applying the campaign default.
     if header.get("mode").and_then(|mode| mode.as_str()) == Some("floor_one_beta") {
         return Err(RETIRED_BETA_SAVE.into());
     }
-    let version = header.get("version").and_then(|v| v.as_u64());
-    if !version.is_some_and(|version| (23..=u64::from(SAVE_VERSION)).contains(&version)) {
-        return Err("이전 게임 규칙으로 저장된 원정입니다. 이어갈 수 없어 새 원정을 시작해야 합니다. 기존 기록은 새 원정을 시작하기 전까지 보존됩니다.".into());
+    let version = header.get("version").and_then(|v| v.as_u64())
+        .filter(|version| (23..=u64::from(SAVE_VERSION)).contains(version))
+        .ok_or("이전 게임 규칙으로 저장된 원정입니다. 이어갈 수 없어 새 원정을 시작해야 합니다. 기존 기록은 새 원정을 시작하기 전까지 보존됩니다.")?;
+    let character = header.get("character").and_then(|value| value.as_str());
+    let config = header.get("expedition_debugger").filter(|value| !value.is_null())
+        .or_else(|| header.get("simulator").filter(|value| !value.is_null()));
+    let setup_mode = match config {
+        Some(config) => config.get("squad").and_then(|value| value.as_str()),
+        None => character,
+    };
+    let game_mode = match header.get("game_mode") {
+        Some(value) => value.as_str(),
+        None if version < EXPLICIT_GAME_MODE_VERSION => setup_mode,
+        None => None,
+    }.ok_or("저장된 원정의 게임 모드를 읽을 수 없습니다.")?;
+    if (version < EXPLICIT_GAME_MODE_VERSION && game_mode != "avenger") || modes::definition(game_mode).is_none() {
+        return Err("이 저장 데이터의 부대는 v1.0.0에서 플레이할 수 없습니다. 새 복수귀 원정을 시작하세요. 기존 저장 데이터는 보존됩니다.".into());
     }
+    if Some(game_mode) != setup_mode || (version >= EXPLICIT_GAME_MODE_VERSION && Some(game_mode) != character) {
+        return Err("저장된 원정의 게임 모드와 시작 설정이 일치하지 않습니다.".into());
+    }
+    Ok((version, game_mode))
+}
+
+fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
+    let header: serde_json::Value =
+        serde_json::from_str(saved).map_err(|_| "저장된 원정을 읽을 수 없습니다.")?;
+    let (version, game_mode) = saved_run_mode(&header)?;
     let mut save: SavedRun =
         serde_json::from_str(saved).map_err(|_| "저장된 원정을 읽을 수 없습니다.")?;
     if save.campaign_route.is_some() && (save.mode != RunMode::Campaign || save.simulator.is_some()) {
         return Err("정규 원정 경로 설정이 원정 모드와 일치하지 않습니다.".into());
     }
-    if save.simulator.is_none() && save.expedition_debugger.is_none() && save.character != "avenger" {
-        return Err("이 저장 데이터의 부대는 v1.0.0에서 플레이할 수 없습니다. 새 복수귀 원정을 시작하세요. 기존 저장 데이터는 보존됩니다.".into());
-    }
-    if version == Some(23) {
+    if version == 23 {
         save.legacy_content_commands = save.commands.len();
     }
     let steps = if save.expedition_debugger.is_some() {
@@ -348,7 +397,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     } else {
         save.commands.len()
     };
-    if matches!(version, Some(23 | 24)) {
+    if matches!(version, 23 | 24) {
         save.legacy_expansion_steps = steps;
     }
     if save.version < 26 {
@@ -397,6 +446,8 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         return Err("저장된 원정의 진행 기록이 올바르지 않습니다.".into());
     }
     save.version = SAVE_VERSION;
+    save.character = game_mode.into();
+    save.game_mode = Some(game_mode.into());
     save.enemy_intent_history = search_intent_steps
         .map_or(EnemyIntentHistory::Patterns, EnemyIntentHistory::SearchPrefix);
     let route = save.campaign_route.unwrap_or(CampaignRoute::Legacy);
@@ -406,7 +457,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         Game::new_simulator(config)?
     } else {
         Game::new_run_with_route(
-            &save.character,
+            game_mode,
             save.seed,
             save.floor,
             save.progress.clone(),
@@ -508,7 +559,8 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
 }
 #[wasm_bindgen]
 pub fn catalog() -> String {
-    serde_json::to_string(&chesslayer::content::characters()).expect("catalog is serializable")
+    let characters: Vec<_> = modes::MODES.iter().map(|mode| mode.character).collect();
+    serde_json::to_string(&characters).expect("catalog is serializable")
 }
 
 #[wasm_bindgen]
@@ -828,6 +880,8 @@ mod save_tests {
         let node = json!({"type": "select_node", "id": id});
         let combat = current.dispatch(&node.to_string()).unwrap();
         let snapshot: Value = serde_json::from_str(&combat).unwrap();
+        assert_eq!(snapshot["game_mode"], "avenger");
+        assert_eq!(snapshot["mode_state"]["cards"]["hand"], snapshot["hand"]);
         let pieces = snapshot["pieces"].as_array().unwrap();
         assert!(pieces.iter().any(|piece| piece["owner"] == 1));
         for piece in pieces {
@@ -851,13 +905,16 @@ mod save_tests {
             .unwrap();
         let order = current
             .game
-            .cards
+            .card_state()
+            .unwrap()
+            .combat
             .hand
             .iter()
             .find(|card| card.kind == chesslayer::cards::CardKind::PawnOrder)
             .unwrap();
         let order = json!({"type": "play_card", "id": order.id, "target": pawn.id});
-        current.dispatch(&order.to_string()).unwrap();
+        let mode_command = json!({"type": "mode", "game_mode": "avenger", "command": &order});
+        current.dispatch(&mode_command.to_string()).unwrap();
         let move_to = current
             .game
             .snapshot()
@@ -869,7 +926,7 @@ mod save_tests {
         let movement = json!({"type": "move", "from": pawn.cell, "to": move_to});
         current.dispatch(&movement.to_string()).unwrap();
         assert_eq!(current.game.battle.turn, chesslayer::ENEMY);
-        assert!(current.game.cards.hand.is_empty());
+        assert!(current.game.snapshot().hand.is_empty());
         current.dispatch(r#"{"type":"enemy_step"}"#).unwrap();
         let saved = current.save();
         assert_eq!(
@@ -1162,6 +1219,7 @@ mod save_tests {
         assert_eq!(restore_saved_run(&save.to_string()).err().as_deref(), Some(RETIRED_BETA_SAVE));
 
         save["version"] = json!(SAVE_VERSION);
+        save["game_mode"] = json!("avenger");
         save["floor_one_beta_map"] = json!("generated");
         assert_eq!(restore_saved_run(&save.to_string()).err().as_deref(), Some(RETIRED_BETA_SAVE));
 
@@ -1217,39 +1275,34 @@ mod save_tests {
 
     #[test]
     fn current_avenger_save_replays_and_removed_squad_is_rejected() {
-        let progress = Progress::default();
-        let save = SavedRun {
-            version: SAVE_VERSION,
-            character: "avenger".into(),
-            seed: 19,
-            floor: 1,
-            mode: RunMode::Campaign,
-            campaign_route: None,
-            progress,
-            commands: vec![],
-            legacy_boss_commands: 0,
-            legacy_content_commands: 0,
-            legacy_expansion_steps: 0,
-            legacy_card_balance_steps: 0,
-            legacy_divinity_steps: 0,
-            legacy_summon_steps: 0,
-            legacy_cell_effect_steps: 0,
-            legacy_gun_barrage_steps: 0,
-            legacy_enemy_intent_steps: 0,
-            enemy_intent_history: EnemyIntentHistory::Patterns,
-            legacy_arbiter_steps: Some(0),
-            simulator: None,
-            expedition_debugger: None,
-            debug_ops: vec![],
-        };
-        let encoded = serde_json::to_string(&save).unwrap();
-        let (restored, _) = restore_saved_run(&encoded).unwrap();
-        assert_eq!(restored.snapshot().squad_id, "avenger");
-        let removed = encoded.replace("\"avenger\"", "\"artillery\"");
-        assert!(restore_saved_run(&removed)
+        use serde_json::{json, Value};
+        let current = WebGame::start_game_mode("avenger", 19, 1, "{}", "campaign").unwrap();
+        let encoded = current.save();
+        assert!(WebGame::can_resume(&encoded, "campaign"));
+        assert!(!WebGame::can_resume(&encoded, "endless"));
+        let (restored, saved) = restore_saved_run(&encoded).unwrap();
+        assert_eq!(restored.mode_id(), "avenger");
+        assert_eq!(saved.game_mode.as_deref(), Some("avenger"));
+
+        let mut save: Value = serde_json::from_str(&encoded).unwrap();
+        save["character"] = json!("guardian");
+        assert!(!WebGame::can_resume(&save.to_string(), "campaign"));
+        assert!(restore_saved_run(&save.to_string())
             .err()
             .unwrap()
-            .contains("플레이할 수 없습니다"));
+            .contains("일치하지 않습니다"));
+        save["character"] = json!("avenger");
+        save.as_object_mut().unwrap().remove("game_mode");
+        assert!(!WebGame::can_resume(&save.to_string(), "campaign"));
+        assert!(restore_saved_run(&save.to_string()).is_err());
+
+        save["version"] = json!(31);
+        let (_, migrated) = restore_saved_run(&save.to_string()).unwrap();
+        assert_eq!(migrated.version, SAVE_VERSION);
+        assert_eq!(migrated.game_mode.as_deref(), Some("avenger"));
+        save["character"] = json!("guardian");
+        assert!(!WebGame::can_resume(&save.to_string(), "campaign"));
+        assert!(restore_saved_run(&save.to_string()).err().unwrap().contains("플레이할 수 없습니다"));
     }
 
     #[test]
@@ -1483,7 +1536,7 @@ mod save_tests {
         save.commands.push(order);
         let (restored, _) = restore_saved_run(&serde_json::to_string(&save).unwrap()).unwrap();
         assert_eq!(restored.battle.stats(5).move_rights, 3);
-        assert_eq!(restored.cards.mana, game.cards.mana);
+        assert_eq!(restored.snapshot().mana, game.snapshot().mana);
     }
 
     #[test]
@@ -1744,6 +1797,7 @@ mod save_tests {
         let (old, _) = restore_saved_run(&history.to_string()).unwrap();
         assert!(old.battle.piece_position(old.battle.royal_id).is_none());
         history["version"] = SAVE_VERSION.into();
+        history["game_mode"] = "avenger".into();
         let (current, _) = restore_saved_run(&history.to_string()).unwrap();
         assert!(current.battle.piece_position(current.battle.royal_id).is_some());
     }
@@ -1775,6 +1829,7 @@ mod save_tests {
         assert_eq!(old_run.relics, vec![Relic::KingsIndian]);
 
         history["version"] = SAVE_VERSION.into();
+        history["game_mode"] = "avenger".into();
         history["debug_ops"]
             .as_array_mut()
             .unwrap()

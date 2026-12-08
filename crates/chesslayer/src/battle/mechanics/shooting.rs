@@ -8,7 +8,7 @@ impl Battle {
     pub(in crate::battle) fn volley_shots(&self) -> Vec<(Position, Piece, Position, Piece, u8)> {
         let mut shots = Vec::new();
         for (from, shooter) in self.living(PLAYER) {
-            if !pieces::is_infantry(shooter.kind) || !self.can_act(shooter) {
+            if !self.piece_catalog.is_infantry(shooter.kind) || !self.can_act(shooter) {
                 continue;
             }
             for (to, target) in self.living(ENEMY) {
@@ -52,7 +52,8 @@ impl Battle {
     }
     pub fn blast_preview(&self, kind: PieceType, center: Position) -> Vec<Position> {
         use crate::battle::active_abilities::ActiveAbilityEffect;
-        let shape = pieces::definition(kind)
+        let shape = self
+            .piece_definition(kind)
             .and_then(|piece| {
                 piece
                     .active_abilities
@@ -71,7 +72,8 @@ impl Battle {
         from: Position,
         to: Position,
     ) -> (Vec<Position>, Vec<Vec<Position>>) {
-        pieces::shot_profile(kind)
+        self.piece_catalog
+            .shot_profile(kind)
             .map(|profile| self.shot_profile_effect_preview(profile, from, to))
             .unwrap_or_default()
     }
@@ -185,7 +187,7 @@ impl Battle {
                 .take()
                 .unwrap_or(roll < usize::from(chance));
             let hidden = self.record_action_events
-                && is_stealth_enemy(victim)
+                && self.is_stealth_enemy(victim)
                 && self.fog_of_war().hides_piece(victim.id);
             let target = if hidden { "시야 밖".into() } else { square(at) };
             self.events.push(format!(
@@ -215,7 +217,7 @@ impl Battle {
 
     pub fn hit_chance(&self, from: Position, to: Position) -> Option<u8> {
         let p = self.board.piece_at(from).ok().flatten()?;
-        self.shot_hit_chance(from, to, pieces::shot_profile(p.kind)?)
+        self.shot_hit_chance(from, to, self.piece_catalog.shot_profile(p.kind)?)
     }
     pub(in crate::battle) fn shot_hit_chance(
         &self,
@@ -285,14 +287,14 @@ impl Battle {
         let impact = if self.roll_shot(chance) {
             self.events.push(format!(
                 "{} 사격 명중 ({}%).",
-                piece_name(actor.kind),
+                self.piece_name(actor.kind),
                 chance
             ));
             self.resolve_shot_hit(actor, victim, from, to, profile.impact, penetration_bonus)?
         } else {
             self.events.push(format!(
                 "{} 사격 빗나감 (명중률 {}%).",
-                piece_name(actor.kind),
+                self.piece_name(actor.kind),
                 chance
             ));
             ActionImpact::new(ActionResult::Miss)
@@ -330,7 +332,7 @@ impl Battle {
             });
             self.events.push(format!(
                 "가호: {}에게 명중한 사격을 한 번 막았습니다.",
-                piece_name(victim.kind)
+                self.piece_name(victim.kind)
             ));
             return Ok(ActionImpact::new(ActionResult::Ward));
         }
@@ -340,7 +342,7 @@ impl Battle {
                 at: from,
             })?;
         }
-        if !pieces::has_boss_rules(victim.kind) {
+        if !self.piece_catalog.has_boss_rules(victim.kind) {
             let damage = self.stats(actor.id).attack.max(0);
             let stats = self.stats_mut(victim.id);
             stats.health = stats.health.saturating_sub(damage);
@@ -365,7 +367,7 @@ impl Battle {
 
         let hide_blast_center = matches!(impact, ShotImpact::Blast(_))
             && self.record_action_events
-            && is_stealth_enemy(victim)
+            && self.is_stealth_enemy(victim)
             && self.fog_of_war().hides_piece(victim.id);
         self.board.set_piece(to, None)?;
         self.boss_on_death(victim, to);

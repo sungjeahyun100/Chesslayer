@@ -21,9 +21,9 @@
 
 ## 고급 행마 예제의 현재 위치
 
-[고급 행마 구현 기록](ADVANCED_MOVEMENT.md)의 나이트라이더, 유니콘, 구행, 텐쿠 예제는 현재 정의에서도 같은 방식으로 체인을 구성한다. [나이트라이더](../../crates/chesslayer/src/content/pieces/knightrider.rs), [유니콘](../../crates/chesslayer/src/content/pieces/unicorn.rs), [구행](../../crates/chesslayer/src/content/pieces/hook.rs), [텐쿠](../../crates/chesslayer/src/content/pieces/tengu.rs)
+[고급 행마 구현 기록](ADVANCED_MOVEMENT.md)의 나이트라이더, 유니콘, 구행, 텐쿠 예제는 현재 정의에서도 같은 방식으로 체인을 구성한다. [나이트라이더](../../crates/chesslayer/src/modes/avenger/content/pieces/knightrider.rs), [유니콘](../../crates/chesslayer/src/modes/avenger/content/pieces/unicorn.rs), [구행](../../crates/chesslayer/src/modes/avenger/content/pieces/hook.rs), [텐쿠](../../crates/chesslayer/src/modes/avenger/content/pieces/tengu.rs)
 
-바운싱 나이트라이더의 접근과 반사 벡터는 기록과 같다. 현재 체인 시작부는 `wall-piece(bouncing_pawn) free-wall-piece(elastic_body)`를 사용한다. 추기경의 네이티브 행마도 완전탄성체를 반사벽으로 처리하며 방문 키에 `(칸, dx, dy, free_move)`를 사용한다. 전투에서는 완전탄성체에 반사한 경로로 이동하면 행마권을 소비하지 않는다. [바운싱 나이트라이더](../../crates/chesslayer/src/content/pieces/bouncing_knightrider.rs), [공통 반사벽 설정](../../crates/chesslayer/src/content/pieces/movement.rs), [추기경](../../crates/chesslayer/src/content/pieces/cardinal.rs), [테스트의 행마권 사례](../../crates/chesslayer/tests/new_movements.rs)
+바운싱 나이트라이더의 접근과 반사 벡터는 기록과 같다. 현재 체인 시작부는 `wall-piece(bouncing_pawn) free-wall-piece(elastic_body)`를 사용한다. 추기경의 네이티브 행마도 완전탄성체를 반사벽으로 처리하며 방문 키에 `(칸, dx, dy, free_move)`를 사용한다. 전투에서는 완전탄성체에 반사한 경로로 이동하면 행마권을 소비하지 않는다. [바운싱 나이트라이더](../../crates/chesslayer/src/modes/avenger/content/pieces/bouncing_knightrider.rs), [복수귀 반사벽 설정](../../crates/chesslayer/src/modes/avenger/content/pieces/mod.rs), [추기경](../../crates/chesslayer/src/modes/avenger/content/pieces/cardinal.rs), [테스트의 행마권 사례](../../crates/chesslayer/tests/new_movements.rs)
 
 ## 관련 코드와 검증
 

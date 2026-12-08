@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 const MAX_VISIBLE_ORBS = 6;
 
 export function CombatResources({
-  mana,
+  mana: manaResource,
   ammo,
   ammoCapacity,
   round,
@@ -11,7 +11,7 @@ export function CombatResources({
   encounter,
   manaRule,
 }: {
-  mana: number;
+  mana: number | null;
   ammo: number | null;
   ammoCapacity: number | null;
   round: number;
@@ -19,6 +19,7 @@ export function CombatResources({
   encounter: string;
   manaRule?: string;
 }) {
+  const mana = manaResource ?? 0;
   const turnKey = `${encounter}:${round}:${turn}`;
   const prevTurnKey = useRef(turnKey);
   const [turnPeakMana, setTurnPeakMana] = useState(() => Math.max(3, mana));
@@ -39,9 +40,10 @@ export function CombatResources({
   const overflowMana = Math.max(0, mana - MAX_VISIBLE_ORBS);
   const compactOrbs = maxMana > 4;
 
-  const ariaLabel = ammo !== null
-    ? `마나 ${mana} / ${maxMana}, 포탄량 ${ammo} / ${ammoCapacity ?? 10}`
-    : `마나 ${mana} / ${maxMana}`;
+  const ariaLabel = [
+    manaResource !== null && `마나 ${mana} / ${maxMana}`,
+    ammo !== null && `포탄량 ${ammo} / ${ammoCapacity ?? 10}`,
+  ].filter(Boolean).join(", ");
 
   return (
     <div
@@ -49,7 +51,7 @@ export function CombatResources({
       aria-label={ariaLabel}
       data-compact={compactOrbs ? "true" : undefined}
     >
-      <div className="mana-orb-stack" title={manaRule || `마나 ${mana} / ${maxMana}`}>
+      {manaResource !== null && <div className="mana-orb-stack" title={manaRule || `마나 ${mana} / ${maxMana}`}>
         {overflowMana > 0 && (
           <span className="mana-overflow-badge" aria-hidden="true">+{overflowMana}</span>
         )}
@@ -68,7 +70,7 @@ export function CombatResources({
           <strong>{mana}</strong>
           <small>/{maxMana}</small>
         </span>
-      </div>
+      </div>}
       {ammo !== null && (
         <div
           className="ammo-resource"

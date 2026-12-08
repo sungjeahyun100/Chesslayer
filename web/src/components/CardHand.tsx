@@ -86,7 +86,7 @@ export function CardHand({ state, movement, selectedCardId, selectedCount, disab
     const entering = next.hand.filter((card) => !oldHand.has(card.id)).length;
     const leaving = before.hand.filter((card) => !newHand.has(card.id)).length;
     const reshuffled = before.discard_count > next.discard_count &&
-      (before.draw_count === 0 || (before.squad_id === "avenger" && entering > before.draw_count));
+      (before.draw_count === 0 || (before.game_mode === "avenger" && entering > before.draw_count));
     if (!entering && !leaving && before.draw_count === next.draw_count && before.discard_count === next.discard_count) {
       setVisibleCounts(final);
       return;

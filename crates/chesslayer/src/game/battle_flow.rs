@@ -54,12 +54,8 @@ impl Game {
             })
             .ok_or("전투 노드가 아닙니다.")?;
         self.debug_event("battle_start_before", None, None, "전투 시작 전 상태");
-        let definition = if self.simulator {
-            content::encounters::simulator_definition(index)
-        } else {
-            ENCOUNTERS.get(index)
-        }
-        .ok_or("이 모드에 등록되지 않은 전투 상대입니다.")?;
+        let definition = self.encounter_definition(index)
+            .ok_or("이 모드에 등록되지 않은 전투 상대입니다.")?;
         let mut encounter = definition.encounter();
         definition.choose_random_royal(&mut encounter, &mut self.rng);
         self.log(format!("{} · 전투 시작", definition.name));
@@ -68,36 +64,38 @@ impl Game {
         if let Some(relic) = self.latest_formation() {
             self.log(format!("{}: 시작 진형을 적용했습니다.", relic.name()));
         }
-        let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
-        self.endless_scaling = (self.mode == RunMode::Endless)
-            .then(|| content::endless::Scaling::for_node(self.seed, self.cleared_stages + 1, kind));
-        definition.deploy(&mut encounter, kind, &occupied, self.endless_scaling.as_ref());
+        self.endless_scaling = self.scaling_for_node(self.cleared_stages + 1, kind);
+        if let Some(deploy) = self.definition.deploy {
+            let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
+            deploy(definition, &mut encounter, kind, &occupied, self.endless_scaling.as_ref());
+        }
         let opening = RelicOpening::from_relics(&self.relics);
-        let options = BattleOptions {
+        let mut options = BattleOptions {
             enemy_initiative: definition
                 .has_start_rule(content::encounters::StartRule::EnemyInitiative),
-            arbiter: self.mode == RunMode::Campaign
-                && self.floor == 2
-                && !self.final_battle
-                && definition.has_start_rule(content::encounters::StartRule::Arbiter),
             ..opening.options
         };
+        if let Some(configure) = self.definition.configure_battle {
+            configure(self, definition, &mut options);
+        }
         let policy_kind = if self.event_state.ambush_combat && definition.tier == content::encounters::EncounterTier::Elite {
             NodeKind::Elite
         } else {
             kind
         };
         self.enemy_policy =
-            EnemyPolicy::for_encounter(&encounter, policy_kind, self.endless_scaling.as_ref());
+            EnemyPolicy::for_encounter(&encounter, policy_kind, self.endless_scaling.as_ref(), self.definition.piece_catalog());
         self.enemy_intent_policy = encounter
             .enemies
             .iter()
             .find(|piece| piece.id == encounter.royal_id)
-            .and_then(|piece| content::pieces::definition(piece.kind))
+            .and_then(|piece| self.definition.piece_catalog().definition(piece.kind))
             .and_then(|definition| definition.enemy_intents);
         let mut battle =
-            Battle::with_options(BattleStart { players, encounter }, options, &mut self.rng)
-                .map_err(engine_error)?;
+            Battle::with_mode(
+                BattleStart { players, encounter }, options, &mut self.rng,
+                self.definition.piece_catalog(), self.definition.battle_rules,
+            ).map_err(engine_error)?;
         battle
             .set_legacy_arbiter_replay(self.battle.legacy_enemy_only_arbiter)
             .map_err(engine_error)?;
@@ -117,18 +115,14 @@ impl Game {
         self.phase = RunPhase::Combat;
         self.round = 1;
         self.enemy_ability_rounds.clear();
-        self.cards = CardCombat::start_with_rule(
-            &self.deck,
-            &mut self.rng,
-            content::characters::definition(&self.squad_id)
-                .expect("registered squad")
-                .turn_rule,
-        );
+        if let (Some(rules), Some(state)) = (&self.definition.cards, &mut self.card_state) {
+            state.combat = CardCombat::start_with_rule(&state.deck, &mut self.rng, rules.turn);
+        }
         self.debug_event("combat_cards", None, None, "전투 카드 상태와 마나 초기화");
-        if self.event_state.next_battle_penalty {
+        if let Some(state) = self.card_state.as_mut().filter(|_| self.event_state.next_battle_penalty) {
             for _ in 0..NEXT_BATTLE_HAND_PENALTY {
-                if let Some(card) = self.cards.hand.pop() {
-                    self.cards.draw.push(card);
+                if let Some(card) = state.combat.hand.pop() {
+                    state.combat.draw.push(card);
                 }
             }
         }
@@ -140,7 +134,9 @@ impl Game {
             scaling.apply(&mut self.battle);
         }
         if self.event_state.next_battle_penalty {
-            self.cards.mana = self.cards.mana.saturating_sub(NEXT_BATTLE_MANA_PENALTY);
+            if let Some(state) = &mut self.card_state {
+                state.combat.mana = state.combat.mana.saturating_sub(NEXT_BATTLE_MANA_PENALTY);
+            }
             self.event_state.next_battle_penalty = false;
         }
         self.resource_effects();
@@ -206,24 +202,24 @@ impl Game {
         } else {
             ""
         };
-        if is_stealth_enemy(piece) {
-            self.log(format!("흑 {} · 행동", piece_name(piece.kind)));
+        if self.battle.is_stealth_enemy(piece) {
+            self.log(format!("흑 {} · 행동", self.battle.piece_name(piece.kind)));
         } else if before.hides_cell(action.target()) || before.hides_cell(destination) {
-            self.log(format!("{} · 시야 밖 행동", piece_name(piece.kind)));
+            self.log(format!("{} · 시야 밖 행동", self.battle.piece_name(piece.kind)));
         } else if ability != Some(ActiveAbilityId::KingReposition)
             && !(side == PLAYER && ability == Some(ActiveAbilityId::SelfDestruct))
         {
             self.log(format!(
                 "{} {} · {} → {}{}{}",
                 if side == PLAYER { "백" } else { "흑" },
-                piece_name(piece.kind),
+                self.battle.piece_name(piece.kind),
                 square(from),
                 square(destination),
                 if still_at {
                     " (제자리 판정)".to_string()
                 } else {
                     captured
-                        .map(|p| format!(" · {} 포획", piece_name(p.kind)))
+                        .map(|p| format!(" · {} 포획", self.battle.piece_name(p.kind)))
                         .unwrap_or_default()
                 },
                 rule
@@ -236,8 +232,8 @@ impl Game {
                     .last()
                     .and_then(|s| s.transition.as_deref())
                 {
-                    if let Some(d) = content::pieces::ALL.iter().find(|d| d.key == key) {
-                        self.log(format!("승격: {} → {}", piece_name(piece.kind), d.name));
+                    if let Some(d) = self.battle.piece_catalog().all().iter().find(|d| d.key == key) {
+                        self.log(format!("승격: {} → {}", self.battle.piece_name(piece.kind), d.name));
                     }
                 }
             }
@@ -264,7 +260,7 @@ impl Game {
         self.check_finish()?;
         if self.phase == RunPhase::Combat && self.battle.turn != side {
             if side == PLAYER {
-                self.cards.end_turn();
+                if let Some(state) = &mut self.card_state { state.combat.end_turn(); }
             } else {
                 self.begin_player_turn();
             }
@@ -274,10 +270,12 @@ impl Game {
     pub(super) fn begin_player_turn(&mut self) {
         self.round = self.round.saturating_add(1);
         let carry_mana = relics_enable(&self.relics, RunRule::CarryMana);
-        if self.battle.time_stop().is_some() {
-            self.cards.refresh_mana(carry_mana);
-        } else {
-            self.cards.begin_turn(&mut self.rng, carry_mana);
+        if let Some(state) = &mut self.card_state {
+            if self.battle.time_stop().is_some() {
+                state.combat.refresh_mana(carry_mana);
+            } else {
+                state.combat.begin_turn(&mut self.rng, carry_mana);
+            }
         }
         self.plan_enemy_turn();
     }

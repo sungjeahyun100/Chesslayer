@@ -381,13 +381,14 @@ impl Battle {
     pub fn is_royal_piece(&self, id: PieceId) -> bool {
         if self.sandbox {
             return self.piece_position(id).is_some_and(|(_, piece)| {
-                pieces::is_royal(piece.kind) || piece.kind == pieces::WAREHOUSE
+                self.piece_catalog.is_royal(piece.kind) || piece.kind == pieces::WAREHOUSE
             });
         }
         id == self.king_id
             || self.is_enemy_royal(id)
             || self.piece_position(id).is_some_and(|(_, p)| {
-                p.kind == pieces::WAREHOUSE || (p.owner == PLAYER && pieces::is_royal(p.kind))
+                p.kind == pieces::WAREHOUSE
+                    || (p.owner == PLAYER && self.piece_catalog.is_royal(p.kind))
             })
     }
     pub fn piece_position(&self, id: PieceId) -> Option<(Position, Piece)> {
@@ -463,9 +464,8 @@ impl Battle {
         }
     }
     pub(super) fn can_act(&self, p: Piece) -> bool {
-        p.kind != pieces::CORPSE
-            && p.kind != pieces::WAREHOUSE
-            && p.kind != pieces::DIVINE_EGG
+        self.piece_definition(p.kind)
+            .is_some_and(|piece| piece.can_act)
             && self.status(p.id).incapacitated == 0
     }
     /// Compatibility projection for callers using the original movement protocol.

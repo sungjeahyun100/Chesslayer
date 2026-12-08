@@ -1,10 +1,11 @@
 //! Player-facing visibility. The board and its legal actions remain authoritative.
 use super::*;
 
-/// A piece's capacity for stealth also identifies its position-free replay command.
-pub(crate) fn is_stealth_enemy(piece: Piece) -> bool {
+pub(super) fn is_stealth_enemy(catalog: &PieceCatalog, piece: Piece) -> bool {
     piece.owner == ENEMY
-        && pieces::definition(piece.kind).is_some_and(|definition| definition.conceals_position)
+        && catalog
+            .definition(piece.kind)
+            .is_some_and(|definition| definition.conceals_position)
 }
 
 #[derive(Default)]
@@ -40,6 +41,11 @@ impl FogOfWar {
 }
 
 impl Battle {
+    /// A piece's capacity for stealth also identifies its position-free replay command.
+    pub(crate) fn is_stealth_enemy(&self, piece: Piece) -> bool {
+        is_stealth_enemy(self.piece_catalog, piece)
+    }
+
     pub(crate) fn fog_of_war(&self) -> FogOfWar {
         let stealth: Vec<_> = self
             .board
@@ -47,7 +53,7 @@ impl Battle {
             .iter()
             .enumerate()
             .filter_map(|(index, piece)| {
-                let piece = piece.filter(|&piece| is_stealth_enemy(piece))?;
+                let piece = piece.filter(|&piece| self.is_stealth_enemy(piece))?;
                 Some((piece.id, self.board.position(index)?))
             })
             .collect();
@@ -72,7 +78,7 @@ impl Battle {
             };
             // A friendly blocker is itself visible, even when it stops a ray.
             sight.insert(from);
-            if pieces::is_pawn(piece.kind) {
+            if self.piece_catalog.is_pawn(piece.kind) {
                 sight.extend(
                     [-1, 1]
                         .map(|dx| Position::new(from.file + dx, from.rank - 1))

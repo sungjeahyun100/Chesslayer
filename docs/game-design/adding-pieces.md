@@ -1,12 +1,12 @@
 # 기물 추가
 
-정의 파일은 `crates/chesslayer/src/content/pieces/`에 만든다. 숫자 ID, Chesssembly 키, 표시 정보, 행마, AI 가치, 효과 구성을 같은 정의에서 관리한다. 합법 수 계산에는 `chessembly::Program`과 `Battle`을 사용한다. [기물 등록부](../../crates/chesslayer/src/content/pieces/mod.rs)
+기물 정의는 해당 게임 모드에 두고 숫자 ID, Chesssembly 키, 표시 정보, 행마, AI 가치, 효과를 함께 관리한다. 복수귀는 `modes/avenger/content/pieces/`의 기물과 모드 간에 재사용할 수 있는 표준 기물 정의를 함께 등록한다. 합법 수 계산에는 `chessembly::Program`과 `Battle`을 사용한다. [복수귀 기물 등록부](../../crates/chesslayer/src/modes/avenger/content/pieces/mod.rs) · [공용 기물 정의](../../crates/chesslayer/src/content/pieces/mod.rs)
 
 ## 1. 완전한 정의 파일 만들기
 
 아래는 대각선 두 칸을 뛰는 **새 기물 예시**다. 중간 칸은 검사하지 않고 도착 칸의 아군/적 여부를 공통 계산기가 판정한다. 아직 등록된 콘텐츠가 아니므로 2단계 등록을 함께 적용한다.
 
-`crates/chesslayer/src/content/pieces/dancer.rs` 예시
+`modes/avenger/content/pieces/dancer.rs`의 예시다.
 
 ```rust
 use super::{movement, PieceDefinition};
@@ -25,7 +25,7 @@ fn movement() -> String {
 }
 ```
 
-`101`은 예시다. 현재 등록부에서 사용 가능한 종류 ID를 확인한다. 보드의 `Piece.id`는 배치할 때 따로 배정한다.
+`101`은 예시다. 해당 모드 카탈로그에서 사용 가능한 종류 ID를 확인한다. 카탈로그마다 동일한 종류 ID와 키를 사용할 수 있다. 예를 들어 표준 룩의 행마를 재사용하면서 복수귀와 다른 강화 경로를 등록하려면 공용 `rook::DEFINITION`의 `upgrades`를 덮어쓴 정의를 해당 모드 카탈로그에 넣는다. 보드의 `Piece.id`는 배치할 때 따로 배정한다.
 
 ### 기본 속성
 
@@ -52,12 +52,14 @@ fn movement() -> String {
 | `required_owned: &'static [PieceType]` | `&[]` | 복합 강화의 대상 정의에 필요한 선행 기물 종류를 나열한다. |
 | `promotions: &'static [PieceType]` | `&[]` | 최종 랭크 승격 대상. 휴식 강화와 독립적인 목록 |
 | `initial_double_step: bool` | `false` | 기존 폰 첫 두 칸 규칙 재사용. 일반 행마는 별도로 정의 |
+| `royal`, `pawn`, `infantry_root`, `monster_only` | `false` | 각 기물이 해당 모드에서 맡는 역할. 보병 분류는 강화 경로를 따라 계승된다. |
+| `can_act: bool` | `true` | 자체 이동·능력을 실행할 수 있는지 지정 |
 
 이미지는 `web/src/assets/pieces/<key>-white.svg`, `<key>-black.svg`로 등록한다. 공용 `PieceImage.tsx`가 Rust의 key·진영으로 이미지를 조회한다. 누락 파일은 오류 표식으로 표시하고 웹 자산 등록 테스트도 실패한다. `provenance.json`에 원본 경로·변경 내용·라이선스 확인 상태를 기록한다. [에셋 안내](../reference/ASSETS.md)
 
 ## 2. 등록하기 — 필수
 
-`crates/chesslayer/src/content/pieces/mod.rs`에서 세 곳에 추가한다.
+`modes/avenger/content/pieces/mod.rs`에 모듈과 정의를 추가한다.
 
 모듈은 기존 선언과 함께 둔다.
 
@@ -72,7 +74,7 @@ pub use dancer::DANCER;
 dancer::DEFINITION,
 ```
 
-이후 `crate::content::pieces::DANCER`로 종류 ID를 참조한다. 기존 기물의 crate 루트 재노출은 호환성을 위해 유지하며 새 ID를 루트에 재노출할 필요는 없다. 등록 목록 순서 대신 각 정의의 `kind`로 프로그램을 조회하므로 별도의 `NAMES`, 유효 범위, 행마 배열 인덱스를 수정하지 않는다. ID·key 중복은 허용하지 않는다.
+이후 복수귀의 기물 모듈에서 `DANCER`로 종류 ID를 참조한다. 전투는 각 정의의 `kind`로 프로그램을 조회한다. 한 카탈로그 안에서 종류 ID와 키는 고유해야 한다.
 
 ### 적 행동 예고 표
 
@@ -82,7 +84,7 @@ dancer::DEFINITION,
 
 ## 3. 행마와 Chesssembly 연결
 
-`Battle::with_options()`가 `ALL`의 `key`로 보드 카탈로그를 만들고 `(definition.movement)()`를 `Program::parse()`로 파싱한다. 턴 중 `Battle::battle_actions(from)`가 행마와 등록된 능력의 합법 후보를 만든다. `Battle::apply_battle_action()`은 행동 수, 이동 이력, 가호, 지속 상태, 로얄 판정을 처리한다.
+`Battle`은 선택된 `PieceCatalog`의 `key`로 보드 카탈로그를 만들고 `(definition.movement)()`를 `Program::parse()`로 파싱한다. 턴 중 `Battle::battle_actions(from)`가 행마와 등록된 능력의 합법 후보를 만든다. `Battle::apply_battle_action()`은 행동 수, 이동 이력, 가호, 지속 상태, 로얄 판정을 처리한다.
 
 Chesssembly는 현재 보드에서 행마 후보를 만든다. 추기경의 무제한 분기 반사는 `cardinal.rs`의 `native_movement`가 같은 행마 자료형으로 후보를 만든다.
 
@@ -115,17 +117,17 @@ fn movement() -> String {
 
 ### 적 편성 — 선택한 전투에 출현시키려면
 
-`crates/chesslayer/src/content/encounters/floorN/encounter_*.rs`에서 목표 전투의 `EncounterDefinition.placements`에 배치를 추가한다. 예를 들어 다음 항목은 c7에 예시 기물을 배치한다.
+`modes/avenger/content/encounters/floorN/encounter_*.rs`에서 목표 전투의 `EncounterDefinition.placements`에 배치를 추가한다. 예를 들어 다음 항목은 c7에 예시 기물을 배치한다.
 
 ```rust
-Placement::new(crate::content::pieces::DANCER, 2, 1),
+Placement::new(DANCER, 2, 1),
 ```
 
 적 인스턴스 ID는 배치 목록 순서에 따라 100부터 할당한다. 기존 배치 순서와 ID를 유지하고 새 항목은 비어 있는 칸에 추가한다. 고정 로얄은 `royal_id`와 `additional_royal_ids`에 배치 ID로 지정한다. 신규 편성이면 해당 층 모듈과 `encounters::ENCOUNTERS`에 등록하고 원하는 원정 후보에 연결한다.
 
 ### 아군 시작 진형 — 필요할 때만
 
-부대 정의의 `SquadDefinition.formation`에 원하는 종류를 넣는다. 시작 진형이 영구 로스터의 ID와 부활 원점을 결정한다. 기존 부대의 진형 변경은 저장 복원에 영향을 준다. [부대 추가](adding-characters.md)
+모드에 등록한 `starting_roster`가 원하는 종류와 시작 칸을 반환하도록 구성한다. 시작 진형이 영구 로스터의 ID와 부활 원점을 결정한다. 기존 부대의 진형 변경은 저장 복원에 영향을 준다. [부대 추가](adding-characters.md)
 
 ### 휴식 강화·다른 콘텐츠의 참조 — 필요할 때만
 

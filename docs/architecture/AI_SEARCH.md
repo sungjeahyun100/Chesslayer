@@ -4,9 +4,9 @@
 
 [`EncounterDefinition`](../../crates/chesslayer/src/content/encounters/definition.rs)은 몬스터별 등급·배치·로얄·시작 규칙을 관리한다. 편성 배열은 기물 ID 100부터 순서대로 할당한다. [`encounter(index)`](../../crates/chesslayer/src/content/encounters/mod.rs)는 기본 편성을 만들고 `Game::start_battle`이 시드 기반 로얄 추첨과 실제 배치를 적용한다. 몬스터 도감은 복수귀 기본 배치를 기준으로 전투 시작 진형과 가능한 로얄별 구성을 미리 보여 준다. [몬스터 도감](../../web/src/EncounterCompendium.tsx)
 
-로얄 제거로 이기는 전투는 적 진영에 로얄이 남아 있지 않으면 승리한다. 쌍둥이 신, 포병대대와 보급기지에는 두 로얄이 지정된다. 랍스타와 템페스트 폰의 로얄은 전투 진입 때 한 기를 추첨한다. 플레이어 로얄이 사라지면 일반적으로 패배하며, 창고 목표나 레이싱 킹은 별도 패배 조건을 사용한다. 최종 결전의 편성은 부족의 독재자 한 기다. [승패 확인](../../crates/chesslayer/src/battle/effects.rs) · [최종 결전 정의](../../crates/chesslayer/src/content/encounters/final_boss.rs)
+로얄 제거로 이기는 전투는 적 진영에 로얄이 남아 있지 않으면 승리한다. 쌍둥이 신, 포병대대와 보급기지에는 두 로얄이 지정된다. 랍스타와 템페스트 폰의 로얄은 전투 진입 때 한 기를 추첨한다. 플레이어 로얄이 사라지면 일반적으로 패배하며, 창고 목표나 레이싱 킹은 별도 패배 조건을 사용한다. 최종 결전의 편성은 부족의 독재자 한 기다. [승패 확인](../../crates/chesslayer/src/battle/effects.rs) · [최종 결전 정의](../../crates/chesslayer/src/modes/avenger/content/encounters/final_boss.rs)
 
-사격 기본 명중률은 기물별 `ShotProfile`에서 가져온다. 권총 보병은 인접 칸 기본 100%에서 추가 한 칸마다 5%p 감소하고 사거리는 7칸이다. 소총수는 인접 칸 기본 95%에서 추가 한 칸마다 5%p 감소하며 사거리 6칸이다. 실제 명중률은 전투 조건에 따라 보정된다. [권총 보병](../../crates/chesslayer/src/content/pieces/pistol_infantry.rs) · [소총수](../../crates/chesslayer/src/content/pieces/rifleman.rs) · [사격 처리](../../crates/chesslayer/src/battle/mechanics/shooting.rs)
+사격 기본 명중률은 기물별 `ShotProfile`에서 가져온다. 권총 보병은 인접 칸 기본 100%에서 추가 한 칸마다 5%p 감소하고 사거리는 7칸이다. 소총수는 인접 칸 기본 95%에서 추가 한 칸마다 5%p 감소하며 사거리 6칸이다. 실제 명중률은 전투 조건에 따라 보정된다. [권총 보병](../../crates/chesslayer/src/modes/avenger/content/pieces/pistol_infantry.rs) · [소총수](../../crates/chesslayer/src/modes/avenger/content/pieces/rifleman.rs) · [사격 처리](../../crates/chesslayer/src/battle/mechanics/shooting.rs)
 
 ## 적 행동 정책
 
@@ -31,7 +31,7 @@
 
 랜덤 예고는 전투 사본에서 적 턴 시작 효과와 행동권을 반영한다. 적 선공이면 현재 적 턴을 복제하고, 플레이어 선공이면 완료 가능한 후속 선택을 처리한 뒤 턴을 넘긴다. 필수 선택 때문에 투영할 수 없으면 대기를 예고한다. 각 슬롯은 같은 시작 상태의 합법 여부를 확인한 뒤 원정 시드·전투 식별값(층, 노드, 편성, 진행 단계)·라운드·슬롯으로 만든 전용 난수로 뽑는다.
 
-행마만 하는 편성은 행동권마다 행마를 예고한다. 패턴이 미정인 능력 보유 편성은 합법적인 행마와 능력 ID별로 한 항목을 두고 공통 균등 추첨을 임시 기본값으로 사용한다. 부족의 독재자도 공통 균등 추첨을 사용하며, 본인의 합법 후보를 행동 종류와 이동·특수 슬롯으로 묶는다. 먼저 배정한 슬롯의 후보는 후속 추첨에서 제외한다. [독재자 정의](../../crates/chesslayer/src/content/pieces/tribal_dictator.rs)
+행마만 하는 편성은 행동권마다 행마를 예고한다. 패턴이 미정인 능력 보유 편성은 합법적인 행마와 능력 ID별로 한 항목을 두고 공통 균등 추첨을 임시 기본값으로 사용한다. 부족의 독재자도 공통 균등 추첨을 사용하며, 본인의 합법 후보를 행동 종류와 이동·특수 슬롯으로 묶는다. 먼저 배정한 슬롯의 후보는 후속 추첨에서 제외한다. [독재자 정의](../../crates/chesslayer/src/modes/avenger/content/pieces/tribal_dictator.rs)
 
 ## 행동 실행
 

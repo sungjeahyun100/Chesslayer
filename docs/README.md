@@ -4,7 +4,7 @@
 
 | 디렉터리 | 역할 | 주요 문서 |
 | --- | --- | --- |
-| `architecture/` | 엔진·전투·웹·AI의 책임과 실행 흐름 | [전체 및 Rust 구조](architecture/ARCHITECTURE.md), [전투 행동과 효과](architecture/BATTLE_ENGINE.md), [프론트엔드](architecture/FRONTEND-ARCHITECTURE.md), [AI 탐색](architecture/AI_SEARCH.md) |
+| `architecture/` | 엔진·전투·웹·AI의 책임과 실행 흐름 | [전체 및 Rust 구조](architecture/ARCHITECTURE.md), [게임 모드와 영웅 모드 접점](architecture/ARCHITECTURE.md#게임-모드와-원정-형식), [전투 행동과 효과](architecture/BATTLE_ENGINE.md), [프론트엔드](architecture/FRONTEND-ARCHITECTURE.md), [AI 탐색](architecture/AI_SEARCH.md) |
 | `reference/` | 체섬블리 문법과 구현 대조, 행마 예제, 에셋 출처 | [체섬블리](reference/CHESSEMBLY.md), [구현 대조](reference/CHESSEMBLY-NOTES.md), [고급 행마 예제 기록](reference/ADVANCED_MOVEMENT.md), [에셋과 출처](reference/ASSETS.md) |
 | `game-design/` | 현행 게임 규칙, 등록 소스와 콘텐츠 개발 진입점 | [콘텐츠 인덱스](game-design/README.md), [원정 지도](game-design/ACT_MAP.md), [기물](game-design/adding-pieces.md), [카드](game-design/adding-cards.md), [부대](game-design/adding-characters.md), [유물과 상태이상](game-design/relics-and-statuses.md), [몬스터 편성](game-design/encounters.md), [최종 결전](game-design/final-boss.md) |
 | `development/` | 개발·검증·빌드·배포 절차와 온보딩 | [테스트 정책](development/TESTING.md), [빌드와 배포](development/experimental-deployment.md), [AI 온보딩과 주요 결정](development/AI_ONBOARDING.md) |

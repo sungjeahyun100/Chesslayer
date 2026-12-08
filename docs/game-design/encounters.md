@@ -1,25 +1,22 @@
 # 몬스터 편성과 출현 경로
 
-몬스터 등록부는 층별 편성과 최종 결전을 포함한다. 각 편성 파일의 `EncounterDefinition`에 표시 이름, 층과 등급, 적 기물 배치, 로얄 선정 방식과 시작 규칙을 둔다. [몬스터 등록부](../../crates/chesslayer/src/content/encounters/mod.rs)
+모드별 몬스터 등록부는 층별 편성과 최종 결전을 포함한다. 각 편성 파일의 `EncounterDefinition`에 표시 이름, 층과 등급, 적 기물 배치, 로얄 선정 방식과 시작 규칙을 둔다. [복수귀 몬스터 등록부](../../crates/chesslayer/src/modes/avenger/content/encounters/mod.rs)
 
 ## 현행 원정과 무한 모드
 
-| 층 | 원정 지도 보스 | 편성 정의 |
+| 층 | 현재 캠페인 보스 | 편성 정의 |
 | --- | --- | --- |
-| 1층 | 선봉대 (`1F-B02`) | [floor1](../../crates/chesslayer/src/content/encounters/floor1) |
-| 2층 | 이단 부대 · 영원한 주빈 (`2F-B03`) | [floor2](../../crates/chesslayer/src/content/encounters/floor2) |
-| 3층 | 포병대대 (`3F-B01`) | [floor3](../../crates/chesslayer/src/content/encounters/floor3) |
-| 4층 | 특수부대 (`4F-B01`) | [floor4](../../crates/chesslayer/src/content/encounters/floor4) |
+| 1층 | 선봉대 (`1F-B02`) | [floor1](../../crates/chesslayer/src/modes/avenger/content/encounters/floor1) |
+| 2층 | 최종진화체 | [플레인형](../../crates/chesslayer/src/modes/avenger/content/encounters/plain.rs) |
+| 3층 | 신성 불사조 | [모노피스형](../../crates/chesslayer/src/modes/avenger/content/encounters/monopiece.rs) |
 | 최종 결전 | 부족의 독재자 (`FINAL-B01`) | [최종 결전 규칙](final-boss.md) |
 
-1층 첫 단계의 일반전 후보는 홀로 선 왕과 왕관을 쓴 기사다. 이후 일반전 후보는 왕관을 쓴 기사, 쌍둥이 주교, 폰의 성벽이다. 1층 엘리트 후보는 마하라자·건어물·런던이다. 2~4층은 각 층의 일반·엘리트 후보를 사용한다. 구행, 군세, 쌍둥이 신 등 이전 원정 보스도 등록부에 있다. 무한 모드의 지도는 등록부의 편성을 콘텐츠 ID 등급별로 뽑고 진행도에 따라 전투 보정을 적용한다. [무한 모드 전투 규칙](../../crates/chesslayer/src/content/endless.rs) · [원정 지도](ACT_MAP.md)
+1층 첫 단계의 일반전 후보는 홀로 선 왕과 왕관을 쓴 기사다. 이후 일반전 후보는 왕관을 쓴 기사, 쌍둥이 주교, 폰의 성벽이다. 1층 엘리트 후보는 마하라자·건어물·런던이다. 이전 캠페인 저장은 2층 이단 부대, 3층 포병대대, 4층 특수부대 편성을 사용한다. 무한 형식은 기존 등록 37개에서 지도 방 등급별로 편성을 뽑고 진행도에 따라 전투 보정을 적용한다. [무한 전투 규칙](../../crates/chesslayer/src/content/endless.rs) · [복수귀 지도 후보](../../crates/chesslayer/src/modes/avenger/floors.rs)
 
-## 정규 원정 편성 계획
-
-정규 1층은 현행 편성을 유지한다. 정규 2·3층의 개편 편성은 확정 기획이며 구현 예정이다. [전체 층 순서와 최종 결전 진입](ACT_MAP.md#정규-원정-개편-계획)
+## 현재 캠페인의 층 규칙
 
 - 정규 2층은 표준·변형 체스 진형의 플레인형으로, 일반 5종·엘리트 10종·보스 최종진화체로 구성한다. 전투 시작 시 양측 모든 기물에 아비터를 부여하며, 전투 중 새로 생성·소환되는 기물도 적용 대상이다. 일반·포획 행마에 성공하면 후속 효과와 필수 선택을 처리한 뒤 남은 행마권과 무관하게 행마한 기물의 진영 턴을 종료한다. [2층 상세 명세](../roadmap/FLOOR_TWO_MONSTER_CONTRACT.md)
-- 정규 3층은 1층 리워크 베타에서 개발한 모노피스형 일반 5종·엘리트 4종·보스 신성 불사조를 재사용한다. 1층 리워크 베타는 전용 조우 ID와 저장·재생 계약을 사용하는 별도 모드다. [1층 리워크 베타 계약](../roadmap/FLOOR_ONE_BETA_CONTRACT.md)
+- 정규 3층은 이전 1층 리워크 베타에서 개발한 모노피스형 일반 5종·엘리트 4종·보스 신성 불사조를 재사용한다. [1층 리워크 베타 계약](../roadmap/FLOOR_ONE_BETA_CONTRACT.md)
 
 ## 등록과 전투 진입
 

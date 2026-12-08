@@ -173,7 +173,7 @@ impl Game {
             BattleAction::Move(_) => {
                 let (from, index) = self.indexed_enemy_choice(&action)?;
                 match self.battle.board.piece_at(action.from()).ok().flatten() {
-                    Some(piece) if is_stealth_enemy(piece) => {
+                    Some(piece) if self.battle.is_stealth_enemy(piece) => {
                         Command::EnemyPieceStepSelected {
                             piece_id: piece.id,
                             index,
@@ -298,7 +298,7 @@ impl Game {
         let (from, _) = self
             .battle
             .piece_position(piece_id)
-            .filter(|&(_, piece)| is_stealth_enemy(piece))
+            .filter(|&(_, piece)| self.battle.is_stealth_enemy(piece))
             .ok_or("요청한 적 기물이 없습니다.")?;
         self.perform_enemy_selection(Some(EnemySelection::Indexed { from, index }))
     }

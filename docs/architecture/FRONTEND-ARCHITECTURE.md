@@ -51,6 +51,16 @@ web/src/
 
 흐름은 **화면 → 입력 컨트롤러 → 게임 세션/WASM → 확정 Snapshot → 표시 계층 → 화면**이다. 렌더링 컴포넌트는 `WebGame`을 참조하지 않는다. 기물 테스트장은 별도의 `WebSandbox`와 입력 로직을 사용하며 `ChessBoard`·`BoardSquare` 등의 표현 컴포넌트를 공유한다. 시뮬레이터와 원정 디버거는 별도 페이지에서 같은 `WebGame` 규칙을 사용한다.
 
+## 게임 모드 세션
+
+부대 선택은 WASM의 `catalog()`에서 등록된 모드 목록을 읽는다. `WebGame.start_game_mode(gameMode, seed, floor, progress, format)`로 세션을 시작한다. `gameMode`는 등록된 부대 식별자이고 `format`은 `campaign` 또는 `endless`다. 시작과 복원 후 `Snapshot.game_mode`로 모드에 맞는 화면을 선택할 수 있다. 원정과 전투의 최상위 화면에도 `data-game-mode`가 있다. [세션 시작](../../web/src/game/useGameSession.ts) · [WASM API](../../crates/chesslayer-web/src/lib.rs)
+
+복수귀의 카드 상태는 `Snapshot.mode_state.cards`에 들어간다. 손패·덱·더미·마나와 상점의 카드 정보가 포함되며 기존 최상위 조회 필드도 호환용으로 제공한다. 카드 패널은 이 상태가 있을 때 표시한다. 전용 조회 상태를 제공하지 않는 모드는 `mode_state`를 생략한다. [스냅샷과 TypeScript 타입](../../web/src/types.ts)
+
+모드 전용 명령은 공용 `dispatch`에 `{ type: "mode", game_mode: "avenger", command: { type: "play_card", id: 1 } }`처럼 전달한다. Rust가 활성 모드와 요청의 식별자를 대조하고 해당 모드의 처리기가 내부 명령을 검증한다. 기존 복수귀 UI와 저장 이력은 최상위 `play_card` 등 기존 형식으로도 동작한다. 영웅 UI는 전용 조회 상태를 `mode_state`에 연결하고 영웅 명령을 TypeScript의 `ModeCommand` 타입에 추가해 같은 경로를 사용할 수 있다. [명령 디스패치](../../crates/chesslayer/src/game.rs) · [TypeScript 명령 타입](../../web/src/types.ts)
+
+브라우저 슬롯은 정규 원정과 무한 원정에 하나씩 있다. v32 저장에는 `game_mode`와 원정 형식인 `mode`가 기록된다. 브라우저는 `WebGame.can_resume`으로 저장의 모드와 형식을 확인하고 성공적으로 이어한 v23–31 복수귀 저장을 v32로 갱신한다. 도감과 테스트장에는 복수귀 콘텐츠의 기존 조회 경로가 제공된다. [저장 슬롯](../../web/src/game/useRunStorage.ts) · [저장 호환](ARCHITECTURE.md#저장과-호환성)
+
 ## 입력 상태
 
 `InputState`는 `idle`, `piece`, `enemy`, `ability`, `card`, `promotion`, `rest`의 판별 유니언이다. 기물 선택 모드는 엔진의 `moves`를 이동 대상으로 사용한다. 카드 모드 안에 선택 순서, 복수 대상, 기물별 강화 경로와 현재 강화 대상을 보존하고, 능력 모드 안에 대상 목록과 hover를 보존한다. 모드 전환 시 다른 모드의 데이터가 남지 않는다.

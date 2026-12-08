@@ -23,46 +23,48 @@ impl Game {
                 .map
                 .nodes
                 .iter()
-                .map(|n| NodeView {
-                    id: n.id,
-                    row: n.row,
-                    lane: n.lane,
-                    kind: n.kind,
-                    name: n.name(),
-                    description: if self.mode == RunMode::Endless
-                        && matches!(n.kind, NodeKind::Combat | NodeKind::Elite | NodeKind::Boss)
-                    {
-                        content::endless::Scaling::for_node(
-                            self.seed,
-                            (u64::from(self.floor) - 1) * self.map.rows as u64 + n.row as u64 + 1,
-                            n.kind,
-                        )
-                        .description()
-                    } else {
-                        n.description()
-                    },
-                    next: n.next.clone(),
-                    available: available.contains(&n.id),
-                    visited: self.completed.contains(&n.id),
-                    current: self.current_node == Some(n.id),
-                    reward_revisit: (self.phase == RunPhase::Map || reviewing_reward)
-                        && self.last_cleared_node == Some(n.id)
-                        && self.reward_node == Some(n.id),
-                    unclaimed_reward: (self.phase == RunPhase::Map || reviewing_reward)
-                        && self.last_cleared_node == Some(n.id)
-                        && self.reward_node == Some(n.id)
-                        && (self.reward_choice.is_none()
-                            || (matches!(n.kind, NodeKind::Elite | NodeKind::Boss)
-                                && !self.upgrade_claimed)),
-                    skipped: self
-                        .current_node
-                        .is_some_and(|id| n.row <= self.map.nodes[id].row)
-                        && !self.path.contains(&n.id),
+                .map(|n| {
+                    let encounter = n.encounter.and_then(|index| self.encounter_definition(index));
+                    NodeView {
+                        id: n.id,
+                        row: n.row,
+                        lane: n.lane,
+                        kind: n.kind,
+                        name: n.name_with(encounter),
+                        description: if self.mode == RunMode::Endless
+                            && matches!(n.kind, NodeKind::Combat | NodeKind::Elite | NodeKind::Boss)
+                        {
+                            self.scaling_for_node(
+                                (u64::from(self.floor) - 1) * self.map.rows as u64 + n.row as u64 + 1,
+                                n.kind,
+                            ).map_or_else(|| n.description_with(encounter), |scaling| scaling.description())
+                        } else {
+                            n.description_with(encounter)
+                        },
+                        next: n.next.clone(),
+                        available: available.contains(&n.id),
+                        visited: self.completed.contains(&n.id),
+                        current: self.current_node == Some(n.id),
+                        reward_revisit: (self.phase == RunPhase::Map || reviewing_reward)
+                            && self.last_cleared_node == Some(n.id)
+                            && self.reward_node == Some(n.id),
+                        unclaimed_reward: (self.phase == RunPhase::Map || reviewing_reward)
+                            && self.last_cleared_node == Some(n.id)
+                            && self.reward_node == Some(n.id)
+                            && (self.reward_choice.is_none()
+                                || ((self.definition.rewards.upgrade)(n.kind)
+                                    && !self.upgrade_claimed)),
+                        skipped: self
+                            .current_node
+                            .is_some_and(|id| n.row <= self.map.nodes[id].row)
+                            && !self.path.contains(&n.id),
+                    }
                 })
                 .collect(),
         }
     }
     pub fn snapshot(&self) -> Snapshot {
+        let catalog = self.battle.piece_catalog();
         let time_stop = (self.phase == RunPhase::Combat).then(|| self.battle.time_stop()).flatten();
         let player_can_act = self.phase == RunPhase::Combat
             && self.battle.turn == PLAYER
@@ -81,7 +83,7 @@ impl Game {
             .copied()
             .filter(|piece| !resting && fog.hides_piece(piece.id))
             .map(|piece| {
-                let definition = pieces::definition(piece.kind).expect("concealed piece definition");
+                let definition = catalog.definition(piece.kind).expect("concealed piece definition");
                 ConcealedEnemyView {
                     id: piece.id,
                     kind: piece.kind,
@@ -101,40 +103,43 @@ impl Game {
             .enumerate()
             .filter_map(|(i, p)| {
                 p.filter(|&p| (!resting || p.owner == PLAYER) && !fog.hides_piece(p.id))
-                    .map(|p| PieceView {
-                        id: p.id,
-                        kind: p.kind,
-                        name: self
-                            .battle
-                            .stats(p.id)
-                            .name
-                            .unwrap_or_else(|| piece_name(p.kind).into()),
-                        stats: self.battle.stats(p.id),
-                        class: self.battle.piece_class(p.id),
-                        score: self.battle.piece_score(p.id),
-                        key: content::pieces::definition(p.kind).unwrap().key,
-                        description: content::pieces::definition(p.kind).unwrap().description,
-                        owner: p.owner,
-                        cell: i,
-                        square: square(battle_position(i).unwrap()),
-                        royal: self.battle.is_royal_piece(p.id),
-                        ward: self.battle.has_ward(p.id),
-                        self_defense: self.battle.has_self_defense(p.id),
-                        temporary_upgrade: self.battle.has_temporary_upgrade(p.id),
-                        limiter: self
-                            .battle
-                            .limiter_status(p.id)
-                            .map(|(active, moves_left)| LimiterView { active, moves_left }),
-                        statuses: self.battle.visible_statuses(p.id),
-                        hatch_turns_remaining: (p.kind == pieces::DIVINE_EGG)
-                            .then(|| self.battle.status(p.id).hatch_turns_remaining),
-                        dice_roll: self.battle.gambler_die(p.id),
-                        absorbed_moves: self
-                            .battle
-                            .absorbed_kinds(p.id)
-                            .into_iter()
-                            .map(piece_name)
-                            .collect(),
+                    .map(|p| {
+                        let definition = catalog.definition(p.kind).expect("board piece definition");
+                        PieceView {
+                            id: p.id,
+                            kind: p.kind,
+                            name: self
+                                .battle
+                                .stats(p.id)
+                                .name
+                                .unwrap_or_else(|| definition.name.into()),
+                            stats: self.battle.stats(p.id),
+                            class: self.battle.piece_class(p.id),
+                            score: self.battle.piece_score(p.id),
+                            key: definition.key,
+                            description: definition.description,
+                            owner: p.owner,
+                            cell: i,
+                            square: square(battle_position(i).unwrap()),
+                            royal: self.battle.is_royal_piece(p.id),
+                            ward: self.battle.has_ward(p.id),
+                            self_defense: self.battle.has_self_defense(p.id),
+                            temporary_upgrade: self.battle.has_temporary_upgrade(p.id),
+                            limiter: self
+                                .battle
+                                .limiter_status(p.id)
+                                .map(|(active, moves_left)| LimiterView { active, moves_left }),
+                            statuses: self.battle.visible_statuses(p.id),
+                            hatch_turns_remaining: (p.kind == pieces::DIVINE_EGG)
+                                .then(|| self.battle.status(p.id).hatch_turns_remaining),
+                            dice_roll: self.battle.gambler_die(p.id),
+                            absorbed_moves: self
+                                .battle
+                                .absorbed_kinds(p.id)
+                                .into_iter()
+                                .map(|kind| catalog.piece_name(kind))
+                                .collect(),
+                        }
                     })
             })
             .collect();
@@ -162,7 +167,7 @@ impl Game {
                             to: battle_cell(a.steps().last().unwrap().move_to),
                             promotion: a.steps().last().unwrap().transition.as_ref().and_then(
                                 |key| {
-                                    content::pieces::ALL.iter().find(|d| d.key == key).map(|d| {
+                                    catalog.definition_for_key(key).map(|d| {
                                         PromotionView {
                                             kind: d.kind,
                                             key: d.key,
@@ -178,36 +183,64 @@ impl Game {
         } else {
             vec![]
         };
-        let hand = self
-            .cards
-            .hand
-            .iter()
-            .map(|c| {
-                let d = self.cards.effective_definition(c, self.legacy_content);
-                let (mut targets, card_problem) =
-                    card_preview(&self.battle, &self.cards, self.card_resource_view(), &d);
-                targets.retain(|id| {
-                    (*id >= 10_000 && *id < 10_064) || pieces.iter().any(|p| p.id == *id)
-                });
-                let disabled_reason = if time_stop.is_some() && self.battle.turn == PLAYER {
-                    Some("시간정지 중에는 턴 종료만 할 수 있습니다.")
-                } else if self.battle.pending_choice().is_some() {
-                    Some("발동 효과의 대상을 먼저 선택하세요.")
-                } else if self.phase != RunPhase::Combat || self.battle.turn != PLAYER {
-                    Some("내 턴을 기다리세요.")
+        let mode_cards = self.card_state().map(|state| {
+            let cards = &state.combat;
+            let hand = cards
+                .hand
+                .iter()
+                .map(|c| {
+                    let d = cards.effective_definition(c, self.legacy_content);
+                    let (mut targets, card_problem) =
+                        card_preview(&self.battle, cards, self.card_resource_view(), &d);
+                    targets.retain(|id| {
+                        (*id >= 10_000 && *id < 10_064) || pieces.iter().any(|p| p.id == *id)
+                    });
+                    let disabled_reason = if time_stop.is_some() && self.battle.turn == PLAYER {
+                        Some("시간정지 중에는 턴 종료만 할 수 있습니다.")
+                    } else if self.battle.pending_choice().is_some() {
+                        Some("발동 효과의 대상을 먼저 선택하세요.")
+                    } else if self.phase != RunPhase::Combat || self.battle.turn != PLAYER {
+                        Some("내 턴을 기다리세요.")
+                    } else {
+                        card_problem
+                    };
+                    let upgrade_options = vec![];
+                    CardView {
+                        id: c.id,
+                        definition: d,
+                        targets,
+                        upgrade_options,
+                        disabled_reason,
+                    }
+                })
+                .collect();
+            CardModeView {
+                mana: cards.mana,
+                mana_rule: if relics_enable(&self.relics, RunRule::CarryMana) {
+                    "아이스크림: 내 턴 시작마다 남은 코스트에 3을 더합니다."
                 } else {
-                    card_problem
-                };
-                let upgrade_options = vec![];
-                CardView {
-                    id: c.id,
-                    definition: d,
-                    targets,
-                    upgrade_options,
-                    disabled_reason,
-                }
-            })
-            .collect();
+                    "내 턴 시작 시 코스트가 3으로 회복됩니다."
+                },
+                hand,
+                draw_count: cards.draw.len(),
+                discard_count: cards.discard.len(),
+                exhausted_count: cards.exhausted.len(),
+                // Sort public pile contents by stable ID. The draw vector's order is secret.
+                draw_pile: sorted_pile_view(&cards.draw),
+                discard_pile: sorted_pile_view(&cards.discard),
+                exhausted_pile: sorted_pile_view(&cards.exhausted),
+                deck_count: state.deck.len(),
+                deck: state.deck.iter().map(|card| PileCardView {
+                    id: card.id,
+                    definition: card.kind.definition(),
+                }).collect(),
+                burn_cost: self.next_burn_cost(),
+                shop_offers: state.shop_offers.iter().map(|kind| kind.definition()).collect(),
+                shop_bought: state.shop_bought.clone(),
+            }
+        });
+        let mode_state = mode_cards.clone().map(|cards| ModeStateView { cards });
+        let cards = mode_cards.unwrap_or_default();
         let roster = self.battle.outcome();
         let opening = RelicOpening::from_relics(&self.relics);
         let next_battle_pieces = if !matches!(self.phase, RunPhase::Victory | RunPhase::Defeat) {
@@ -217,14 +250,15 @@ impl Game {
                         .into_iter()
                         .filter_map(|p| {
                             p.position.map(|position| {
-                                let definition = content::pieces::definition(p.kind).unwrap();
+                                let definition = catalog.definition(p.kind).unwrap();
+                                let (class, score) = self.battle.classify_kind(p.kind);
                                 PieceView {
                                     id: p.id,
                                     kind: p.kind,
                                     name: definition.name.into(),
                                     stats: self.next_battle_stats(p.id, &opening),
-                                    class: crate::battle::classification(p.kind).0,
-                                    score: crate::battle::classification(p.kind).1,
+                                    class,
+                                    score,
                                     key: definition.key,
                                     description: definition.description,
                                     owner: PLAYER,
@@ -252,12 +286,13 @@ impl Game {
             .iter()
             .map(|p| {
                 let origin = Some(p.origin);
+                let definition = catalog.definition(p.kind).unwrap();
                 RestOption {
                     id: p.id,
                     kind: p.kind,
-                    key: content::pieces::definition(p.kind).unwrap().key,
-                    name: piece_name(p.kind),
-                    description: content::pieces::definition(p.kind).unwrap().description,
+                    key: definition.key,
+                    name: definition.name,
+                    description: definition.description,
                     cell: p.position.map(battle_cell),
                     origin: origin.map(battle_cell),
                     upgrades: p.upgrades.clone(),
@@ -265,21 +300,18 @@ impl Game {
                     square: p.position.or(origin).map(square).unwrap_or_default(),
                     can_upgrade: (self.phase == RunPhase::Rest
                         || (self.phase == RunPhase::Reward
-                            && self.current_node.is_some_and(|id| {
-                                matches!(self.map.nodes[id].kind, NodeKind::Elite | NodeKind::Boss)
-                            })
+                            && self.node_kind().is_some_and(self.definition.rewards.upgrade)
                             && !self.upgrade_claimed))
                         && p.position.is_some()
-                        && content::pieces::definition(p.kind)
-                            .unwrap()
+                        && definition
                             .upgrades
                             .iter()
                             .any(|u| {
-                                content::pieces::required_owned(u.target)
+                                catalog.required_owned(u.target)
                                     .iter()
                                     .all(|&kind| {
                                         roster.iter().any(|owned| {
-                                            content::pieces::owned_matches_kind(owned, kind)
+                                            catalog.owned_matches_kind(owned, kind)
                                         })
                                     })
                             }),
@@ -304,7 +336,7 @@ impl Game {
                     && !self.reinforcement_used
                     && relics_enable(&self.relics, RunRule::Reinforce)
                     && p.dead
-                    && content::characters::roster(&self.squad_id)
+                    && (self.definition.starting_roster)()
                         .iter()
                         .any(|base| base.id == p.id)
                     && !roster
@@ -364,6 +396,8 @@ impl Game {
             vec![]
         };
         Snapshot {
+            game_mode: self.mode_id(),
+            mode_state,
             relic_exchange_available: self.mode == RunMode::Endless
                 && self.phase == RunPhase::Rest
                 && self.relic_pool().iter().any(|r| !self.relics.contains(r)),
@@ -394,18 +428,18 @@ impl Game {
                         ammo: state.ammo,
                         max_ammo: 2,
                         hook_target: hook.map(|(at, _)| battle_cell(at)),
-                        hook_name: hook.map(|(_, p)| piece_name(p.kind)),
+                        hook_name: hook.map(|(_, p)| catalog.piece_name(p.kind)),
                         learned: self
                             .battle
                             .absorbed_kinds(self.battle.boss_id)
                             .into_iter()
-                            .map(piece_name)
+                            .map(|kind| catalog.piece_name(kind))
                             .collect(),
                         learned_abilities: self
                             .battle
                             .absorbed_kinds(self.battle.boss_id)
                             .into_iter()
-                            .filter_map(content::pieces::definition)
+                            .filter_map(|kind| catalog.definition(kind))
                             .map(|definition| BossAbilityView {
                                 name: definition.name,
                                 description: definition.description,
@@ -419,17 +453,17 @@ impl Game {
                 None
             },
             effect_choice: self.battle.pending_choice(),
-            squad_id: self.squad_id.clone(),
+            squad_id: self.mode_id().into(),
             progress: self.progress.clone(),
             final_battle: self.final_battle,
             campaign_last_floor: (self.mode == RunMode::Campaign && !self.simulator)
-                .then(|| self.campaign_route.last_floor()),
+                .then(|| self.campaign_last_floor()),
             gold: self.gold,
-            burn_cost: self.next_burn_cost(),
+            burn_cost: cards.burn_cost,
             ammo: self.ammo,
             ammo_capacity: self.ammo_capacity(),
-            shop_offers: self.shop_offers.iter().map(|c| c.definition()).collect(),
-            shop_bought: self.shop_bought.clone(),
+            shop_offers: cards.shop_offers,
+            shop_bought: cards.shop_bought,
             reinforcement_options,
             hunger_protection_options,
             ppongtta_options,
@@ -457,9 +491,12 @@ impl Game {
             map: self.map_view(),
             encounter: self
                 .current_node
-                .map(|id| self.map.nodes[id].name())
+                .map(|id| {
+                    let node = &self.map.nodes[id];
+                    node.name_with(node.encounter.and_then(|index| self.encounter_definition(index)))
+                })
                 .unwrap_or("갈림길의 입구"),
-            node_kind: self.current_node.map(|id| self.map.nodes[id].kind),
+            node_kind: self.node_kind(),
             node_reward: self
                 .current_node
                 .filter(|&id| self.map.nodes[id].kind == NodeKind::Treasure)
@@ -473,38 +510,26 @@ impl Game {
                     name: r.name(),
                     description: r.description(),
                 }),
-            character: self.character.clone(),
+            character: self.definition.character.name.into(),
             turn: self.battle.turn,
             round: self.round,
             actions_left: self.battle.actions_left,
-            mana: self.cards.mana,
-            mana_rule: if relics_enable(&self.relics, RunRule::CarryMana) {
-                "아이스크림: 내 턴 시작마다 남은 코스트에 3을 더합니다."
-            } else {
-                "내 턴 시작 시 코스트가 3으로 회복됩니다."
-            },
+            mana: cards.mana,
+            mana_rule: cards.mana_rule,
             initiative_turns_left: self.battle.initiative_turns_left(),
             enemy_initiative_turns_left: self.battle.enemy_initiative_turns_left(),
             pieces,
             concealed_enemies,
             moves,
-            hand,
-            draw_count: self.cards.draw.len(),
-            discard_count: self.cards.discard.len(),
-            exhausted_count: self.cards.exhausted.len(),
-            // Sort public pile contents by stable ID. The draw vector's order is secret.
-            draw_pile: sorted_pile_view(&self.cards.draw),
-            discard_pile: sorted_pile_view(&self.cards.discard),
-            exhausted_pile: sorted_pile_view(&self.cards.exhausted),
-            deck_count: self.deck.len(),
-            deck: self
-                .deck
-                .iter()
-                .map(|card| PileCardView {
-                    id: card.id,
-                    definition: card.kind.definition(),
-                })
-                .collect(),
+            hand: cards.hand,
+            draw_count: cards.draw_count,
+            discard_count: cards.discard_count,
+            exhausted_count: cards.exhausted_count,
+            draw_pile: cards.draw_pile,
+            discard_pile: cards.discard_pile,
+            exhausted_pile: cards.exhausted_pile,
+            deck_count: cards.deck_count,
+            deck: cards.deck,
             next_battle_pieces,
             relics: self
                 .relics
@@ -530,11 +555,11 @@ impl Game {
                             "비활성 · 더 최근에 획득한 시작 진형이 있습니다.".into()
                         })
                     } else if *r == Relic::IceCream && self.phase == RunPhase::Combat {
-                        Some(format!("이번 전투 누적 코스트 잔액 {}", self.cards.mana))
+                        self.card_state().map(|_| format!("이번 전투 누적 코스트 잔액 {}", cards.mana))
                     } else if *r == Relic::PpongttaIceCream {
                         self.ppongtta_piece.and_then(|id| {
                             roster.iter().find(|piece| piece.id == id).map(|piece| {
-                                format!("지정 기물 · {} #{}", piece_name(piece.kind), id)
+                                format!("지정 기물 · {} #{}", catalog.piece_name(piece.kind), id)
                             })
                         })
                     } else if self.phase == RunPhase::Combat {
@@ -565,38 +590,38 @@ impl Game {
                 })
                 .collect(),
             rest_options,
-            upgrade_paths: content::pieces::ALL
+            upgrade_paths: catalog.all()
                 .iter()
-                .filter(|d| !content::pieces::is_monster_only(d.kind))
+                .filter(|d| !catalog.is_monster_only(d.kind))
                 .flat_map(|d| {
                     d.upgrades
                         .iter()
-                        .filter(|u| !content::pieces::is_monster_only(u.target))
+                        .filter(|u| !catalog.is_monster_only(u.target))
                         .map(|u| UpgradeView {
                             key: u.key,
                             from: d.kind,
                             from_key: d.key,
                             from_name: d.name,
                             to: u.target,
-                            to_key: content::pieces::definition(u.target).unwrap().key,
-                            to_name: piece_name(u.target),
+                            to_key: catalog.definition(u.target).unwrap().key,
+                            to_name: catalog.piece_name(u.target),
                             effect: u.effect,
                             requirement: u.requirement,
-                            required_pieces: content::pieces::required_owned(u.target)
+                            required_pieces: catalog.required_owned(u.target)
                                 .iter()
                                 .map(|&kind| RequiredPieceView {
                                     kind,
-                                    name: piece_name(kind),
+                                    name: catalog.piece_name(kind),
                                     owned: roster
                                         .iter()
-                                        .any(|p| content::pieces::owned_matches_kind(p, kind)),
+                                        .any(|p| catalog.owned_matches_kind(p, kind)),
                                 })
                                 .collect(),
-                            unlocked: content::pieces::required_owned(u.target).iter().all(
+                            unlocked: catalog.required_owned(u.target).iter().all(
                                 |&kind| {
                                     roster
                                         .iter()
-                                        .any(|p| content::pieces::owned_matches_kind(p, kind))
+                                        .any(|p| catalog.owned_matches_kind(p, kind))
                                 },
                             ),
                         })
@@ -609,7 +634,7 @@ impl Game {
                 .iter()
                 .flatten()
                 .find(|p| p.owner == ENEMY && p.id == self.battle.royal_id)
-                .map(|p| piece_name(p.kind))
+                .map(|p| catalog.piece_name(p.kind))
                 .unwrap_or("포획됨"),
             royal_names: self
                 .battle
@@ -618,7 +643,7 @@ impl Game {
                 .iter()
                 .flatten()
                 .filter(|p| p.owner == ENEMY && self.battle.is_enemy_royal(p.id))
-                .map(|p| piece_name(p.kind))
+                .map(|p| catalog.piece_name(p.kind))
                 .collect(),
             seed: self.seed,
             floor: self.floor,
@@ -1241,6 +1266,9 @@ impl From<&CombatEvent> for CombatEventView {
 }
 #[derive(Serialize)]
 pub struct Snapshot {
+    pub game_mode: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode_state: Option<ModeStateView>,
     pub relic_exchange_available: bool,
     pub endless_scaling: Option<content::endless::Scaling>,
     pub bosses_defeated: u32,
@@ -1313,6 +1341,27 @@ pub struct Snapshot {
     pub cleared_stages: u64,
 }
 #[derive(Serialize)]
+pub struct ModeStateView {
+    pub cards: CardModeView,
+}
+#[derive(Clone, Default, Serialize)]
+pub struct CardModeView {
+    pub mana: u32,
+    pub mana_rule: &'static str,
+    pub hand: Vec<CardView>,
+    pub draw_count: usize,
+    pub discard_count: usize,
+    pub exhausted_count: usize,
+    pub draw_pile: Vec<PileCardView>,
+    pub discard_pile: Vec<PileCardView>,
+    pub exhausted_pile: Vec<PileCardView>,
+    pub deck_count: usize,
+    pub deck: Vec<PileCardView>,
+    pub burn_cost: u32,
+    pub shop_offers: Vec<CardDefinition>,
+    pub shop_bought: Vec<usize>,
+}
+#[derive(Serialize)]
 #[serde(tag = "type", content = "definition", rename_all = "snake_case")]
 pub enum RewardView {
     Card(CardDefinition),
@@ -1370,7 +1419,7 @@ pub struct PromotionView {
     pub name: &'static str,
     pub description: &'static str,
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct CardView {
     pub id: u32,
     pub definition: CardDefinition,

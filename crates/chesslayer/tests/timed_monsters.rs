@@ -152,12 +152,12 @@ fn guerrilla_moves_within_the_ring_and_captures_on_its_way_back() {
 fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
     // This seed announces Time Stop both initially and after the required normal turn.
     let mut game = simulator("mono-3F-E03", 7);
-    game.cards.turn_rule = CardTurnRule::Standard;
-    let extra = game.cards.hand.pop().unwrap();
-    game.cards.draw.push(extra);
-    let hand = game.cards.hand.clone();
-    let draw = game.cards.draw.clone();
-    let discard = game.cards.discard.clone();
+    game.card_state_mut().unwrap().combat.turn_rule = CardTurnRule::Standard;
+    let extra = game.card_state_mut().unwrap().combat.hand.pop().unwrap();
+    game.card_state_mut().unwrap().combat.draw.push(extra);
+    let hand = game.card_state().unwrap().combat.hand.clone();
+    let draw = game.card_state().unwrap().combat.draw.clone();
+    let discard = game.card_state().unwrap().combat.discard.clone();
     let card = hand[0].id;
     let e2 = battle_position(52).unwrap();
     let pawn = game.battle.board.piece_at(e2).unwrap().unwrap().id;
@@ -194,9 +194,9 @@ fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
             assert!(game.dispatch(action).is_err());
         }
         game.dispatch(Command::EndTurn).unwrap();
-        assert_eq!(game.cards.hand, hand);
-        assert_eq!(game.cards.draw, draw);
-        assert_eq!(game.cards.discard, discard);
+        assert_eq!(game.card_state().unwrap().combat.hand, hand);
+        assert_eq!(game.card_state().unwrap().combat.draw, draw);
+        assert_eq!(game.card_state().unwrap().combat.discard, discard);
         assert!(game
             .dispatch(ability(world_cell, ActiveAbilityId::TimeStop))
             .is_err());
@@ -208,7 +208,7 @@ fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
             .unwrap();
         world_cell = to;
     }
-    assert!(game.cards.hand.len() > hand.len());
+    assert!(game.card_state().unwrap().combat.hand.len() > hand.len());
     game.dispatch(Command::PlayCard {
         id: card,
         target: Some(pawn),

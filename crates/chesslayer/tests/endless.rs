@@ -2,7 +2,7 @@ use chesslayer::{content::*, map::*};
 use std::collections::HashSet;
 
 #[test]
-fn endless_maps_reuse_graphs_and_every_registered_encounter_in_its_category() {
+fn endless_maps_reuse_graphs_and_the_legacy_encounter_pool() {
     let mut seen = HashSet::new();
     for seed in 0..128 {
         for floor in [1, 5, 256, 10_000] {
@@ -34,7 +34,8 @@ fn endless_maps_reuse_graphs_and_every_registered_encounter_in_its_category() {
             }
         }
     }
-    assert_eq!(seen.len(), ENCOUNTERS.len());
+    // Campaign-only encounters follow the original 37 endless opponents in the catalog.
+    assert_eq!(seen, (0..37).collect());
     assert_ne!(
         ActMap::generate_endless(2026, 1),
         ActMap::generate_endless(2026, 2)

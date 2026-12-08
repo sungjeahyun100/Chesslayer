@@ -487,11 +487,14 @@ impl Battle {
                         .iter()
                         .find(|owned| owned.id == p.id)
                         .and_then(|owned| {
-                            pieces::upgrade_lineage(owned.kind, &owned.upgrades)
+                            self.piece_catalog
+                                .upgrade_lineage(owned.kind, &owned.upgrades)
                                 .get(step as usize + 1)
                                 .copied()
                         });
-                if let Some(parent) = recorded_parent.or_else(|| pieces::previous_upgrade(kind)) {
+                if let Some(parent) =
+                    recorded_parent.or_else(|| self.piece_catalog.previous_upgrade(kind))
+                {
                     kind = parent;
                 } else {
                     dead = true;
@@ -600,9 +603,12 @@ impl Battle {
             *pending = pending.saturating_add(3);
             self.events.push(format!(
                 "{} 과흥분: 다음 자기 진영 턴에 민첩 3.",
-                piece_name(p.kind)
+                self.piece_name(p.kind)
             ));
-        } else if !pieces::has_passive(p.kind, pieces::PassiveAbility::MealImmunity) {
+        } else if !self
+            .piece_catalog
+            .has_passive(p.kind, pieces::PassiveAbility::MealImmunity)
+        {
             let draw = self.mechanics.rng.index(2);
             let selected = self.mechanics.search_random_index.take().unwrap_or(draw) % 2;
             self.mechanics.search_random_arity = Some(2);
@@ -672,7 +678,7 @@ impl Battle {
                 }
                 self.events.push(format!(
                     "광기: {}이 황충의 축복을 받고 상대 진영으로 전향했습니다.",
-                    piece_name(p.kind)
+                    self.piece_name(p.kind)
                 ));
             }
         }

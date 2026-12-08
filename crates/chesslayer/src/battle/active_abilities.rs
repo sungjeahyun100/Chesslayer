@@ -582,7 +582,7 @@ impl Battle {
                 kind
             }
         };
-        pieces::definition(kind)?
+        self.piece_definition(kind)?
             .active_abilities
             .iter()
             .find(|def| def.id == action.id)
@@ -687,7 +687,7 @@ impl Battle {
                                 && piece.owner < 2
                                 && piece.kind != pieces::CORPSE
                                 && !self.is_royal_piece(piece.id)
-                                && (!pawn_only || pieces::is_pawn(piece.kind))
+                                && (!pawn_only || self.piece_catalog.is_pawn(piece.kind))
                         }
                         Targeting::NamedTyphoon => {
                             piece.kind != pieces::TYPHOON_PAWN && {
@@ -696,7 +696,7 @@ impl Battle {
                                     .combat_stats
                                     .get(&piece.id)
                                     .and_then(|stats| stats.name.as_deref())
-                                    .unwrap_or_else(|| piece_name(piece.kind));
+                                    .unwrap_or_else(|| self.piece_name(piece.kind));
                                 name.contains("템페스트") || name.contains("태풍")
                             }
                         }
@@ -716,7 +716,7 @@ impl Battle {
         copied_kind: Option<PieceType>,
     ) -> Vec<AbilityAction> {
         let kind = copied_kind.unwrap_or(actor.kind);
-        let Some(piece) = pieces::definition(kind) else {
+        let Some(piece) = self.piece_definition(kind) else {
             return vec![];
         };
         if !timed_effects::base_cell(from) || !self.can_act(Piece { kind, ..actor }) {
@@ -790,7 +790,7 @@ impl Battle {
             .collect();
         // Dining grants an ordinary capture. It can still spend a move right or promote.
         let kind = copied_kind.unwrap_or(actor.kind);
-        if !pieces::has_boss_rules(kind)
+        if !self.piece_catalog.has_boss_rules(kind)
             && self.can_act(Piece { kind, ..actor })
             && self.status(actor.id).dining
         {
@@ -855,7 +855,7 @@ impl Battle {
         {
             return vec![];
         }
-        let Some(definition) = pieces::definition(actor.kind).and_then(|piece| {
+        let Some(definition) = self.piece_definition(actor.kind).and_then(|piece| {
             piece
                 .active_abilities
                 .iter()
@@ -1121,11 +1121,11 @@ impl Battle {
         }
         self.forced_turn_end |= match definition.turn_rule {
             TurnRule::ActionBudget => false,
-            TurnRule::EndAfterShot => !boss_actor && !self.card_movement,
+            TurnRule::EndAfterShot => !boss_actor && !self.uses_move_rights(),
             TurnRule::EndTurn => true,
         };
         let spend_as_movement = matches!(definition.action_cost, ActionCost::Standard)
-            && !(self.card_movement && self.turn == PLAYER);
+            && !(self.uses_move_rights() && self.turn == PLAYER);
         self.complete_action(actor, spend_as_movement, spend_as_movement, false)
     }
 
@@ -1306,7 +1306,7 @@ impl Battle {
                 }
                 self.events.push(format!(
                     "{}: 아군을 제물로 삼아 시체를 남겼습니다.",
-                    piece_name(actor.kind)
+                    self.piece_name(actor.kind)
                 ));
                 self.sync_players();
                 self.update_result(ResultReason::RoyalCaptured);

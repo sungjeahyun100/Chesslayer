@@ -205,7 +205,7 @@ impl Battle {
         actor: Piece,
         at: Position,
     ) -> Result<(), Error> {
-        let Some(definition) = pieces::definition(source.kind) else {
+        let Some(definition) = self.piece_definition(source.kind) else {
             return Ok(());
         };
         for ability in definition

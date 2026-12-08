@@ -51,10 +51,14 @@ impl CombatStats {
 }
 
 pub fn classification(kind: PieceType) -> (PieceClass, i32) {
-    let definition = pieces::definition(kind);
+    classify(pieces::default_catalog(), kind)
+}
+
+fn classify(catalog: &PieceCatalog, kind: PieceType) -> (PieceClass, i32) {
+    let definition = catalog.definition(kind);
     if let Some(profile) = definition.and_then(|piece| piece.combat_profile) {
         profile
-    } else if pieces::is_royal(kind) {
+    } else if catalog.is_royal(kind) {
         (PieceClass::Other, 0)
     } else {
         let score = definition.map_or(1, |piece| (piece.value / 10).max(1));
@@ -145,24 +149,30 @@ impl Battle {
         self.combat_stats.entry(id).or_default()
     }
     pub fn card_movement(&self) -> bool {
-        self.card_movement
+        self.uses_move_rights()
+    }
+    pub fn uses_move_rights(&self) -> bool {
+        self.rules.player_movement == PlayerMovement::MoveRights
     }
     pub fn enable_card_movement(&mut self) {
-        self.card_movement = true;
+        self.rules.player_movement = PlayerMovement::MoveRights;
     }
     pub fn player_controls(&self, piece: Piece) -> bool {
-        piece.owner == PLAYER || (self.card_movement && self.stats(piece.id).move_rights > 0)
+        piece.owner == PLAYER || (self.uses_move_rights() && self.stats(piece.id).move_rights > 0)
+    }
+    pub(crate) fn classify_kind(&self, kind: PieceType) -> (PieceClass, i32) {
+        classify(self.piece_catalog, kind)
     }
     pub fn piece_class(&self, id: PieceId) -> PieceClass {
         self.piece_position(id)
-            .map(|(_, p)| classification(p.kind).0)
+            .map(|(_, p)| self.classify_kind(p.kind).0)
             .unwrap_or(PieceClass::Other)
     }
     pub fn piece_score(&self, id: PieceId) -> i32 {
         let s = self.stats(id);
         self.piece_position(id)
             .map(|(_, p)| {
-                classification(p.kind)
+                self.classify_kind(p.kind)
                     .1
                     .saturating_add(s.score_bonus)
                     .saturating_mul(s.score_multiplier)
@@ -172,11 +182,10 @@ impl Battle {
     pub fn matches_kind(&self, piece: Piece, kind: PieceType) -> bool {
         piece.kind == kind
             || (piece.owner == PLAYER
-                && self
-                    .players
-                    .iter()
-                    .any(|owned| owned.id == piece.id && pieces::owned_matches_kind(owned, kind)))
-            || self.stats(piece.id).name.as_deref() == Some(piece_name(kind))
+                && self.players.iter().any(|owned| {
+                    owned.id == piece.id && self.piece_catalog.owned_matches_kind(owned, kind)
+                }))
+            || self.stats(piece.id).name.as_deref() == Some(self.piece_name(kind))
     }
     pub fn grant_move_rights(&mut self, id: PieceId, count: u32) -> Result<(), Error> {
         if self.phase != Phase::Active || self.piece_position(id).is_none() {

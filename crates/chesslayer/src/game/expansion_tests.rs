@@ -2,9 +2,10 @@ use super::*;
 use content::cards::avenger::Rarity;
 
 fn play_test_card(game: &mut Game, kind: CardKind, target: Option<PieceId>) {
-    let id = game.next_card_id;
-    game.next_card_id += 1;
-    game.cards.hand.push(Card { id, kind });
+    let state = game.card_state_mut().unwrap();
+    let id = state.next_card_id;
+    state.next_card_id += 1;
+    state.combat.hand.push(Card { id, kind });
     game.dispatch(Command::PlayCard { id, target }).unwrap();
 }
 
@@ -23,8 +24,8 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
     use crate::battle::PieceClass;
     use CardKind::*;
     let mut game = expansion_battle();
-    game.cards.mana = 0;
-    game.cards.hand = [Anarchist, Elitist, StandInHeaven, SupplySupport]
+    game.card_state_mut().unwrap().combat.mana = 0;
+    game.card_state_mut().unwrap().combat.hand = [Anarchist, Elitist, StandInHeaven, SupplySupport]
         .into_iter()
         .enumerate()
         .map(|(index, kind)| Card {
@@ -42,7 +43,7 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
         assert!(card.disabled_reason.is_some());
         assert!(game.dispatch(Command::PlayCard { id, target }).is_err());
     }
-    assert_eq!((game.cards.hand.len(), game.cards.mana), (4, 0));
+    assert_eq!((game.card_state().unwrap().combat.hand.len(), game.card_state().unwrap().combat.mana), (4, 0));
 
     game.ammo = Some(7);
     game.dispatch(Command::PlayCard {
@@ -50,7 +51,7 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
         target: None,
     })
     .unwrap();
-    assert_eq!((game.ammo, game.cards.mana), (Some(9), 0));
+    assert_eq!((game.ammo, game.card_state().unwrap().combat.mana), (Some(9), 0));
 
     for (class, id, target) in [
         (PieceClass::Pawn, 100, Some(5)),
@@ -78,14 +79,14 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
             assert!(card.targets.contains(&5));
             assert!(!card.targets.contains(&game.battle.royal_id));
         }
-        let hand_before = game.cards.hand.len();
+        let hand_before = game.card_state().unwrap().combat.hand.len();
         game.dispatch(Command::PlayCard { id, target }).unwrap();
         assert_eq!(
-            game.cards.hand.len(),
+            game.card_state().unwrap().combat.hand.len(),
             hand_before - 1 + if id == 101 { 3 } else { 0 }
         );
     }
-    assert_eq!(game.cards.mana, 3);
+    assert_eq!(game.card_state().unwrap().combat.mana, 3);
     assert_eq!(game.battle.stats(5).move_rights, 1);
 }
 
@@ -93,18 +94,9 @@ fn conditional_cards_use_the_current_board_and_leave_blocked_plays_unspent() {
 fn excitement_grants_one_right_per_increase_and_can_be_cleared() {
     use CardKind::*;
     let mut game = expansion_battle();
-    game.cards.mana = 20;
+    game.card_state_mut().unwrap().combat.mana = 20;
     let id = 9;
-    let play = |game: &mut Game, kind: CardKind, target| {
-        let card_id = game.next_card_id;
-        game.next_card_id += 1;
-        game.cards.hand.push(Card { id: card_id, kind });
-        game.dispatch(Command::PlayCard {
-            id: card_id,
-            target,
-        })
-        .unwrap();
-    };
+    let play = play_test_card;
     play(&mut game, Adrenaline, Some(id));
     play(&mut game, Adrenaline, Some(id));
     play(&mut game, Gambeson, Some(id));
@@ -139,7 +131,7 @@ fn ice_cream_carries_the_selected_stat_across_battles_by_roster_id() {
     ] {
         let mut game = expansion_battle();
         game.relics.extend(relic);
-        game.cards.mana = 1;
+        game.card_state_mut().unwrap().combat.mana = 1;
         let (ally, enemy) = (9, game.battle.royal_id);
         game.battle.set_health(ally, 3, 5);
         game.battle.set_attack(ally, 6);
@@ -245,11 +237,11 @@ fn a_rank_summon_does_not_require_permanent_homes() {
         encounter: encounter(0),
     })
     .unwrap();
-    game.cards.hand = vec![Card {
+    game.card_state_mut().unwrap().combat.hand = vec![Card {
         id: 999,
         kind: CardKind::BabyRank,
     }];
-    game.cards.mana = 3;
+    game.card_state_mut().unwrap().combat.mana = 3;
     let target = game.snapshot().hand[0].targets[0];
     game.dispatch(Command::PlayCard {
         id: 999,
@@ -257,7 +249,7 @@ fn a_rank_summon_does_not_require_permanent_homes() {
     })
     .unwrap();
     assert_eq!(game.battle.player_pieces().len(), 64);
-    assert_eq!(game.cards.discard[0].id, 999);
+    assert_eq!(game.card_state().unwrap().combat.discard[0].id, 999);
     assert_eq!(
         game.snapshot()
             .pieces
@@ -306,7 +298,7 @@ fn event_eligibility_repetition_and_seeded_choices() {
             assert!(g.event_state.ambushed);
         }
         g.event_state.ambushed = true;
-        g.deck.clear();
+        g.card_state_mut().unwrap().deck.clear();
         let mut roster = g.battle.outcome();
         roster.retain(|p| p.id == g.battle.king_id);
         g.battle.replace_roster_at_rest(roster).unwrap();
@@ -337,7 +329,7 @@ fn new_orders_use_existing_move_rights_and_filter_targets() {
     assert!(content::cards::reward_pool("avenger").contains(&AbsoluteAuthority));
     assert!(content::cards::reward_pool("avenger").contains(&AuthoritarianOrder));
     let mut game = expansion_battle();
-    game.cards.mana = 4;
+    game.card_state_mut().unwrap().combat.mana = 4;
     let all: HashSet<_> = game
         .battle
         .board
@@ -374,26 +366,26 @@ fn blood_offering_plays_with_zero_mana() {
     let mut game = expansion_battle();
     let id = (CardKind::BloodOffering.definition().target_candidates)(&game.battle)[0];
     let score = game.battle.piece_score(id) as u32;
-    game.cards.hand = vec![Card {
+    game.card_state_mut().unwrap().combat.hand = vec![Card {
         id: 999,
         kind: CardKind::BloodOffering,
     }];
-    game.cards.mana = 0;
+    game.card_state_mut().unwrap().combat.mana = 0;
     game.dispatch(Command::PlayCard {
         id: 999,
         target: Some(id),
     })
     .unwrap();
-    assert_eq!(game.cards.mana, score);
-    assert!(game.cards.hand.is_empty());
-    assert!(game.cards.discard.iter().any(|card| card.id == 999));
+    assert_eq!(game.card_state().unwrap().combat.mana, score);
+    assert!(game.card_state().unwrap().combat.hand.is_empty());
+    assert!(game.card_state().unwrap().combat.discard.iter().any(|card| card.id == 999));
 }
 
 #[test]
 fn legacy_blood_offering_cost_is_preserved_during_save_replay() {
     let mut game = expansion_battle();
     game.legacy_content = true;
-    game.cards.hand = vec![
+    game.card_state_mut().unwrap().combat.hand = vec![
         Card {
             id: 998,
             kind: CardKind::Optimize,
@@ -403,13 +395,13 @@ fn legacy_blood_offering_cost_is_preserved_during_save_replay() {
             kind: CardKind::BloodOffering,
         },
     ];
-    game.cards.mana = 3;
+    game.card_state_mut().unwrap().combat.mana = 3;
     game.dispatch(Command::PlayCard {
         id: 998,
         target: None,
     })
     .unwrap();
-    assert_eq!(game.cards.cost_overrides.get(&999), Some(&1));
+    assert_eq!(game.card_state().unwrap().combat.cost_overrides.get(&999), Some(&1));
     let target = (CardKind::BloodOffering.definition().target_candidates)(&game.battle)[0];
     let score = game.battle.piece_score(target) as u32;
     game.dispatch(Command::PlayCard {
@@ -417,7 +409,7 @@ fn legacy_blood_offering_cost_is_preserved_during_save_replay() {
         target: Some(target),
     })
     .unwrap();
-    assert_eq!(game.cards.mana, 1 + score);
+    assert_eq!(game.card_state().unwrap().combat.mana, 1 + score);
 }
 
 #[test]
@@ -460,7 +452,7 @@ fn upgrade_lineage_matches_only_traversed_branches_and_gun_formation() {
 fn rewards_and_shops_offer_distinct_registered_cards() {
     for seed in 0..40 {
         let mut game = Game::new("avenger", seed).unwrap();
-        game.generate_rewards();
+        game.rewards = (game.definition.rewards.offers)(&mut game);
         let kinds: Vec<_> = game
             .rewards
             .iter()
@@ -479,18 +471,18 @@ fn rewards_and_shops_offer_distinct_registered_cards() {
             kinds.len()
         );
         game.generate_shop_offers();
-        assert!(!game.shop_offers.is_empty());
-        assert!(game
-            .shop_offers
+        let offers = &game.card_state().unwrap().shop_offers;
+        assert!(!offers.is_empty());
+        assert!(offers
             .iter()
             .all(|k| content::cards::reward_pool("avenger").contains(k)));
         assert_eq!(
-            game.shop_offers
+            offers
                 .iter()
                 .copied()
                 .collect::<HashSet<_>>()
                 .len(),
-            game.shop_offers.len()
+            offers.len()
         );
     }
 }
@@ -510,15 +502,16 @@ fn event_burns_remove_instances_without_changing_shop_price() {
                 candidate.event_state.active.as_ref().unwrap().kind == kind
             })
             .unwrap();
-        game.deck.push(game.deck[0].clone());
-        game.deck.last_mut().unwrap().id = 999;
-        let count = game.deck.len();
+        let first = game.card_state().unwrap().deck[0].clone();
+        game.card_state_mut().unwrap().deck.push(first);
+        game.card_state_mut().unwrap().deck.last_mut().unwrap().id = 999;
+        let count = game.card_state().unwrap().deck.len();
         let price = game.next_burn_cost();
-        game.cards.hand = game.deck.clone();
-        game.cards.draw = game.deck.clone();
-        game.cards.discard = game.deck.clone();
-        game.cards.exhausted = game.deck.clone();
-        let before: HashSet<_> = game.deck.iter().map(|card| card.id).collect();
+        game.card_state_mut().unwrap().combat.hand = game.card_state().unwrap().deck.clone();
+        game.card_state_mut().unwrap().combat.draw = game.card_state().unwrap().deck.clone();
+        game.card_state_mut().unwrap().combat.discard = game.card_state().unwrap().deck.clone();
+        game.card_state_mut().unwrap().combat.exhausted = game.card_state().unwrap().deck.clone();
+        let before: HashSet<_> = game.card_state().unwrap().deck.iter().map(|card| card.id).collect();
         game.enter_random_event();
         assert_eq!(game.event_state.active.as_ref().unwrap().kind, kind);
         if kind == EventKind::DoubleBurn {
@@ -538,10 +531,10 @@ fn event_burns_remove_instances_without_changing_shop_price() {
             let progress = partial.burn.unwrap();
             assert_eq!(progress.remaining, 1);
             assert_eq!(progress.selected[0].id.to_string(), ids[0]);
-            assert_eq!(game.deck.len(), count);
+            assert_eq!(game.card_state().unwrap().deck.len(), count);
             assert!(game.choose_event(&ids[0], None).is_err());
             game.choose_event(&ids[1], None).unwrap();
-            assert_eq!(game.deck.len(), count - 2);
+            assert_eq!(game.card_state().unwrap().deck.len(), count - 2);
         } else {
             if kind == EventKind::Disposal {
                 game.choose_event("999", None).unwrap();
@@ -565,12 +558,12 @@ fn event_burns_remove_instances_without_changing_shop_price() {
                     matches!(event.result.unwrap().effects.as_slice(), [EventEffect::CardBurn { card: burned }] if burned.id == card.id)
                 );
             }
-            assert_eq!(game.deck.len(), count - 1);
+            assert_eq!(game.card_state().unwrap().deck.len(), count - 1);
         }
         assert_eq!(game.next_burn_cost(), price);
         let event = game.snapshot().event.unwrap();
         assert_eq!(event.stage, EventStage::Resolved);
-        let after: HashSet<_> = game.deck.iter().map(|card| card.id).collect();
+        let after: HashSet<_> = game.card_state().unwrap().deck.iter().map(|card| card.id).collect();
         let effects = event.result.unwrap().effects;
         assert_eq!(effects.len(), before.difference(&after).count());
         assert!(effects.iter().all(|effect| matches!(
@@ -581,10 +574,10 @@ fn event_burns_remove_instances_without_changing_shop_price() {
         }
         for id in before.difference(&after) {
             for pile in [
-                &game.cards.hand,
-                &game.cards.draw,
-                &game.cards.discard,
-                &game.cards.exhausted,
+                &game.card_state().unwrap().combat.hand,
+                &game.card_state().unwrap().combat.draw,
+                &game.card_state().unwrap().combat.discard,
+                &game.card_state().unwrap().combat.exhausted,
             ] {
                 assert!(!pile.iter().any(|card| card.id == *id));
             }
@@ -602,15 +595,15 @@ fn double_burn_accepts_a_single_remaining_card() {
             candidate.event_state.active.as_ref().unwrap().kind == EventKind::DoubleBurn
         })
         .unwrap();
-    game.deck.truncate(1);
-    let id = game.deck[0].id.to_string();
+    game.card_state_mut().unwrap().deck.truncate(1);
+    let id = game.card_state().unwrap().deck[0].id.to_string();
     game.enter_random_event();
     assert_eq!(
         game.event_state.active.as_ref().unwrap().kind,
         EventKind::DoubleBurn
     );
     game.choose_event(&id, None).unwrap();
-    assert!(game.deck.is_empty());
+    assert!(game.card_state().unwrap().deck.is_empty());
     assert_eq!(game.next_burn_cost(), 100);
 }
 #[test]
@@ -622,15 +615,15 @@ fn events_present_results_and_grant_only_one_selected_card() {
         if g.event_state.active.as_ref().unwrap().kind != EventKind::LuckyDay {
             continue;
         }
-        let before = g.deck.len();
+        let before = g.card_state().unwrap().deck.len();
         let selected = g.event_state.active.as_ref().unwrap().choices[7]
             .card
             .as_ref()
             .unwrap()
             .kind;
         g.choose_event("7", None).unwrap();
-        assert_eq!(g.deck.len(), before + 1);
-        assert_eq!(g.deck.last().unwrap().kind, selected);
+        assert_eq!(g.card_state().unwrap().deck.len(), before + 1);
+        assert_eq!(g.card_state().unwrap().deck.last().unwrap().kind, selected);
         assert!(g.event_state.active.as_ref().unwrap().result.is_some());
         assert_eq!(g.phase, RunPhase::Event);
         assert!(g.choose_event("7", None).is_err());
@@ -649,16 +642,16 @@ fn event_losses_are_persistent_and_next_battle_penalty_is_once() {
         if g.event_state.active.as_ref().unwrap().kind != EventKind::UnluckyDay {
             continue;
         }
-        let before = g.cards.mana;
+        let before = g.card_state().unwrap().combat.mana;
         assert!(g.choose_event("gold", None).is_err());
-        assert_eq!(before, g.cards.mana);
+        assert_eq!(before, g.card_state().unwrap().combat.mana);
         g.choose_event("penalty", None).unwrap();
         g.choose_event("continue", None).unwrap();
         g.map.nodes[0].encounter = Some(0);
         g.relics.push(Relic::Sugar);
         g.start_battle().unwrap();
-        assert_eq!(g.cards.mana, 3);
-        assert_eq!(g.cards.hand.len(), 4);
+        assert_eq!(g.card_state().unwrap().combat.mana, 3);
+        assert_eq!(g.card_state().unwrap().combat.hand.len(), 4);
         assert!(!g.event_state.next_battle_penalty);
         checked = true;
         break;
@@ -752,7 +745,7 @@ fn boss_rewards_only_offer_legendary_cards() {
     g.current_node = Some(0);
     g.map.nodes[0].kind = NodeKind::Boss;
     for _ in 0..8 {
-        g.generate_rewards();
+        g.rewards = (g.definition.rewards.offers)(&mut g);
         assert!(!g.rewards.is_empty());
         assert!(g
             .rewards
@@ -773,7 +766,7 @@ fn last_formation_and_nonstacking_mana_relics() {
         id: g.available_nodes()[0],
     })
     .unwrap();
-    assert_eq!(g.cards.mana, 4);
+    assert_eq!(g.card_state().unwrap().combat.mana, 4);
     assert_eq!(
         g.battle
             .board

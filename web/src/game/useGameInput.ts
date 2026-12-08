@@ -147,7 +147,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
       else execute({ type: "move", from: selected, to: cell });
       return;
     }
-    if (piece?.owner === 1 && policy.act && state.squad_id === "avenger" && (piece.stats?.move_rights ?? 0) > 0) {
+    if (piece?.owner === 1 && policy.act && state.game_mode === "avenger" && (piece.stats?.move_rights ?? 0) > 0) {
       dispatch({ type: "select-piece", cell }); return;
     }
     if (piece?.owner === 1 && policy.inspect) {

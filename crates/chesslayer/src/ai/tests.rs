@@ -236,19 +236,29 @@ fn encounter_policy_respects_tier_doctrine_and_royal_override() {
         (NodeKind::Boss, StandardTier::Boss),
     ] {
         assert_eq!(
-            EnemyPolicy::for_encounter(&normal, node, None),
+            EnemyPolicy::for_encounter(&normal, node, None, pieces::default_catalog()),
             EnemyPolicy::Standard(tier)
         );
     }
     let mut scaling = Scaling::for_stage(1, 1);
     scaling.modifiers.push(Modifier::TacticalDoctrine);
     assert_eq!(
-        EnemyPolicy::for_encounter(&normal, NodeKind::Elite, Some(&scaling)),
+        EnemyPolicy::for_encounter(
+            &normal,
+            NodeKind::Elite,
+            Some(&scaling),
+            pieces::default_catalog()
+        ),
         EnemyPolicy::Standard(StandardTier::Boss)
     );
     let dictator = encounter(DICTATOR_BOSS);
     assert_eq!(
-        EnemyPolicy::for_encounter(&dictator, NodeKind::Combat, Some(&scaling)),
+        EnemyPolicy::for_encounter(
+            &dictator,
+            NodeKind::Combat,
+            Some(&scaling),
+            pieces::default_catalog()
+        ),
         EnemyPolicy::TribalDictator
     );
 }

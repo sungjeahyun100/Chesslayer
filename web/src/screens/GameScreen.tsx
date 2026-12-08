@@ -135,7 +135,7 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
       {!presentationBusy && <button className="primary expedition-status-trigger" onClick={() => setStatusOpen(true)} aria-haspopup="dialog" aria-expanded={statusOpen}>원정 현황</button>}
     </div>, document.body)}
     {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} /> : (
-      <main className="game-layout" data-phase={state.phase} data-mode={state.mode} data-upgrade-open={upgradeOpen || undefined}>
+      <main className="game-layout" data-phase={state.phase} data-mode={state.mode} data-game-mode={state.game_mode} data-upgrade-open={upgradeOpen || undefined}>
         <nav className="node-navigation" aria-label="원정 위치">
           <span>{simulator ? `전투 시뮬레이터 · ${state.encounter}` : <>{floorLabel(state.floor, state.final_battle, state.mode)} / {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
             · {state.node_kind && nodeTypes[state.node_kind].label}

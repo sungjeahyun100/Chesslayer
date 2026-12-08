@@ -216,7 +216,7 @@ impl Battle {
                     .filter(|p| p.owner == PLAYER)
                     .map(|p| p.id);
                 if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                    && victim.is_some_and(|p| pieces::has_boss_rules(p.kind))
+                    && victim.is_some_and(|p| self.piece_catalog.has_boss_rules(p.kind))
                     && !boss::hit_boss(
                         &mut self.boss,
                         &mut self.events,
@@ -275,7 +275,7 @@ impl Battle {
                 }
                 if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift) {
                     if let (Some(captor), Some(victim)) = (captor, victim) {
-                        if victim.kind != pieces::CORPSE && !pieces::has_boss_rules(victim.kind) {
+                        if victim.kind != pieces::CORPSE && !self.piece_catalog.has_boss_rules(victim.kind) {
                             let damage = self
                                 .combat_stats
                                 .get(&captor.id)
@@ -285,14 +285,18 @@ impl Battle {
                                 .max(0);
                             let stats = self.combat_stats.entry(victim.id).or_default();
                             let hp_before = stats.health;
-                            stats.health = stats.health.saturating_sub(damage);
+                            stats.health = hp_before.saturating_sub(damage);
                             if stats.health < hp_before {
-                                movement.record_stealth_hit(captor, EffectHit {
-                                    at: step.take,
-                                    piece_id: victim.id,
-                                    hp_before,
-                                    hp_after: stats.health.max(0),
-                                });
+                                movement.record_stealth_hit(
+                                    self.piece_catalog,
+                                    captor,
+                                    EffectHit {
+                                        at: step.take,
+                                        piece_id: victim.id,
+                                        hp_before,
+                                        hp_after: stats.health.max(0),
+                                    },
+                                );
                             }
                             if stats.health > 0 {
                                 break;
@@ -302,10 +306,9 @@ impl Battle {
                 }
                 if captor.is_some_and(|p| {
                     p.owner == ENEMY
-                        && pieces::has_passive(
-                            p.kind,
-                            pieces::PassiveAbility::AbsorbCapturedMovement,
-                        )
+                        && self
+                            .piece_catalog
+                            .has_passive(p.kind, pieces::PassiveAbility::AbsorbCapturedMovement)
                 }) && victim.is_some_and(|p| p.owner == PLAYER)
                     && !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
                 {
@@ -316,7 +319,7 @@ impl Battle {
                     && victim
                         .is_some_and(|p| p.owner == PLAYER && self_defense_target == Some(p.id));
                 if !matches!(step.effect, crate::Effect::Move | crate::Effect::Shift)
-                    && victim.is_some_and(|p| pieces::has_boss_rules(p.kind))
+                    && victim.is_some_and(|p| self.piece_catalog.has_boss_rules(p.kind))
                     && !boss::hit_boss(
                         &mut self.boss,
                         &mut self.events,
@@ -418,7 +421,7 @@ impl Battle {
         if let Some(captor) = retaliation {
             self.events.push(format!(
                 "호신용품: 보호 대상을 포획한 적 {}도 사망했습니다.",
-                piece_name(captor.kind)
+                self.piece_name(captor.kind)
             ));
         }
         if source == ActionSource::PieceMove || self.boss.is_some() {
@@ -532,7 +535,8 @@ impl Battle {
         if at == from || current.kind != actor.kind {
             return;
         }
-        let reason = pieces::definition(actor.kind)
+        let reason = self
+            .piece_definition(actor.kind)
             .and_then(|definition| definition.movement_goal)
             .and_then(|goal| goal(actor, at));
         if let Some(reason) = reason {
@@ -545,7 +549,7 @@ impl Battle {
             };
             self.events.push(format!(
                 "{}: 목표 칸에 도달했습니다.",
-                piece_name(actor.kind)
+                self.piece_name(actor.kind)
             ));
             self.finalize_result();
         }

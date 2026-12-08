@@ -86,7 +86,7 @@ impl Evaluation {
             .iter()
             .flatten()
             .filter(|piece| piece.owner == ENEMY && piece.kind != pieces::CORPSE)
-            .map(|piece| base_value(piece.kind))
+            .map(|piece| base_value(root, piece.kind))
             .sum();
         Self {
             player,
@@ -162,10 +162,11 @@ impl Evaluation {
             .flatten()
             .filter(|piece| piece.owner == ENEMY && piece.kind != pieces::CORPSE)
             .map(|piece| {
-                let value = base_value(piece.kind);
+                let value = base_value(battle, piece.kind);
                 let stats = battle.stats(piece.id);
                 let extra_health = if piece.kind == pieces::VAMPIRE {
-                    let initial_health = pieces::definition(piece.kind)
+                    let initial_health = battle
+                        .piece_definition(piece.kind)
                         .and_then(|definition| definition.starting_stats)
                         .map_or(1, |(health, _)| health);
                     stats.health.saturating_sub(initial_health).clamp(0, 8) * value / 8
@@ -210,7 +211,7 @@ fn revived_power(battle: &Battle) -> i32 {
         .player_pieces()
         .iter()
         .filter(|piece| piece.position.is_none())
-        .map(|piece| base_value(piece.kind))
+        .map(|piece| base_value(battle, piece.kind))
         .sum()
 }
 
@@ -228,8 +229,8 @@ fn player_power(battle: &Battle, carry_health: bool, active: bool) -> PlayerPowe
         if owned.is_none() && !active {
             continue;
         }
-        let durable_value = owned.map_or(0, |owned| base_value(owned.kind));
-        let live_value = base_value(piece.kind);
+        let durable_value = owned.map_or(0, |owned| base_value(battle, owned.kind));
+        let live_value = base_value(battle, piece.kind);
         let temporary_value = weighted(live_value - durable_value, TEMPORARY_MATERIAL_WEIGHT);
         let stats = battle.stats(piece.id);
         let carried_damage = if carry_health && owned.is_some() {
@@ -250,9 +251,12 @@ fn player_power(battle: &Battle, carry_health: bool, active: bool) -> PlayerPowe
     power
 }
 
-pub(super) fn base_value(kind: PieceType) -> i32 {
+pub(super) fn base_value(battle: &Battle, kind: PieceType) -> i32 {
     // Keep definition values and retain enough precision for individual HP points.
-    pieces::definition(kind).map_or(10, |definition| definition.value) * 10
+    battle
+        .piece_definition(kind)
+        .map_or(10, |definition| definition.value)
+        * 10
 }
 
 pub(super) fn health_loss(value: i32, health: i32, max_health: i32) -> i32 {
@@ -285,7 +289,7 @@ pub(super) fn tactical_value(
             let mut value = if battle.is_royal_piece(victim.id) {
                 royal_value(victim.id)
             } else {
-                pieces::definition(victim.kind).map_or(10, |d| d.value) * 10
+                battle.piece_definition(victim.kind).map_or(10, |d| d.value) * 10
             };
             if battle.has_ward(victim.id) {
                 value /= 4;
@@ -331,7 +335,7 @@ pub(super) fn evaluate_classic(
         let status = battle.status(p.id);
         let is_royal = battle.is_royal_piece(p.id);
         let base =
-            pieces::definition(p.kind).map_or(10, |d| d.value) * if guarded { 12 } else { 9 };
+            battle.piece_definition(p.kind).map_or(10, |d| d.value) * if guarded { 12 } else { 9 };
         let activity = 7 - ((i % 8) as i32 - 3).abs() - ((i / 8) as i32 - 3).abs();
         let opposing_royals = if p.owner == ENEMY {
             &player_royal_cells

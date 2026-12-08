@@ -31,7 +31,6 @@ pub use combat_state::{classification, CombatStats, PieceClass};
 pub(crate) use effect_command::{EffectCommand, EffectOutcome};
 mod effects;
 mod fog;
-pub(crate) use fog::is_stealth_enemy;
 mod mechanics;
 mod movement;
 mod phoenix;
@@ -58,7 +57,11 @@ pub use crate::content::pieces::{
     KING, KNIGHT, PAWN, QUEEN, ROOK, TEMPEST_BISHOP, TEMPEST_KNIGHT, TEMPEST_PAWN, TEMPEST_QUEEN,
     TEMPEST_ROOK,
 };
-use crate::content::{cards::CardKind, pieces, Rng, INITIATIVE_TURNS};
+use crate::content::{
+    cards::CardKind,
+    pieces::{self, PieceCatalog, PieceDefinition},
+    Rng, INITIATIVE_TURNS,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct BattleOptions {
@@ -81,6 +84,29 @@ impl Default for BattleOptions {
         }
     }
 }
+
+/// The two existing ways a player pays for movement and hands over the turn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PlayerMovement {
+    /// Movement spends the side's action budget, which ends the turn when exhausted.
+    #[default]
+    ActionBudget,
+    /// Movement spends the actor's rights. The player may end the turn explicitly.
+    MoveRights,
+}
+
+/// A mode selects a combat rule at setup. Encounter and relic options remain per battle.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BattleRules {
+    pub player_movement: PlayerMovement,
+}
+
+enum BattleSetup {
+    Combat,
+    Roster,
+    Sandbox,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayerPiece {
     pub id: PieceId,
@@ -208,9 +234,10 @@ impl From<ActionError> for Error {
 #[derive(Clone)]
 pub struct Battle {
     pub board: Board,
+    piece_catalog: &'static PieceCatalog,
+    rules: BattleRules,
     combat_stats: BTreeMap<PieceId, CombatStats>,
     timed_effects: TimedEffects,
-    card_movement: bool,
     movement_god_this_turn: bool,
     limited_cards_played_this_turn: BTreeSet<CardKind>,
     /// Enabled only while replaying card plays recorded before save version 26.
@@ -346,7 +373,7 @@ impl Battle {
         self.board.cells().hash(&mut h);
         self.timed_effects.hash(&mut h);
         self.combat_stats.hash(&mut h);
-        self.card_movement.hash(&mut h);
+        self.uses_move_rights().hash(&mut h);
         self.legacy_cell_effects.hash(&mut h);
         self.movement_god_this_turn.hash(&mut h);
         self.ppongtta_piece.hash(&mut h);
@@ -423,21 +450,65 @@ impl Battle {
         options: BattleOptions,
         rng: &mut Rng,
     ) -> Result<Self, Error> {
-        Self::build(start, options, rng, false)
+        Self::with_mode(
+            start,
+            options,
+            rng,
+            pieces::default_catalog(),
+            BattleRules::default(),
+        )
+    }
+    pub fn with_mode(
+        start: BattleStart,
+        options: BattleOptions,
+        rng: &mut Rng,
+        piece_catalog: &'static PieceCatalog,
+        rules: BattleRules,
+    ) -> Result<Self, Error> {
+        Self::build(start, options, rng, piece_catalog, rules, BattleSetup::Combat)
+    }
+
+    pub(crate) fn for_roster(
+        players: Vec<PlayerPiece>,
+        piece_catalog: &'static PieceCatalog,
+    ) -> Result<Self, Error> {
+        Self::build(
+            BattleStart {
+                players,
+                encounter: Encounter { enemies: vec![], royal_id: 0, additional_royal_ids: vec![] },
+            },
+            BattleOptions::default(),
+            &mut Rng::new(0),
+            piece_catalog,
+            BattleRules::default(),
+            BattleSetup::Roster,
+        )
+    }
+    pub fn piece_catalog(&self) -> &'static PieceCatalog {
+        self.piece_catalog
+    }
+    pub fn piece_definition(&self, kind: PieceType) -> Option<&'static PieceDefinition> {
+        self.piece_catalog.definition(kind)
+    }
+    pub fn piece_name(&self, kind: PieceType) -> &'static str {
+        self.piece_catalog.piece_name(kind)
     }
     fn build(
         start: BattleStart,
         options: BattleOptions,
         rng: &mut Rng,
-        sandbox: bool,
+        piece_catalog: &'static PieceCatalog,
+        rules: BattleRules,
+        setup: BattleSetup,
     ) -> Result<Self, Error> {
+        let sandbox = matches!(setup, BattleSetup::Sandbox);
         if options.actions_per_turn == 0 {
             return Err(Error::InvalidSetup);
         }
         let mut events = vec![];
         let mut board = Board::new(8, 8)?;
         board.set_catalog(
-            pieces::catalog(),
+            piece_catalog.catalog(),
             vec!["player".into(), "enemy".into(), "corpse".into()],
             vec![1, -1, 1],
         )?;
@@ -446,7 +517,7 @@ impl Battle {
         let mut king_id = None;
         for p in &start.players {
             if !ids.insert(p.id)
-                || !valid_kind(p.kind)
+                || piece_catalog.definition(p.kind).is_none()
                 || board.index(p.origin).is_none()
                 || !origins.insert(p.origin)
             {
@@ -456,7 +527,7 @@ impl Battle {
                 .persistent
                 .get("royal")
                 .map(|&v| v != 0)
-                .unwrap_or_else(|| pieces::is_royal(p.kind)))
+                .unwrap_or_else(|| piece_catalog.is_royal(p.kind)))
                 && king_id.replace(p.id).is_some()
             {
                 return Err(Error::InvalidSetup);
@@ -503,7 +574,10 @@ impl Battle {
         let mut found_royals = HashSet::new();
         let mut enemy_positions = HashSet::new();
         for e in &start.encounter.enemies {
-            if !ids.insert(e.id) || !valid_kind(e.kind) || !enemy_positions.insert(e.position) {
+            if !ids.insert(e.id)
+                || piece_catalog.definition(e.kind).is_none()
+                || !enemy_positions.insert(e.position)
+            {
                 return Err(Error::InvalidSetup);
             }
             if required_royals.contains(&e.id) {
@@ -518,7 +592,7 @@ impl Battle {
                     events.push(format!(
                         "역습: {}의 아군 {}이 제거되었습니다.",
                         square(e.position),
-                        piece_name(p.kind)
+                        piece_catalog.piece_name(p.kind)
                     ));
                 }
             }
@@ -531,31 +605,36 @@ impl Battle {
                 }),
             )?
         }
-        if !sandbox && found_royals.len() != required_royals.len() {
+        if matches!(setup, BattleSetup::Combat) && found_royals.len() != required_royals.len() {
             return Err(Error::InvalidSetup);
         }
-        let programs = pieces::battle_definitions()
+        let programs = piece_catalog
+            .battle_definitions()
             .map(|d| Program::parse(&(d.movement)()).map(|program| (d.kind, program)))
             .collect::<Result<_, _>>()?;
         let initial_double_step = Program::parse(pieces::movement::INITIAL_DOUBLE_STEP)?;
         let moved_ids = players.iter().filter(|p| p.moved).map(|p| p.id).collect();
         let mut battle = Self {
+            piece_catalog,
+            rules,
             timed_effects: TimedEffects::default(),
             combat_stats: board
                 .cells()
                 .iter()
                 .flatten()
                 .filter_map(|p| {
-                    let (health, attack) = pieces::definition(p.kind)?.starting_stats?;
-                    Some((p.id, CombatStats {
-                        health,
-                        max_health: health,
-                        attack,
-                        ..CombatStats::default()
-                    }))
+                    let (health, attack) = piece_catalog.definition(p.kind)?.starting_stats?;
+                    Some((
+                        p.id,
+                        CombatStats {
+                            health,
+                            max_health: health,
+                            attack,
+                            ..CombatStats::default()
+                        },
+                    ))
                 })
                 .collect(),
-            card_movement: false,
             movement_god_this_turn: false,
             limited_cards_played_this_turn: BTreeSet::new(),
             legacy_card_balance: false,
@@ -592,7 +671,7 @@ impl Battle {
                 .enemies
                 .iter()
                 .find(|p| p.id == start.encounter.royal_id)
-                .and_then(|p| pieces::definition(p.kind)?.boss)
+                .and_then(|p| piece_catalog.definition(p.kind)?.boss)
                 .map(|initialize| initialize()),
             actions_left: options.actions_per_turn,
             normal_actions_used: 0,
@@ -626,6 +705,10 @@ impl Battle {
             );
         }
         battle.initialize_statuses();
+        if matches!(setup, BattleSetup::Roster) {
+            battle.phase = Phase::Finished;
+            return Ok(battle);
+        }
         if options.arbiter {
             for (_, piece) in battle.living(PLAYER).into_iter().chain(battle.living(ENEMY)) {
                 battle.sync_arbiter_status(piece.id, piece.owner)?;
@@ -650,7 +733,7 @@ impl Battle {
             battle.self_defense_target = Some(target.id);
             battle.events.push(format!(
                 "호신용품: 아군 {}이 보호 대상으로 선택되었습니다. 적에게 포획되면 포획자도 사망합니다.",
-                piece_name(target.kind)
+                battle.piece_name(target.kind)
             ));
         }
         Ok(battle)
@@ -668,7 +751,9 @@ impl Battle {
             },
             BattleOptions::default(),
             &mut Rng::new(0),
-            true,
+            pieces::default_catalog(),
+            BattleRules::default(),
+            BattleSetup::Sandbox,
         )
     }
     pub fn sandbox_place(
@@ -680,8 +765,8 @@ impl Battle {
     ) -> Result<(), Error> {
         if !self.sandbox
             || owner > ENEMY
-            || !valid_kind(kind)
-            || pieces::is_monopiece(kind)
+            || self.piece_definition(kind).is_none()
+            || self.piece_catalog.is_monopiece(kind)
             || self.board.piece_at(at)?.is_some()
             || self.board.cells().iter().flatten().any(|p| p.id == id)
         {
@@ -707,6 +792,9 @@ impl Battle {
         Ok(())
     }
     fn place_new_piece(&mut self, at: Position, piece: Piece) -> Result<(), Error> {
+        if self.piece_definition(piece.kind).is_none() {
+            return Err(Error::InvalidSetup);
+        }
         self.board.set_piece(at, Some(piece))?;
         self.sync_arbiter_status(piece.id, piece.owner)
     }
@@ -734,7 +822,10 @@ impl Battle {
         Ok(())
     }
     pub fn sandbox_change_kind(&mut self, at: Position, kind: PieceType) -> Result<(), Error> {
-        if !self.sandbox || !valid_kind(kind) || pieces::is_monopiece(kind) {
+        if !self.sandbox
+            || self.piece_definition(kind).is_none()
+            || self.piece_catalog.is_monopiece(kind)
+        {
             return Err(Error::IllegalAction);
         }
         let mut piece = self.board.piece_at(at)?.ok_or(Error::IllegalAction)?;
@@ -829,7 +920,7 @@ impl Battle {
         next.normal_actions_used = 0;
         next.actions_left = u8::MAX;
         next.apply_battle_action_unchecked(&action)?;
-        next.card_movement = self.card_movement;
+        next.rules = self.rules;
         next.turn = PLAYER;
         next.reset_turn_budget();
         *self = next;
@@ -882,8 +973,8 @@ impl Battle {
             self.limiter_turn = false;
             return;
         }
-        let used = if self.card_movement && self.turn == PLAYER {
-            // In card movement mode this counter limits stationary actions only.
+        let used = if self.uses_move_rights() && self.turn == PLAYER {
+            // With movement rights this counter limits stationary actions only.
             0
         } else {
             self.normal_actions_used
@@ -944,6 +1035,9 @@ impl Battle {
             }
         }
         for p in &roster {
+            if self.piece_definition(p.kind).is_none() {
+                return Err(Error::InvalidSetup);
+            }
             if let Some(pos) = p.position {
                 if next.piece_at(pos)?.is_some() {
                     return Err(Error::InvalidSetup);
@@ -991,6 +1085,9 @@ impl Battle {
         upgrades: Vec<String>,
         in_combat: bool,
     ) -> Result<(), Error> {
+        if self.piece_definition(kind).is_none() {
+            return Err(Error::InvalidSetup);
+        }
         let player = self
             .players
             .iter()
@@ -1107,12 +1204,16 @@ impl Battle {
     pub fn gambler_die(&self, id: PieceId) -> Option<u8> {
         self.piece_position(id)
             .filter(|(_, piece)| {
-                pieces::definition(piece.kind).is_some_and(|d| d.rolled_movement.is_some())
+                self.piece_definition(piece.kind)
+                    .is_some_and(|d| d.rolled_movement.is_some())
             })
             .and_then(|_| self.gambler_dice.get(&id).copied())
     }
     fn roll_gambler_die(&mut self, piece: Piece) {
-        let Some(movement) = pieces::definition(piece.kind).and_then(|d| d.rolled_movement) else {
+        let Some(movement) = self
+            .piece_definition(piece.kind)
+            .and_then(|d| d.rolled_movement)
+        else {
             self.gambler_dice.remove(&piece.id);
             return;
         };
@@ -1122,9 +1223,9 @@ impl Battle {
         let kind = movement.faces[face];
         self.events.push(format!(
             "{}: 주사위 {} · {} 행마",
-            piece_name(piece.kind),
+            self.piece_name(piece.kind),
             die,
-            piece_name(kind)
+            self.piece_name(kind)
         ));
     }
     fn roll_gambler_dice(&mut self, owner: Option<PlayerId>) {
@@ -1136,7 +1237,9 @@ impl Battle {
             .copied()
             .filter(|p| {
                 owner.is_none_or(|side| p.owner == side)
-                    && pieces::definition(p.kind).is_some_and(|d| d.rolled_movement.is_some())
+                    && self
+                        .piece_definition(p.kind)
+                        .is_some_and(|d| d.rolled_movement.is_some())
             })
             .collect();
         for piece in pieces {
@@ -1192,7 +1295,7 @@ impl Battle {
             .piece_at(action.from())?
             .ok_or(Error::IllegalAction)?;
         if piece.owner != self.turn
-            && !(self.card_movement && self.turn == PLAYER && self.player_controls(piece))
+            && !(self.uses_move_rights() && self.turn == PLAYER && self.player_controls(piece))
         {
             return Err(Error::WrongTurn);
         }
@@ -1260,7 +1363,10 @@ impl Battle {
     fn apply_movement_with_cell_effects(&mut self, action: &DefaultAction) -> Result<MoveResolution, Error> {
         self.resolve_action_cell_effects(|battle| {
             let from = action.first.from;
-            let leaves_corpse = battle.board.piece_at(from)?.and_then(|piece| pieces::definition(piece.kind))
+            let leaves_corpse = battle
+                .board
+                .piece_at(from)?
+                .and_then(|piece| battle.piece_definition(piece.kind))
                 .is_some_and(|definition| definition.leaves_corpse_on_move);
             let mut movement = battle.apply_effect(action, ActionSource::PieceMove)?;
             if leaves_corpse && movement.last_landing.is_some_and(|landing| landing != from) {
@@ -1314,7 +1420,7 @@ impl Battle {
         });
         self.events.push(format!(
             "가호: {}의 포획을 한 번 막았습니다.",
-            piece_name(victim.kind)
+            self.piece_name(victim.kind)
         ));
         Ok(true)
     }
@@ -1329,7 +1435,7 @@ impl Battle {
         if moved {
             self.moved_ids.insert(piece.id);
         }
-        if self.card_movement && self.turn == PLAYER {
+        if self.uses_move_rights() && self.turn == PLAYER {
             if moved {
                 if spend_move_right {
                     let stats = self.stats_mut(piece.id);
@@ -1505,14 +1611,135 @@ fn action_hash(action: &DefaultAction) -> u64 {
     }
     hasher.finish()
 }
-fn valid_kind(k: PieceType) -> bool {
-    pieces::definition(k).is_some()
-}
 pub fn square(p: Position) -> String {
     if (0..8).contains(&p.file) && (0..8).contains(&p.rank) {
         format!("{}{}", (b'a' + p.file as u8) as char, 8 - p.rank)
     } else {
         format!("({}, {})", p.file, p.rank)
+    }
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+    use crate::content::pieces::UpgradeDefinition;
+    use std::sync::LazyLock;
+
+    fn knight_movement() -> String {
+        pieces::movement::steps(pieces::movement::KNIGHT)
+    }
+
+    static TEST_PIECES: &[PieceDefinition] = &[
+        pieces::king::DEFINITION,
+        pieces::knight::DEFINITION,
+        PieceDefinition {
+            active_abilities: &[ActiveAbilityDefinition::shot(ShotProfile::new(
+                100,
+                0,
+                3,
+                ShotPath::Orthogonal,
+            ))],
+            upgrades: &[UpgradeDefinition {
+                target: KNIGHT,
+                key: "test_upgrade",
+                effect: "",
+                requirement: "",
+            }],
+            ..PieceDefinition::new(ROOK, "rook", "룩", knight_movement)
+        },
+    ];
+    static TEST_CATALOG: LazyLock<PieceCatalog> =
+        LazyLock::new(|| PieceCatalog::new(TEST_PIECES, &[]));
+
+    #[test]
+    fn battles_with_the_same_piece_ids_use_their_own_movement_abilities_and_growth() {
+        let from = Position::new(3, 4);
+        let jump = Position::new(5, 5);
+        let slide = Position::new(3, 5);
+        let shot_target = Position::new(3, 2);
+        let mut players = Battle::standard_roster();
+        players.retain(|p| p.id == 1 || p.id == 5);
+        players[0].position = Some(from);
+        let start = BattleStart {
+            players,
+            encounter: Encounter {
+                enemies: vec![
+                    EnemyPiece {
+                        id: 100,
+                        kind: KING,
+                        position: Position::new(7, 0),
+                    },
+                    EnemyPiece {
+                        id: 101,
+                        kind: KNIGHT,
+                        position: shot_target,
+                    },
+                ],
+                royal_id: 100,
+                additional_royal_ids: vec![],
+            },
+        };
+        let mut default = Battle::new(start.clone()).unwrap();
+        let mut custom = Battle::with_mode(
+            start,
+            BattleOptions::default(),
+            &mut Rng::new(0),
+            &TEST_CATALOG,
+            BattleRules {
+                player_movement: PlayerMovement::MoveRights,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(default.piece_name(ROOK), custom.piece_name(ROOK));
+        let available = custom.battle_actions(from).unwrap();
+        assert!(!available
+            .iter()
+            .any(|action| matches!(action, BattleAction::Move(_))));
+        assert!(custom.temporary_upgrade_options(1).contains(&KNIGHT));
+        assert!(!default.temporary_upgrade_options(1).contains(&KNIGHT));
+
+        let shot = available
+            .into_iter()
+            .find(|action| {
+                if let BattleAction::Ability(ability) = action {
+                    ability.id == ActiveAbilityId::Shoot && ability.targets == [shot_target]
+                } else {
+                    false
+                }
+            })
+            .unwrap();
+        assert!(matches!(
+            default.apply_battle_action(&shot),
+            Err(Error::IllegalAction)
+        ));
+        custom.apply_battle_action(&shot).unwrap();
+        assert!(custom.board.piece_at(shot_target).unwrap().is_none());
+        assert_eq!(custom.turn, PLAYER);
+
+        custom.grant_move_rights(1, 1).unwrap();
+        let custom_moves = custom.legal_actions(from).unwrap();
+        assert!(!custom_moves
+            .iter()
+            .any(|action| action.first.move_to == slide));
+        let custom_move = custom_moves
+            .iter()
+            .find(|action| action.first.move_to == jump)
+            .unwrap();
+        custom.apply_piece_action(custom_move).unwrap();
+        assert_eq!(custom.stats(1).move_rights, 0);
+        assert_eq!(custom.turn, PLAYER);
+
+        let default_moves = default.legal_actions(from).unwrap();
+        assert!(!default_moves
+            .iter()
+            .any(|action| action.first.move_to == jump));
+        let default_move = default_moves
+            .iter()
+            .find(|action| action.first.move_to == slide)
+            .unwrap();
+        default.apply_piece_action(default_move).unwrap();
+        assert_eq!(default.turn, ENEMY);
     }
 }
 

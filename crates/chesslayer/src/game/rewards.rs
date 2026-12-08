@@ -1,5 +1,6 @@
 //! rewards rules. The call sites retain their original ordering.
 use super::*;
+use content::cards::Rarity;
 
 impl Game {
     pub(super) fn claim_reward(&mut self, index: usize) -> Result<(), String> {
@@ -25,9 +26,7 @@ impl Game {
     }
     pub(super) fn claim_upgrade(&mut self, id: u32, target: PieceType) -> Result<(), String> {
         if self.phase != RunPhase::Reward
-            || !self.current_node.is_some_and(|node| {
-                matches!(self.map.nodes[node].kind, NodeKind::Elite | NodeKind::Boss)
-            })
+            || !self.node_kind().is_some_and(self.definition.rewards.upgrade)
             || self.upgrade_claimed
         {
             return Err("지금은 기물 강화 보상을 받을 수 없습니다.".into());
@@ -48,22 +47,22 @@ impl Game {
             .position(|p| p.id == id && p.position.is_some())
             .ok_or("살아 있는 아군 기물을 선택하세요.")?;
         let previous_kind = roster[index].kind;
-        if content::pieces::is_monster_only(previous_kind)
-            || content::pieces::is_monster_only(target)
+        if self.battle.piece_catalog().is_monster_only(previous_kind)
+            || self.battle.piece_catalog().is_monster_only(target)
         {
             return Err("몬스터 전용 기물은 영구 강화할 수 없습니다.".into());
         }
-        let upgrade = content::pieces::definition(previous_kind)
+        let upgrade = self.battle.piece_catalog().definition(previous_kind)
             .and_then(|d| d.upgrades.iter().find(|u| u.target == target))
             .ok_or("이 기물에 정의된 강화 경로가 없습니다.")?;
-        let missing: Vec<_> = content::pieces::required_owned(target)
+        let missing: Vec<_> = self.battle.piece_catalog().required_owned(target)
             .iter()
             .filter(|&&kind| {
                 !roster
                     .iter()
-                    .any(|p| content::pieces::owned_matches_kind(p, kind))
+                    .any(|p| self.battle.piece_catalog().owned_matches_kind(p, kind))
             })
-            .map(|&kind| piece_name(kind))
+            .map(|&kind| self.battle.piece_name(kind))
             .collect();
         if !missing.is_empty() {
             return Err(format!(
@@ -82,8 +81,8 @@ impl Game {
         }
         self.log(format!(
             "{source}: {} → {} 강화",
-            piece_name(previous_kind),
-            piece_name(target)
+            self.battle.piece_name(previous_kind),
+            self.battle.piece_name(target)
         ));
         Ok(())
     }
@@ -98,8 +97,8 @@ impl Game {
             .find(|p| p.id == id)
             .ok_or("아군 기물을 선택하세요.")?;
         let previous_kind = piece.kind;
-        if content::pieces::is_monster_only(previous_kind)
-            || content::pieces::is_monster_only(target)
+        if self.battle.piece_catalog().is_monster_only(previous_kind)
+            || self.battle.piece_catalog().is_monster_only(target)
         {
             return Err("몬스터 전용 기물은 영구 강화할 수 없습니다.".into());
         }
@@ -107,13 +106,13 @@ impl Game {
         // its destination, then search only this piece's actual family tree.
         let mut root = previous_kind;
         for key in piece.upgrades.iter().rev() {
-            let edge = content::pieces::ALL
+            let edge = self.battle.piece_catalog().all()
                 .iter()
                 .flat_map(|d| d.upgrades.iter().map(move |u| (d.kind, u)))
                 .find(|(_, upgrade)| {
                     upgrade.target == root
                         && (upgrade.key == key
-                            || content::pieces::definition(root).is_some_and(|d| d.key == key))
+                            || self.battle.piece_catalog().definition(root).is_some_and(|d| d.key == key))
                 })
                 .ok_or("기물의 기존 강화 경로를 찾을 수 없습니다.")?;
             root = edge.0;
@@ -130,7 +129,7 @@ impl Game {
             if !visited.insert(kind) {
                 continue;
             }
-            if let Some(definition) = content::pieces::definition(kind) {
+            if let Some(definition) = self.battle.piece_catalog().definition(kind) {
                 for upgrade in definition.upgrades {
                     let mut next = path.clone();
                     next.push(upgrade.key.to_string());
@@ -154,42 +153,33 @@ impl Game {
             .map_err(engine_error)?;
         self.log(format!(
             "개발자 강화: {} → {}",
-            piece_name(previous_kind),
-            piece_name(target)
+            self.battle.piece_name(previous_kind),
+            self.battle.piece_name(target)
         ));
         Ok(())
     }
     pub(super) fn grant_node_relic(&mut self) {
-        let relic = self.map.nodes[self.current_node.unwrap()]
-            .relic
-            .expect("reward node has relic");
-        self.grant_relic(relic);
+        if let Some(relic) = self.current_node.and_then(|id| self.map.nodes[id].relic) {
+            self.grant_relic(relic);
+        }
     }
     pub(super) fn add_card(&mut self, kind: CardKind) {
-        self.deck.push(Card {
-            id: self.next_card_id,
-            kind,
-        });
-        self.next_card_id += 1;
+        if let Some(state) = &mut self.card_state {
+            state.deck.push(Card { id: state.next_card_id, kind });
+            state.next_card_id += 1;
+        }
     }
+
     pub(super) fn card_pool(&self) -> &'static [CardKind] {
-        if self.squad_id == "avenger" {
-            let legacy = content::cards::avenger::LEGACY_REWARD_POOL;
-            if self.legacy_content {
-                return &legacy[..legacy.len() - 2];
-            }
-            if self.legacy_expansion_content {
-                return legacy;
-            }
-        }
-        content::cards::reward_pool(&self.squad_id)
+        self.definition.cards.as_ref().map_or(&[], |rules| {
+            (rules.pool)(self.legacy_content, self.legacy_expansion_content)
+        })
     }
+
     pub(super) fn relic_pool(&self) -> &'static [Relic] {
-        if self.legacy_expansion_content && self.squad_id == "avenger" {
-            return content::relics::LEGACY_AVENGER_RELICS;
-        }
-        content::relics::reward_pool(&self.squad_id)
+        (self.definition.rewards.relics)(self.legacy_expansion_content)
     }
+
     pub(super) fn ppongtta_choice_pending(&self) -> bool {
         self.ppongtta_piece.is_none()
             && relics_enable(&self.relics, RunRule::CarrySelectedMoveRights)
@@ -210,7 +200,7 @@ impl Game {
             .iter()
             .find(|p| p.id == id && p.position.is_some())
             .ok_or("살아 있는 아군 기물을 선택하세요.")?;
-        let name = piece_name(piece.kind);
+        let name = self.battle.piece_name(piece.kind);
         self.ppongtta_piece = Some(id);
         if self.phase == RunPhase::Combat {
             self.battle.set_ppongtta_piece(id);
@@ -222,11 +212,13 @@ impl Game {
     }
     pub(super) fn grant_relic(&mut self, relic: Relic) {
         if self.relics.contains(&relic) {
-            self.add_card(self.card_pool()[0]);
-            self.log(format!(
-                "{}은 이미 보유 중입니다. 대신 부대 전용 카드 1장을 얻었습니다.",
-                relic.name()
-            ));
+            if let Some(&kind) = self.card_pool().first() {
+                self.add_card(kind);
+                self.log(format!(
+                    "{}은 이미 보유 중입니다. 대신 부대 전용 카드 1장을 얻었습니다.",
+                    relic.name()
+                ));
+            }
         } else {
             self.relics.push(relic);
             self.log(format!(
@@ -236,124 +228,21 @@ impl Game {
             ));
         }
     }
-    pub(super) fn generate_rewards(&mut self) {
-        if self.squad_id == "avenger"
-            || self.event_state.ambush_combat
-            || (self.mode == RunMode::Endless && self.floor >= 3)
-        {
-            use content::cards::avenger::Rarity;
-            let card_offers = if self.event_state.ambush_combat { AMBUSH_CARD_OFFERS } else { 3 };
-            let minimum = if self.event_state.ambush_combat {
-                AMBUSH_CARD_RARITY
-            } else if self
-                .current_node
-                .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Boss)
-            {
-                if self.squad_id == "avenger" {
-                    Rarity::Legendary
-                } else {
-                    Rarity::Epic
-                }
-            } else if self.mode == RunMode::Endless && self.floor >= 5 {
-                Rarity::Rare
-            } else {
-                Rarity::Common
-            };
-            if self.legacy_content {
-                self.rewards = (0..card_offers)
-                    .map(|_| Reward::Card(self.roll_reward_card(minimum)))
-                    .collect();
-                return;
-            }
-            let pool = self.card_pool();
-            self.rewards = self
-                .roll_unique_cards(pool, card_offers, minimum)
-                .into_iter()
-                .map(Reward::Card)
-                .collect();
-            return;
+    pub(crate) fn card_rewards(&mut self, count: usize, minimum: Rarity, rarity_for_roll: fn(usize) -> Rarity) -> Vec<Reward> {
+        let pool = self.card_pool();
+        if pool.is_empty() {
+            return vec![];
         }
-        let mut cards = self.card_pool().to_vec();
-        if !self.legacy_content {
-            cards.sort_unstable();
-            cards.dedup();
+        if self.legacy_content {
+            (0..count)
+                .map(|_| Reward::Card(self.roll_card_candidates(pool, minimum, rarity_for_roll)))
+                .collect()
+        } else {
+            self.roll_unique_cards(pool, count, minimum, rarity_for_roll)
+                .into_iter().map(Reward::Card).collect()
         }
-        if self
-            .current_node
-            .is_some_and(|id| matches!(self.map.nodes[id].kind, NodeKind::Elite | NodeKind::Boss))
-        {
-            let mut rewards = Vec::with_capacity(3);
-            for _ in 0..if self.legacy_content {
-                3
-            } else {
-                3.min(cards.len())
-            } {
-                if cards.is_empty() {
-                    cards = self.card_pool().to_vec();
-                }
-                rewards.push(Reward::Card({
-                    let chosen =
-                        self.roll_card_candidates(&cards, content::cards::avenger::Rarity::Common);
-                    let index = cards.iter().position(|k| *k == chosen).unwrap();
-                    cards.swap_remove(index)
-                }));
-            }
-            self.rewards = rewards;
-            return;
-        }
-        let mut relics: Vec<_> = content::relics::reward_pool(&self.squad_id)
-            .iter()
-            .copied()
-            .filter(|r| !self.relics.contains(r))
-            .collect();
-        let mut rewards = vec![Reward::Card({
-            let chosen = self.roll_card_candidates(&cards, content::cards::avenger::Rarity::Common);
-            let index = cards.iter().position(|k| *k == chosen).unwrap();
-            cards.swap_remove(index)
-        })];
-        if !relics.is_empty() {
-            rewards.push(Reward::Relic(
-                relics.swap_remove(self.rng.index(relics.len())),
-            ));
-        }
-        let mut remaining: Vec<_> = cards
-            .into_iter()
-            .map(Reward::Card)
-            .chain(relics.into_iter().map(Reward::Relic))
-            .collect();
-        // Registered card kinds fill every slot when relics run out.
-        while rewards.len() < 3 {
-            if remaining.is_empty() {
-                if self.legacy_content {
-                    remaining.extend(self.card_pool().iter().copied().map(Reward::Card));
-                    continue;
-                }
-                break;
-            }
-            let mut index = self.rng.index(remaining.len());
-            if matches!(remaining[index], Reward::Card(_)) {
-                let candidates: Vec<_> = remaining
-                    .iter()
-                    .filter_map(|r| {
-                        if let Reward::Card(k) = r {
-                            Some(*k)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                let chosen =
-                    self.roll_card_candidates(&candidates, content::cards::avenger::Rarity::Common);
-                index = remaining
-                    .iter()
-                    .position(|r| *r == Reward::Card(chosen))
-                    .unwrap();
-            }
-            rewards.push(remaining.swap_remove(index));
-        }
-        self.rng.shuffle(&mut rewards);
-        self.rewards = rewards;
     }
+
 }
 
 #[cfg(test)]

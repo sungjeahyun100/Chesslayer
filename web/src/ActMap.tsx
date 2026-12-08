@@ -111,7 +111,7 @@ export function ActMap({
   const chartHeight = 58 + (map.rows - 1) * rowGap + 92;
   const choose = (id: number) => send({ type: "select_node", id });
   return (
-    <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-floor={state.floor} ref={top}>
+    <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-game-mode={state.game_mode} data-floor={state.floor} ref={top}>
       <div className="map-heading">
         <div>
           <p className="eyebrow">{state.final_battle ? floorName(0) : `${state.floor}층`} / {state.character}</p>

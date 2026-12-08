@@ -1,6 +1,7 @@
 export type Phase =
   "map" | "combat" | "reward" | "treasure" | "rest" | "event" | "shop" | "victory" | "defeat";
 export type RunMode = "campaign" | "endless";
+export type GameModeId = string;
 export interface Progress {
   // Kept to read earlier browser saves; ordinary floor progression ignores both.
   highest_floor: number;
@@ -9,11 +10,11 @@ export interface Progress {
   final_defeated: boolean;
 }
 export interface Character {
-  id: string;
+  id: GameModeId;
   name: string;
   title: string;
   description: string;
-  relic: string;
+  relic?: string | null;
   unlock_floor: number;
 }
 export interface PieceStatus {
@@ -245,6 +246,8 @@ export interface EventView {
 }
 
 export interface Snapshot {
+  game_mode: GameModeId;
+  mode_state?: { cards?: CardModeState };
   relic_exchange_available?: boolean;
   bosses_defeated?: number;
   endless_scaling?: { stage: number; extra_pieces: number; health: number; attack: number; modifiers: string[]; special: string } | null;
@@ -316,14 +319,26 @@ export interface Snapshot {
   cell_effects: CellEffect[];
   effect_choice: { name: string; targets: number[]; can_finish: boolean } | null;
 }
+export type CardModeState = Pick<Snapshot,
+  | "mana" | "mana_rule" | "hand" | "draw_count" | "discard_count" | "exhausted_count"
+  | "draw_pile" | "discard_pile" | "exhausted_pile" | "deck_count" | "deck"
+  | "burn_cost" | "shop_offers" | "shop_bought"
+>;
+
+export type AvengerCommand =
+  | { type: "play_named_card"; id: number; target: number; name: string }
+  | { type: "play_card"; id: number; target?: number }
+  | { type: "play_card_selection"; id: number; targets?: number[]; upgrades?: { id: number; target: number }[] };
+
+export type ModeCommand = { type: "mode"; game_mode: "avenger"; command: AvengerCommand };
+
 export type Command =
+  | ModeCommand
+  | AvengerCommand
   | { type: "rest_burn"; id: number }
   | { type: "rest_replace_relic"; relic: string }
-  | { type: "play_named_card"; id: number; target: number; name: string }
   | { type: "select_node"; id: number }
   | { type: "move"; from: number; to: number; promotion?: number }
-  | { type: "play_card"; id: number; target?: number }
-  | { type: "play_card_selection"; id: number; targets?: number[]; upgrades?: { id: number; target: number }[] }
   | { type: "end_turn" | "enemy_step" | "claim_treasure" | "skip_treasure" | "rest_skip" }
   | { type: "enemy_step_selected"; from: number | null; index: number | null }
   | { type: "enemy_piece_step_selected"; piece_id: number; index: number }

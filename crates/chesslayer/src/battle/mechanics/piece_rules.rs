@@ -5,11 +5,10 @@ use pieces::PassiveAbility;
 
 impl Battle {
     pub(in crate::battle) fn has_ingredient_lord(&self) -> bool {
-        self.board
-            .cells()
-            .iter()
-            .flatten()
-            .any(|p| pieces::has_passive(p.kind, PassiveAbility::IngredientAura))
+        self.board.cells().iter().flatten().any(|p| {
+            self.piece_catalog
+                .has_passive(p.kind, PassiveAbility::IngredientAura)
+        })
     }
 
     pub(super) fn side_has_passive(&self, owner: PlayerId, ability: PassiveAbility) -> bool {
@@ -17,7 +16,7 @@ impl Battle {
             .cells()
             .iter()
             .flatten()
-            .any(|p| p.owner == owner && pieces::has_passive(p.kind, ability))
+            .any(|p| p.owner == owner && self.piece_catalog.has_passive(p.kind, ability))
     }
 
     pub(in crate::battle) fn refresh_ingredient_aura(&mut self) {
@@ -71,7 +70,10 @@ impl Battle {
         if self.kind_passives.contains_key(&piece.id) {
             return;
         }
-        let Some(bonus) = pieces::definition(piece.kind).map(|d| d.starting_bonuses) else {
+        let Some(bonus) = self
+            .piece_definition(piece.kind)
+            .map(|d| d.starting_bonuses)
+        else {
             return;
         };
         if bonus.ward {
@@ -116,7 +118,7 @@ impl Battle {
                     self.mechanics.bell_targets[usize::from(guest_owner)] = Some(p.id);
                     self.events.push(format!(
                         "만찬의 종소리: 다음 수 {}의 허기가 악화됩니다.",
-                        piece_name(p.kind)
+                        self.piece_name(p.kind)
                     ));
                 }
             }

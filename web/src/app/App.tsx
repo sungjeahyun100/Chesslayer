@@ -8,11 +8,11 @@ import { HomeScreen } from "../screens/HomeScreen";
 import { GameScreen } from "../screens/GameScreen";
 import { AppChrome, type AppScreen } from "./AppChrome";
 import { FloorOverlay } from "./FloorOverlay";
-import type { RunMode } from "../types";
+import type { GameModeId, RunMode } from "../types";
 
 export function App() {
   const [screen, setScreen] = useState<AppScreen>("home");
-  const [character, setCharacter] = useState<string | null>(null);
+  const [gameMode, setGameMode] = useState<GameModeId | null>(null);
   const [startFloor, setStartFloor] = useState(1);
   const [mode, setMode] = useState<RunMode>("campaign");
   const enterGame = useCallback(() => setScreen("game"), []);
@@ -22,7 +22,7 @@ export function App() {
   const { displayState, floorTransition, skipFloorTransition } = presentation;
   function choose(nextMode: RunMode) {
     setMode(nextMode);
-    setCharacter(null);
+    setGameMode(null);
     setStartFloor(1);
     setScreen("choose");
   }
@@ -34,10 +34,10 @@ export function App() {
     {screen === "home" && <HomeScreen ready={ready} hasSave={hasSave} hasEndlessSave={storage.hasEndlessSave}
       endlessBest={storage.endlessBest} resume={session.resume} onNavigate={setScreen}
       onStart={choose} />}
-    {screen === "choose" && <SquadSelection choices={choices} encounters={encounters} character={character} onCharacter={setCharacter}
-      floor={startFloor} onFloor={setStartFloor} progress={developerMode ? developerProgress(progress, ["avenger"]) : progress}
+    {screen === "choose" && <SquadSelection choices={choices} encounters={encounters} character={gameMode} onCharacter={setGameMode}
+      floor={startFloor} onFloor={setStartFloor} progress={developerMode ? developerProgress(progress, choices.map((choice) => choice.id)) : progress}
       mode={mode} developerMode={developerMode} onBack={() => setScreen("home")}
-      onStart={() => { if (character === "avenger") session.start(character, startFloor, mode); }}
+      onStart={() => { if (gameMode !== null) session.start(gameMode, startFloor, mode); }}
       onToggleDeveloperMode={() => { if (developerMode) setStartFloor(1); storage.toggleDeveloperMode(); }} ready={ready} />}
     {screen === "compendium" && <Compendium choices={choices} entries={entries} encounters={encounters} encounterStatuses={encounterStatuses} onBack={() => setScreen("home")} />}
     {screen === "sandbox" && <PieceSandbox entries={entries} onBack={() => setScreen("home")} />}
@@ -52,7 +52,7 @@ export function App() {
       onSkipEventPresentation={presentation.skipAnimation}
       statusEffects={presentation.statusEffects}
       battleNotice={presentation.battleNotice}
-      compendiumPieces={entries[0]?.pieces}
+      compendiumPieces={entries.find((entry) => entry.id === snapshot.game_mode)?.pieces}
       encounterStatuses={encounterStatuses}
       encounters={encounters}
       onRestart={() => { setError(""); choose(snapshot.mode); }} />}

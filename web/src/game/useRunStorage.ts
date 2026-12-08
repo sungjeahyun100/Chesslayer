@@ -1,17 +1,13 @@
 import { useCallback, useRef, useState } from "react";
 import type { Command, RunMode, Snapshot } from "../types";
+import { WebGame } from "../wasm/chesslayer_web";
 import { PROGRESS_KEY, DEVELOPER_MODE_KEY, DEVELOPER_RUN_KEY, initialProgress, readProgress, mergeProgress } from "../progress";
 import { ENDLESS_SAVE_KEY, emptyEndlessRecord, parseEndlessRecord, readEndlessBest, mergeEndlessRecord, updateEndlessBest, type EndlessRecord } from "../endless";
 
 // Keep the original slot and the engine's serialized command history unchanged.
 const SAVE_KEY = "chesslayer.run.v1";
 function playableSave(value: string | null, mode: RunMode): boolean {
-  if (!value) return false;
-  try {
-    const save: { character?: unknown; version?: unknown; mode?: unknown } = JSON.parse(value);
-    return save.character === "avenger" && (save.mode ?? "campaign") === mode
-      && [23, 24, 25, 26, 27, 28, 29, 30, 31].some(version => save.version === version);
-  } catch { return false; }
+  return value !== null && WebGame.can_resume(value, mode);
 }
 
 export function readSavedRun(mode: RunMode = "campaign") {

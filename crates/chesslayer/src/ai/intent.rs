@@ -4,7 +4,7 @@ mod legacy;
 use super::legal;
 use crate::{
     battle::{ENEMY, PLAYER},
-    content::{pieces, Rng},
+    content::Rng,
     ActiveAbilityId, Battle, BattleAction, Error, Phase,
 };
 use serde::{Deserialize, Serialize};
@@ -135,7 +135,8 @@ pub(crate) fn announce(
     if policy.is_none()
         && !projected.board.cells().iter().flatten().any(|piece| {
             piece.owner == ENEMY
-                && pieces::definition(piece.kind)
+                && projected
+                    .piece_definition(piece.kind)
                     .is_some_and(|def| !def.active_abilities.is_empty())
         })
     {

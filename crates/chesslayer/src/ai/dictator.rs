@@ -2,7 +2,6 @@
 use super::{candidates, evaluation, legal, Budget, Policy, Search};
 use crate::{
     battle::{GeneratedBattleAction, ENEMY, PLAYER},
-    content::pieces,
     ActiveAbilityId, Battle, BattleAction, Error, Phase,
 };
 use std::collections::HashMap;
@@ -44,7 +43,9 @@ impl Policy for Dictator {
                     .absorbed_kinds(battle.royal_id)
                     .iter()
                     .map(|&kind| {
-                        pieces::definition(kind).map_or(10, |d| (d.value / 2).clamp(10, 70))
+                        battle
+                            .piece_definition(kind)
+                            .map_or(10, |d| (d.value / 2).clamp(10, 70))
                     })
                     .sum::<i32>()
                     .min(280);
