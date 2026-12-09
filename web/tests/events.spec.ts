@@ -65,8 +65,8 @@ test("무작위 카드 소각은 후보를 먼저 보여준 뒤 연출하고 복
   const resultText = await game.locator(".event-result").textContent();
 
   // 디버거의 자동 저장 복원 시 효과가 중복 실행되지 않고 확정 화면이 유지된다.
-  await page.getByText("스냅샷 · 재현").click();
-  await page.getByRole("button", { name: "자동 저장 불러오기" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
   await expect(game.locator(".event-result")).toHaveText(resultText!);
   await expect(game.locator(".event-draw-stage")).toHaveCount(0);
 });

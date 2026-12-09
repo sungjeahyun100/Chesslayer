@@ -844,8 +844,7 @@ test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우�
   expect(timeStopSave.time_stop).toEqual({ actor_id: 100, remaining: 3 });
 
   await page.reload();
-  await page.getByText("스냅샷 · 재현", { exact: true }).click();
-  await page.getByRole("button", { name: "자동 저장 불러오기" }).click();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
 
   await expect(page.getByTestId("time-stop-status")).toContainText("남은 3수");
   await expect(page.locator('.battle-area[data-time-stop="active"]')).toBeVisible();

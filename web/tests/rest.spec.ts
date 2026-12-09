@@ -13,6 +13,6 @@ test("휴식에서 부활 미리보기를 취소하고 확정한 기물로 다�
   await origin.click();
   await confirm.click();
   await expect(page.locator(".act-map-screen")).toBeVisible();
-  await page.getByRole("button", { name: "다음 전투 (강제)" }).click();
+  await page.locator(".map-node-slot.is-available .map-node").first().click();
   await expect(page.locator('.piece[data-piece-id="9"] img')).toHaveAttribute("data-piece-key", "pawn");
 });

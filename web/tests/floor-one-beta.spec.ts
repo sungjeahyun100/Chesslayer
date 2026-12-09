@@ -326,13 +326,11 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·복원·부화가 
   });
 
   const restoreDebugSave = async (saved: string) => {
+    await page.evaluate((value) => {
+      localStorage.setItem("chesslayer.expedition-debugger.run.v1", value);
+    }, saved);
     await page.reload();
-    await page.getByText("스냅샷 · 재현", { exact: true }).click();
-    await page.getByLabel("JSON 불러오기").setInputFiles({
-      name: "phoenix.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ format: "chesslayer-expedition-debugger-v1", saved })),
-    });
+    await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
   };
 
   // Restoring an egg shows its live countdown without replaying the transformation.

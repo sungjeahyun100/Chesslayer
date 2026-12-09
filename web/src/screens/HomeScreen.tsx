@@ -38,7 +38,7 @@ export function HomeScreen({ ready, hasSave, hasEndlessSave, endlessBest, resume
           </section>
         </div>
         <button className="resume-button" disabled={!ready} onClick={() => onNavigate("compendium")}>도감 보기 →</button>
-        <button className="resume-button" disabled={!ready} onClick={() => onNavigate("sandbox")}>기물 테스트장 →</button>
+        <button className="resume-button" onClick={() => window.location.assign("./expedition-debugger.html")}>원정 테스트 →</button>
         <div className="home-facts">
           <span>갈라지는 경로</span>
           <span>선택하는 보상</span>

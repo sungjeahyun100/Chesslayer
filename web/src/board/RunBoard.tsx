@@ -21,13 +21,21 @@ import { statusVisuals } from "../game/statusVisuals";
 type EnemyEffectPreview = NonNullable<EnemyInspection["effects"]>[number];
 const hasExplosiveStatus = (piece: Piece | undefined) => Boolean(piece?.statuses.some((status) => status.id === "explosive"));
 
-export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove, boardRevision, boardRef, animation, statusEffects, inspectEnemy, presentationBusy = false, inspectingPieceId = null, onInspectPiece }: {
+export interface DebugStatusEdit {
+  active: boolean;
+  selectedPieceId: number | null;
+  onPickPiece: (piece: Piece, anchorRect: DOMRect | null) => void;
+}
+
+export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove, boardRevision, boardRef, animation, statusEffects, inspectEnemy, presentationBusy = false, inspectingPieceId = null, onInspectPiece, debugStatusEdit }: {
   state: Snapshot; input: GameInput; drag: BoardDrag; rewardUpgradeOpen: boolean; lastEnemyMove: BoardMove | null;
   boardRevision: number; boardRef: RefObject<HTMLDivElement | null>; animation: CombatPlan | null; statusEffects: StatusChange[];
   inspectEnemy?: (cell: number) => EnemyInspection | null; presentationBusy?: boolean;
   inspectingPieceId?: number | null;
   onInspectPiece?: (target: { pieceId: number; sourceRect: DOMRect | null }) => void;
+  debugStatusEdit?: DebugStatusEdit;
 }) {
+  const statusEditOn = Boolean(debugStatusEdit?.active && state.phase === "combat" && !presentationBusy);
   const { selected, enemyInspection, activeAbility, abilityTargets, hoveredAbilityTarget, restChoice, promotion, targetCard, cardTargets, cardUpgrades } = input;
   const draggedPiece = drag.drag?.kind === "piece" && !drag.drag.returning ? drag.drag.piece : null;
   const draggedCard = drag.drag?.kind === "card" && !drag.drag.returning ? drag.drag.card : null;
@@ -148,7 +156,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
       </div>
       <div className="board-stage">
         <ChessBoard role="group" aria-label="체스 보드" {...annotations.handlers}
-          className={`${subspaceActive ? "subspace-active" : ""}${inspectedSpaceExpansion ? " effect-preview-subspace-ready" : ""}`}
+          className={`${subspaceActive ? "subspace-active" : ""}${inspectedSpaceExpansion ? " effect-preview-subspace-ready" : ""}${statusEditOn ? " debug-status-edit-active" : ""}`}
           subspace={subspaceActive ? (
             <SubspaceRing
               state={state}
@@ -158,6 +166,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
               previewCells={subspacePreviewCells}
               opening={subspaceOpening}
               closing={subspaceClosing}
+              debugStatusEdit={statusEditOn ? debugStatusEdit : undefined}
             />
           ) : null}
           onContextMenu={(event) => {
@@ -183,6 +192,8 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
           }}
           renderSquare={(i) => {
             const piece = boardPieces.find((p) => p.cell === i);
+            const statusEditable = statusEditOn && Boolean(piece && piece.owner <= 1);
+            const statusSelected = statusEditable && debugStatusEdit?.selectedPieceId === piece?.id;
             const move = !activeAbility && moveFrom !== null
               ? state.moves.find((candidate) => candidate.from === moveFrom && candidate.to === i)
               : undefined;
@@ -282,7 +293,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                 data-effect-preview={enemyEffectAttr}
                 data-effect-preview-center={previewCenter || undefined}
                 data-last-enemy-move={lastEnemyHighlight || undefined}
-                className={`${lastEnemyHighlight ? "last-enemy-move" : ""} ${(restView ? restChoice?.cell : selected) === i ? "selected" : ""} ${inspectedEnemy?.cell === i ? "enemy-selected" : ""} ${restView && restChoice?.cell === i ? "rest-selected" : ""} ${legal ? "legal" : ""} ${target ? "targetable" : ""} ${staged ? "card-staged" : ""} ${dropCandidate ? dropValid ? "drop-valid" : "drop-invalid" : ""} ${fallout ? "fallout-cell" : ""} ${plague ? "plague-cell" : ""} ${preview?.blast.includes(i) ? "blast-preview" : ""} ${previewArea ? "effect-preview-area" : ""} ${previewCenter ? "effect-preview-center" : ""} ${previewPlant ? "effect-preview-plant" : ""} ${previewSwap ? "effect-preview-swap" : ""} ${previewCorpse ? "effect-preview-corpse" : ""} ${previewRisk ? "effect-preview-risk" : ""} ${previewVamp ? "effect-preview-vampirism" : ""} ${previewWhirl ? "effect-preview-whirlwind" : ""} ${previewPullTarget ? "effect-preview-pull-target" : ""} ${previewPullDest ? "effect-preview-pull-dest" : ""} ${previewErasureTarget ? "effect-preview-erasure-target" : ""} ${previewErasureDest ? "effect-preview-erasure-dest" : ""} ${previewAnnihilation ? "effect-preview-annihilation" : ""} ${pathIndex >= 0 ? `pierce-path path-${pathIndex}` : ""} ${bossRisk.has(i) ? "boss-risk" : ""} ${bossTargets.has(i) ? "boss-target" : ""} ${state.boss?.hook_target === i ? "boss-hook-target" : ""}`}
+                className={`${lastEnemyHighlight ? "last-enemy-move" : ""} ${(restView ? restChoice?.cell : selected) === i ? "selected" : ""} ${inspectedEnemy?.cell === i ? "enemy-selected" : ""} ${restView && restChoice?.cell === i ? "rest-selected" : ""} ${legal ? "legal" : ""} ${target ? "targetable" : ""} ${staged ? "card-staged" : ""} ${dropCandidate ? dropValid ? "drop-valid" : "drop-invalid" : ""} ${fallout ? "fallout-cell" : ""} ${plague ? "plague-cell" : ""} ${preview?.blast.includes(i) ? "blast-preview" : ""} ${previewArea ? "effect-preview-area" : ""} ${previewCenter ? "effect-preview-center" : ""} ${previewPlant ? "effect-preview-plant" : ""} ${previewSwap ? "effect-preview-swap" : ""} ${previewCorpse ? "effect-preview-corpse" : ""} ${previewRisk ? "effect-preview-risk" : ""} ${previewVamp ? "effect-preview-vampirism" : ""} ${previewWhirl ? "effect-preview-whirlwind" : ""} ${previewPullTarget ? "effect-preview-pull-target" : ""} ${previewPullDest ? "effect-preview-pull-dest" : ""} ${previewErasureTarget ? "effect-preview-erasure-target" : ""} ${previewErasureDest ? "effect-preview-erasure-dest" : ""} ${previewAnnihilation ? "effect-preview-annihilation" : ""} ${pathIndex >= 0 ? `pierce-path path-${pathIndex}` : ""} ${bossRisk.has(i) ? "boss-risk" : ""} ${bossTargets.has(i) ? "boss-target" : ""} ${state.boss?.hook_target === i ? "boss-hook-target" : ""} ${statusEditable ? "debug-status-pickable" : ""} ${statusSelected ? "debug-status-selected" : ""}`}
                 title={[manaCost === null ? "" : `행마 마나 ${manaCost}`, squareTooltip].filter(Boolean).join("\n") || undefined}
                 onMouseEnter={() => {
                   if (abilityTarget) input.hoverAbility(i);
@@ -304,12 +315,20 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                 onBlur={() => {
                   if (hoveredExplosiveSquare === i) setHoveredExplosiveSquare(null);
                 }}
-                onPointerDown={(event) => { if (piece) drag.startPiece(event, piece); }}
+                onPointerDown={(event) => { if (!statusEditOn && piece) drag.startPiece(event, piece); }}
                 onDragStart={(event) => event.preventDefault()}
-                onClick={() => input.clickSquare(i)}
+                onClick={(event) => {
+                  if (statusEditOn) {
+                    if (statusEditable && piece) debugStatusEdit!.onPickPiece(piece, event.currentTarget.getBoundingClientRect());
+                    return;
+                  }
+                  input.clickSquare(i);
+                }}
                 disabled={
-                  !input.policy.board || (!!input.activeItem && !itemTarget) || (!restView &&
-                  (state.phase !== "combat" || !!promotion || (!!state.effect_choice && !effectTarget) || (!state.effect_choice && !turn && piece?.owner !== 1 && !(!piece && inspectedEnemy))))
+                  statusEditOn
+                    ? !statusEditable
+                    : !input.policy.board || (!!input.activeItem && !itemTarget) || (!restView &&
+                    (state.phase !== "combat" || !!promotion || (!!state.effect_choice && !effectTarget) || (!state.effect_choice && !turn && piece?.owner !== 1 && !(!piece && inspectedEnemy))))
                 }
                 aria-label={squareLabel}
                 aria-pressed={abilityTargets.includes(i) || (restView
@@ -349,7 +368,16 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                     || animation.stealthPieces?.some((piece) => piece.id === p.id)
                   ))
                 )}
-                onSelect={() => input.clickSquare(p.cell)}
+                onSelect={() => {
+                  if (statusEditOn) {
+                    if (p.owner <= 1) {
+                      const el = boardRef.current?.querySelector<HTMLElement>(`.piece[data-piece-id="${p.id}"]`);
+                      debugStatusEdit!.onPickPiece(p, el?.getBoundingClientRect() ?? null);
+                    }
+                    return;
+                  }
+                  input.clickSquare(p.cell);
+                }}
                 onHoverStatus={(kind) => {
                   if (kind === "explosive" && !presentationBusy) {
                     setHoveredExplosiveBadge(p.cell);

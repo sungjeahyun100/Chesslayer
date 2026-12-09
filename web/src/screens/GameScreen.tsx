@@ -10,7 +10,7 @@ import type { CombatPlan } from "../game/combatPlan";
 import type { StatusChange } from "../game/statusVisuals";
 import { useGameInput } from "../game/useGameInput";
 import { useBoardDrag } from "../game/useBoardDrag";
-import { RunBoard } from "../board/RunBoard";
+import { RunBoard, type DebugStatusEdit } from "../board/RunBoard";
 import { ActMap, nodeTypes } from "../ActMap";
 import { BattleRewards } from "../BattleRewards";
 import { ExpeditionStatus } from "../ExpeditionStatus";
@@ -72,10 +72,11 @@ interface Props {
   encounters?: EncounterEntry[];
   eventPresentation?: ActiveEventPresentation | null;
   onSkipEventPresentation?: () => void;
+  debugStatusEdit?: DebugStatusEdit;
 }
 
 export function GameScreen({ snapshot, cardMovement, displayState: state, send: dispatchCommand, inspectEnemy, setError, onRestart,
-  developerMode, upgradeHistory, rewardUpgradeHistory, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, endlessBest, endlessRunBest, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], encounters = [], eventPresentation = null, onSkipEventPresentation }: Props) {
+  developerMode, upgradeHistory, rewardUpgradeHistory, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, endlessBest, endlessRunBest, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], encounters = [], eventPresentation = null, onSkipEventPresentation, debugStatusEdit }: Props) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [rewardUpgradeOpen, setRewardUpgradeOpen] = useState(false);
   const [heroGrowthOpen, setHeroGrowthOpen] = useState(false);
@@ -146,7 +147,7 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
   const board = <RunBoard state={state} input={input} drag={drag} rewardUpgradeOpen={rewardUpgradeOpen}
     lastEnemyMove={lastEnemyMove} boardRevision={boardRevision} boardRef={boardRef} animation={animation} statusEffects={statusEffects}
     inspectEnemy={inspectEnemy} presentationBusy={presentationBusy}
-    inspectingPieceId={inspectedPiece?.id ?? null} onInspectPiece={setInspection} />;
+    inspectingPieceId={inspectedPiece?.id ?? null} onInspectPiece={setInspection} debugStatusEdit={debugStatusEdit} />;
   return <>
     {!simulator && createPortal(<div className="expedition-toolbar">
       <span className="expedition-gold" aria-label={`보유 금화 ${state.gold}`}><span aria-hidden="true">🪙</span>{state.gold}</span>
