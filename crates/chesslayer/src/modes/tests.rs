@@ -49,6 +49,7 @@ pub(super) static INVENTORY: ModeDefinition = ModeDefinition {
     starting_mode_state: Some(|seed| serde_json::json!({ "seed": seed, "recruited": [] })),
     snapshot_view: None,
     cards: None,
+    nodes: crate::game::NodeDefinitions::WITHOUT_EVENTS,
     shop: ShopRules {
         offers: |game| vec![
             ShopOffer {
@@ -185,6 +186,7 @@ pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
     starting_mode_state: None,
     snapshot_view: None,
     cards: None,
+    nodes: crate::game::NodeDefinitions::WITHOUT_EVENTS,
     shop: ShopRules::NONE,
     items: &[],
     ammo_capacity: None,
@@ -233,6 +235,7 @@ fn automatic_mode_routes_by_floor_tier_and_stable_encounter_id() {
         starting_mode_state: None,
         snapshot_view: None,
         cards: None,
+        nodes: crate::game::NodeDefinitions::WITHOUT_EVENTS,
         shop: ShopRules::NONE,
         items: &[],
         ammo_capacity: None,

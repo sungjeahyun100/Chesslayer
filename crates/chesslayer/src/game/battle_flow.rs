@@ -11,6 +11,10 @@ impl Game {
 
     pub(super) fn starting_roster(&self) -> Result<Vec<PlayerPiece>, String> {
         let mut roster = self.battle.outcome();
+        if self.uses_debug_roster() {
+            for piece in &mut roster { piece.moved = false; }
+            return Ok(roster);
+        }
         let mut occupied = HashSet::new();
         let formation = self.latest_formation();
         let mut unplaced = vec![];
@@ -46,6 +50,10 @@ impl Game {
         Ok(roster)
     }
     pub(super) fn start_battle(&mut self) -> Result<(), String> {
+        self.start_battle_with_spec(None)
+    }
+
+    pub(super) fn start_battle_with_spec(&mut self, spec: Option<&BattleSpec>) -> Result<(), String> {
         let (index, kind) = self
             .current_node
             .and_then(|id| {
@@ -69,6 +77,9 @@ impl Game {
             let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
             deploy(definition, &mut encounter, kind, &occupied, self.endless_scaling.as_ref());
         }
+        if self.uses_debug_roster() {
+            avoid_debug_deployment_overlap(&players, &mut encounter)?;
+        }
         let opening = RelicOpening::from_relics(&self.relics);
         let mut options = BattleOptions {
             enemy_initiative: definition
@@ -76,9 +87,13 @@ impl Game {
             ..opening.options
         };
         if let Some(configure) = self.definition.configure_battle {
-            configure(self, definition, &mut options);
+            let rules_floor = spec.and_then(|spec| spec.rules_floor).map_or(self.floor, u32::from);
+            configure(self, definition, rules_floor, &mut options);
         }
-        let policy_kind = if self.event_state.ambush_combat && definition.tier == content::encounters::EncounterTier::Elite {
+        if let Some(arbiter) = spec.and_then(|spec| spec.arbiter) {
+            options.arbiter = arbiter;
+        }
+        let policy_kind = if self.nodes.event.ambush_combat && definition.tier == content::encounters::EncounterTier::Elite {
             NodeKind::Elite
         } else {
             kind
@@ -121,7 +136,7 @@ impl Game {
             state.combat = CardCombat::start_with_rule(&state.deck, &mut self.rng, rules.turn);
         }
         self.debug_event("combat_cards", None, None, "전투 카드 상태와 마나 초기화");
-        if let Some(state) = self.card_state.as_mut().filter(|_| self.event_state.next_battle_penalty) {
+        if let Some(state) = self.card_state.as_mut().filter(|_| self.nodes.event.next_battle_penalty) {
             for _ in 0..NEXT_BATTLE_HAND_PENALTY {
                 if let Some(card) = state.combat.hand.pop() {
                     state.combat.draw.push(card);
@@ -135,14 +150,15 @@ impl Game {
         if let Some(scaling) = &self.endless_scaling {
             scaling.apply(&mut self.battle);
         }
-        if self.event_state.next_battle_penalty {
+        if self.nodes.event.next_battle_penalty {
             if self.card_state.is_some() {
                 self.battle.adjust_mana(-(NEXT_BATTLE_MANA_PENALTY as i32)).map_err(engine_error)?;
             }
-            self.event_state.next_battle_penalty = false;
+            self.nodes.event.next_battle_penalty = false;
         }
         self.resource_effects();
         self.events();
+        if self.battle.phase == Phase::Active { self.apply_debug_opening_statuses()?; }
         self.check_finish()?;
         self.plan_enemy_turn();
         self.debug_event("battle_start_after", None, None, "전투 시작 처리 완료");
@@ -288,4 +304,24 @@ impl Game {
         }
         Some(policy)
     }
+}
+
+
+/// Preserve authored enemy positions whenever they do not overlap the injected army.
+fn avoid_debug_deployment_overlap(players: &[PlayerPiece], encounter: &mut Encounter) -> Result<(), String> {
+    let allies: HashSet<_> = players.iter().filter_map(|piece| piece.position).collect();
+    let mut occupied = allies.clone();
+    occupied.extend(encounter.enemies.iter().map(|piece| piece.position));
+    for enemy in &mut encounter.enemies {
+        if allies.contains(&enemy.position) {
+            let origin = enemy.position;
+            let at = (0..8).flat_map(|rank| (0..8).map(move |file| Position::new(file, rank)))
+                .filter(|at| !occupied.contains(at))
+                .min_by_key(|at| (at.file - origin.file).abs() + (at.rank - origin.rank).abs())
+                .ok_or("아군 로스터와 적 조우를 배치할 빈 칸이 없습니다.")?;
+            enemy.position = at;
+            occupied.insert(at);
+        }
+    }
+    Ok(())
 }

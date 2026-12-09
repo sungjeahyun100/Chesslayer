@@ -3,7 +3,7 @@ use super::*;
 use content::encounters::{EncounterDefinition, EncounterTier};
 use content::pieces::PieceCatalog;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind {
     Ambush,
@@ -16,6 +16,37 @@ pub enum EventKind {
     RandomBurn,
     DoubleBurn,
     Restaurant,
+}
+
+
+impl EventKind {
+    pub const ALL: &'static [Self] = &[
+        Self::Ambush,
+        Self::Roulette,
+        Self::LuckyDay,
+        Self::UnluckyDay,
+        Self::Hidden,
+        Self::Supplies,
+        Self::Disposal,
+        Self::RandomBurn,
+        Self::DoubleBurn,
+        Self::Restaurant,
+    ];
+
+    pub fn metadata(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Ambush => ("엠부쉬", "몬스터가 길을 막았습니다. 기습에 맞서거나 우회할 수 있습니다."),
+            Self::Roulette => ("룰렛", "50%: 무작위 비로얄 기물 제거. 50%: 무작위 아군 영구 강화. 제거된 기물은 휴식이나 보스 격파로 부활할 수 있습니다."),
+            Self::LuckyDay => ("운수 좋은 날", "희귀도 가중치 없이 추첨한 서로 다른 카드 중 한 장을 선택하세요."),
+            Self::UnluckyDay => ("운수 나쁜 날", "다음 손실 중 하나를 선택해야 합니다."),
+            Self::Hidden => ("히든", "숨겨진 창고, 수상한 계약, 비밀 병기 또는 운명의 반전 중 하나를 발견합니다."),
+            Self::Supplies => ("보급품 상자", "골드·카드·미보유 유물 중 가능한 보상을 하나 얻습니다."),
+            Self::Disposal => ("폐기물 처리장", "덱에서 카드 한 장을 무료로 영구 소각합니다."),
+            Self::RandomBurn => ("무작위 카드 소각", "현재 덱에서 카드 한 장을 무작위로 영구 소각합니다."),
+            Self::DoubleBurn => ("선택 카드 2장 소각", "덱에서 서로 다른 카드 두 장을 골라 무료로 영구 소각합니다."),
+            Self::Restaurant => ("작은 식당", "따뜻한 식사로 아군 전체의 지속 허기를 제거합니다."),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -275,19 +306,23 @@ pub enum EventEffect {
     },
 }
 
-impl Game {
-    pub(in crate::game) fn event_view(&self) -> Option<EventView> {
-        let mut event = self.event_state.active.clone()?;
+impl EventState {
+    pub(in crate::game) fn view(&self, game: &Game) -> Option<EventView> {
+        let mut event = self.active.clone()?;
         if event.stage == EventStage::Choosing {
             for choice in &mut event.choices {
                 if let Some(id) = choice.card_id {
-                    choice.disabled |= !self.deck().iter().any(|card| card.id == id);
+                    choice.disabled |= !game.deck().iter().any(|card| card.id == id);
                 }
-                choice.offers = self.event_offers(event.kind, event.subtype, choice);
+                choice.offers = game.event_offers(event.kind, event.subtype, choice);
             }
         }
         Some(event)
     }
+}
+
+impl Game {
+    pub(in crate::game) fn event_view(&self) -> Option<EventView> { self.nodes.event.view(self) }
 
     pub(super) fn event_offers(
         &self,

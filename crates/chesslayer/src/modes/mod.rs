@@ -8,7 +8,7 @@ use crate::cards::{CardKind, CardTurnRule};
 use crate::content::{
     encounters::{EncounterDefinition, FloorPool}, endless::Scaling, pieces::{self, PieceCatalog}, Relic,
 };
-use crate::game::{CampaignRoute, Game, ItemDefinition, Reward, RewardOffer, ShopOffer};
+use crate::game::{CampaignRoute, Game, NodeDefinitions, EventKind, ItemDefinition, Reward, RewardOffer, ShopOffer};
 use crate::map::{ActMap, NodeKind};
 use crate::{
     Battle, BattleOptions, BattleRules, Encounter, PieceId, PieceType, PlayerMovement, PlayerPiece,
@@ -41,7 +41,7 @@ pub struct ModeDefinition {
     pub(crate) rest_upgrades: bool,
     pub(crate) combat_only_upgrades: &'static [UpgradeEdge],
     pub(crate) battle_rules: BattleRules,
-    pub(crate) configure_battle: Option<fn(&Game, &EncounterDefinition, &mut BattleOptions)>,
+    pub(crate) configure_battle: Option<fn(&Game, &EncounterDefinition, u32, &mut BattleOptions)>,
     /// Receives the expedition's finished battle before roster cleanup.
     pub(crate) on_battle_finished: Option<fn(&mut Game)>,
     /// Constructs the mode's private expedition state from the recorded run seed.
@@ -50,6 +50,7 @@ pub struct ModeDefinition {
     pub(crate) snapshot_view: Option<fn(&Game) -> Option<serde_json::Value>>,
     pub(crate) cards: Option<CardRules>,
     pub(crate) shop: ShopRules,
+    pub(crate) nodes: NodeDefinitions,
     pub(crate) items: &'static [ItemDefinition],
     pub(crate) ammo_capacity: Option<fn(&Battle) -> u32>,
     pub(crate) rewards: RewardRules,
@@ -226,7 +227,13 @@ pub(crate) struct RouteRules {
     pub endless: Option<fn(u32, u32) -> ActMap>,
     pub endless_scaling: Option<fn(u32, u64, NodeKind) -> Scaling>,
     pub finale: Option<Finale>,
-    pub event: Option<fn(&mut Game)>,
+    pub event: Option<EventRules>,
+}
+
+pub(crate) struct EventRules {
+    pub kinds: &'static [EventKind],
+    pub random: fn(&mut Game),
+    pub specified: fn(&mut Game, EventKind) -> Result<(), String>,
 }
 
 pub(crate) struct Finale {

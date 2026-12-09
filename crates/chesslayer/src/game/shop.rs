@@ -25,7 +25,7 @@ pub struct ShopOfferView {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct ShopState {
+pub(crate) struct ShopState {
     pub(super) offers: Vec<ShopOffer>,
     pub(super) bought: Vec<usize>,
 }
@@ -51,11 +51,38 @@ impl ShopState {
             .filter_map(|&index| index_map.get(index).copied().flatten())
             .collect();
     }
+    pub(super) fn products(&self) -> Vec<ShopOfferView> {
+        self
+            .offers
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(index, offer)| ShopOfferView {
+                index,
+                offer,
+                purchased: self.bought.contains(&index),
+            })
+            .collect()
+    }
+
+    pub(super) fn legacy_cards(&self) -> (Vec<CardKind>, Vec<usize>) {
+        let cards: Option<Vec<_>> = self
+            .offers
+            .iter()
+            .map(|offer| match offer.product {
+                ShopProduct::Card { kind } => Some(kind),
+                _ => None,
+            })
+            .collect();
+        cards.map_or_else(Default::default, |cards| {
+            (cards, self.bought.clone())
+        })
+    }
 }
 
 impl Game {
     pub(super) fn generate_shop_offers(&mut self) {
-        self.shop_state = ShopState {
+        self.nodes.shop = ShopState {
             offers: (self.definition.shop.offers)(self),
             bought: vec![],
         };
@@ -79,41 +106,16 @@ impl Game {
             .collect()
     }
 
-    pub fn shop_products(&self) -> Vec<ShopOfferView> {
-        self.shop_state
-            .offers
-            .iter()
-            .copied()
-            .enumerate()
-            .map(|(index, offer)| ShopOfferView {
-                index,
-                offer,
-                purchased: self.shop_state.bought.contains(&index),
-            })
-            .collect()
-    }
+    pub fn shop_products(&self) -> Vec<ShopOfferView> { self.nodes.shop.products() }
 
-    pub(super) fn legacy_card_shop(&self) -> (Vec<CardKind>, Vec<usize>) {
-        let cards: Option<Vec<_>> = self
-            .shop_state
-            .offers
-            .iter()
-            .map(|offer| match offer.product {
-                ShopProduct::Card { kind } => Some(kind),
-                _ => None,
-            })
-            .collect();
-        cards.map_or_else(Default::default, |cards| {
-            (cards, self.shop_state.bought.clone())
-        })
-    }
+    pub(super) fn legacy_card_shop(&self) -> (Vec<CardKind>, Vec<usize>) { self.nodes.shop.legacy_cards() }
 
     pub(super) fn buy_shop_offer(&mut self, index: usize) -> Result<(), String> {
-        if self.phase != RunPhase::Shop || self.shop_state.bought.contains(&index) {
+        if self.phase != RunPhase::Shop || self.nodes.shop.bought.contains(&index) {
             return Err("구입할 수 없는 상품입니다.".into());
         }
         let &offer = self
-            .shop_state
+            .nodes.shop
             .offers
             .get(index)
             .ok_or("상품이 없습니다.")?;
@@ -148,7 +150,7 @@ impl Game {
             }
         };
         self.gold -= offer.price;
-        self.shop_state.bought.push(index);
+        self.nodes.shop.bought.push(index);
         self.log(format!("상점: {name} 구입 · 금화 {}", offer.price));
         Ok(())
     }
@@ -197,7 +199,7 @@ impl Game {
         self.shop_burn_cost().unwrap_or(0)
     }
 
-    fn shop_burn_cost(&self) -> Option<u32> {
+    pub(super) fn shop_burn_cost(&self) -> Option<u32> {
         let price = self.definition.shop.card_burn_cost?;
         Some(price(self.card_state()?.cards_burned))
     }

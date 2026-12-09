@@ -46,6 +46,7 @@ struct PendingChoice {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum StatusChange {
+    Set(StatusId, u8),
     Grant(StatusId, u8),
     Reduce(StatusId, u8),
     Clear(StatusId),

@@ -148,13 +148,23 @@ impl Battle {
             .cloned()
             .unwrap_or_default()
     }
+    pub(crate) fn debug_set_status(
+        &mut self, target: PieceId, id: StatusId, stacks: u8, ignore_cap: bool,
+    ) -> Result<(), Error> {
+        if self.piece_position(target).is_none_or(|(_, piece)| piece.owner > ENEMY) {
+            return Err(Error::IllegalAction);
+        }
+        let stacks = if ignore_cap { stacks } else { id.definition().stacking.normalize(stacks) };
+        self.apply_status_change(target, StatusChange::Set(id, stacks))
+    }
+
     pub(in crate::battle) fn apply_status_change(
         &mut self,
         target: PieceId,
         change: StatusChange,
     ) -> Result<(), Error> {
         let id = match change {
-            StatusChange::Grant(id, _) | StatusChange::Reduce(id, _) | StatusChange::Clear(id) => {
+            StatusChange::Grant(id, _) | StatusChange::Reduce(id, _) | StatusChange::Set(id, _) | StatusChange::Clear(id) => {
                 id
             }
         };
@@ -163,6 +173,7 @@ impl Battle {
             StatusChange::Grant(_, n) => definition.stacking.grant(current, n),
             StatusChange::Reduce(_, n) => u8::saturating_sub(current, n),
             StatusChange::Clear(_) => 0,
+            StatusChange::Set(_, n) => n,
         };
         match id {
             StatusId::Ward => {
@@ -186,11 +197,18 @@ impl Battle {
                 let after = update(before);
                 runtime.set_count(id, after);
                 if matches!(definition.duration, Duration::OwnerTurnsAfterGrant) {
-                    if matches!(change, StatusChange::Grant(_, _)) {
+                    if matches!(change, StatusChange::Grant(_, _) | StatusChange::Set(_, 1..)) {
                         runtime.incapacitated_fresh = true;
                     } else if after == 0 {
                         runtime.incapacitated_fresh = false;
                     }
+                }
+                if matches!(change, StatusChange::Set(StatusId::Agility, _))
+                    && self.piece_position(target).is_some_and(|(_, piece)| piece.owner == self.turn)
+                {
+                    self.actions_left = self.actions_left
+                        .saturating_add(after.saturating_sub(before))
+                        .saturating_sub(before.saturating_sub(after));
                 }
                 if matches!(change, StatusChange::Grant(_, _)) {
                     match definition.trigger {

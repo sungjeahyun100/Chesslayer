@@ -7,8 +7,9 @@
 | [`chessembly`](../../crates/chessembly/src/lib.rs) | 공용 보드·기물·좌표·액션 타입, DSL 파싱·실행과 행마 후보 생성. 언어의 계약은 [체섬블리 레퍼런스](../reference/CHESSEMBLY.md)를 참조한다. |
 | [`Battle`](../../crates/chesslayer/src/battle.rs) | 보드, 기물의 활성 레이어·전투 능력치·상태, 칸 효과, 난수·행동 예산·마나, 후속 선택, 합법 행동과 전투 결과·확정 포획 기록. 여기에 기물 ID·시작 칸·강화·생존 여부를 담는 아군 원정 로스터도 있다. |
 | [`CardCombat`](../../crates/chesslayer/src/cards.rs) | 전투 한 판의 카드 더미, 카드 사용 검증과 턴 수명. 카드 시스템을 쓰는 세션은 영구 덱과 전투 카드 상태를 `CardRunState`에 둔다. 카드 사용은 `Battle`의 마나를 읽고 차감한다. |
-| [`Game`](../../crates/chesslayer/src/game.rs) | 선택한 모드 정의, 원정 단계와 명령 디스패치, 노드 방문·전투·보상 전환, 수령 기록, 인벤토리와 원정 자원을 관리한다. |
+| [`Game`](../../crates/chesslayer/src/game.rs) | 선택한 모드 정의, 활성 노드, 지도·층 전환과 공용 원정 자원을 관리한다. |
 | [`content/*`](../../crates/chesslayer/src/content/) | 전역 기물 레지스트리(`pieces/`), 기물·능력 표시 메타데이터 SSOT(`pieces/presentation.rs`), 공용 콘텐츠 타입(`encounters/definition.rs`, `FloorPool`), 공유 상태·칸 효과·유물 처리 및 도감과 테스트장용 조회 경로. |
+| [`NodeDefinition`](../../crates/chesslayer/src/game/nodes/mod.rs) | 모드가 등록한 노드별 진입·상태·행동·스냅샷·종료를 정의한다. 전투·엘리트·보스는 기본 전투 정의를 공유한다. |
 | [`modes/*`](../../crates/chesslayer/src/modes/) | 부대별 `ModeDefinition`, 시작 로스터, 강화 테크트리(`tech_tree.rs`, `avenger/tech_tree.rs`), 조우, 층과 원정 형식, 전투·상점·보상·전용 초기 상태 규칙을 등록한다. 복수귀의 카드·이벤트 정의도 이곳에 있다. |
 | [`ai/*`](../../crates/chesslayer/src/ai/) | 조우별 적 정책, 탐색 예산과 평가. 현재 `Battle`에서 생성한 후보를 복제한 상태에 적용한다. |
 | [`chesslayer-web`](../../crates/chesslayer-web/src/lib.rs)와 [React](FRONTEND-ARCHITECTURE.md) | WASM은 JSON 명령·조회·재생 어댑터다. React는 스냅샷의 `capabilities`·자원·인벤토리·보상과 Rust SSOT 표시 메타데이터를 받아 입력·화면·애니메이션·브라우저 저장 슬롯과 Worker 수명을 관리한다. |
@@ -45,7 +46,7 @@
 | --- | --- |
 | 전투 준비 | [`Game::starting_roster`](../../crates/chesslayer/src/game/battle_flow.rs)가 `outcome()`을 읽어 생존 ID에만 진형을 적용한다. 진형에 없는 기물은 영구 시작 칸을 우선 사용하고, 충돌하면 정해진 순서로 빈 칸을 찾는다. 조우가 전투 시작 시점의 로얄 추첨과 배치를 수행한다. |
 | 전투 중 | `Battle::sync_players`가 보드의 위치와 생존을 로스터에 반영한다. 일시 승격·강화는 보드에 적용하고, 영구 강화는 `Battle::set_permanent_upgrade`를 통한다. 아기 만들기와 얼마나 박아댄 거야로 생성한 폰은 전투용 임시 기물로 배치한다. 임시 기물은 로얄 교체 같은 영구 편입 효과로 로스터에 등록된 경우에만 이월된다. |
-| 전투 종료 | [`Game::check_finish`](../../crates/chesslayer/src/game/progression.rs)가 원정 모드의 `on_battle_finished`를 호출한 뒤 이월할 생존 기물의 능력치를 수집한다. `Battle::reset_after_battle`이 등록된 저장 키에 이월 상태를 반영하고 생존 기물을 시작 칸으로 복귀시킨다. 사망 기물은 같은 ID와 시작 칸을 가진 채 위치가 비어 있다. 확정 포획 기록은 보드 정리 후에도 보상 정책에서 조회할 수 있다. 원정의 전투 카드 상태는 비우고 시뮬레이터에서는 최종 전투판을 표시한다. |
+| 전투 종료 | [`Game::check_finish`](../../crates/chesslayer/src/game/nodes/combat.rs)가 원정 모드의 `on_battle_finished`를 호출한 뒤 이월할 생존 기물의 능력치를 수집한다. `Battle::reset_after_battle`이 등록된 저장 키에 이월 상태를 반영하고 생존 기물을 시작 칸으로 복귀시킨다. 사망 기물은 같은 ID와 시작 칸을 가진 채 위치가 비어 있다. 확정 포획 기록은 보드 정리 후에도 보상 정책에서 조회할 수 있다. 원정의 전투 카드 상태는 비우고 시뮬레이터에서는 최종 전투판을 표시한다. |
 | 휴식·보상·층 전환 | 원정 효과가 같은 로스터와 엔진 API를 사용한다. 부활은 기존 ID와 시작 칸을 사용한다. 층 전환에서 상태 정의에 따라 층 이월 범위를 적용한다. 유물이 이월하는 체력·공격력과 원정 자원은 `Game`에서 관리한다. |
 
 ## 저장과 호환성

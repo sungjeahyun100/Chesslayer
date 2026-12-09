@@ -41,6 +41,7 @@ pub(super) static MANA: ModeDefinition = ModeDefinition {
     starting_mode_state: None,
     snapshot_view: None,
     cards: None,
+    nodes: crate::game::NodeDefinitions::WITHOUT_EVENTS,
     shop: ShopRules::NONE,
     items: &[],
     ammo_capacity: None,

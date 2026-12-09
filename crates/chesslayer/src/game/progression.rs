@@ -8,6 +8,7 @@ impl Game {
     }
 
     pub(super) fn assign_map_relics(&mut self) {
+        if self.custom_boss_policy().is_some() { return; }
         let pool = self.relic_pool();
         let mut rng = Rng::new(self.seed ^ 0x0300_00ab);
         for node in &mut self.map.nodes {
@@ -34,7 +35,10 @@ impl Game {
         }
         self.last_cleared_node = Some(id);
         self.phase = RunPhase::Map;
-        self.complete_event();
+        self.exit_node(nodes::NodeExit::Completed);
+        if self.custom_boss_policy().is_some() && self.map.nodes[id].next.is_empty() {
+            self.phase = RunPhase::Victory;
+        }
     }
     pub(super) fn record_node_clear(&mut self) {
         let Some(id) = self.current_node else {
@@ -72,6 +76,15 @@ impl Game {
     }
 
     fn boss_reward_continuation(&self) -> RewardContinuation {
+        if let Some(policy) = self.custom_boss_policy() {
+            return if policy == CustomBossPolicy::FollowEdges
+                && self.current_node.is_some_and(|id| !self.map.nodes[id].next.is_empty())
+            {
+                RewardContinuation::Map
+            } else {
+                RewardContinuation::Victory
+            };
+        }
         if self.final_battle {
             RewardContinuation::Victory
         } else if self.mode != RunMode::Campaign || self.floor != u32::from(self.campaign_last_floor()) {
@@ -101,7 +114,32 @@ impl Game {
         self.debug_event("reward_continue_after", None, None, "노드 완료 및 다음 진행 반영");
         Ok(())
     }
+    pub(super) fn advance_floor(&mut self) -> Result<(), String> {
+        // Older saved command streams could explicitly finish a boss map.
+        if self.phase == RunPhase::Map && self.current_node.is_none() {
+            return Ok(());
+        }
+        let id = self.current_node.ok_or("완료한 보스 노드가 없습니다.")?;
+        if self.phase != RunPhase::Map
+            || self.map.nodes[id].kind != NodeKind::Boss
+            || !self.completed.contains(&id)
+            || (self.nodes.reward.node == Some(id) && !(self.definition.rewards.can_continue)(self))
+        {
+            return Err("지금은 다음 층으로 진행할 수 없습니다.".into());
+        }
+        self.finish_boss()
+    }
+
     pub(super) fn finish_boss(&mut self) -> Result<(), String> {
+        if self.custom_boss_policy().is_some() {
+            self.phase = if self.boss_reward_continuation() == RewardContinuation::Map {
+                RunPhase::Map
+            } else {
+                self.log("원정을 완수했습니다.");
+                RunPhase::Victory
+            };
+            return Ok(());
+        }
         self.debug_event("floor_transition_before", None, None, "보스 격파 후 층 처리 시작");
         let mut roster = self.battle.outcome();
         let mut occupied: HashSet<_> = roster.iter().filter_map(|p| p.position).collect();
@@ -160,7 +198,7 @@ impl Game {
         self.current_node = None;
         self.path.clear();
         self.completed.clear();
-        self.reward_state.clear();
+        self.nodes.reward.clear();
         self.last_cleared_node = None;
         self.last_counted_node = None;
         self.phase = RunPhase::Map;
@@ -187,75 +225,7 @@ impl Game {
             self.progress.final_defeated = true;
         }
     }
-    pub(super) fn check_finish(&mut self) -> Result<(), String> {
-        if self.phase != RunPhase::Combat {
-            return Ok(());
-        }
-        if let GameResult::Win { winner, reason } = self.battle.result {
-            self.debug_event("battle_end_before", None, None, "전투 종료 처리 시작");
-            self.resource_effects();
-            if self.simulator {
-                self.phase = if winner == PLAYER {
-                    RunPhase::Victory
-                } else {
-                    RunPhase::Defeat
-                };
-                self.log(if winner == PLAYER {
-                    format!("시뮬레이터 승리 · {reason:?}")
-                } else {
-                    format!("시뮬레이터 패배 · {reason:?}")
-                });
-                return Ok(());
-            }
-            if let Some(on_battle_finished) = self.definition.on_battle_finished {
-                on_battle_finished(self);
-            }
-            self.save_carried_stats();
-            self.battle.reset_after_battle().map_err(engine_error)?;
-            self.debug_event("roster_reset", None, None, "생존 위치와 전투 상태 정리");
-            if let Some(state) = &mut self.card_state { state.combat = CardCombat::default(); }
-            self.debug_event("combat_cards_reset", None, None, "전투 카드 상태 초기화");
-            if winner == PLAYER {
-                self.record_node_clear();
-                self.phase = RunPhase::Reward;
-                self.gold += (self.definition.rewards.victory_gold)(self.node_kind(), self.is_ambush());
-                self.reinforcement_used = false;
-                self.hunger_protection_used = false;
-                if self
-                    .current_node
-                    .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Boss)
-                {
-                    self.bosses_defeated += 1;
-                    self.unlock_boss();
-                }
-                self.generate_rewards();
-                self.debug_event("reward_generated", None, None, "실제 보상 생성 완료");
-                self.event_state.ambush_combat = false;
-                self.log(match reason {
-                    ResultReason::SelfDefense => "승리! 호신용품으로 적 로얄이 사망했습니다.",
-                    ResultReason::RacingGoal => "승리! 킹이 상대 진영 끝 랭크에 도달했습니다.",
-                    ResultReason::HillGoal => "승리! 언덕의 왕이 중앙에 도달했습니다.",
-                    _ => "승리! 적 로얄을 직접 포획했습니다.",
-                });
-                self.log("생존 기물이 시작 칸으로 복귀합니다.");
-            } else {
-                self.phase = RunPhase::Defeat;
-                self.debug_event("run_defeat", None, None, "원정 패배 확정");
-                self.log(match reason {
-                    ResultReason::Counterattack => "역습으로 킹을 잃었습니다. 원정이 끝났습니다.",
-                    ResultReason::RacingGoal => {
-                        "적 킹이 아군 진영 끝 랭크에 도달했습니다. 원정이 끝났습니다."
-                    }
-                    ResultReason::HillGoal => {
-                        "적 언덕의 왕이 중앙에 도달했습니다. 원정이 끝났습니다."
-                    }
-                    _ => "킹이 포획되었습니다. 원정이 끝났습니다.",
-                });
-            }
-            self.debug_event("battle_end_after", None, None, "전투 종료 처리 완료");
-        }
-        Ok(())
-    }
+
 }
 
 #[cfg(test)]

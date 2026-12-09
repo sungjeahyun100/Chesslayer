@@ -78,6 +78,110 @@ web/src/
 
 브라우저 슬롯은 정규 원정과 무한 원정에 하나씩 있다. v32 저장에는 `game_mode`, 원정 형식 `mode`, 모드가 선언한 경우 `mode_revision`이 기록된다. 브라우저는 `WebGame.can_resume`과 `WebGame.resume_problem`으로 재개 가능 여부와 안내 문구를 받아 온다. 성공적으로 이어한 v23–31 복수귀 저장은 v32로 갱신한다. 도감과 테스트장에는 등록된 모드와 전역 기물 레지스트리 조회 경로가 제공된다. [저장 슬롯](../../web/src/game/useRunStorage.ts) · [저장 호환](ARCHITECTURE.md#저장과-호환성)
 
+## 원정 디버거 WASM API
+
+문자열 입력과 출력은 JSON이다. 시작·복원 함수는 `WebGame` 인스턴스를 반환한다. 조작에 성공하면 다음 `Snapshot`을 반환한다. 잘못된 입력이나 단계에 맞지 않는 조작은 WASM 오류로 전달된다.
+
+| 내보낸 함수 또는 메서드 | 출력 |
+| --- | --- |
+| `WebGame.start_expedition_debugger(configJson: string)` | 시작 설정을 적용한 `WebGame` |
+| `expedition_debug_mode_catalog(mode: string)` | `{ mode, nodes, events, items, cards, relics }` |
+| `expedition_debug_piece_catalog()` | 전역 기물의 `{ kind, key, name, royal, description, monster_only, monopiece }[]` |
+| `expedition_debug_status_catalog()` | 상태의 `{ id, scope, stacking: { type, cap } }[]` |
+| `encounter_catalog_for_mode(mode: string)` | 기존 모드별 조우 카탈로그. `index`를 전투 `spec.encounter`에 사용한다. |
+| `game.debug_dispatch(opJson: string)` | 조작 이후의 `Snapshot` |
+| `game.debug_inspect()` | 로스터, 전투 내부 상태, 원정 원시 `mode_state`, `inventory`, `king_id`, 다음 전투에 적용할 `opening_statuses`를 포함한 조사 객체 |
+| `game.dispatch(commandJson: string)` · `game.snapshot()` | 공용 명령 실행 또는 조회 후 `Snapshot` |
+| `game.save()` · `WebGame.restore(saveJson: string)` | 기록 JSON 또는 기록을 재생한 `WebGame` |
+| `game.debug_jump(floor, row)` · `game.debug_enter_node(kind, encounter?)` · `game.debug_finish_battle(victory)` · `game.debug_end_run()` | 기존 디버거 호출을 지원하며 조작 이후의 `Snapshot`을 반환한다. |
+
+모드 카탈로그의 `nodes`는 커스텀 맵에 배치할 수 있는 종류다. `events`의 항목은 `{ id, name, description }`, `items`는 `{ id, name, description, image }`, `cards`는 `{ kind, name, description, cost, rarity, ... }`인 카드 정의, `relics`는 `{ kind, name, description }`이다. 이벤트를 구성할 때 `events[].id`를 보낸다. 상태의 `scope`는 `battle_only`, `floor`, `expedition` 중 하나이며 `stacking.type`은 `unique`, `add`, `refresh` 중 하나다.
+
+### 시작 설정과 커스텀 맵
+
+```ts
+type NodeKind = "combat" | "elite" | "boss" | "rest" | "shop" | "event" | "treasure";
+type Position = { file: number; rank: number };
+type StatusEdit = { id: number; status: string; stacks: number; ignore_cap?: boolean };
+
+type RosterEdit = {
+  king_id?: number;
+  replace_all?: boolean;
+  remove?: number[];
+  upsert?: { id: number; kind: number; position: Position | null; origin?: Position }[];
+};
+
+type RewardSpec =
+  | { type: "card"; kind: string }
+  | { type: "relic"; relic: string }
+  | { type: "item"; id: string; quantity: number };
+
+type ShopOffer = {
+  price: number;
+  product: RewardSpec | { type: "upgrade"; id: number; target: number };
+};
+
+type NodeSpec =
+  | { type: "battle"; encounter?: number; rules_floor?: number; arbiter?: boolean; rewards?: RewardSpec[] }
+  | { type: "rest" }
+  | { type: "shop"; offers: ShopOffer[] }
+  | { type: "event"; kind: string }
+  | { type: "treasure"; relic: string };
+
+type ExpeditionDebugConfig = {
+  squad: string;
+  seed: number;
+  floor: number;
+  gold?: number;
+  deck?: string[];
+  relics?: string[];
+  upgrades?: { id: number; target: number }[];
+  dead?: number[];
+  cleared_stages?: number;
+  bosses_defeated?: number;
+  ammo?: number;
+  cards_burned?: number;
+  reinforcement_used?: boolean;
+  hunger_protection_used?: boolean;
+  next_battle_penalty?: boolean;
+  ambushed?: boolean;
+  last_event?: string;
+  carried_health?: Record<string, [health: number, maxHealth: number]>;
+  carried_attack?: Record<string, number>;
+  ppongtta_piece?: number;
+  roster?: RosterEdit;
+  inventory?: Record<string, number>;
+  mode_state?: unknown;
+  statuses?: StatusEdit[];
+  map?: {
+    boss_policy?: "victory" | "follow_edges";
+    nodes: { id: number; row: number; lane: number; kind: NodeKind; next: number[]; spec?: NodeSpec }[];
+  };
+};
+```
+
+- `id`는 `nodes` 배열 인덱스와 같아야 한다. `row`는 0부터, `lane`은 0~6이다. 한 행·레인에 한 노드를 배치하고 0행에서 도달할 수 있는 순환 없는 연결을 구성한다. 지도 화면에서 `snapshot.map.nodes[].available`을 확인한 뒤 `game.dispatch(JSON.stringify({ type: "select_node", id }))`로 진입한다.
+- `spec`이 없으면 해당 모드의 기본 생성 규칙을 사용한다. 전투의 `encounter`를 생략하면 시작 층과 노드 종류에 맞는 조우를 시드로 고른다. `rewards: []`는 빈 보상 목록을 지정한다. `rules_floor`는 모드의 전투 시작 규칙에 전달할 층이며, `arbiter`를 지정하면 아비터 규칙을 직접 켜거나 끈다.
+- `boss_policy`의 기본값은 `victory`다. 보스 보상을 마치면 승리 화면으로 간다. `follow_edges`에서는 보스의 연결을 따라가고, 마지막 노드를 완료하면 승리한다. 커스텀 맵에서 `debug_jump`는 같은 층을 사용한다.
+- `position`과 `origin`의 좌표는 각각 0~7이다. `position: null`은 사망, `origin`은 부활·전투 종료 시 복귀할 칸이다. 새 사망 기물에는 `origin`이 필요하다. `replace_all`이 없으면 같은 ID를 수정하고 새 ID를 추가한다. `king_id`를 생략하면 살아 있는 기존 로얄 또는 로얄 종류의 생존 기물을 선택한다. 선택한 기물 한 기가 승패 기준이 된다.
+- 상태 스택은 0~255이며 0은 제거다. `ignore_cap`은 수치로 저장되는 상태의 상한을 우회한다. 플래그형은 켜짐·꺼짐을 유지한다. 원정 및 층 상태는 로스터에 반영하고, 전투 전용 상태는 다음 전투 진입 직후 생존한 대상에게 적용한다.
+
+### 조작과 저장
+
+```ts
+type ExpeditionDebugOp =
+  | ({ type: "edit_roster" } & RosterEdit)
+  | ({ type: "set_status" } & StatusEdit)
+  | { type: "set_resources"; gold?: number; mana?: number; inventory?: Record<string, number> }
+  | { type: "restart_node" }
+  | { type: "enter_node"; kind: NodeKind; spec?: NodeSpec }
+  | { type: "finish_battle"; victory: boolean };
+```
+
+`edit_roster`는 지도와 전투 사이의 노드에서 사용할 수 있다. `set_status`의 `id`는 전투 중 아군 또는 적의 `PieceId`이며 전투 밖에서는 아군 로스터 ID다. `set_resources`는 전달한 항목의 절대값을 설정한다. 마나는 전투 중에만 설정하며 아이템 수량 0은 해당 아이템을 제거한다. `enter_node`는 지도에서 첫 번째 진입 가능 노드를 교체하고 즉시 진입한다. `restart_node`는 현재 노드에 진입한 직후의 상태와 RNG를 복원한다.
+
+일반 노드 조작은 기존 `dispatch` 명령으로 실행한다. 이벤트 선택은 스냅샷의 `event.instance_id`를 `event_choice.instance_id`로 전달한다. `Snapshot.node_actions`가 제공되면 노드 행동 유형을 읽고, 대상과 선택지는 기존 스냅샷 필드를 사용한다. 성공한 디버거 조작은 `debug_ops[]`의 `{ type: "custom", operation: ExpeditionDebugOp }`로 기록되며 복원 시 같은 순서로 재생된다. [WASM 어댑터](../../crates/chesslayer-web/src/lib.rs) · [노드 설정](../../crates/chesslayer/src/game/nodes/spec.rs)
+
 ## 입력 상태
 
 `InputState`는 `idle`, `piece`, `enemy`, `ability`, `card`, `item`, `promotion`, `rest`의 판별 유니언이다. 기물 선택 모드는 엔진의 `moves`를 이동 대상으로 사용한다. 카드 모드 안에 선택 순서, 복수 대상, 기물별 강화 경로와 현재 강화 대상을 보존하고, 능력 모드 안에 대상 목록과 hover를, 소모품 모드(`item`) 안에 선택한 소모품 ID를 보존한다. 모드 전환 시 다른 모드의 데이터가 남지 않는다.

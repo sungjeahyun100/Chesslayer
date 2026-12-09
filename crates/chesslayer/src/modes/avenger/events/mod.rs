@@ -18,7 +18,7 @@ const FATE_ROSTER_FALLBACK: i64 = 25;
 const SUPPLIES_GOLD: i64 = 30;
 
 #[derive(Clone, Default)]
-pub(super) struct EventState {
+pub(crate) struct EventState {
     pub active: Option<EventView>,
     pub last: Option<EventKind>,
     pub ambushed: bool,
@@ -112,7 +112,7 @@ impl Game {
                 pool.extend([RandomBurn, DoubleBurn]);
             }
         }
-        if !self.event_state.ambushed
+        if !self.nodes.event.ambushed
             && self
                 .card_pool()
                 .iter()
@@ -121,16 +121,38 @@ impl Game {
             pool.push(Ambush);
         }
         pool.retain(|k| {
-            Some(*k) != self.event_state.last
+            Some(*k) != self.nodes.event.last
                 && (*k != UnluckyDay
                     || !self.threshold_candidates().is_empty()
                     || self.gold > 0
-                    || !self.event_state.next_battle_penalty)
+                    || !self.nodes.event.next_battle_penalty)
         });
         let kind = pool[self.rng.index(pool.len())];
+        self.enter_event(kind);
+    }
+
+    pub(crate) fn enter_debug_event(&mut self, kind: EventKind) -> Result<(), String> {
+        match kind {
+            EventKind::Roulette if self.event_nonroyals().is_empty() || self.event_upgrades().is_empty() =>
+                return Err("룰렛에는 희생 가능한 기물과 강화 후보가 필요합니다.".into()),
+            EventKind::Disposal | EventKind::DoubleBurn if self.deck().is_empty() =>
+                return Err("소각할 카드가 필요합니다.".into()),
+            EventKind::UnluckyDay if self.gold == 0 && self.threshold_candidates().is_empty() && self.nodes.event.next_battle_penalty =>
+                return Err("선택할 수 있는 손실이 없습니다.".into()),
+            _ => {}
+        }
+        self.battle.phase = Phase::Finished;
+        self.enter_event(kind);
+        Ok(())
+    }
+
+    fn enter_event(&mut self, kind: EventKind) {
+        use EventKind::*;
+        let removable = !self.event_nonroyals().is_empty();
+        let upgradeable = !self.event_upgrades().is_empty();
         self.clear_event();
-        self.event_state.instance_id += 1;
-        self.event_state.last = Some(kind);
+        self.nodes.event.instance_id += 1;
+        self.nodes.event.last = Some(kind);
         self.phase = RunPhase::Event;
         let mut subtype = None;
         let mut entry_draw = None;
@@ -138,7 +160,7 @@ impl Game {
         let mut burn = None;
         let (title, description, grade, choices) = match kind {
             Ambush => {
-                self.event_state.ambushed = true;
+                self.nodes.event.ambushed = true;
                 let mut rng = self.rng.clone();
                 let index = if self.mode == RunMode::Campaign {
                     floors::ambush_encounter(self.campaign_route, self.floor, &mut rng)
@@ -147,11 +169,11 @@ impl Game {
                 };
                 // Reserve the selected encounter immediately. Commit the RNG advance
                 // only on fight, at the same point as in existing command histories.
-                self.event_state.ambush_rng_after_draw = Some(rng);
+                self.nodes.event.ambush_rng_after_draw = Some(rng);
                 battle = self.definition.encounter(index).map(EventBattleView::from);
                 (
-                    "엠부쉬",
-                    "몬스터가 길을 막았습니다. 기습에 맞서거나 우회할 수 있습니다.",
+                    kind.metadata().0,
+                    kind.metadata().1,
                     "danger",
                     vec![
                         choice("fight", "기습에 맞선다", true),
@@ -160,8 +182,8 @@ impl Game {
                 )
             }
             Roulette => (
-                "룰렛",
-                "50%: 무작위 비로얄 기물 제거. 50%: 무작위 아군 영구 강화. 제거된 기물은 휴식이나 보스 격파로 부활할 수 있습니다.",
+                kind.metadata().0,
+                kind.metadata().1,
                 "common",
                 vec![choice("spin", "룰렛을 돌린다", true)],
             ),
@@ -186,15 +208,15 @@ impl Game {
                     selected,
                 });
                 (
-                    "운수 좋은 날",
-                    "희귀도 가중치 없이 추첨한 서로 다른 카드 중 한 장을 선택하세요.",
+                    kind.metadata().0,
+                    kind.metadata().1,
                     "rare",
                     choices,
                 )
             }
             UnluckyDay => (
-                "운수 나쁜 날",
-                "다음 손실 중 하나를 선택해야 합니다.",
+                kind.metadata().0,
+                kind.metadata().1,
                 "danger",
                 vec![
                     choice("gold", "현재 골드의 50%를 잃는다", self.gold > 0),
@@ -206,7 +228,7 @@ impl Game {
                     choice(
                         "penalty",
                         "다음 전투 초기 마나 −1, 첫 손패 −1",
-                        !self.event_state.next_battle_penalty,
+                        !self.nodes.event.next_battle_penalty,
                     ),
                 ],
             ),
@@ -242,14 +264,14 @@ impl Game {
                 )
             }
             Supplies => (
-                "보급품 상자",
-                "골드·카드·미보유 유물 중 가능한 보상을 하나 얻습니다.",
+                kind.metadata().0,
+                kind.metadata().1,
                 "common",
                 vec![choice("open", "상자를 연다", true)],
             ),
             Disposal => (
-                "폐기물 처리장",
-                "덱에서 카드 한 장을 무료로 영구 소각합니다.",
+                kind.metadata().0,
+                kind.metadata().1,
                 "common",
                 self.deck()
                     .iter()
@@ -257,16 +279,16 @@ impl Game {
                     .collect(),
             ),
             RandomBurn => (
-                "무작위 카드 소각",
-                "현재 덱에서 카드 한 장을 무작위로 영구 소각합니다.",
+                kind.metadata().0,
+                kind.metadata().1,
                 "common",
                 vec![continue_choice()],
             ),
             DoubleBurn => {
                 burn = Some(EventBurnProgress { selected: vec![], remaining: self.deck().len().min(2) });
                 (
-                    "선택 카드 2장 소각",
-                    "덱에서 서로 다른 카드 두 장을 골라 무료로 영구 소각합니다.",
+                    kind.metadata().0,
+                    kind.metadata().1,
                     "common",
                     self.deck().iter().map(|c| {
                         burn_choice(c, format!("{} #{} 선택", c.kind.definition().name, c.id))
@@ -274,8 +296,8 @@ impl Game {
                 )
             }
             Restaurant => (
-                "작은 식당",
-                "따뜻한 식사로 아군 전체의 지속 허기를 제거합니다.",
+                kind.metadata().0,
+                kind.metadata().1,
                 "common",
                 vec![
                     choice("eat", "식사하기 · 무료", true),
@@ -284,7 +306,7 @@ impl Game {
             ),
         };
         let mut event = EventView {
-            instance_id: self.event_state.instance_id,
+            instance_id: self.nodes.event.instance_id,
             kind,
             subtype,
             stage: EventStage::Choosing,
@@ -325,16 +347,16 @@ impl Game {
                 effects,
             });
         }
-        self.event_state.active = Some(event);
+        self.nodes.event.active = Some(event);
     }
 
     pub(super) fn clear_event(&mut self) {
-        self.event_state.active = None;
-        self.event_state.ambush_rng_after_draw = None;
+        self.nodes.event.active = None;
+        self.nodes.event.ambush_rng_after_draw = None;
     }
 
     pub(super) fn complete_event(&mut self) {
-        if let Some(event) = &mut self.event_state.active {
+        if let Some(event) = &mut self.nodes.event.active {
             event.stage = EventStage::Completed;
             event.choices.clear();
         }
@@ -484,11 +506,9 @@ impl Game {
                     self.event_upgrade_random()
                 } else {
                     let before = self.gold;
-                    self.gold += FATE_ROSTER_FALLBACK as u32;
-                    Ok((
-                        "25골드 획득".into(),
-                        self.event_gold(before, FATE_ROSTER_FALLBACK),
-                    ))
+                    self.gold = before.saturating_add(FATE_ROSTER_FALLBACK as u32);
+                    let gained = i64::from(self.gold - before);
+                    Ok((format!("{gained}골드 획득"), self.event_gold(before, gained)))
                 }
             }
         }
@@ -503,8 +523,9 @@ impl Game {
         match self.rng.index(count) {
             0 => {
                 let before = self.gold;
-                self.gold += SUPPLIES_GOLD as u32;
-                Ok(("30골드 획득".into(), self.event_gold(before, SUPPLIES_GOLD)))
+                self.gold = before.saturating_add(SUPPLIES_GOLD as u32);
+                let gained = i64::from(self.gold - before);
+                Ok((format!("{gained}골드 획득"), self.event_gold(before, gained)))
             }
             1 => Ok(self.event_add_random_card()),
             _ => self.event_grant_relic(Rarity::Common),
@@ -534,16 +555,16 @@ impl Game {
         Ok(effects)
     }
 
-    pub(super) fn choose_event(
+    pub(in crate::game) fn resolve_event_choice(
         &mut self,
         id: &str,
         instance_id: Option<u32>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         if self.phase != RunPhase::Event {
             return Err("이벤트 중이 아닙니다.".into());
         }
         let event = self
-            .event_state
+            .nodes.event
             .active
             .as_ref()
             .ok_or("이벤트가 없습니다.")?;
@@ -556,8 +577,7 @@ impl Game {
             .find(|c| c.id == id && !c.disabled)
             .ok_or("사용할 수 없는 선택지입니다.")?;
         if event.stage == EventStage::Resolved {
-            self.complete_node();
-            return Ok(());
+            return Ok(true);
         }
 
         let mut next = self.clone();
@@ -573,7 +593,7 @@ impl Game {
         let (message, effect) = match event_kind {
             Ambush => {
                 let fight = id == "fight";
-                let view = next.event_state.active.as_mut().unwrap();
+                let view = next.nodes.event.active.as_mut().unwrap();
                 let battle = view.battle.as_ref().unwrap();
                 if fight {
                     result.message = format!("{} · 기습에 맞선다", battle.name);
@@ -586,17 +606,15 @@ impl Game {
                 view.stage = EventStage::Resolved;
                 view.result = Some(result);
                 view.choices.clear();
-                let rng = next.event_state.ambush_rng_after_draw.take().unwrap();
+                let rng = next.nodes.event.ambush_rng_after_draw.take().unwrap();
                 if fight {
                     next.rng = rng;
-                    next.event_state.ambush_combat = true;
+                    next.nodes.event.ambush_combat = true;
                     next.map.nodes[next.current_node.unwrap()].encounter = Some(battle.index);
                     next.start_battle()?;
-                } else {
-                    next.complete_node();
                 }
                 *self = next;
-                return Ok(());
+                return Ok(!fight);
             }
             Roulette => {
                 if next.rng.index(2) == 0 {
@@ -620,8 +638,8 @@ impl Game {
                 }
                 "threshold" => next.event_threshold()?,
                 _ => {
-                    let before = next.event_state.next_battle_penalty;
-                    next.event_state.next_battle_penalty = true;
+                    let before = next.nodes.event.next_battle_penalty;
+                    next.nodes.event.next_battle_penalty = true;
                     (
                         "다음 전투 초기 마나와 첫 손패 각각 −1".into(),
                         EventEffect::NextBattlePenalty {
@@ -636,7 +654,7 @@ impl Game {
             Hidden if id == "leave" => {
                 next.resolve_event(result, "계약을 거절하고 떠났습니다.".into());
                 *self = next;
-                return Ok(());
+                return Ok(false);
             }
             Hidden => match event.subtype.unwrap() {
                 HiddenSubtype::HiddenWarehouse => next.event_grant_relic(Rarity::Common)?,
@@ -667,7 +685,7 @@ impl Game {
                     .find(|card| card.id == card_id)
                     .map(event_card_view)
                     .ok_or("덱의 다른 카드를 선택하세요.")?;
-                let view = next.event_state.active.as_mut().unwrap();
+                let view = next.nodes.event.active.as_mut().unwrap();
                 let burn = view.burn.as_mut().unwrap();
                 burn.selected.push(card);
                 burn.remaining -= 1;
@@ -680,7 +698,7 @@ impl Game {
                     view.description =
                         "한 장을 선택했습니다. 소각할 다른 카드를 선택하세요.".into();
                     *self = next;
-                    return Ok(());
+                    return Ok(false);
                 }
                 let cards = burn.selected.clone();
                 let mut names = Vec::new();
@@ -691,7 +709,7 @@ impl Game {
                 }
                 next.resolve_event(result, format!("{} 영구 소각 완료", names.join(", ")));
                 *self = next;
-                return Ok(());
+                return Ok(false);
             }
             RandomBurn => return Err("이미 소각 결과를 확인했습니다.".into()),
             Restaurant => {
@@ -700,19 +718,19 @@ impl Game {
                 }
                 next.resolve_event(result, "식당을 떠날 준비가 되었습니다.".into());
                 *self = next;
-                return Ok(());
+                return Ok(false);
             }
         };
         result.effects.push(effect);
         next.resolve_event(result, message);
         *self = next;
-        Ok(())
+        Ok(false)
     }
 
     fn resolve_event(&mut self, mut result: EventResult, message: String) {
         self.log(message.clone());
         result.message = message;
-        let view = self.event_state.active.as_mut().unwrap();
+        let view = self.nodes.event.active.as_mut().unwrap();
         view.stage = EventStage::Resolved;
         view.result = Some(result);
         view.choices = vec![continue_choice()];

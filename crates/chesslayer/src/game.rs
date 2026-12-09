@@ -18,6 +18,7 @@ mod debugger;
 mod events;
 mod expansion;
 mod inventory;
+pub(crate) mod nodes;
 mod progression;
 mod rewards;
 mod roster;
@@ -26,8 +27,10 @@ mod snapshot;
 pub use snapshot::*;
 #[cfg(test)]
 mod expansion_tests;
-pub use debugger::ExpeditionDebugConfig;
+pub use debugger::{expedition_debug_mode_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog, DebugPosition, DebugResources, DebugRosterEdit, DebugRosterPiece, DebugStatus, ExpeditionDebugConfig, ExpeditionDebugOp};
 pub use events::*;
+pub use nodes::{BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer, DebugShopProduct, NodeSpec};
+pub(crate) use nodes::NodeDefinitions;
 pub use inventory::{Inventory, InventoryItemView, ItemDefinition, ItemTarget};
 pub use shop::{ShopOffer, ShopOfferView, ShopProduct};
 #[cfg(test)]
@@ -289,15 +292,15 @@ pub struct Game {
     pub expedition_debugger: bool,
     pub debug_log: Vec<String>,
     pub debug_events: Vec<serde_json::Value>,
-    event_state: events::EventState,
     pub endless_scaling: Option<content::endless::Scaling>,
     pub bosses_defeated: u32,
     pub battle: Battle,
     definition: &'static ModeDefinition,
+    nodes: nodes::NodeStates,
+    debug: debugger::DebugState,
     mode_state: Option<serde_json::Value>,
     next_recruit_id: PieceId,
     card_state: Option<CardRunState>,
-    shop_state: shop::ShopState,
     inventory: Inventory,
     /// Acquisition order, including the starter. Existing relics are never reordered.
     pub relics: Vec<Relic>,
@@ -324,7 +327,6 @@ pub struct Game {
     pub log: Vec<String>,
     pub round: u32,
     pub(crate) rng: Rng,
-    reward_state: rewards::RewardState,
     last_cleared_node: Option<usize>,
     enemy_policy: EnemyPolicy,
     enemy_intent_policy: Option<IntentPolicy>,
@@ -394,7 +396,7 @@ impl Game {
     }
 
     pub(crate) fn is_ambush(&self) -> bool {
-        self.event_state.ambush_combat
+        self.nodes.event.ambush_combat
     }
 
     /// Retain legacy command decoding while retiring cards from the live run.
@@ -409,7 +411,7 @@ impl Game {
         state.combat.discard.retain(|card| !retired(card.kind));
         state.combat.exhausted.retain(|card| !retired(card.kind));
         state.combat.cost_overrides.retain(|id, _| !removed_ids.contains(id));
-        self.shop_state.retain_offers(|offer| {
+        self.nodes.shop.retain_offers(|offer| {
             !matches!(offer.product, ShopProduct::Card { kind } if retired(kind))
         });
     }
@@ -451,15 +453,15 @@ impl Game {
             expedition_debugger: false,
             debug_log: vec![],
             debug_events: vec![],
-            event_state: events::EventState::default(),
             endless_scaling: None,
             bosses_defeated: 0,
             battle,
             definition,
+            nodes: nodes::NodeStates::default(),
+            debug: debugger::DebugState::default(),
             mode_state: definition.starting_mode_state.map(|initialize| initialize(seed)),
             next_recruit_id: roster::FIRST_RECRUIT_ID,
             card_state: definition.cards.as_ref().map(|rules| CardRunState::new(rules.starting_deck)),
-            shop_state: shop::ShopState::default(),
             inventory: Inventory::default(),
             relics: definition.character.relic.into_iter().collect(),
             carried_health: BTreeMap::new(),
@@ -485,7 +487,6 @@ impl Game {
             log: vec![],
             round: 1,
             rng: Rng::new(seed),
-            reward_state: rewards::RewardState::default(),
             last_cleared_node: None,
             enemy_policy: EnemyPolicy::Standard(StandardTier::Normal),
             enemy_intent_policy: None,
@@ -752,15 +753,6 @@ impl Game {
         Ok(())
     }
 
-    fn require_player(&self) -> Result<(), String> {
-        if self.phase != RunPhase::Combat || self.battle.turn != PLAYER {
-            return Err("플레이어의 전투 턴에만 사용할 수 있습니다.".into());
-        }
-        if self.battle.pending_choice().is_some() {
-            return Err("먼저 발동한 효과의 대상을 선택하세요.".into());
-        }
-        Ok(())
-    }
     /// Restore recorded selections without asking a newer AI to choose the past
     /// again. Live commands still enforce the boss's announced action.
     pub fn replay_command(&mut self, command: Command) -> Result<(), String> {
@@ -777,6 +769,7 @@ impl Game {
 
     pub fn dispatch(&mut self, command: Command) -> Result<(), String> {
         let before = self.battle.fog_of_war();
+        let select_node = self.expedition_debugger && matches!(&command, Command::SelectNode { .. });
         let mana_move = self.battle.uses_mana_movement() && matches!(&command, Command::Move { .. });
         // Commit rules, resource costs and capture records together.
         let mut next = self.clone();
@@ -788,6 +781,9 @@ impl Game {
             return Err(error);
         }
         next.battle.redact_combat_events(&before);
+        if select_node && next.path.len() > self.path.len() {
+            next.capture_node_checkpoint();
+        }
         *self = next;
         Ok(())
     }
@@ -800,419 +796,17 @@ impl Game {
             let dispatch = self.definition.dispatch.ok_or("이 게임 모드에 전용 명령이 없습니다.")?;
             return dispatch(self, command);
         }
-        if self.phase == RunPhase::Combat
-            && self.battle.time_stop().is_some()
-            && (matches!(command, Command::ResolveEffect { .. })
-                || (self.battle.turn == PLAYER && !matches!(command, Command::EndTurn)))
-        {
-            return Err("시간정지 중에는 턴 종료만 할 수 있습니다.".into());
-        }
-        if self.ppongtta_choice_pending() && !matches!(command, Command::ChoosePpongttaPiece { .. })
-        {
-            return Err("뽕따맛 아이스크림을 적용할 기물을 선택하세요.".into());
-        }
-        // One dispatch owns one presentation batch. Queries and AI clones never
-        // drain or append to the live game's resolved effect records.
-        if !matches!(
-            command,
-            Command::PlayCard { .. }
-                | Command::PlayNamedCard { .. }
-                | Command::PlayCardSelection { .. }
-                | Command::ChooseReward { .. }
-                | Command::ClaimReward { .. }
-                | Command::ClaimRewardOffer { .. }
-                | Command::ClaimUpgrade { .. }
-                | Command::ContinueReward
-                | Command::UseItem { .. }
-        ) {
-            self.battle.combat_events.clear();
-        }
+        self.prepare_node_command(&command)?;
         match command {
             Command::Mode { .. } => unreachable!("mode commands are dispatched above"),
-            Command::Move {
-                from,
-                to,
-                promotion,
-            } => {
-                self.require_player()?;
-                let from = pos(from)?;
-                let to = pos(to)?;
-                let promotion_key = promotion
-                    .map(|kind| {
-                        self.battle.piece_definition(kind)
-                            .map(|d| d.key)
-                            .ok_or("등록되지 않은 승격 대상입니다.")
-                    })
-                    .transpose()?;
-                if !self.perform_action(|battle| {
-                    Ok(battle
-                        .generated_battle_actions(from)?
-                        .into_iter()
-                        .filter_map(|candidate| {
-                            let BattleAction::Move(action) = candidate.action() else {
-                                return None;
-                            };
-                            let last = action.steps().last()?;
-                            (last.move_to == to && last.transition.as_deref() == promotion_key)
-                                .then_some((!action.free_move, candidate))
-                        })
-                        .min_by_key(|(spends_right, _)| *spends_right)
-                        .map(|(_, candidate)| candidate))
-                })? {
-                    return Err("합법적인 이동이 아닙니다.".into());
-                }
-            }
-            Command::PlayNamedCard { id, target, name } => {
-                self.play_card(
-                    id,
-                    content::cards::CardSelection {
-                        name: Some(name),
-                        ..content::cards::CardSelection::single(Some(target))
-                    },
-                )?;
-            }
-            Command::PlayCard { id, target } => {
-                self.play_card(id, content::cards::CardSelection::single(target))?
-            }
             Command::ChoosePpongttaPiece { id } => self.choose_ppongtta_piece(id)?,
-            Command::PlayCardSelection {
-                id,
-                targets,
-                upgrades,
-            } => self.play_card(
-                id,
-                content::cards::CardSelection {
-                    targets,
-                    upgrades: upgrades.into_iter().map(|u| (u.id, u.target)).collect(),
-                    ..Default::default()
-                },
-            )?,
-            Command::ResolveEffect { target } => self.resolve_effect(target)?,
             Command::UseItem { id, target } => self.use_item(&id, target)?,
-            Command::SpecialAction { from, to } => {
-                self.require_player()?;
-                let from = pos(from)?;
-                let to = pos(to)?;
-                if !self.perform_action(|battle| {
-                    Ok(battle
-                        .generated_battle_actions(from)?
-                        .into_iter()
-                        .find(|candidate| {
-                            matches!(candidate.action(), BattleAction::Ability(action)
-                            if action.id != ActiveAbilityId::KingReposition
-                                && action.targets.as_slice() == [to])
-                        }))
-                })? {
-                    return Err("사용할 수 없는 특수 능력 대상입니다.".into());
-                }
-            }
-            Command::UseAbility {
-                from,
-                ability,
-                targets,
-            } => {
-                self.use_player_ability(from, ability, targets)?;
-            }
-            Command::KingReposition { from, targets } => {
-                self.use_player_ability(from, ActiveAbilityId::KingReposition, targets)?;
-            }
-            Command::RestConfess { id } => {
-                if self.phase != RunPhase::Rest {
-                    return Err("쉼터에서만 고해성사할 수 있습니다.".into());
-                }
-                let mut roster = self.battle.outcome();
-                let p = roster
-                    .iter_mut()
-                    .find(|p| {
-                        p.id == id && p.saved_status(StatusId::Incapacitated).unwrap_or(0) > 0
-                    })
-                    .ok_or("전투불능인 기물을 선택하세요.")?;
-                p.set_saved_status(StatusId::Incapacitated, None);
-                self.battle
-                    .replace_roster_at_rest(roster)
-                    .map_err(engine_error)?;
-                self.complete_node();
-                self.log("고해성사: 전투불능이 해제되었습니다.");
-            }
-            Command::RestSupply { id: _ } => {
-                if self.phase != RunPhase::Rest {
-                    return Err("쉼터에서만 포탄을 보충합니다.".into());
-                }
-                let capacity = self.ammo_capacity().ok_or("포탄 자원이 없습니다.")?;
-                let current = self.ammo.unwrap();
-                if current >= capacity {
-                    return Err("포탄이 이미 가득 찼습니다.".into());
-                }
-                // The artillery depot restored 10% of current ammunition.
-                // A one-shell minimum keeps the scaled 10-shell pool refillable.
-                let restored = (current / 10).max(1);
-                self.ammo = Some(current.saturating_add(restored).min(capacity));
-                self.log(format!("휴식: 포탄량 {} → {}", current, self.ammo.unwrap()));
-                self.complete_node();
-            }
-            Command::Reinforce { id } => {
-                if self.phase != RunPhase::Reward
-                    || self.reinforcement_used
-                    || !relics_enable(&self.relics, RunRule::Reinforce)
-                {
-                    return Err("지금은 충원할 수 없습니다.".into());
-                }
-                let mut roster = self.battle.outcome();
-                let baseline = (self.definition.starting_roster)();
-                let base = baseline
-                    .iter()
-                    .find(|p| p.id == id)
-                    .ok_or("초기 부대 기물만 충원할 수 있습니다.")?;
-                if roster.iter().any(|p| p.position == Some(base.origin)) {
-                    return Err("초기 칸이 점유되어 있습니다.".into());
-                }
-                let p = roster
-                    .iter_mut()
-                    .find(|p| p.id == id && p.position.is_none())
-                    .ok_or("사망한 기물을 선택하세요.")?;
-                let permanent_incapacitated = p.saved_status(StatusId::Incapacitated);
-                *p = base.clone();
-                if let Some(value) = permanent_incapacitated {
-                    p.set_saved_status(StatusId::Incapacitated, Some(value));
-                }
-                self.battle
-                    .replace_roster_at_rest(roster)
-                    .map_err(engine_error)?;
-                self.reinforcement_used = true;
-                self.log("충원: 선택한 기물이 초기 단계로 돌아왔습니다.");
-            }
-            Command::ProtectHunger { id } => {
-                if self.phase != RunPhase::Reward
-                    || self.hunger_protection_used
-                    || !relics_enable(&self.relics, RunRule::ProtectHunger)
-                {
-                    return Err("지금은 마지막 접시를 사용할 수 없습니다.".into());
-                }
-                let mut roster = self.battle.outcome();
-                let p = roster
-                    .iter_mut()
-                    .find(|p| {
-                        p.id == id && p.persistent.get("hunger_worsened").copied().unwrap_or(0) > 0
-                    })
-                    .ok_or("허기가 악화된 아군을 선택하세요.")?;
-                if let Some(hunger) = p.saved_status(StatusId::Hunger) {
-                    p.set_saved_status(StatusId::Hunger, Some((hunger - 1).max(0)));
-                }
-                p.persistent.remove("hunger_worsened");
-                self.battle
-                    .replace_roster_at_rest(roster)
-                    .map_err(engine_error)?;
-                self.hunger_protection_used = true;
-                self.log("마지막 접시: 선택한 아군의 허기 악화를 방지했습니다.");
-            }
-            Command::EventChoice { choice, instance_id } => self.choose_event(&choice, instance_id)?,
-            Command::ShopBuy { index } => self.buy_shop_offer(index)?,
-            Command::ShopBurn { id } => self.burn_shop_card(id)?,
-            Command::ShopLeave => {
-                if self.phase != RunPhase::Shop {
-                    return Err("상점에 있지 않습니다.".into());
-                }
-                self.complete_node();
-            }
-            Command::EndTurn => {
-                self.require_player()?;
-                let frozen = self.battle.time_stop().is_some();
-                self.battle.end_turn().map_err(engine_error)?;
-                self.events();
-                self.check_finish()?;
-                if self.phase == RunPhase::Combat {
-                    if let Some(state) = self.card_state.as_mut().filter(|_| !frozen) {
-                        state.combat.end_turn();
-                    }
-                    self.log("플레이어가 턴을 마쳤습니다.");
-                }
-            }
-            Command::EnemyStep => self.enemy_step()?,
-            Command::EnemyStepSelected { from, index } => self.enemy_step_selected(from, index)?,
-            Command::EnemyPieceStepSelected { piece_id, index } => {
-                self.enemy_piece_step_selected(piece_id, index)?;
-            }
-            Command::EnemyAbilitySelected {
-                from,
-                ability,
-                targets,
-                copied_kind,
-            } => {
-                self.enemy_battle_step_selected(Some(BattleAction::Ability(AbilityAction {
-                    from: enemy_pos(from)?,
-                    id: ability,
-                    targets: targets.into_iter().map(enemy_pos).collect::<Result<_, _>>()?,
-                    copied_kind,
-                })))?;
-            }
-            Command::ChooseReward { index } => {
-                // Retain the original one-step command for saved command streams and callers.
-                self.claim_legacy_reward(index, true)?;
-            }
-            Command::ClaimReward { index } => self.claim_legacy_reward(index, false)?,
-            Command::ClaimRewardOffer { id } => self.claim_reward_offer(id, false)?,
-            Command::ClaimUpgrade { id, target } => self.claim_upgrade(id, target)?,
-            Command::ContinueReward => self.continue_reward()?,
-            Command::AdvanceFloor => {
-                // Older saved command streams could explicitly finish a boss map.
-                if self.phase == RunPhase::Map && self.current_node.is_none() {
-                    return Ok(());
-                }
-                let id = self.current_node.ok_or("완료한 보스 노드가 없습니다.")?;
-                if self.phase != RunPhase::Map
-                    || self.map.nodes[id].kind != NodeKind::Boss
-                    || !self.completed.contains(&id)
-                    || (self.reward_state.node == Some(id) && !(self.definition.rewards.can_continue)(self))
-                {
-                    return Err("지금은 다음 층으로 진행할 수 없습니다.".into());
-                }
-                self.finish_boss()?;
-            }
-            Command::SelectNode { id } => {
-                if self.phase == RunPhase::Map
-                    && self.last_cleared_node == Some(id)
-                    && self.reward_state.node == Some(id)
-                {
-                    self.phase = RunPhase::Reward;
-                    return Ok(());
-                }
-                if !self.available_nodes().contains(&id) {
-                    return Err("현재 위치에서 연결된 다음 노드만 선택할 수 있습니다.".into());
-                }
-                self.clear_event();
-                self.current_node = Some(id);
-                self.path.push(id);
-                match self.map.nodes[id].kind {
-                    NodeKind::Combat | NodeKind::Elite | NodeKind::Boss => self.start_battle()?,
-                    NodeKind::Rest => {
-                        self.phase = RunPhase::Rest;
-                        self.log(if self.definition.rest_upgrades {
-                            "작은 쉼터 · 강화 또는 부활을 한 번 선택하세요."
-                        } else {
-                            "작은 쉼터 · 전사한 기물을 한 번 부활시킬 수 있습니다."
-                        });
-                    }
-                    NodeKind::Event => {
-                        if let Some(enter_event) = self.definition.route.event {
-                            enter_event(self);
-                        } else {
-                            self.complete_node();
-                        }
-                    }
-                    NodeKind::Shop => {
-                        self.phase = RunPhase::Shop;
-                        self.generate_shop_offers();
-                    }
-                    NodeKind::Treasure => {
-                        self.phase = RunPhase::Treasure;
-                        self.log("남겨진 보물 · 새로운 힘을 발견했습니다.");
-                    }
-                }
-            }
-            Command::ClaimTreasure => {
-                if self.phase != RunPhase::Treasure {
-                    return Err("지금은 보물을 받을 수 없습니다.".into());
-                }
-                self.grant_node_relic();
-                self.complete_node();
-            }
-            Command::SkipTreasure => {
-                if self.phase != RunPhase::Treasure {
-                    return Err("지금은 보물방을 떠날 수 없습니다.".into());
-                }
-                self.complete_node();
-                self.log("보물을 두고 떠났습니다.");
-            }
-            Command::RestUpgrade { id, target } => {
-                if self.phase != RunPhase::Rest {
-                    return Err("쉼터에서만 강화할 수 있습니다.".into());
-                }
-                if !self.definition.rest_upgrades {
-                    return Err("이 부대는 쉼터에서 강화할 수 없습니다.".into());
-                }
-                self.upgrade_piece(id, target, "휴식")?;
-                self.complete_node();
-            }
+            Command::AdvanceFloor => self.advance_floor()?,
+            Command::SelectNode { id } => self.select_node(id)?,
             Command::DeveloperSetUpgrade { id, target } => {
                 self.developer_set_upgrade(id, target)?;
             }
-            Command::RestRevive { id } => {
-                if self.phase != RunPhase::Rest {
-                    return Err("쉼터에서만 부활할 수 있습니다.".into());
-                }
-                let mut roster = self.battle.outcome();
-                let origin = roster
-                    .iter()
-                    .find(|p| p.id == id)
-                    .map(|p| p.origin)
-                    .ok_or("잘못된 기물입니다.")?;
-                if roster.iter().any(|p| p.position == Some(origin)) {
-                    return Err("원래 초기 위치가 점유되어 부활할 수 없습니다.".into());
-                }
-                let p = roster
-                    .iter_mut()
-                    .find(|p| p.id == id && p.position.is_none() && p.id != self.battle.king_id)
-                    .ok_or("사망한 아군 기물을 선택하세요.")?;
-                p.position = Some(origin);
-                p.moved = false;
-                self.battle
-                    .replace_roster_at_rest(roster)
-                    .map_err(engine_error)?;
-                self.log(format!("휴식: {}에서 아군이 부활했습니다.", square(origin)));
-                self.complete_node();
-            }
-            Command::RestBurn { id } => {
-                if self.phase != RunPhase::Rest || self.mode != RunMode::Endless {
-                    return Err("무한 원정의 휴식에서만 무료 소각할 수 있습니다.".into());
-                }
-                let card = self.burn_card(id)?;
-                self.log(format!("휴식: {} 무료 소각", card.kind.definition().name));
-                self.complete_node();
-            }
-            Command::RestReplaceRelic { relic } => {
-                if self.phase != RunPhase::Rest || self.mode != RunMode::Endless {
-                    return Err("무한 원정의 휴식에서만 유물을 교체할 수 있습니다.".into());
-                }
-                let index = self
-                    .relics
-                    .iter()
-                    .position(|r| *r == relic)
-                    .ok_or("보유하지 않은 유물입니다.")?;
-                let candidates: Vec<_> = self
-                    .relic_pool()
-                    .iter()
-                    .copied()
-                    .filter(|r| !self.relics.contains(r))
-                    .collect();
-                if candidates.is_empty() {
-                    return Err("교체할 미보유 유물이 없습니다.".into());
-                }
-                let replacement = candidates[self.rng.index(candidates.len())];
-                self.relics.remove(index);
-                let loses_rule = |rule| {
-                    relic.enables(rule)
-                        && !replacement.enables(rule)
-                        && !relics_enable(&self.relics, rule)
-                };
-                if loses_rule(RunRule::CarryHealth) {
-                    self.carried_health.clear();
-                }
-                if loses_rule(RunRule::CarryAttack) {
-                    self.carried_attack.clear();
-                }
-                if loses_rule(RunRule::CarrySelectedMoveRights) {
-                    self.ppongtta_piece = None;
-                }
-                self.grant_relic(replacement);
-                self.complete_node();
-            }
-            Command::RestSkip => {
-                if self.phase != RunPhase::Rest {
-                    return Err("휴식 중이 아닙니다.".into());
-                }
-                self.complete_node();
-                self.log("휴식을 마쳤습니다.");
-            }
+            command => self.dispatch_node(command)?,
         }
         Ok(())
     }
@@ -1238,11 +832,11 @@ mod save_tests {
             state.combat.exhausted.push(card.clone());
             state.combat.cost_overrides.insert(card.id, 0);
         }
-        game.shop_state.offers = [retired[0], CardKind::PawnOrder, retired[1]]
+        game.nodes.shop.offers = [retired[0], CardKind::PawnOrder, retired[1]]
             .into_iter()
             .map(|kind| ShopOffer { product: ShopProduct::Card { kind }, price: 20 })
             .collect();
-        game.shop_state.bought = vec![2, 1];
+        game.nodes.shop.bought = vec![2, 1];
         game.remove_retired_cards();
         let state = game.card_state().unwrap();
         assert!(state.deck.iter().all(|card| !retired.contains(&card.kind)));

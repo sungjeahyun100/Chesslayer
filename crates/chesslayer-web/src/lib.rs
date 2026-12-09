@@ -1,4 +1,4 @@
-use chesslayer::game::{CampaignRoute, Command, ExpeditionDebugConfig, Game, Progress, RunMode, SimulatorConfig};
+use chesslayer::game::{CampaignRoute, Command, ExpeditionDebugConfig, ExpeditionDebugOp, Game, Progress, RunMode, SimulatorConfig};
 use chesslayer::map::NodeKind;
 use chesslayer::modes;
 use chesslayer::{ActiveAbilityId, Encounter, PlayerMovement, Position};
@@ -83,6 +83,7 @@ enum DebugOp {
     EnterNode { kind: NodeKind, encounter: Option<usize> },
     FinishBattle { winner: u16 },
     EndRun,
+    Custom { operation: ExpeditionDebugOp },
 }
 impl DebugOp {
     fn apply(self, game: &mut Game) -> Result<(), String> {
@@ -93,6 +94,7 @@ impl DebugOp {
             Self::FinishBattle { winner } if winner <= 1 => game.debug_finish_battle(winner),
             Self::FinishBattle { .. } => Err("승패 값이 올바르지 않습니다.".into()),
             Self::EndRun => game.debug_end_run(),
+            Self::Custom { operation } => game.debug_apply(operation),
         }
     }
 }
@@ -291,6 +293,11 @@ impl WebGame {
     }
     pub fn debug_end_run(&mut self) -> Result<String, JsValue> {
         self.debug_apply(DebugOp::EndRun)
+    }
+    pub fn debug_dispatch(&mut self, operation: &str) -> Result<String, JsValue> {
+        let operation = serde_json::from_str(operation)
+            .map_err(|error| JsValue::from_str(&format!("원정 디버거 조작 오류: {error}")))?;
+        self.debug_apply(DebugOp::Custom { operation })
     }
     fn debug_apply(&mut self, op: DebugOp) -> Result<String, JsValue> {
         if self.save.expedition_debugger.is_none() { return Err(JsValue::from_str("원정 디버거가 아닙니다.")); }
@@ -589,6 +596,23 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     Ok((game, save))
 }
 #[wasm_bindgen]
+pub fn expedition_debug_piece_catalog() -> String {
+    chesslayer::game::expedition_debug_piece_catalog().to_string()
+}
+
+#[wasm_bindgen]
+pub fn expedition_debug_status_catalog() -> String {
+    chesslayer::game::expedition_debug_status_catalog().to_string()
+}
+
+#[wasm_bindgen]
+pub fn expedition_debug_mode_catalog(mode: &str) -> Result<String, JsValue> {
+    let mode = modes::definition(mode)
+        .ok_or_else(|| JsValue::from_str("등록되지 않은 부대입니다."))?;
+    Ok(chesslayer::game::expedition_debug_mode_catalog(mode).to_string())
+}
+
+#[wasm_bindgen]
 pub fn catalog() -> String {
     #[derive(Serialize)]
     struct ModeCatalogEntry {
@@ -866,6 +890,82 @@ fn parse_ability_id(id: &str) -> Result<ActiveAbilityId, JsValue> {
 #[cfg(test)]
 mod save_tests {
     use super::*;
+
+    #[test]
+    fn extended_debugger_operations_replay_with_the_node_checkpoint() {
+        use chesslayer::content::pieces::PAWN;
+        use serde_json::{json, Value};
+
+        let catalog: Value = serde_json::from_str(&expedition_debug_mode_catalog("hero").unwrap()).unwrap();
+        assert!(catalog["events"].as_array().unwrap().is_empty());
+        let item = catalog["items"][0]["id"].as_str().unwrap();
+        let config = json!({
+            "squad": "hero", "seed": 17, "floor": 1, "gold": 90,
+            "inventory": { (item): 2 },
+            "mode_state": {"debug_example": 1},
+            "statuses": [{"id": 4, "status": "pest", "stacks": 8, "ignore_cap": true}],
+            "map": {"nodes": [
+                {"id": 0, "row": 0, "lane": 0, "kind": "combat", "next": [],
+                 "spec": {"type": "battle", "rewards": [{"type": "item", "id": item, "quantity": 4}]}}
+            ]}
+        });
+        let mut live = WebGame::start_expedition_debugger(&config.to_string()).unwrap();
+        let debug = |web: &mut WebGame, operation: Value| web.debug_dispatch(&operation.to_string()).unwrap();
+        debug(&mut live, json!({"type": "edit_roster", "upsert": [
+            {"id": 77, "kind": PAWN, "position": {"file": 7, "rank": 7}}
+        ]}));
+        debug(&mut live, json!({"type": "set_status", "id": 77, "status": "hunger", "stacks": 2}));
+        let opening = debug(&mut live, json!({
+            "type": "enter_node",
+            "kind": "combat",
+            "spec": config["map"]["nodes"][0]["spec"].clone(),
+        }));
+        assert_eq!(live.game.battle.status(4).pest, 8);
+        assert_eq!(live.game.battle.status(77).hunger, 2);
+        let royal = live.game.battle.royal_id;
+        debug(&mut live, json!({"type": "set_status", "id": royal, "status": "ward", "stacks": 1}));
+        assert!(live.game.battle.has_ward(royal));
+        debug(&mut live, json!({"type": "set_status", "id": royal, "status": "ward", "stacks": 0}));
+        assert!(!live.game.battle.has_ward(royal));
+        debug(&mut live, json!({"type": "set_resources", "gold": 19, "mana": 6, "inventory": { (item): 7 }}));
+        assert_eq!(live.game.battle.mana(), Some(6));
+        assert_eq!(live.game.inventory().quantity(item), 7);
+        assert_eq!(live.snapshot(), WebGame::restore(&live.save()).unwrap().snapshot());
+
+        debug(&mut live, json!({"type": "finish_battle", "victory": false}));
+        assert_eq!(live.game.phase, chesslayer::game::RunPhase::Defeat);
+        assert_eq!(debug(&mut live, json!({"type": "restart_node"})), opening);
+        assert_eq!(live.game.inventory().quantity(item), 2);
+        assert_eq!(live.game.mode_state().unwrap()["debug_example"], 1);
+
+        debug(&mut live, json!({"type": "finish_battle", "victory": true}));
+        let id = live.game.reward_offers()[0].id;
+        live.dispatch(&json!({"type": "claim_reward_offer", "id": id}).to_string()).unwrap();
+        assert_eq!(live.game.inventory().quantity(item), 6);
+        live.dispatch(r#"{"type":"continue_reward"}"#).unwrap();
+        assert_eq!(live.game.phase, chesslayer::game::RunPhase::Victory);
+        let mut restored = WebGame::restore(&live.save()).unwrap();
+        assert_eq!(restored.snapshot(), live.snapshot());
+        assert_eq!(debug(&mut restored, json!({"type": "restart_node"})), opening);
+    }
+
+    #[test]
+    fn debugger_catalogs_report_supported_modes_and_the_full_piece_registry() {
+        use chesslayer::content::pieces::{registry, NOVA_PHOENIX};
+        use serde_json::Value;
+        let pieces: Value = serde_json::from_str(&expedition_debug_piece_catalog()).unwrap();
+        let pieces = pieces.as_array().unwrap();
+        assert_eq!(pieces.len(), registry().battle_definitions().count());
+        assert!(pieces.iter().any(|piece| piece["kind"] == NOVA_PHOENIX && piece["monopiece"] == true));
+        let avenger: Value = serde_json::from_str(&expedition_debug_mode_catalog("avenger").unwrap()).unwrap();
+        assert!(avenger["events"].as_array().unwrap().iter().any(|event| event["id"] == "ambush"));
+        assert!(avenger["nodes"].as_array().unwrap().iter().any(|node| node == "event"));
+        assert!(!avenger["cards"].as_array().unwrap().is_empty());
+        assert!(!avenger["relics"].as_array().unwrap().is_empty());
+        let statuses: Value = serde_json::from_str(&expedition_debug_status_catalog()).unwrap();
+        assert!(statuses.as_array().unwrap().iter().any(|status| status["id"] == "ward"
+            && status["scope"] == "battle_only"));
+    }
 
     #[test]
     fn automatic_campaign_saves_the_selected_catalog_length_and_restores_commands() {

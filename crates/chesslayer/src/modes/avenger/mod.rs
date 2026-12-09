@@ -50,9 +50,9 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
             turn_start: crate::ManaRecovery::Reset(crate::content::BASE_MANA),
         }),
     },
-    configure_battle: Some(|game, encounter, options| {
+    configure_battle: Some(|game, encounter, rules_floor, options| {
         options.arbiter = game.mode == RunMode::Campaign
-            && game.floor == 2
+            && rules_floor == 2
             && !game.final_battle
             && encounter.has_start_rule(StartRule::Arbiter);
     }),
@@ -72,6 +72,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         },
         turn: CardTurnRule::FreshFive,
     }),
+    nodes: crate::game::NodeDefinitions::STANDARD,
     shop: ShopRules {
         offers: |game| game.card_shop_stock(3, 20),
         card_burn_cost: Some(|burned| burned.saturating_add(1).saturating_mul(100)),
@@ -158,7 +159,11 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
             encounter: content::encounters::DICTATOR_BOSS,
             victory_message: "부족의 독재자를 쓰러뜨렸습니다. 원정을 완수했습니다.",
         }),
-        event: Some(Game::enter_random_event),
+        event: Some(super::EventRules {
+            kinds: crate::game::EventKind::ALL,
+            random: Game::enter_random_event,
+            specified: Game::enter_debug_event,
+        }),
     },
     dispatch: Some(dispatch),
 };

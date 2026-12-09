@@ -12,6 +12,14 @@ pub(crate) enum Stacking {
 }
 
 impl Stacking {
+    pub(crate) fn normalize(self, amount: u8) -> u8 {
+        if amount == 0 { return 0; }
+        match self {
+            Self::Unique => 1,
+            Self::Add(cap) | Self::Refresh(cap) => amount.min(cap),
+        }
+    }
+
     pub(crate) fn grant(self, current: u8, amount: u8) -> u8 {
         match self {
             Self::Unique => u8::from(current > 0 || amount > 0),
@@ -90,7 +98,7 @@ pub(crate) struct StatusDefinition {
 // Generate the ID and the exhaustive ordered registry from the same declarations.
 macro_rules! statuses {
     ($($id:ident: $stack:expr, $duration:ident, $trigger:expr, $carry:expr, $cleanse:literal;)+) => {
-        #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, serde::Serialize)]
+        #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         #[serde(rename_all = "snake_case")]
         #[repr(usize)]
         pub enum StatusId { $($id,)+ }

@@ -70,6 +70,16 @@ impl Game {
         Ok(())
     }
 
+    pub(super) fn set_item_quantity(&mut self, id: &str, quantity: u32) -> Result<(), String> {
+        let item = self.item_definition(id).ok_or("등록되지 않은 소모품입니다.")?;
+        if quantity == 0 {
+            self.inventory.quantities.remove(item.id);
+        } else {
+            self.inventory.quantities.insert(item.id, quantity);
+        }
+        Ok(())
+    }
+
     pub fn item_targets(&self, id: &str) -> Vec<ItemTarget> {
         let Some(item) = self.item_definition(id) else {
             return vec![];

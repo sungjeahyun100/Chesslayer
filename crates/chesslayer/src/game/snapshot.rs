@@ -8,7 +8,7 @@ impl Game {
             && self.current_node.is_some_and(|id| {
                 self.completed.contains(&id)
                     && self.last_cleared_node == Some(id)
-                    && self.reward_state.node == Some(id)
+                    && self.nodes.reward.node == Some(id)
             });
         let available = if reviewing_reward {
             self.map.nodes[self.current_node.unwrap()].next.clone()
@@ -48,10 +48,10 @@ impl Game {
                         current: self.current_node == Some(n.id),
                         reward_revisit: (self.phase == RunPhase::Map || reviewing_reward)
                             && self.last_cleared_node == Some(n.id)
-                            && self.reward_state.node == Some(n.id),
+                            && self.nodes.reward.node == Some(n.id),
                         unclaimed_reward: (self.phase == RunPhase::Map || reviewing_reward)
                             && self.last_cleared_node == Some(n.id)
-                            && self.reward_state.node == Some(n.id)
+                            && self.nodes.reward.node == Some(n.id)
                             && (self.reward_offers().iter().any(|offer| self.can_claim_offer(offer))
                                 || (self.definition.rewards.can_claim_upgrade)(self)),
                         skipped: self
@@ -259,7 +259,6 @@ impl Game {
                     }
                 })
                 .collect();
-            let (shop_offers, shop_bought) = self.legacy_card_shop();
             CardModeView {
                 mana: self.battle.mana().unwrap_or_default(),
                 mana_rule: if relics_enable(&self.relics, RunRule::CarryMana) {
@@ -281,8 +280,8 @@ impl Game {
                     definition: card.kind.definition(),
                 }).collect(),
                 burn_cost: self.next_burn_cost(),
-                shop_offers: shop_offers.into_iter().map(CardKind::definition).collect(),
-                shop_bought,
+                shop_offers: vec![],
+                shop_bought: vec![],
             }
         });
         let custom = match self.definition.snapshot_view {
@@ -461,7 +460,8 @@ impl Game {
             vec![]
         };
         let movement = self.definition.battle_rules.player_movement;
-        Snapshot {
+        let mut view = Snapshot {
+            node_actions: vec![],
             game_mode: self.mode_id(),
             capabilities: CapabilitiesView {
                 has_cards: self.card_state().is_some(),
@@ -472,12 +472,10 @@ impl Game {
             },
             mode_state,
             inventory: self.inventory_view(),
-            relic_exchange_available: self.mode == RunMode::Endless
-                && self.phase == RunPhase::Rest
-                && self.relic_pool().iter().any(|r| !self.relics.contains(r)),
+            relic_exchange_available: false,
             endless_scaling: self.endless_scaling.clone(),
             bosses_defeated: self.bosses_defeated,
-            event: self.event_view(),
+            event: None,
             subspace: self.battle.subspace().map(SubspaceSnapshotView::from),
             time_stop: time_stop.map(TimeStopSnapshotView::from),
             combat_events: self
@@ -537,9 +535,9 @@ impl Game {
             burn_cost: cards.burn_cost,
             ammo: self.ammo,
             ammo_capacity: self.ammo_capacity(),
-            shop_offers: cards.shop_offers,
-            shop_bought: cards.shop_bought,
-            shop_products: self.shop_products(),
+            shop_offers: vec![],
+            shop_bought: vec![],
+            shop_products: vec![],
             reinforcement_options,
             hunger_protection_options,
             ppongtta_options,
@@ -573,19 +571,7 @@ impl Game {
                 })
                 .unwrap_or("갈림길의 입구"),
             node_kind: self.node_kind(),
-            node_reward: self
-                .current_node
-                .filter(|&id| self.map.nodes[id].kind == NodeKind::Treasure)
-                .and_then(|id| self.map.nodes[id].relic)
-                .map(|r| RelicView {
-                    id: r,
-                    rarity: r.rarity(),
-                    status: self.relics.contains(&r).then(|| {
-                        "이미 가진 유물입니다. 대신 부대 전용 카드 1장을 얻습니다.".into()
-                    }),
-                    name: r.name(),
-                    description: r.description(),
-                }),
+            node_reward: None,
             character: self.definition.character.name.into(),
             turn: self.battle.turn,
             round: self.round,
@@ -649,29 +635,14 @@ impl Game {
                 })
                 .collect(),
             log: self.log.clone(),
-            reward_choice: self.reward_state.legacy_choice(),
-            upgrade_claimed: self.reward_upgrades_claimed() > 0,
-            rewards: self
-                .reward_state
-                .legacy_offers()
-                .filter(|_| reward_active)
-                .map(|offer| RewardView::from_reward(&offer.reward))
-                .collect(),
-            reward_offers: self
-                .reward_offers()
-                .iter()
-                .filter(|_| reward_active)
-                .map(|offer| RewardOfferView {
-                    id: offer.id,
-                    claimed: offer.is_claimed(),
-                    can_claim: reward_available && self.can_claim_offer(offer),
-                    reward: RewardView::from_reward(&offer.reward),
-                })
-                .collect(),
-            can_continue_reward: reward_available && self.can_continue_reward(),
-            reward_continuation: self.reward_continuation(),
-            can_claim_upgrade,
-            reward_upgrades_claimed: self.reward_upgrades_claimed(),
+            reward_choice: None,
+            upgrade_claimed: false,
+            rewards: vec![],
+            reward_offers: vec![],
+            can_continue_reward: false,
+            reward_continuation: None,
+            can_claim_upgrade: false,
+            reward_upgrades_claimed: 0,
             rest_options,
             upgrade_paths: self.definition.tech_tree
                 .iter()
@@ -725,7 +696,9 @@ impl Game {
             floor: self.floor,
             mode: self.mode,
             cleared_stages: self.cleared_stages,
-        }
+        };
+        self.project_nodes(&mut view);
+        view
     }
     pub fn inspect_enemy(&self, index: usize) -> Result<EnemyInspectionView, String> {
         if self.phase != RunPhase::Combat {
@@ -1364,6 +1337,8 @@ impl From<&CombatEvent> for CombatEventView {
 }
 #[derive(Serialize)]
 pub struct Snapshot {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub node_actions: Vec<&'static str>,
     pub game_mode: &'static str,
     pub capabilities: CapabilitiesView,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1499,7 +1474,7 @@ pub enum RewardView {
 }
 
 impl RewardView {
-    fn from_reward(reward: &Reward) -> Self {
+    pub(super) fn from_reward(reward: &Reward) -> Self {
         match reward {
             Reward::Card(kind) => Self::Card(kind.definition()),
             Reward::Relic(relic) => Self::Relic(RelicView {

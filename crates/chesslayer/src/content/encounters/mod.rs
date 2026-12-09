@@ -10,6 +10,8 @@ pub use definition::{EncounterDefinition, EncounterTier, Placement, RoyalSelecti
 // Compatibility for the original Avenger content API.
 pub use crate::modes::avenger::content::encounters::*;
 
+pub(crate) const FIRST_ENCOUNTER_PIECE_ID: crate::PieceId = 100;
+
 pub(crate) struct FloorEncounters {
     pub normals: &'static [usize],
     pub elites: &'static [usize],
@@ -85,7 +87,7 @@ impl EncounterDefinition {
                 .iter()
                 .enumerate()
                 .map(|(offset, p)| EnemyPiece {
-                    id: 100 + offset as u32,
+                    id: FIRST_ENCOUNTER_PIECE_ID + offset as u32,
                     kind: p.kind,
                     position: Position::new(p.file, p.rank),
                 })

@@ -51,6 +51,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     starting_mode_state: None,
     snapshot_view: Some(snapshot_view),
     cards: None,
+    nodes: crate::game::NodeDefinitions::WITHOUT_EVENTS,
     shop: ShopRules::NONE,
     items: growth::ITEMS,
     ammo_capacity: avenger::DEFINITION.ammo_capacity,

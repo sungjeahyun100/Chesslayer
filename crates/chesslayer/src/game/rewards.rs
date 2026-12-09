@@ -3,7 +3,7 @@ use super::*;
 use content::cards::Rarity;
 
 #[derive(Clone, Default)]
-pub(super) struct RewardState {
+pub(crate) struct RewardState {
     pub(super) node: Option<usize>,
     offers: Vec<RewardOffer>,
     upgrades_claimed: usize,
@@ -29,18 +29,26 @@ impl RewardState {
 }
 
 impl Game {
-    pub(super) fn generate_rewards(&mut self) {
-        self.reward_state.clear();
-        self.reward_state.node = self.current_node;
-        let rewards = (self.definition.rewards.offers)(self);
+    pub(super) fn generate_rewards(&mut self) -> Result<(), String> {
+        self.nodes.reward.clear();
+        self.nodes.reward.node = self.current_node;
+        let fixed = self.current_node.and_then(|id| self.node_spec(id)).and_then(|spec| match spec {
+            NodeSpec::Battle(spec) => spec.rewards.as_ref(),
+            _ => None,
+        });
+        let rewards = match fixed {
+            Some(rewards) => rewards.iter().map(|reward| reward.resolve(self)).collect::<Result<_, _>>()?,
+            None => (self.definition.rewards.offers)(self),
+        };
         for reward in rewards {
-            self.reward_state.next_id += 1;
-            self.reward_state.offers.push(RewardOffer {
-                id: self.reward_state.next_id,
+            self.nodes.reward.next_id += 1;
+            self.nodes.reward.offers.push(RewardOffer {
+                id: self.nodes.reward.next_id,
                 reward,
                 claimed: false,
             });
         }
+        Ok(())
     }
 
     pub fn reward_offers_claimed(&self) -> usize {
@@ -48,21 +56,22 @@ impl Game {
     }
 
     pub fn reward_offers(&self) -> &[RewardOffer] {
-        &self.reward_state.offers
+        &self.nodes.reward.offers
     }
 
     pub fn reward_upgrades_claimed(&self) -> usize {
-        self.reward_state.upgrades_claimed
+        self.nodes.reward.upgrades_claimed
     }
 
     pub(super) fn reward_is_active(&self) -> bool {
         self.phase == RunPhase::Reward
             && self.current_node.is_some()
-            && self.current_node == self.reward_state.node
+            && self.current_node == self.nodes.reward.node
     }
 
     pub(super) fn can_claim_offer(&self, offer: &RewardOffer) -> bool {
-        !offer.is_claimed() && (self.definition.rewards.can_claim)(self, offer)
+        !offer.is_claimed() && (self.is_debug_item_reward(offer)
+            || (self.definition.rewards.can_claim)(self, offer))
     }
 
     pub(super) fn claim_legacy_reward(&mut self, index: usize, finish: bool) -> Result<(), String> {
@@ -70,7 +79,7 @@ impl Game {
             return Err("지금은 보상을 선택할 수 없습니다.".into());
         }
         let id = self
-            .reward_state
+            .nodes.reward
             .legacy_offers()
             .nth(index)
             .ok_or("보상 선택이 잘못되었습니다.")?
@@ -79,7 +88,25 @@ impl Game {
     }
 
     pub(super) fn claim_reward_offer(&mut self, id: RewardId, finish: bool) -> Result<(), String> {
-        self.claim_reward_offer_with(id, finish, self.definition.rewards.claim)
+        self.claim_reward_offer_with(id, finish, |game, offer| {
+            if game.is_debug_item_reward(offer) {
+                let Reward::Custom(reward) = &offer.reward else { unreachable!() };
+                let item = reward.data["item"].as_str().ok_or("잘못된 디버거 보상입니다.")?;
+                let quantity: u32 = serde_json::from_value(reward.data["quantity"].clone())
+                    .map_err(|_| "잘못된 디버거 보상 수량입니다.")?;
+                game.grant_item(item, quantity)?;
+                game.log(format!("전투 보상 · {} {quantity}개 획득", reward.name));
+                Ok(())
+            } else {
+                (game.definition.rewards.claim)(game, offer)
+            }
+        })
+    }
+
+    fn is_debug_item_reward(&self, offer: &RewardOffer) -> bool {
+        self.expedition_debugger && matches!(&offer.reward, Reward::Custom(reward) if reward.kind == "item")
+            && matches!(self.current_node.and_then(|id| self.node_spec(id)),
+                Some(NodeSpec::Battle(BattleSpec { rewards: Some(_), .. })))
     }
 
     pub(crate) fn claim_reward_offer_with(
@@ -103,7 +130,7 @@ impl Game {
         let mut next = self.clone();
         next.battle.combat_events.clear();
         claim(&mut next, offer)?;
-        next.reward_state.offers[index].claimed = true;
+        next.nodes.reward.offers[index].claimed = true;
         if finish {
             next.finish_reward_stage()?;
         }
@@ -118,7 +145,7 @@ impl Game {
         let mut next = self.clone();
         next.battle.combat_events.clear();
         (self.definition.rewards.claim_upgrade)(&mut next, id, target)?;
-        next.reward_state.upgrades_claimed += 1;
+        next.nodes.reward.upgrades_claimed += 1;
         *self = next;
         Ok(())
     }
@@ -237,11 +264,6 @@ impl Game {
             self.battle.piece_name(target)
         ));
         Ok(())
-    }
-    pub(super) fn grant_node_relic(&mut self) {
-        if let Some(relic) = self.current_node.and_then(|id| self.map.nodes[id].relic) {
-            self.grant_relic(relic);
-        }
     }
     pub(crate) fn add_card(&mut self, kind: CardKind) {
         if let Some(state) = &mut self.card_state {
