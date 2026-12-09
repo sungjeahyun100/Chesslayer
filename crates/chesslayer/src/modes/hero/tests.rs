@@ -115,9 +115,9 @@ fn expedition_starts_with_only_a_queen_and_royal_king() {
     let combat = game.snapshot();
     assert_eq!(allies(combat.pieces), expected);
     let mana = combat.resources.mana.unwrap();
-    assert_eq!(mana.amount, 3);
-    assert_eq!(mana.policy.initial, 3);
-    assert_eq!(mana.policy.turn_start, ManaRecovery::Reset(3));
+    assert_eq!(mana.amount, 4);
+    assert_eq!(mana.policy.initial, 4);
+    assert_eq!(mana.policy.turn_start, ManaRecovery::Reset(4));
     assert!(combat.capabilities.can_end_turn);
     assert!(combat.capabilities.uses_mana_movement);
     assert!(!combat.capabilities.has_cards);
@@ -132,27 +132,29 @@ fn class_costs_gate_moves_without_spending_turns_and_mana_resets() {
     hire(&mut game, KNIGHT, 1);
     enter_battle(&mut game, NodeKind::Combat, EncounterTier::Normal);
     let snapshot = game.snapshot();
-    for (from, cost) in [(48, 1), (49, 2), (59, 3), (60, 3)] {
+    for (from, cost) in [(48, 1), (49, 2), (59, 2), (60, 3)] {
         let mut moves = snapshot.moves.iter().filter(|m| m.from == from).peekable();
         assert!(moves.peek().is_some(), "no move from {from}");
         assert!(moves.all(|m| m.mana_cost == Some(cost)));
     }
     game.dispatch(movement(48, 40)).unwrap();
-    assert_eq!(game.battle.mana(), Some(2));
-    assert_rejected(&mut game, movement(59, 51));
+    assert_eq!(game.battle.mana(), Some(3));
     game.dispatch(movement(49, 34)).unwrap();
+    assert_eq!(game.battle.mana(), Some(1));
+    assert_rejected(&mut game, movement(59, 51));
+    game.dispatch(movement(40, 32)).unwrap();
     assert_eq!(game.battle.mana(), Some(0));
     assert_eq!(game.battle.turn, PLAYER);
     assert!(game.snapshot().capabilities.can_end_turn);
     assert!(game.snapshot().moves.is_empty());
-    assert_rejected(&mut game, movement(40, 32));
+    assert_rejected(&mut game, movement(32, 24));
 
     for _ in 0..2 {
         game.dispatch(Command::EndTurn).unwrap();
         assert_eq!(game.battle.turn, ENEMY);
         game.dispatch(Command::EnemyStep).unwrap();
         assert_eq!(game.battle.turn, PLAYER);
-        assert_eq!(game.battle.mana(), Some(3));
+        assert_eq!(game.battle.mana(), Some(4));
     }
 }
 
@@ -177,7 +179,7 @@ fn arbiter_ends_the_hero_turn_after_a_successful_move() {
     .unwrap();
     game.dispatch(movement(60, 61)).unwrap();
     assert_eq!(game.battle.turn, ENEMY);
-    assert_eq!(game.battle.mana(), Some(0));
+    assert_eq!(game.battle.mana(), Some(1));
 }
 
 #[test]

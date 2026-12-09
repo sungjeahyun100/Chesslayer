@@ -1627,7 +1627,7 @@ mod save_tests {
         let after = current.dispatch(&json!({
             "type": "move", "from": movement.from, "to": movement.to
         }).to_string()).unwrap();
-        assert_eq!(current.game.battle.mana(), Some(0));
+        assert_eq!(current.game.battle.mana(), Some(2));
 
         let encoded = current.save();
         assert!(WebGame::can_resume(&encoded, "campaign"));

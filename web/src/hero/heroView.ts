@@ -1,4 +1,5 @@
-import type { Snapshot } from "../types";
+import type { CompendiumPiece } from "../Compendium";
+import type { Piece, PieceStatus, Snapshot, UpgradePath } from "../types";
 
 export const HERO_ITEM_IDS = {
   imperfectEvolution: "imperfect_evolution_stone",
@@ -7,6 +8,14 @@ export const HERO_ITEM_IDS = {
   imperfectExtraction: "imperfect_extraction_stone",
   extraction: "extraction_stone",
 } as const;
+
+export const HERO_ALL_STONE_IDS = [
+  HERO_ITEM_IDS.imperfectEvolution,
+  HERO_ITEM_IDS.perfectEvolution,
+  HERO_ITEM_IDS.philosophers,
+  HERO_ITEM_IDS.imperfectExtraction,
+  HERO_ITEM_IDS.extraction,
+] as const;
 
 export const HERO_ITEM_FALLBACK_NAMES: Record<string, string> = {
   [HERO_ITEM_IDS.imperfectEvolution]: "불완전한 진화석",
@@ -104,4 +113,123 @@ export function getHeroRestHubView(state: Snapshot): HeroRestHubView | null {
     return null;
   }
   return candidate as HeroRestHubView;
+}
+
+export function buildSyntheticInspectPiece(params: {
+  id: number;
+  kind: number;
+  key: string;
+  name: string;
+  description: string;
+  square: string;
+  cell?: number;
+  spec?: CompendiumPiece;
+  statuses?: PieceStatus[];
+  royal?: boolean;
+}): Piece {
+  const { id, kind, key, name, description, square, cell = 35, spec, statuses = [], royal = false } = params;
+  const stats = spec?.starting_stats
+    ? {
+        health: spec.starting_stats[0],
+        max_health: spec.starting_stats[0],
+        attack: spec.starting_stats[1],
+        move_rights: 0,
+        disarmed: false,
+        name: null,
+      }
+    : undefined;
+
+  return {
+    id,
+    kind,
+    layer: spec?.initial_layer,
+    name: spec?.name ?? name,
+    key: spec?.key ?? key,
+    image_key: spec?.key ?? key,
+    movement: spec?.movement ?? null,
+    presentation: spec?.presentation,
+    active_ability_info: spec?.abilities,
+    can_act: false,
+    description: spec?.description ?? description,
+    owner: 0,
+    cell,
+    square,
+    royal,
+    ward: false,
+    self_defense: false,
+    temporary_upgrade: false,
+    limiter: null,
+    absorbed_moves: [],
+    statuses,
+    dice_roll: null,
+    stats,
+  };
+}
+
+export interface StatDeltaItem {
+  label: string;
+  before: number;
+  after: number;
+  diff: number;
+}
+
+export interface PieceDiffSummary {
+  statsBefore: [number, number] | null;
+  statsAfter: [number, number] | null;
+  statDeltas: StatDeltaItem[];
+  movementBefore: string | null;
+  movementAfter: string | null;
+  movementChanged: boolean;
+  addedAbilities: string[];
+  retainedAbilities: string[];
+  effectText: string;
+}
+
+function collectSpecAbilities(spec?: CompendiumPiece): string[] {
+  if (!spec) return [];
+  return [
+    ...(spec.abilities ?? []).map((entry) => entry.name),
+    ...(spec.presentation?.passive_abilities ?? []).map((entry) => entry.name),
+  ];
+}
+
+export function summarizePieceDiff(
+  currentSpec: CompendiumPiece | undefined,
+  nextSpec: CompendiumPiece | undefined,
+  edge?: UpgradePath,
+): PieceDiffSummary {
+  const statsBefore = currentSpec?.starting_stats ?? null;
+  const statsAfter = nextSpec?.starting_stats ?? null;
+  const statDeltas: StatDeltaItem[] = [];
+  if (statsBefore && statsAfter) {
+    const hpDiff = statsAfter[0] - statsBefore[0];
+    if (hpDiff !== 0) {
+      statDeltas.push({ label: "체력", before: statsBefore[0], after: statsAfter[0], diff: hpDiff });
+    }
+    const atkDiff = statsAfter[1] - statsBefore[1];
+    if (atkDiff !== 0) {
+      statDeltas.push({ label: "공격력", before: statsBefore[1], after: statsAfter[1], diff: atkDiff });
+    }
+  }
+
+  const movementBefore = currentSpec?.presentation?.quick_movement ?? currentSpec?.presentation?.movement_archetype ?? null;
+  const movementAfter = nextSpec?.presentation?.quick_movement ?? nextSpec?.presentation?.movement_archetype ?? null;
+  const movementChanged = Boolean(movementAfter && movementAfter !== movementBefore);
+
+  const beforeSet = new Set(collectSpecAbilities(currentSpec));
+  const afterList = collectSpecAbilities(nextSpec);
+  const addedAbilities = afterList.filter((name) => !beforeSet.has(name));
+  const retainedAbilities = afterList.filter((name) => beforeSet.has(name));
+
+  return {
+    statsBefore,
+    statsAfter,
+    statDeltas,
+    movementBefore,
+    movementAfter,
+    movementChanged,
+    addedAbilities,
+    retainedAbilities,
+    effectText: edge?.effect ?? nextSpec?.description ?? "",
+  };
 }

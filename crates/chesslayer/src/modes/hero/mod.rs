@@ -13,15 +13,15 @@ use super::{avenger, ModeDefinition, ModeInfo, RouteRules};
 use crate::content::pieces::{KING, QUEEN};
 use crate::game::{Game, RewardId, RunPhase};
 use crate::{
-    class_mana_cost, BattleRules, ManaPolicy, ManaRecovery, PieceId, PieceType, PlayerMovement,
-    PlayerPiece, Position,
+    class_mana_cost, Battle, BattleRules, ManaPolicy, ManaRecovery, Piece, PieceId, PieceType,
+    PlayerMovement, PlayerPiece, Position,
 };
 use growth::EvolutionStoneKind;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 const ID: &str = "hero";
-const TURN_MANA: u32 = 3;
+const TURN_MANA: u32 = 4;
 
 const HERO_NODES: crate::game::NodeDefinitions = crate::game::NodeDefinitions {
     rest: &rest::HeroRestNode,
@@ -48,7 +48,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     rest_upgrades: false,
     combat_only_upgrades: &[],
     battle_rules: BattleRules {
-        player_movement: PlayerMovement::Mana(class_mana_cost),
+        player_movement: PlayerMovement::Mana(move_mana_cost),
         mana: Some(ManaPolicy {
             initial: TURN_MANA,
             turn_start: ManaRecovery::Reset(TURN_MANA),
@@ -75,6 +75,14 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     },
     dispatch: Some(dispatch),
 };
+
+fn move_mana_cost(battle: &Battle, piece: Piece) -> u32 {
+    if piece.kind == QUEEN {
+        2
+    } else {
+        class_mana_cost(battle, piece)
+    }
+}
 
 fn starting_roster() -> Vec<PlayerPiece> {
     [(4, QUEEN, 3, false), (5, KING, 4, true)]

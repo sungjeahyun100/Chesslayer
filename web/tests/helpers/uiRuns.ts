@@ -13,6 +13,7 @@ export async function startSimulator(page: Page, settings: Partial<SimulatorSett
 
 export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
   squad?: string;
+  encounter?: number;
   startPhase?: "reward" | "defeat";
   gold?: number;
   dead?: number[];
@@ -42,7 +43,7 @@ export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
     };
     const tier = tierMap[nodeKind];
     const encounter = tier
-      ? encounters.find((item) => item.tier === tier && item.floor === 1)?.index ?? null
+      ? options.encounter ?? encounters.find((item) => item.tier === tier && item.floor === 1)?.index ?? null
       : null;
 
     const firstNode: Record<string, unknown> = {

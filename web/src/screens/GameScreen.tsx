@@ -164,7 +164,8 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
         {!rewardOpen && !isHeroRest && inventory}
         {!["treasure", "event", "shop", "victory", "defeat"].includes(state.phase) && (restView
           ? (isHeroRest && heroRestHub
-            ? <HeroRestScreen state={state} hub={heroRestHub} send={send} compendiumPieces={compendiumPieces} />
+            ? <HeroRestScreen state={state} hub={heroRestHub} send={send} compendiumPieces={compendiumPieces}
+                encounterStatuses={encounterStatuses} blocked={statusOpen || presentationBusy} />
             : <RestScreen state={state} input={input} board={board} reward={rewardUpgradeOpen}
                 history={rewardUpgradeOpen ? rewardUpgradeHistory : upgradeHistory}
                 onClose={() => { input.chooseRest(null); if (rewardUpgradeOpen) closeRewardUpgrade(); }} />)

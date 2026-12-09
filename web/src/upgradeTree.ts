@@ -184,3 +184,202 @@ export function buildUpgradeTree(paths: UpgradePath[], piece: RestOption) {
   return { nodes, edges: routeEdges(edges, nodes), lanes, width, height,
     diagnostics: { multipleParents: hierarchy.multipleParents, cyclic: hierarchy.cyclic } };
 }
+
+export type UpgradeNodeStatus =
+  | "current"
+  | "passed"
+  | "available"
+  | "insufficient_material"
+  | "locked"
+  | "inactive_branch";
+
+export type UpgradeEdgeStatus =
+  | "passed"
+  | "available"
+  | "insufficient_material"
+  | "locked"
+  | "inactive_branch";
+
+export function upgradeEdgeKey(from: number, to: number): string {
+  return `${from}-${to}`;
+}
+
+export function resolvePieceLineage(piece: RestOption, paths: UpgradePath[]): {
+  rootKind: number;
+  traversedKinds: number[];
+  traversedEdgeKeys: Set<string>;
+} {
+  const steps = [...piece.upgrades];
+  const reversedKinds: number[] = [];
+  const traversedEdgeKeys = new Set<string>();
+  let cursor = piece.kind;
+
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const step = steps[i];
+    const matched = paths.find(
+      (candidate) => candidate.to === cursor && (candidate.key === step || candidate.to_key === step),
+    );
+    if (!matched) break;
+    reversedKinds.push(matched.from);
+    traversedEdgeKeys.add(upgradeEdgeKey(matched.from, matched.to));
+    cursor = matched.from;
+  }
+
+  const traversedKinds = [...reversedKinds.reverse(), piece.kind];
+  return {
+    rootKind: cursor,
+    traversedKinds,
+    traversedEdgeKeys,
+  };
+}
+
+export function classifyUpgradeTree(
+  tree: ReturnType<typeof buildUpgradeTree>,
+  piece: RestOption,
+  paths: UpgradePath[],
+  options?: {
+    acquired?: number[];
+    canAffordUpgrade?: (targetKind: number) => boolean;
+    insufficientReason?: string;
+  },
+): {
+  nodeStates: Map<number, UpgradeNodeStatus>;
+  edgeStates: Map<string, UpgradeEdgeStatus>;
+  lockReasons: Map<number, string | null>;
+  traversedNodes: Set<number>;
+  traversedEdges: Set<string>;
+  directEdgesByTo: Map<number, UpgradePath>;
+} {
+  const lineage = resolvePieceLineage(piece, paths);
+  const traversedNodes = new Set<number>(lineage.traversedKinds);
+  const traversedEdges = new Set<string>(lineage.traversedEdgeKeys);
+
+  const acquired = options?.acquired ?? [];
+  for (const edge of tree.edges) {
+    const idx = acquired.indexOf(edge.to);
+    if (idx < 0) continue;
+    const parents = tree.edges.filter((candidate) => candidate.to === edge.to);
+    if (parents.length === 1 || acquired[idx - 1] === edge.from) {
+      traversedNodes.add(edge.from);
+      traversedNodes.add(edge.to);
+      traversedEdges.add(upgradeEdgeKey(edge.from, edge.to));
+    }
+  }
+  traversedNodes.add(piece.kind);
+
+  const outgoingByFrom = new Map<number, UpgradePath[]>();
+  for (const edge of tree.edges) {
+    const list = outgoingByFrom.get(edge.from) ?? [];
+    list.push(edge);
+    outgoingByFrom.set(edge.from, list);
+  }
+
+  const reachableFromCurrent = new Set<number>();
+  const queue: number[] = [piece.kind];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const edge of outgoingByFrom.get(cur) ?? []) {
+      if (!reachableFromCurrent.has(edge.to) && edge.to !== piece.kind) {
+        reachableFromCurrent.add(edge.to);
+        queue.push(edge.to);
+      }
+    }
+  }
+
+  const directEdgesByTo = new Map<number, UpgradePath>();
+  for (const edge of paths) {
+    if (edge.from === piece.kind) {
+      directEdgesByTo.set(edge.to, edge);
+    }
+  }
+
+  const nodeStates = new Map<number, UpgradeNodeStatus>();
+  const lockReasons = new Map<number, string | null>();
+
+  for (const node of tree.nodes) {
+    const kind = node.kind;
+    if (kind === piece.kind) {
+      nodeStates.set(kind, "current");
+      lockReasons.set(kind, null);
+      continue;
+    }
+
+    if (traversedNodes.has(kind)) {
+      nodeStates.set(kind, "passed");
+      lockReasons.set(kind, "이미 거쳐온 강화 단계입니다.");
+      continue;
+    }
+
+    const directEdge = directEdgesByTo.get(kind);
+    if (directEdge) {
+      if (!directEdge.unlocked) {
+        nodeStates.set(kind, "locked");
+        const missing = directEdge.required_pieces
+          .filter((req) => !req.owned)
+          .map((req) => req.name);
+        lockReasons.set(
+          kind,
+          missing.length > 0
+            ? `영구 로스터 필요: ${missing.join(", ")}`
+            : (directEdge.requirement || "선행 조건을 충족하지 못했습니다."),
+        );
+      } else if (options?.canAffordUpgrade && !options.canAffordUpgrade(kind)) {
+        nodeStates.set(kind, "insufficient_material");
+        lockReasons.set(kind, options.insufficientReason ?? "강화 재료가 부족합니다.");
+      } else {
+        nodeStates.set(kind, "available");
+        lockReasons.set(kind, null);
+      }
+      continue;
+    }
+
+    if (reachableFromCurrent.has(kind)) {
+      nodeStates.set(kind, "locked");
+      const missingFromIncoming = node.incoming
+        .filter((edge) => !edge.unlocked)
+        .flatMap((edge) => edge.required_pieces.filter((req) => !req.owned).map((req) => req.name));
+      const uniqueMissing = [...new Set(missingFromIncoming)];
+      lockReasons.set(
+        kind,
+        uniqueMissing.length > 0
+          ? `이전 강화 단계 완료 및 영구 로스터(${uniqueMissing.join(", ")})가 필요합니다.`
+          : "이전 강화 단계를 먼저 완료해야 합니다.",
+      );
+      continue;
+    }
+
+    nodeStates.set(kind, "inactive_branch");
+    lockReasons.set(kind, "다른 강화 분기를 선택해 진입할 수 없는 경로입니다.");
+  }
+
+  const edgeStates = new Map<string, UpgradeEdgeStatus>();
+  for (const edge of tree.edges) {
+    const key = upgradeEdgeKey(edge.from, edge.to);
+    if (traversedEdges.has(key)) {
+      edgeStates.set(key, "passed");
+    } else if (edge.from === piece.kind) {
+      const targetState = nodeStates.get(edge.to);
+      edgeStates.set(
+        key,
+        targetState === "available"
+          ? "available"
+          : targetState === "insufficient_material"
+            ? "insufficient_material"
+            : "locked",
+      );
+    } else if (reachableFromCurrent.has(edge.from) && reachableFromCurrent.has(edge.to)) {
+      edgeStates.set(key, "locked");
+    } else {
+      edgeStates.set(key, "inactive_branch");
+    }
+  }
+
+  return {
+    nodeStates,
+    edgeStates,
+    lockReasons,
+    traversedNodes,
+    traversedEdges,
+    directEdgesByTo,
+  };
+}
