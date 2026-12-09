@@ -404,6 +404,8 @@ export interface Snapshot {
   shop_offers: CardDefinition[];
   shop_bought: number[];
   shop_products?: ShopOffer[];
+  shop_roster?: { has_free_slot: boolean; incineration: ShopIncineration[] };
+  shop_reroll_cost?: number;
   reinforcement_options: RestOption[];
   hunger_protection_options: RestOption[];
   ppongtta_options: RestOption[];
@@ -417,11 +419,24 @@ export interface ShopOffer {
   index: number;
   price: number;
   purchased: boolean;
+  name: string;
+  description: string;
+  image: string | null;
+  upgrade_level: number | null;
   product:
+    | { type: "piece"; kind: number }
     | { type: "card"; kind: CardDefinition["kind"] }
     | { type: "item"; id: string; quantity: number }
     | { type: "relic"; relic: RelicId }
     | { type: "upgrade"; id: number; target: number };
+}
+export interface ShopIncineration {
+  id: number;
+  name: string;
+  image: string;
+  alive: boolean;
+  origin: number;
+  refund: number;
 }
 export type CardModeState = Pick<Snapshot,
   | "mana" | "mana_rule" | "hand" | "draw_count" | "discard_count" | "exhausted_count"
@@ -459,6 +474,8 @@ export type Command =
   | { type: "event_choice"; instance_id: number; choice: string }
   | { type: "shop_buy"; index: number }
   | { type: "shop_burn"; id: number }
+  | { type: "shop_incinerate"; id: number }
+  | { type: "shop_reroll" }
   | { type: "shop_leave" }
   | { type: "use_ability"; from: number; ability: Ability["id"]; targets: number[] }
   | { type: "special_action"; from: number; to: number }

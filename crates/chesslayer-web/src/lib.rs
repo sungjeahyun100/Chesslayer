@@ -57,6 +57,9 @@ struct SavedRun {
     /// Earlier histories apply 2F Arbiter only to enemies during this prefix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     legacy_arbiter_steps: Option<usize>,
+    /// Hero revision 1 used the same battle gold on every floor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    legacy_hero_economy_steps: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     simulator: Option<SimulatorConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,6 +186,7 @@ impl WebGame {
                 legacy_enemy_intent_steps: 0,
                 enemy_intent_history: EnemyIntentHistory::Patterns,
                 legacy_arbiter_steps: (mode == RunMode::Campaign).then_some(0),
+                legacy_hero_economy_steps: None,
                 simulator: None,
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -222,6 +226,7 @@ impl WebGame {
                 legacy_enemy_intent_steps: 0,
                 enemy_intent_history: EnemyIntentHistory::Patterns,
                 legacy_arbiter_steps: Some(0),
+                legacy_hero_economy_steps: None,
                 simulator: Some(config),
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -262,6 +267,7 @@ impl WebGame {
                 legacy_enemy_intent_steps: 0,
                 enemy_intent_history: EnemyIntentHistory::Patterns,
                 legacy_arbiter_steps: Some(0),
+                legacy_hero_economy_steps: None,
                 simulator: None,
                 expedition_debugger: Some(config),
                 debug_ops: vec![],
@@ -409,7 +415,9 @@ fn saved_run_mode(header: &serde_json::Value) -> Result<(u64, &str), String> {
         return Err("저장된 원정의 게임 모드와 시작 설정이 일치하지 않습니다.".into());
     }
     let revision = header.get("mode_revision").and_then(|value| value.as_u64());
-    if revision != definition.save_revision.map(u64::from) {
+    if revision != definition.save_revision.map(u64::from)
+        && !(game_mode == "hero" && revision == Some(1))
+    {
         return Err(format!(
             "{}의 규칙이 변경되어 새 원정을 시작해야 합니다.",
             definition.character.name
@@ -435,6 +443,11 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     } else {
         save.commands.len()
     };
+    if game_mode == "hero" && save.mode_revision == Some(1) {
+        save.legacy_hero_economy_steps = Some(steps);
+        save.mode_revision = modes::definition(game_mode).and_then(|mode| mode.save_revision);
+    }
+    let legacy_hero_economy_steps = save.legacy_hero_economy_steps.unwrap_or(0);
     if matches!(version, 23 | 24) {
         save.legacy_expansion_steps = steps;
     }
@@ -479,6 +492,8 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         || save.legacy_cell_effect_steps > steps
         || save.legacy_gun_barrage_steps > steps
         || legacy_arbiter_steps > steps
+        || legacy_hero_economy_steps > steps
+        || (legacy_hero_economy_steps > 0 && game_mode != "hero")
         || !(save.legacy_enemy_intent_steps..=steps).contains(&search_intent_steps.unwrap_or(0))
     {
         return Err("저장된 원정의 진행 기록이 올바르지 않습니다.".into());
@@ -518,6 +533,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
             return Err("디버거 기록이 올바르지 않습니다.".into());
         }
         for (index, op) in save.debug_ops.iter().cloned().enumerate() {
+            game.set_legacy_hero_economy_replay(index < legacy_hero_economy_steps);
             game.legacy_expansion_content = index < save.legacy_expansion_steps;
             game.battle.legacy_card_balance = index < save.legacy_card_balance_steps;
             game.battle.legacy_cell_effects = index < save.legacy_cell_effect_steps;
@@ -547,6 +563,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         }
     }
     for (index, command) in save.commands.iter().enumerate() {
+        game.set_legacy_hero_economy_replay(index < legacy_hero_economy_steps);
         if index == save.legacy_content_commands {
             game.remove_retired_cards();
         }
@@ -581,6 +598,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     }
     game.legacy_content = false;
     game.legacy_expansion_content = false;
+    game.set_legacy_hero_economy_replay(false);
     game.battle.legacy_card_balance = false;
     game.battle.legacy_cell_effects = false;
     game.battle.legacy_gun_barrage = false;
@@ -1623,6 +1641,41 @@ mod save_tests {
         let reason = WebGame::resume_problem(&draft, "campaign").unwrap();
         assert!(reason.contains("영웅 부대") && reason.contains("새 원정"));
         assert_eq!(restore_saved_run(&draft).err().unwrap(), reason);
+    }
+
+    #[test]
+    fn hero_shop_replays_after_migrating_flat_gold_history() {
+        use chesslayer::content::encounters::EncounterTier;
+        use serde_json::{json, Value};
+
+        let encounter = modes::definition("hero").unwrap().campaign_encounters()
+            .find(|encounter| encounter.floor == 2 && encounter.tier == EncounterTier::Normal)
+            .unwrap().index;
+        let config = json!({"squad": "hero", "seed": 17, "floor": 2, "gold": 1_000});
+        let mut old = WebGame::start_expedition_debugger(&config.to_string()).unwrap();
+        old.debug_enter_node("combat", Some(encounter)).unwrap();
+        old.debug_finish_battle(true).unwrap();
+        let mut old_save: Value = serde_json::from_str(&old.save()).unwrap();
+        old_save["mode_revision"] = json!(1);
+
+        let mut resumed = WebGame::restore(&old_save.to_string()).unwrap();
+        assert_eq!(resumed.game.gold, 1_014);
+        assert_eq!(resumed.save.mode_revision, Some(2));
+        assert_eq!(resumed.save.legacy_hero_economy_steps, Some(2));
+        resumed.dispatch(r#"{"type":"continue_reward"}"#).unwrap();
+        resumed.debug_enter_node("shop", None).unwrap();
+        resumed.dispatch(r#"{"type":"shop_buy","index":0}"#).unwrap();
+        resumed.dispatch(r#"{"type":"shop_buy","index":3}"#).unwrap();
+        resumed.dispatch(r#"{"type":"shop_incinerate","id":4}"#).unwrap();
+        resumed.dispatch(r#"{"type":"shop_reroll"}"#).unwrap();
+        assert_eq!(WebGame::restore(&resumed.save()).unwrap().snapshot(), resumed.snapshot());
+
+        resumed.dispatch(r#"{"type":"shop_leave"}"#).unwrap();
+        let gold = resumed.game.gold;
+        resumed.debug_enter_node("combat", Some(encounter)).unwrap();
+        resumed.debug_finish_battle(true).unwrap();
+        assert_eq!(resumed.game.gold, gold + 21);
+        assert_eq!(WebGame::restore(&resumed.save()).unwrap().snapshot(), resumed.snapshot());
     }
 
     #[test]

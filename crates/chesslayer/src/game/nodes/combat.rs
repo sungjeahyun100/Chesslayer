@@ -335,8 +335,7 @@ impl Game {
             if winner == PLAYER {
                 self.record_node_clear();
                 self.phase = RunPhase::Reward;
-                let gold =
-                    (self.definition.rewards.victory_gold)(self.node_kind(), self.is_ambush());
+                let gold = (self.definition.rewards.victory_gold)(self);
                 self.gold = self.gold.saturating_add(gold);
                 self.reinforcement_used = false;
                 self.hunger_protection_used = false;

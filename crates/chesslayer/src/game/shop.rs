@@ -1,9 +1,11 @@
 //! Shop stock and purchases are owned by the expedition.
 use super::*;
+use economy::get_incinerate_refund;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ShopProduct {
+    Piece { kind: PieceType },
     Card { kind: CardKind },
     Item { id: &'static str, quantity: u32 },
     Relic { relic: Relic },
@@ -22,12 +24,34 @@ pub struct ShopOfferView {
     #[serde(flatten)]
     pub offer: ShopOffer,
     pub purchased: bool,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub image: Option<&'static str>,
+    pub upgrade_level: Option<u32>,
+}
+
+#[derive(Serialize)]
+pub struct ShopRosterView {
+    pub has_free_slot: bool,
+    pub incineration: Vec<ShopIncinerationView>,
+}
+
+#[derive(Serialize)]
+pub struct ShopIncinerationView {
+    pub id: PieceId,
+    pub name: &'static str,
+    pub image: &'static str,
+    pub alive: bool,
+    pub origin: usize,
+    pub refund: u32,
 }
 
 #[derive(Clone, Default)]
 pub(crate) struct ShopState {
     pub(super) offers: Vec<ShopOffer>,
     pub(super) bought: Vec<usize>,
+    /// Fixed stock in debugger-authored nodes has no reroll count.
+    pub(super) rerolls: Option<u32>,
 }
 
 impl ShopState {
@@ -51,20 +75,6 @@ impl ShopState {
             .filter_map(|&index| index_map.get(index).copied().flatten())
             .collect();
     }
-    pub(super) fn products(&self) -> Vec<ShopOfferView> {
-        self
-            .offers
-            .iter()
-            .copied()
-            .enumerate()
-            .map(|(index, offer)| ShopOfferView {
-                index,
-                offer,
-                purchased: self.bought.contains(&index),
-            })
-            .collect()
-    }
-
     pub(super) fn legacy_cards(&self) -> (Vec<CardKind>, Vec<usize>) {
         let cards: Option<Vec<_>> = self
             .offers
@@ -83,8 +93,9 @@ impl ShopState {
 impl Game {
     pub(super) fn generate_shop_offers(&mut self) {
         self.nodes.shop = ShopState {
-            offers: (self.definition.shop.offers)(self),
+            offers: (self.definition.shop.offers)(self, 0),
             bought: vec![],
+            rerolls: Some(0),
         };
     }
 
@@ -106,7 +117,134 @@ impl Game {
             .collect()
     }
 
-    pub fn shop_products(&self) -> Vec<ShopOfferView> { self.nodes.shop.products() }
+    pub fn shop_products(&self) -> Vec<ShopOfferView> {
+        self.nodes
+            .shop
+            .offers
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(index, offer)| {
+                let (name, description, image) = match offer.product {
+                    ShopProduct::Card { kind } => {
+                        let card = kind.definition();
+                        (card.name, card.description, None)
+                    }
+                    ShopProduct::Piece { kind } | ShopProduct::Upgrade { target: kind, .. } => {
+                        let piece = self
+                            .battle
+                            .piece_definition(kind)
+                            .expect("registered shop piece");
+                        (piece.name, piece.description, Some(piece.key))
+                    }
+                    ShopProduct::Item { id, .. } => {
+                        let item = self.item_definition(id).expect("registered shop item");
+                        (item.name, item.description, Some(item.image))
+                    }
+                    ShopProduct::Relic { relic } => (relic.name(), relic.description(), None),
+                };
+                let upgrade_level = match offer.product {
+                    ShopProduct::Piece { kind } => {
+                        self.piece_pricing(kind).map(|price| price.upgrade_level)
+                    }
+                    _ => None,
+                };
+                ShopOfferView {
+                    index,
+                    offer,
+                    purchased: self.nodes.shop.bought.contains(&index),
+                    name,
+                    description,
+                    image,
+                    upgrade_level,
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn shop_roster_view(&self) -> Option<ShopRosterView> {
+        if !self.definition.shop.incinerates_pieces {
+            return None;
+        }
+        let incineration = self
+            .battle
+            .player_pieces()
+            .iter()
+            .filter_map(|piece| {
+                if self.battle.is_royal_piece(piece.id) {
+                    return None;
+                }
+                let definition = self.battle.piece_definition(piece.kind)?;
+                Some(ShopIncinerationView {
+                    id: piece.id,
+                    name: definition.name,
+                    image: definition.key,
+                    alive: piece.position.is_some(),
+                    origin: cell(piece.origin),
+                    refund: get_incinerate_refund(self.piece_pricing(piece.kind)?),
+                })
+            })
+            .collect();
+        Some(ShopRosterView {
+            has_free_slot: self.free_recruit_origin().is_some(),
+            incineration,
+        })
+    }
+
+    pub(super) fn shop_reroll_cost(&self) -> Option<u32> {
+        let cost = self.definition.shop.reroll_cost?;
+        Some(cost(self.floor, self.nodes.shop.rerolls?))
+    }
+
+    pub(super) fn reroll_shop(&mut self) -> Result<(), String> {
+        let cost = self
+            .shop_reroll_cost()
+            .ok_or("이 상점에서는 진열대를 새로고침할 수 없습니다.")?;
+        if self.gold < cost {
+            return Err("금화가 부족합니다.".into());
+        }
+        let rerolls = self
+            .nodes
+            .shop
+            .rerolls
+            .expect("rerollable stock")
+            .saturating_add(1);
+        self.nodes.shop.offers = (self.definition.shop.offers)(self, rerolls);
+        self.nodes.shop.bought.clear();
+        self.nodes.shop.rerolls = Some(rerolls);
+        self.gold -= cost;
+        self.log(format!("상점: 진열대 새로고침 · 금화 {cost}"));
+        Ok(())
+    }
+
+    pub(super) fn incinerate_shop_piece(&mut self, id: PieceId) -> Result<(), String> {
+        if !self.definition.shop.incinerates_pieces {
+            return Err("이 상점에서는 기물을 소각할 수 없습니다.".into());
+        }
+        if self.battle.is_royal_piece(id) {
+            return Err("로얄 기물은 소각할 수 없습니다.".into());
+        }
+        let mut roster = self.battle.outcome();
+        let index = roster
+            .iter()
+            .position(|piece| piece.id == id)
+            .ok_or("소각할 기물이 없습니다.")?;
+        let piece = roster.remove(index);
+        let pricing = self
+            .piece_pricing(piece.kind)
+            .ok_or("등록되지 않은 기물입니다.")?;
+        let refund = get_incinerate_refund(pricing);
+        self.battle
+            .replace_roster_at_rest(roster)
+            .map_err(engine_error)?;
+        self.clear_roster_piece_resources(id);
+        self.gold = self.gold.saturating_add(refund);
+        self.log(format!(
+            "상점: {} 소각 · 금화 {refund} 환급",
+            self.battle.piece_name(piece.kind)
+        ));
+        Ok(())
+    }
 
     pub(super) fn legacy_card_shop(&self) -> (Vec<CardKind>, Vec<usize>) { self.nodes.shop.legacy_cards() }
 
@@ -123,6 +261,13 @@ impl Game {
             return Err("금화가 부족합니다.".into());
         }
         let name = match offer.product {
+            ShopProduct::Piece { kind } => {
+                let origin = self
+                    .free_recruit_origin()
+                    .ok_or("아군 진형에 빈 칸이 없습니다.")?;
+                self.recruit_piece(kind, origin, None)?;
+                self.battle.piece_name(kind)
+            }
             ShopProduct::Card { kind } => {
                 if self.card_state().is_none() {
                     return Err("카드를 사용할 수 없는 부대입니다.".into());

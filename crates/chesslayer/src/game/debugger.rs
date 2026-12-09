@@ -609,6 +609,7 @@ impl Game {
         self.last_cleared_node = None;
         self.last_counted_node = None;
         self.nodes.reward.clear();
+        self.nodes.hero_rest.clear();
         self.clear_event();
         self.debug.checkpoint = None;
         self.phase = RunPhase::Map;

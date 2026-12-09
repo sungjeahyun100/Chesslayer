@@ -102,6 +102,20 @@
 .shop-burn-detail .playing-card { width: min(100%, 210px); box-sizing: border-box; }
 .shop-burn-detail p { margin: 0; font-size: 12px; }
 .shop-burn-detail .primary:disabled { opacity: .55; cursor: not-allowed; }
+.shop-balance { margin: 8px 0 0; color: #6f5120; }
+.shop-shelves { display: grid; gap: 22px; max-width: 920px; margin: 0 auto 22px; }
+.shop-shelves section { min-width: 0; text-align: left; }
+.shop-shelves h3 { margin: 0 0 8px; }
+.shop-shelves section > p { margin: 0 0 12px; }
+.shop-stock-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.shop-stock { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: #fffef8; }
+.shop-stock > button { grid-column: 1 / -1; align-self: end; }
+.shop-stock p { margin: 4px 0 0; font-size: 12px; line-height: 1.4; }
+.shop-stock small { color: #6f5120; }
+.shop-art, .shop-stock .item-icon { width: 40px; height: 40px; object-fit: contain; }
+.shop-stock > button, .shop-reroll { border: 1px solid #aebd9e; border-radius: 4px; padding: 8px 12px; background: #f2f6e9; color: #31503b; font-weight: 700; }
+.shop-stock > button:disabled, .shop-reroll:disabled { opacity: .62; cursor: not-allowed; }
+.shop-reroll { justify-self: center; }
 .location-actions { display: flex; gap: 22px; justify-content: center; align-items: center; margin-top: 25px; }
 .relic-panel > summary { cursor: pointer; padding: 9px 0; }
 .relic-panel > summary::after { content: '+'; color: #657957; }

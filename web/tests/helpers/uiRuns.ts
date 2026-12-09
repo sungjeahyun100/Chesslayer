@@ -12,6 +12,7 @@ export async function startSimulator(page: Page, settings: Partial<SimulatorSett
 }
 
 export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
+  squad?: string;
   startPhase?: "reward" | "defeat";
   gold?: number;
   dead?: number[];
@@ -28,8 +29,8 @@ export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
       deck: string[];
       relics: string[];
     }[];
-    const avenger = squads.find((item) => item.id === "avenger")!;
-    const encounters = JSON.parse(encounter_catalog_for_mode("avenger")) as {
+    const squad = squads.find((item) => item.id === (options.squad ?? "avenger"))!;
+    const encounters = JSON.parse(encounter_catalog_for_mode(squad.id)) as {
       index: number;
       floor: number;
       tier: "normal" | "elite" | "boss";
@@ -56,12 +57,12 @@ export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
     }
 
     const config: Record<string, unknown> = {
-      squad: "avenger",
+      squad: squad.id,
       seed: options.seed ?? 1,
       floor: 1,
       gold: options.gold ?? 0,
-      deck: avenger.deck,
-      relics: avenger.relics,
+      deck: squad.deck,
+      relics: squad.relics,
       dead: options.dead ?? [],
       map: {
         nodes: [

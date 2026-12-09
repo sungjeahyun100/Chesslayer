@@ -85,6 +85,13 @@ impl UpgradeTree {
             .map(|edge| edge.from)
     }
 
+    pub(crate) fn previous_permanent_upgrade(self, kind: PieceType) -> Option<PieceType> {
+        self.permanent
+            .iter()
+            .find(|edge| edge.to == kind && edge.from != kind)
+            .map(|edge| edge.from)
+    }
+
     pub fn owned_matches_kind(
         self,
         catalog: &PieceCatalog,

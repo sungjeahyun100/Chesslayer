@@ -14,7 +14,7 @@ test("영웅 부대 선택, 원정 현황, 카드·행마권 없는 전투 HUD�
   await page.getByRole("button", { name: "런 시작" }).click();
 
   await expect(page.locator('main.act-map-screen[data-game-mode="hero"]')).toBeVisible();
-  await expect(page.getByRole("button", { name: "기물 성장" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "기물 성장" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "원정 현황" }).click();
   const statusDialog = page.getByRole("dialog", { name: "원정 현황" });
@@ -275,237 +275,183 @@ test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래
   ]);
 });
 
-test("지도 상시 강화석 UI가 5종 보유 수량, 진화 성공/실패, 현자의 돌 변환, 경험 추출 및 비지도 차단을 처리한다", async ({ page }) => {
+test("휴식 허브에서 시작 기물 영입(1회), 고스트 슬롯 부활(35%)·자리 비우기, 전용 강화 공간 연속 사용·미리보기 및 명시적 종료가 동작한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/expedition-debugger.html");
+  await expect(page.getByRole("button", { name: "원정 시작" })).toBeVisible();
 
   await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const real = WebGame.start_game_mode("hero", 7, 1, JSON.stringify({
-      highest_floor: 0, unlocked_squads: [], final_unlocked: false, final_defeated: false,
-    }), "campaign");
-    const base: Snapshot = JSON.parse(real.snapshot());
-    real.free();
-
-    const standard = WebGame.start_game_mode("avenger", 7, 1, "{}", "campaign");
-    const standardRoster: Snapshot["rest_options"] = JSON.parse(standard.snapshot()).rest_options;
-    standard.free();
-    const pawn = { ...standardRoster.find((piece) => piece.origin === 48)!, id: 3_000_000 };
-    const growth = base.mode_state?.custom as Record<string, unknown>;
-    const tempestEdge = base.upgrade_paths.find((path) => path.from === pawn.kind && path.key === "tempest")!;
-
-    let quantities: Record<string, number> = {
-      imperfect_evolution_stone: 5,
-      perfect_evolution_stone: 1,
-      philosophers_stone: 1,
-      imperfect_extraction_stone: 1,
-      extraction_stone: 1,
-    };
-    let pawnUpgraded = false;
-    let imperfectAttempt = 0;
-    let phase: Snapshot["phase"] = "map";
-    let logs = [...base.log];
-    const commands: Command[] = [];
-
-    const itemDefs: Record<string, { name: string; description: string }> = {
-      imperfect_evolution_stone: { name: "불완전한 진화석", description: "1개 50%, 2개 80%, 3개 95% 확률로 기물을 한 단계 강화합니다." },
-      perfect_evolution_stone: { name: "완전한 진화석", description: "기물을 한 단계 확정 강화합니다." },
-      philosophers_stone: { name: "현자의 돌", description: "현자의 돌 1개와 불완전한 진화석 4개를 완전한 진화석 1개로 변환합니다." },
-      imperfect_extraction_stone: { name: "불완전한 경험 추출석", description: "강화 기록을 초기화하고 거슬러 오른 단계마다 불완전한 진화석 3개를 얻습니다." },
-      extraction_stone: { name: "경험 추출석", description: "강화 기록을 초기화하고 거슬러 오른 단계마다 완전한 진화석 1개를 얻습니다." },
-    };
-
-    const buildSnapshot = (): Snapshot => {
-      const restOptions = [...base.rest_options, pawnUpgraded
-        ? { ...pawn, kind: tempestEdge.to, key: tempestEdge.to_key, name: tempestEdge.to_name, upgrades: [tempestEdge.key] }
-        : pawn];
-      const onMap = phase === "map";
-      const inventory = Object.entries(quantities)
-        .filter(([, qty]) => qty > 0)
-        .map(([id, quantity]) => {
-          let targets: Snapshot["inventory"][number]["targets"] = [];
-          if (onMap && id === "philosophers_stone" && (quantities.imperfect_evolution_stone ?? 0) >= 4) {
-            targets = [{ type: "none" }];
-          } else if (onMap && (id === "imperfect_extraction_stone" || id === "extraction_stone") && pawnUpgraded) {
-            targets = [{ type: "piece", id: pawn.id }];
-          }
-          return {
-            id,
-            name: itemDefs[id].name,
-            description: itemDefs[id].description,
-            image: id,
-            quantity,
-            usable: targets.length > 0,
-            targets,
-          };
-        });
-      return {
-        ...base,
-        phase,
-        capabilities: { ...base.capabilities, can_end_turn: phase === "combat" },
-        pieces: phase === "combat" ? base.next_battle_pieces : base.pieces,
-        rest_options: restOptions,
-        inventory,
-        log: logs,
-        mode_state: onMap
-          ? {
-            custom: {
-              ...growth,
-              extractions: pawnUpgraded
-                ? [{ piece_id: pawn.id, root_name: pawn.name, acquired: [tempestEdge.to], imperfect: 3, perfect: 1 }]
-                : [],
-            },
-          }
-          : undefined,
-      };
-    };
-
-    WebGame.start_game_mode = () => ({
-      set_developer_mode() {},
-      free() {},
-      save: () => JSON.stringify({ commands, pawnId: pawn.id, tempestKind: tempestEdge.to }),
-      snapshot: () => JSON.stringify(buildSnapshot()),
-      dispatch(payload: string) {
-        const command: Command = JSON.parse(payload);
-        commands.push(command);
-        if (command.type === "mode") {
-          const inner = command.command as { type: string; piece_id: number; target: number; stone: "imperfect" | "perfect"; count: number };
-          if (inner.type === "evolve") {
-            if (inner.stone === "imperfect") {
-              quantities.imperfect_evolution_stone -= inner.count;
-              imperfectAttempt += 1;
-              if (imperfectAttempt === 1) {
-                logs = [...logs, `${pawn.name} 강화 실패 · 불완전한 진화석 ${inner.count}개 소모`];
-              } else {
-                pawnUpgraded = true;
-                logs = [...logs, `불완전한 진화석: ${pawn.name} → ${tempestEdge.to_name} 강화`];
-              }
-            } else {
-              quantities.perfect_evolution_stone -= 1;
-              pawnUpgraded = true;
-              logs = [...logs, `완전한 진화석: ${pawn.name} → ${tempestEdge.to_name} 강화`];
-            }
-          }
-        } else if (command.type === "use_item") {
-          if (command.id === "philosophers_stone") {
-            quantities.philosophers_stone -= 1;
-            quantities.imperfect_evolution_stone -= 4;
-            quantities.perfect_evolution_stone += 1;
-            logs = [...logs, "소모품 사용: 현자의 돌"];
-          } else if (command.id === "imperfect_extraction_stone") {
-            quantities.imperfect_extraction_stone -= 1;
-            quantities.imperfect_evolution_stone += 3;
-            pawnUpgraded = false;
-            logs = [
-              ...logs,
-              `경험 추출 · ${tempestEdge.to_name} → ${pawn.name} · 불완전한 진화석 3개 획득`,
-              "소모품 사용: 불완전한 경험 추출석",
-            ];
-          } else if (command.id === "extraction_stone") {
-            quantities.extraction_stone -= 1;
-            quantities.perfect_evolution_stone += 1;
-            pawnUpgraded = false;
-            logs = [
-              ...logs,
-              `경험 추출 · ${tempestEdge.to_name} → ${pawn.name} · 완전한 진화석 1개 획득`,
-              "소모품 사용: 경험 추출석",
-            ];
-          }
-        } else if (command.type === "select_node") {
-          phase = "combat";
-        } else {
-          throw new Error(`Unexpected command: ${payload}`);
-        }
-        return JSON.stringify(buildSnapshot());
+    const config = {
+      squad: "hero",
+      seed: 17,
+      floor: 1,
+      gold: 12,
+      roster: {
+        upsert: [
+          { id: 200, kind: 1, origin: { file: 0, rank: 6 }, position: { file: 0, rank: 6 } }, // a2 pawn (revive 7G)
+          { id: 201, kind: 4, origin: { file: 1, rank: 6 }, position: { file: 1, rank: 6 } }, // b2 rook (revive 13G)
+          { id: 202, kind: 3, origin: { file: 2, rank: 6 }, position: { file: 2, rank: 6 } }, // c2 bishop (stays dead)
+        ],
       },
-    }) as unknown as InstanceType<typeof WebGame>;
+      dead: [200, 201, 202],
+      inventory: {
+        imperfect_evolution_stone: 4,
+        perfect_evolution_stone: 1,
+        philosophers_stone: 1,
+      },
+      map: {
+        nodes: [
+          { id: 0, row: 0, lane: 3, kind: "rest", next: [1] },
+          { id: 1, row: 1, lane: 3, kind: "combat", next: [] },
+        ],
+        boss_policy: "victory",
+      },
+    };
+    const game = WebGame.start_expedition_debugger(JSON.stringify(config));
+    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.save());
+    game.free();
   });
 
-  await page.getByRole("button", { name: "새 게임 시작" }).click();
-  await page.locator('button.character[data-squad-id="hero"]').click();
-  await page.getByRole("button", { name: "런 시작" }).click();
-
-  await page.getByRole("button", { name: "기물 성장" }).click();
-  const growth = page.getByRole("dialog", { name: "기물 성장 · 강화석" });
-  await expect(growth).toBeVisible();
-
-  // All 5 stone quantities & SVG icons are displayed at the top
-  const summary = growth.getByRole("region", { name: "보유 강화석 현황" });
-  await expect(summary.locator(".hero-stone-chip")).toHaveCount(5);
-  await expect(summary.locator('[data-item-id="imperfect_evolution_stone"]')).toContainText("5개");
-  await expect(summary.locator('[data-item-id="perfect_evolution_stone"]')).toContainText("1개");
-  await expect(summary.locator('[data-item-id="philosophers_stone"]')).toContainText("1개");
-  await expect(summary.locator('[data-item-id="imperfect_extraction_stone"]')).toContainText("1개");
-  await expect(summary.locator('[data-item-id="extraction_stone"]')).toContainText("1개");
-  await expect(summary.locator("img.item-icon")).toHaveCount(5);
-
-  // Philosopher's stone conversion works when >= 4 imperfect stones, then disables when insufficient
-  const convertButton = growth.getByRole("button", { name: /완전한 진화석 1개로 변환/ });
-  await expect(convertButton).toBeEnabled();
-  await convertButton.click();
-  await expect(summary.locator('[data-item-id="imperfect_evolution_stone"]')).toContainText("1개");
-  await expect(summary.locator('[data-item-id="perfect_evolution_stone"]')).toContainText("2개");
-  await expect(summary.locator('[data-item-id="philosophers_stone"]')).toContainText("0개");
-  await expect(convertButton).toBeDisabled();
-
-  // Select the pawn to evolve and attempt imperfect evolution (1 stone 50%) -> failure feedback
-  const pawnOptionValue = await growth.getByLabel("성장 기물").locator("option", { hasText: /^폰 ·/ }).first().getAttribute("value");
-  await growth.getByLabel("성장 기물").selectOption(pawnOptionValue!);
-  await growth.getByRole("button", { name: /템페스트 폰/ }).first().click();
-  await growth.getByLabel(/불완전한 진화석 1개 · 50%/).check();
-  await growth.getByRole("button", { name: "강화 실행" }).click();
-  const result = growth.locator(".hero-growth-result");
-  await expect(result).toHaveAttribute("data-result", "failure");
-  await expect(result).toContainText("강화 실패");
-  await expect(summary.locator('[data-item-id="imperfect_evolution_stone"]')).toContainText("0개");
-
-  // Perfect evolution (100%) succeeds and unlocks extraction target
-  await growth.getByLabel(/완전한 진화석 1개 · 100% 확정/).check();
-  await growth.getByRole("button", { name: "강화 실행" }).click();
-  await expect(result).toHaveAttribute("data-result", "success");
-  await expect(result).toContainText("템페스트 폰 강화");
-
-  // Imperfect extraction previews 3 imperfect stones and shows the extraction result line
-  const extractionTargets = growth.getByRole("group", { name: "경험 추출 대상 기물" });
-  await expect(extractionTargets.getByRole("button")).toHaveCount(1);
-  await expect(extractionTargets).toContainText("템페스트 폰");
-  const imperfectExtractBtn = growth.getByRole("button", { name: /불완전한 경험 추출석 사용.*불완전한 진화석 3개 반환/ });
-  await expect(imperfectExtractBtn).toBeEnabled();
-  await imperfectExtractBtn.click();
-  await expect(result).toContainText("경험 추출");
-  await expect(result).toContainText("불완전한 진화석 3개 획득");
-  await expect(summary.locator('[data-item-id="imperfect_evolution_stone"]')).toContainText("3개");
-
-  // Re-evolve with imperfect 3 stones (95% succeeds on 2nd attempt) and test perfect extraction (1 perfect stone)
-  await growth.getByRole("button", { name: /템페스트 폰/ }).first().click();
-  await growth.getByLabel(/불완전한 진화석 3개 · 95%/).check();
-  await growth.getByRole("button", { name: "강화 실행" }).click();
-  await expect(result).toHaveAttribute("data-result", "success");
-
-  const perfectExtractBtn = growth.getByRole("button", { name: /^경험 추출석 사용.*완전한 진화석 1개 반환/ });
-  await expect(perfectExtractBtn).toBeEnabled();
-  await perfectExtractBtn.click();
-  await expect(result).toContainText("완전한 진화석 1개 획득");
-  await expect(summary.locator('[data-item-id="perfect_evolution_stone"]')).toContainText("2개");
-
-  // Close dialog and enter combat -> items are disabled in non-map phase with clear message
-  await growth.getByRole("button", { name: "닫기 ×" }).click();
-  await page.locator('.map-node[data-row="0"]:not(:disabled)').first().click();
-  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
+  await expect(page.locator('main.act-map-screen[data-game-mode="hero"]')).toBeVisible();
   await expect(page.getByRole("button", { name: "기물 성장" })).toHaveCount(0);
-  const combatInventory = page.getByRole("region", { name: "소모품" });
-  await expect(combatInventory.getByRole("button", { name: /완전한 진화석/ })).toBeDisabled();
-  await expect(combatInventory).toContainText("현재 단계에서는 사용할 수 없습니다.");
 
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("chesslayer.run.v1")!));
-  expect(saved.commands).toEqual([
-    { type: "use_item", id: "philosophers_stone", target: { type: "none" } },
-    { type: "mode", game_mode: "hero", command: { type: "evolve", piece_id: saved.pawnId, target: saved.tempestKind, stone: "imperfect", count: 1 } },
-    { type: "mode", game_mode: "hero", command: { type: "evolve", piece_id: saved.pawnId, target: saved.tempestKind, stone: "perfect", count: 1 } },
-    { type: "use_item", id: "imperfect_extraction_stone", target: { type: "piece", id: saved.pawnId } },
-    { type: "mode", game_mode: "hero", command: { type: "evolve", piece_id: saved.pawnId, target: saved.tempestKind, stone: "imperfect", count: 3 } },
-    { type: "use_item", id: "extraction_stone", target: { type: "piece", id: saved.pawnId } },
-    { type: "select_node", id: expect.any(Number) },
-  ]);
+  // 지도 상태에서 강화석 사용 불가 확인 (읽기 전용 요약 표시, 사용 버튼 없음)
+  const mapInventory = page.getByRole("region", { name: "소모품" });
+  await expect(mapInventory).toContainText("불완전한 진화석");
+  await expect(mapInventory.getByRole("button")).toHaveCount(0);
+
+  // 휴식 노드 진입 -> 허브형 정비소
+  await page.locator(".map-node-slot.is-available .map-node").first().click();
+  const hub = page.getByRole("region", { name: "영웅 부대 휴식 공간" });
+  await expect(hub).toBeVisible();
+  await expect(hub.getByRole("heading", { name: "휴식 공간 · 정비소" })).toBeVisible();
+
+  // 1) 고스트 슬롯: 금화 부족 시 비활성화 + 필요 금액 표시, 자리 비우기
+  const rookGhost = hub.locator('.hero-rest-slot.is-dead[data-piece-id="201"]');
+  await expect(rookGhost).toBeVisible();
+  await rookGhost.click();
+  const ghostPanel = hub.getByRole("region", { name: "사망 기물 관리" });
+  await expect(ghostPanel).toContainText("13G");
+  await expect(ghostPanel.getByRole("button", { name: /부활.*13G 필요/ })).toBeDisabled();
+  await ghostPanel.getByRole("button", { name: "자리 비우기" }).click();
+  await expect(hub.locator('.hero-rest-slot[data-square="b2"]')).toHaveClass(/is-empty/);
+
+  // 2) 고스트 슬롯: 충분한 금화로 부활 (7G 소모 -> 잔액 5G, 허브 유지)
+  const pawnGhost = hub.locator('.hero-rest-slot.is-dead[data-piece-id="200"]');
+  await pawnGhost.click();
+  await expect(ghostPanel.getByRole("button", { name: "부활 (7G)" })).toBeEnabled();
+  await ghostPanel.getByRole("button", { name: "부활 (7G)" }).click();
+  await expect(hub.locator('.hero-rest-slot[data-square="a2"]')).not.toHaveClass(/is-dead/);
+  await expect(hub.locator(".hero-rest-gold")).toContainText("5G");
+
+  // 3) 시작 기물 3종 중 1기 영입 후 완료 상태 비활성화 (허브 유지)
+  const offers = hub.getByRole("group", { name: "시작 기물 영입 후보" }).getByRole("button");
+  await expect(offers).toHaveCount(3);
+  await offers.first().click();
+  await hub.getByRole("button", { name: "영입 확정" }).click();
+  await expect(hub).toContainText("영입 완료");
+  for (let i = 0; i < 3; i++) {
+    await expect(offers.nth(i)).toBeDisabled();
+  }
+
+  // 4) 전용 강화 공간 진입 (보유 6개)
+  await hub.getByRole("button", { name: "기물 강화 (보유 6)" }).click();
+  const enhance = page.locator(".hero-enhance-space");
+  await expect(enhance).toBeVisible();
+
+  // 사망 기물(비숍 #202)은 강화 대상에서 비활성화
+  const deadBishopBtn = enhance.locator('.hero-enhance-piece[data-piece-id="202"]');
+  await expect(deadBishopBtn).toBeDisabled();
+  await expect(deadBishopBtn).toContainText("전사 · 강화 불가");
+
+  // 방금 부활한 폰(#200)을 선택하여 진화 미리보기 확인 및 연속 강화 실행 (보유 0개까지 소모해도 화면 유지)
+  await enhance.locator('.hero-enhance-piece[data-piece-id="200"]').click();
+  await enhance.getByRole("button", { name: /템페스트 폰/ }).first().click();
+  const preview = enhance.getByRole("region", { name: "강화 적용 결과 미리보기" });
+  await expect(preview).toContainText("폰");
+  await expect(preview).toContainText("템페스트 폰");
+  await expect(preview).toContainText("0강");
+  await expect(preview).toContainText("1강");
+
+  // 현자의 돌 변환: 불완전한 4 + 현자의 돌 1 -> 완전한 진화석 +1 (총 완전한 진화석 2개)
+  await enhance.getByRole("button", { name: /완전한 진화석 1개로 변환/ }).click();
+  await expect(enhance.locator('[data-item-id="perfect_evolution_stone"]')).toContainText("2개");
+  await expect(enhance).toBeVisible();
+
+  // 완전한 진화석으로 연속 강화 (부활한 폰 1차 + 템페스트 폰->타이푼 폰 2차)
+  await enhance.getByLabel(/완전한 진화석 1개 · 100% 확정/).check();
+  await enhance.getByRole("button", { name: "강화 실행" }).click();
+  await expect(enhance.locator(".hero-growth-result")).toHaveAttribute("data-result", "success");
+  await expect(enhance).toBeVisible();
+
+  await enhance.getByRole("button", { name: /태풍 폰/ }).first().click();
+  await expect(preview).toContainText("완전한 진화석 1개");
+  await enhance.getByRole("button", { name: "강화 실행" }).click();
+  await expect(enhance.locator('[data-item-id="perfect_evolution_stone"]')).toContainText("0개");
+  // 강화석 0개가 되어도 자동 종료되지 않음
+  await expect(enhance).toBeVisible();
+
+  // 명시적 버튼으로 허브 복귀 -> 보유 0개 비활성화 확인 -> 휴식 종료로 맵 복귀
+  await enhance.getByRole("button", { name: "강화 완료 / 허브로 돌아가기" }).click();
+  await expect(hub).toBeVisible();
+  await expect(hub.getByRole("button", { name: "기물 강화 (보유 0)" })).toBeDisabled();
+
+  await hub.getByRole("button", { name: "휴식 종료 / 다음 노드로" }).click();
+  await expect(page.locator(".act-map-screen")).toBeVisible();
+});
+
+test("부대 슬롯이 가득 찬 휴식에서 영입 스킵(소량 금화)을 선택하고, 강화석 0개면 강화 버튼이 비활성화된다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/expedition-debugger.html");
+  await expect(page.getByRole("button", { name: "원정 시작" })).toBeVisible();
+
+  await page.evaluate(async () => {
+    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const upsert: Array<{ id: number; kind: number; origin: { file: number; rank: number }; position: { file: number; rank: number } }> = [];
+    let nextId = 200;
+    for (let cell = 48; cell < 64; cell++) {
+      if (cell === 59 || cell === 60) continue; // Queen and King already occupy d1, e1
+      const pos = { file: cell % 8, rank: Math.floor(cell / 8) };
+      upsert.push({ id: nextId++, kind: 1, origin: pos, position: pos });
+    }
+    const config = {
+      squad: "hero",
+      seed: 29,
+      floor: 1,
+      gold: 0,
+      roster: { upsert },
+      dead: [200],
+      map: {
+        nodes: [
+          { id: 0, row: 0, lane: 3, kind: "rest", next: [1] },
+          { id: 1, row: 1, lane: 3, kind: "combat", next: [] },
+        ],
+        boss_policy: "victory",
+      },
+    };
+    const game = WebGame.start_expedition_debugger(JSON.stringify(config));
+    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.save());
+    game.free();
+  });
+
+  await page.reload();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
+  await page.locator(".map-node-slot.is-available .map-node").first().click();
+
+  const hub = page.getByRole("region", { name: "영웅 부대 휴식 공간" });
+  await expect(hub).toBeVisible();
+  await expect(hub.getByRole("button", { name: "기물 강화 (보유 0)" })).toBeDisabled();
+  await expect(hub).toContainText("부대 슬롯 가득 참");
+
+  await hub.getByRole("button", { name: /영입 스킵 \(\+10G\)/ }).click();
+  await expect(hub.locator(".hero-rest-gold")).toContainText("10G");
+  await expect(hub).toContainText("스킵 완료");
+
+  await hub.getByRole("button", { name: "휴식 종료 / 다음 노드로" }).click();
+  await expect(page.locator(".act-map-screen")).toBeVisible();
 });

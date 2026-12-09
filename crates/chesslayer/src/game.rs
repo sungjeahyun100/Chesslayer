@@ -14,6 +14,7 @@ mod dictator_turn;
 mod enemy_turn;
 mod card_play;
 mod debugger;
+pub mod economy;
 #[path = "modes/avenger/events/mod.rs"]
 mod events;
 mod expansion;
@@ -32,7 +33,7 @@ pub use events::*;
 pub use nodes::{BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer, DebugShopProduct, NodeSpec};
 pub(crate) use nodes::NodeDefinitions;
 pub use inventory::{Inventory, InventoryItemView, ItemDefinition, ItemTarget};
-pub use shop::{ShopOffer, ShopOfferView, ShopProduct};
+pub use shop::{ShopIncinerationView, ShopOffer, ShopOfferView, ShopProduct, ShopRosterView};
 #[cfg(test)]
 pub(crate) use inventory::TEST_ITEM;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -184,6 +185,10 @@ pub enum Command {
     ShopBurn {
         id: u32,
     },
+    ShopIncinerate {
+        id: PieceId,
+    },
+    ShopReroll,
     ShopLeave,
     UseItem {
         id: String,
@@ -342,6 +347,7 @@ pub struct Game {
     pub legacy_content: bool,
     /// Replay earlier reward pools and upgrade paths.
     pub legacy_expansion_content: bool,
+    pub(crate) legacy_hero_economy: bool,
     legacy_boss_turn: bool,
     legacy_boss_choice: bool,
 }
@@ -361,6 +367,11 @@ fn enemy_pos(index: usize) -> Result<Position, String> {
     crate::battle_position(index).ok_or_else(|| "보드 밖의 칸입니다.".into())
 }
 impl Game {
+    /// Replay the gold rewards recorded before Hero's floor scaling was introduced.
+    pub fn set_legacy_hero_economy_replay(&mut self, enabled: bool) {
+        self.legacy_hero_economy = enabled;
+    }
+
     /// Stable mode identity, independent of the expedition format in `mode`.
     pub fn mode_id(&self) -> &'static str {
         self.definition.character.id
@@ -480,7 +491,7 @@ impl Game {
             last_counted_node: None,
             progress: Progress::default(),
             final_battle: false,
-            gold: 0,
+            gold: economy::STARTING_GOLD,
             ammo,
             reinforcement_used: false,
             hunger_protection_used: false,
@@ -500,6 +511,7 @@ impl Game {
             replaying_command: false,
             legacy_content: false,
             legacy_expansion_content: false,
+            legacy_hero_economy: false,
             legacy_boss_turn: false,
             legacy_boss_choice: false,
         };

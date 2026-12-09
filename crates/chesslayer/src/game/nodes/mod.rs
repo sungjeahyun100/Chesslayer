@@ -19,6 +19,11 @@ pub(super) struct NodeStates {
     pub(super) event: events::EventState,
     pub(super) shop: super::shop::ShopState,
     pub(super) reward: rewards::RewardState,
+    pub(crate) hero_rest: crate::modes::hero::HeroRestState,
+}
+
+pub(crate) fn standard_rest_node() -> &'static dyn NodeDefinition {
+    &rest::RestNode
 }
 
 pub(crate) enum NodeTransition {
@@ -138,6 +143,14 @@ impl NodeDefinitions {
 }
 
 impl Game {
+    pub(crate) fn hero_rest_state(&self) -> &crate::modes::hero::HeroRestState {
+        &self.nodes.hero_rest
+    }
+
+    pub(crate) fn hero_rest_state_mut(&mut self) -> &mut crate::modes::hero::HeroRestState {
+        &mut self.nodes.hero_rest
+    }
+
     pub(super) fn prepare_node_command(&mut self, command: &Command) -> Result<(), String> {
         if self.phase == RunPhase::Combat
             && self.battle.time_stop().is_some()

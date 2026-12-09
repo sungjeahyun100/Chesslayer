@@ -1,6 +1,9 @@
 use super::growth::{
     EXTRACTION, IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, PERFECT_EVOLUTION, PHILOSOPHERS,
 };
+use super::rest::{
+    starter_pool, REST_RECRUIT_OFFERS, REST_RECRUIT_SKIP_GOLD, REST_STARTER_POOL,
+};
 use super::ID;
 use crate::battle::CaptureOrigin;
 use crate::content::pieces::*;
@@ -8,7 +11,10 @@ use crate::content::{
     encounters::{EncounterTier, StartRule},
     Rng,
 };
-use crate::game::{Command, Game, ItemTarget, Reward, RunPhase, SimulatorConfig};
+use crate::game::economy::{get_incinerate_refund, get_piece_price, get_revive_cost, PiecePricing};
+use crate::game::{
+    Command, Game, ItemTarget, Progress, Reward, RunPhase, ShopProduct, SimulatorConfig,
+};
 use crate::map::NodeKind;
 use crate::{
     battle_cell, Battle, BattleOptions, BattleStart, CaptureCause, Encounter, EnemyPiece,
@@ -77,7 +83,7 @@ fn rng_for_roll(roll: usize) -> Rng {
 fn enter_battle(game: &mut Game, kind: NodeKind, tier: EncounterTier) {
     let encounter = super::DEFINITION
         .campaign_encounters()
-        .find(|encounter| encounter.floor == 1 && encounter.tier == tier)
+        .find(|encounter| u32::from(encounter.floor) == game.floor && encounter.tier == tier)
         .unwrap();
     game.debug_enter_node(kind, Some(encounter.index)).unwrap();
 }
@@ -305,11 +311,160 @@ fn victory_gold_guaranteed_items_and_bonus_thresholds() {
 }
 
 #[test]
+fn battle_gold_scales_from_the_actual_floor() {
+    for (floor, expected) in [(1, [14, 50, 100]), (2, [21, 75, 150]), (3, [28, 100, 200])] {
+        for ((kind, tier), gold) in [
+            (NodeKind::Combat, EncounterTier::Normal),
+            (NodeKind::Elite, EncounterTier::Elite),
+            (NodeKind::Boss, EncounterTier::Boss),
+        ]
+        .into_iter()
+        .zip(expected)
+        {
+            let mut game = Game::new_run(ID, 41, floor, Progress::default()).unwrap();
+            assert_eq!(game.gold, 0);
+            enter_battle(&mut game, kind, tier);
+            game.debug_finish_battle(PLAYER).unwrap();
+            assert_eq!(game.gold, gold);
+        }
+    }
+}
+
+#[test]
+fn shop_tracks_wares_purchases_incineration_and_rerolls() {
+    let mut game = Game::new_run(ID, 41, 2, Progress::default()).unwrap();
+    let rng = game.rng.clone().index(usize::MAX);
+    game.debug_enter_node(NodeKind::Shop, None).unwrap();
+    assert_eq!(game.snapshot().shop_reroll_cost, Some(20));
+    let offers = game.shop_products();
+    let kinds: std::collections::BTreeSet<_> = offers
+        .iter()
+        .filter_map(|view| {
+            let ShopProduct::Piece { kind } = view.offer.product else {
+                return None;
+            };
+            assert!(registry().definition(kind).is_some());
+            assert_eq!(
+                view.offer.price,
+                get_piece_price(game.piece_pricing(kind).unwrap())
+            );
+            Some(kind)
+        })
+        .collect();
+    assert_eq!(kinds.len(), 3);
+    let items: std::collections::BTreeMap<_, _> = offers
+        .iter()
+        .filter_map(|view| {
+            let ShopProduct::Item { id, quantity: 1 } = view.offer.product else {
+                return None;
+            };
+            Some((id, view.offer.price))
+        })
+        .collect();
+    assert_eq!(
+        items,
+        [
+            (IMPERFECT_EVOLUTION, 50),
+            (PERFECT_EVOLUTION, 120),
+            (IMPERFECT_EXTRACTION, 140),
+            (PHILOSOPHERS, 220),
+            (EXTRACTION, 250),
+        ]
+        .into()
+    );
+    assert_eq!(
+        game.piece_pricing(BANQUET_LADY),
+        Some(PiecePricing {
+            base_kind: QUEEN,
+            upgrade_level: 3
+        })
+    );
+    assert_eq!(
+        game.piece_pricing(PISTOL_INFANTRY),
+        Some(PiecePricing {
+            base_kind: PAWN,
+            upgrade_level: 5
+        })
+    );
+    assert_rejected(&mut game, Command::ShopBuy { index: 0 });
+    assert_rejected(&mut game, Command::ShopReroll);
+    let king_id = game.battle.king_id;
+    assert_rejected(&mut game, Command::ShopIncinerate { id: king_id });
+
+    let starting_gold = 1_000;
+    game.gold = starting_gold;
+    let ShopProduct::Piece { kind } = offers[0].offer.product else {
+        panic!("expected a piece")
+    };
+    let cost = offers[0].offer.price;
+    game.dispatch(Command::ShopBuy { index: 0 }).unwrap();
+    let hired = game
+        .battle
+        .outcome()
+        .into_iter()
+        .find(|piece| battle_cell(piece.origin) == 48)
+        .unwrap();
+    assert_eq!(hired.kind, kind);
+    assert!(!game.battle.is_royal_piece(hired.id));
+    assert_eq!(game.gold, starting_gold - cost);
+    assert_rejected(&mut game, Command::ShopBuy { index: 0 });
+    let refund = get_incinerate_refund(game.piece_pricing(hired.kind).unwrap());
+    game.dispatch(Command::ShopIncinerate { id: hired.id })
+        .unwrap();
+    assert_eq!(game.gold, starting_gold - cost + refund);
+    assert_rejected(&mut game, Command::ShopIncinerate { id: hired.id });
+
+    let stone = offers
+        .iter()
+        .find(|view| {
+            matches!(
+                view.offer.product,
+                ShopProduct::Item {
+                    id: IMPERFECT_EVOLUTION,
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    game.dispatch(Command::ShopBuy { index: stone.index })
+        .unwrap();
+    assert_eq!(game.inventory().quantity(IMPERFECT_EVOLUTION), 1);
+    game.dispatch(Command::ShopReroll).unwrap();
+    assert_eq!(
+        game.gold,
+        starting_gold - cost + refund - stone.offer.price - 20
+    );
+    assert_eq!(game.snapshot().shop_reroll_cost, Some(25));
+    assert!(game.shop_products().iter().all(|view| !view.purchased));
+    assert_eq!(game.rng.clone().index(usize::MAX), rng);
+}
+
+#[test]
+fn shop_keeps_occupied_homes_until_incineration_opens_a_slot() {
+    let mut game = hero(41);
+    for cell in (48..64).filter(|cell| !matches!(cell, 59 | 60)) {
+        let origin = crate::battle_position(cell).unwrap();
+        game.recruit_piece(PAWN, origin, None).unwrap();
+    }
+    game.gold = 500;
+    game.debug_enter_node(NodeKind::Shop, None).unwrap();
+    assert!(!game.snapshot().shop_roster.unwrap().has_free_slot);
+    assert_rejected(&mut game, Command::ShopBuy { index: 0 });
+    let pawn = piece(&game, PAWN);
+    game.dispatch(Command::ShopIncinerate { id: pawn.id })
+        .unwrap();
+    assert!(game.snapshot().shop_roster.unwrap().has_free_slot);
+    game.dispatch(Command::ShopBuy { index: 0 }).unwrap();
+    assert!(!game.snapshot().shop_roster.unwrap().has_free_slot);
+}
+
+#[test]
 fn evolution_chances_consume_stones_and_perfect_evolution_needs_no_roll() {
     for (count, chance) in [(1, 50), (2, 80), (3, 95)] {
         for (roll, succeeds) in [(chance - 1, true), (chance, false)] {
             let mut game = hero(5);
             let pawn = hire(&mut game, PAWN, 0);
+            game.debug_enter_node(NodeKind::Rest, None).unwrap();
             game.grant_item(IMPERFECT_EVOLUTION, count + 1).unwrap();
             game.rng = rng_for_roll(roll);
             game.dispatch_for_history(evolve(pawn.id, TEMPEST_PAWN, "imperfect", count))
@@ -328,6 +483,7 @@ fn evolution_chances_consume_stones_and_perfect_evolution_needs_no_roll() {
 
     let mut game = hero(5);
     let pawn = hire(&mut game, PAWN, 0);
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
     game.grant_item(PERFECT_EVOLUTION, 1).unwrap();
     game.rng = rng_for_roll(99);
     game.dispatch(evolve(pawn.id, TEMPEST_PAWN, "perfect", 1))
@@ -342,6 +498,7 @@ fn invalid_evolutions_preserve_the_roster_items_and_rng() {
     let mut game = hero(5);
     let pawn = hire(&mut game, PAWN, 0);
     let rook = hire(&mut game, ROOK, 1);
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
     game.grant_item(IMPERFECT_EVOLUTION, 2).unwrap();
     game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
     for command in [
@@ -379,6 +536,7 @@ fn invalid_evolutions_preserve_the_roster_items_and_rng() {
 #[test]
 fn conversion_checks_both_inputs_and_rolls_back_on_grant_error() {
     let mut game = hero(53);
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
     let convert = || use_item(PHILOSOPHERS, ItemTarget::None);
     game.grant_item(IMPERFECT_EVOLUTION, 3).unwrap();
     assert_rejected(&mut game, convert());
@@ -404,6 +562,7 @@ fn extraction_refunds_recorded_nodes_and_restores_the_recorded_root() {
         let mut game = hero(5);
         let bishop = hire(&mut game, BISHOP, 0);
         let target = ItemTarget::Piece { id: bishop.id };
+        game.debug_enter_node(NodeKind::Rest, None).unwrap();
         game.grant_item(extractor, 1).unwrap();
         game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
         assert_rejected(&mut game, use_item(extractor, target));
@@ -429,6 +588,7 @@ fn extraction_refunds_recorded_nodes_and_restores_the_recorded_root() {
     let rifleman = hire(&mut game, RIFLEMAN, 0);
     let id = rifleman.id;
     let target = ItemTarget::Piece { id };
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
     game.grant_item(EXTRACTION, 1).unwrap();
     game.grant_item(PERFECT_EVOLUTION, 1).unwrap();
     assert_rejected(&mut game, use_item(EXTRACTION, target));
@@ -440,10 +600,11 @@ fn extraction_refunds_recorded_nodes_and_restores_the_recorded_root() {
 }
 
 #[test]
-fn growth_is_available_only_on_the_map() {
+fn growth_is_available_only_at_rest() {
     let mut game = hero(5);
     let pawn = hire(&mut game, PAWN, 0);
     let bishop = hire(&mut game, BISHOP, 1);
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
     game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
     game.grant_item(IMPERFECT_EVOLUTION, 4).unwrap();
     game.grant_item(PHILOSOPHERS, 1).unwrap();
@@ -459,8 +620,8 @@ fn growth_is_available_only_on_the_map() {
         use_item(IMPERFECT_EXTRACTION, target),
     ];
     for phase in [
+        RunPhase::Map,
         RunPhase::Combat,
-        RunPhase::Rest,
         RunPhase::Reward,
         RunPhase::Shop,
         RunPhase::Event,
@@ -481,20 +642,23 @@ fn growth_is_available_only_on_the_map() {
             target: TEMPEST_PAWN,
         },
     );
-    game.phase = RunPhase::Map;
     for command in commands.iter().take(3) {
         game.dispatch(command.clone()).unwrap();
     }
     assert_rejected(&mut game, use_item(IMPERFECT_EXTRACTION, target));
+    assert_eq!(game.phase, RunPhase::Rest);
 }
 
 #[test]
 fn capture_claims_and_growth_commands_replay_deterministically() {
-    fn fixture() -> (Game, PieceType) {
+    fn fixture() -> (Game, PieceType, usize) {
         let mut game = hero(19);
         hire(&mut game, PAWN, 0);
         hire(&mut game, BISHOP, 1);
         enter_battle(&mut game, NodeKind::Combat, EncounterTier::Normal);
+        let current_node = game.current_node.unwrap();
+        let rest_node = game.map.nodes[current_node].next[0];
+        game.map.nodes[rest_node].kind = NodeKind::Rest;
         let royal = game.battle.royal_id;
         let captured = game.battle.piece_position(royal).unwrap().1.kind;
         let self_removed = game
@@ -523,10 +687,10 @@ fn capture_claims_and_growth_commands_replay_deterministically() {
         game.grant_item(PHILOSOPHERS, 1).unwrap();
         game.grant_item(EXTRACTION, 1).unwrap();
         game.rng = rng_for_roll(99);
-        (game, captured)
+        (game, captured, rest_node)
     }
 
-    let (mut game, captured) = fixture();
+    let (mut game, captured, rest_node) = fixture();
     let pawn = piece(&game, PAWN);
     let bishop = piece(&game, BISHOP);
     let offers: Vec<_> = game.reward_offers().iter().filter(|offer| {
@@ -554,10 +718,12 @@ fn capture_claims_and_growth_commands_replay_deterministically() {
         },
         recruit,
         Command::ContinueReward,
+        Command::SelectNode { id: rest_node },
         evolve(pawn.id, TEMPEST_PAWN, "imperfect", 1),
         use_item(PHILOSOPHERS, ItemTarget::None),
         evolve(pawn.id, TEMPEST_PAWN, "perfect", 1),
         use_item(EXTRACTION, ItemTarget::Piece { id: pawn.id }),
+        Command::RestSkip,
     ];
     let history: Vec<_> = commands
         .into_iter()
@@ -574,12 +740,284 @@ fn capture_claims_and_growth_commands_replay_deterministically() {
     assert!(hired.upgrades.is_empty());
     assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 1);
     assert_eq!(game.inventory().quantity(IMPERFECT_EVOLUTION), 0);
+    assert_eq!(game.phase, RunPhase::Map);
     assert!(game.log.iter().any(|line| line.contains("강화 실패")));
 
     let encoded = serde_json::to_string(&history).unwrap();
-    let (mut replay, _) = fixture();
+    let (mut replay, _, _) = fixture();
     for command in serde_json::from_str::<Vec<Command>>(&encoded).unwrap() {
         replay.replay_command(command).unwrap();
+    }
+    assert_eq!(
+        serde_json::to_value(replay.snapshot()).unwrap(),
+        serde_json::to_value(game.snapshot()).unwrap()
+    );
+    assert_eq!(replay.rng.index(usize::MAX), game.rng.index(usize::MAX));
+}
+
+fn rest_recruit(offer_index: usize, cell: usize, replace_id: Option<PieceId>) -> Command {
+    mode(json!({
+        "type": "rest_recruit",
+        "offer_index": offer_index,
+        "cell": cell,
+        "replace_id": replace_id,
+    }))
+}
+
+fn rest_skip_recruit() -> Command {
+    mode(json!({ "type": "rest_skip_recruit" }))
+}
+
+fn rest_clear_slot(piece_id: PieceId) -> Command {
+    mode(json!({ "type": "rest_clear_slot", "piece_id": piece_id }))
+}
+
+fn kill_roster_piece(game: &mut Game, id: PieceId) {
+    let mut roster = game.battle.outcome();
+    let target = roster.iter_mut().find(|p| p.id == id).unwrap();
+    target.position = None;
+    game.battle.replace_roster_at_rest(roster).unwrap();
+}
+
+#[test]
+fn starter_pool_whitelist_contains_only_non_monster_base_pieces() {
+    let catalog = super::DEFINITION.piece_catalog();
+    let pool = starter_pool(catalog);
+    assert_eq!(pool.len(), REST_STARTER_POOL.len());
+    for &kind in &pool {
+        assert!(!catalog.is_monster_only(kind));
+        assert!(!catalog.has_boss_rules(kind));
+        assert_eq!(
+            game_piece_upgrade_level(kind),
+            0,
+            "starter kind {kind} should be base tier"
+        );
+    }
+
+    let mut game = hero(17);
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
+    let custom = game.snapshot().mode_state.unwrap().custom.unwrap();
+    let offers = custom["rest_hub"]["recruit_offers"].as_array().unwrap();
+    assert_eq!(offers.len(), REST_RECRUIT_OFFERS);
+    let kinds: std::collections::BTreeSet<u64> = offers
+        .iter()
+        .map(|o| o["kind"].as_u64().unwrap())
+        .collect();
+    assert_eq!(kinds.len(), REST_RECRUIT_OFFERS);
+    for kind in kinds {
+        assert!(REST_STARTER_POOL.contains(&(kind as PieceType)));
+    }
+}
+
+fn game_piece_upgrade_level(kind: PieceType) -> u32 {
+    let game = hero(1);
+    game.piece_pricing(kind).unwrap().upgrade_level
+}
+
+#[test]
+fn rest_hub_stays_open_across_actions_and_exits_only_on_rest_skip() {
+    let mut game = hero(23);
+    let dead_pawn = hire(&mut game, PAWN, 0);
+    kill_roster_piece(&mut game, dead_pawn.id);
+    let revive_cost = get_revive_cost(game.piece_pricing(PAWN).unwrap());
+    game.gold = revive_cost;
+    game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
+    assert_eq!(game.phase, RunPhase::Rest);
+
+    game.dispatch(rest_recruit(0, 49, None)).unwrap();
+    assert_eq!(game.phase, RunPhase::Rest);
+
+    game.dispatch(Command::RestRevive { id: dead_pawn.id }).unwrap();
+    assert_eq!(game.phase, RunPhase::Rest);
+
+    game.dispatch(evolve(dead_pawn.id, TEMPEST_PAWN, "perfect", 1))
+        .unwrap();
+    assert_eq!(game.phase, RunPhase::Rest);
+
+    game.dispatch(Command::RestSkip).unwrap();
+    assert_eq!(game.phase, RunPhase::Map);
+}
+
+#[test]
+fn rest_recruit_is_once_per_visit_and_handles_full_roster_replace_or_skip() {
+    let mut game = hero(31);
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
+    game.dispatch(rest_recruit(0, 48, None)).unwrap();
+    assert_rejected(&mut game, rest_recruit(1, 49, None));
+    assert_rejected(&mut game, rest_skip_recruit());
+    assert!(game.snapshot().mode_state.unwrap().custom.unwrap()["rest_hub"]["recruit_done"]
+        .as_bool()
+        .unwrap());
+    game.dispatch(Command::RestSkip).unwrap();
+
+    // Fill all 16 home slots (cells 48..64, 59 and 60 are already occupied by Queen and King).
+    let mut full = hero(31);
+    for cell in (48..64).filter(|cell| !matches!(cell, 59 | 60)) {
+        let origin = crate::battle_position(cell).unwrap();
+        full.recruit_piece(PAWN, origin, None).unwrap();
+    }
+    let dead_pawn = full
+        .battle
+        .outcome()
+        .into_iter()
+        .find(|p| p.kind == PAWN && battle_cell(p.origin) == 48)
+        .unwrap();
+    kill_roster_piece(&mut full, dead_pawn.id);
+
+    full.debug_enter_node(NodeKind::Rest, None).unwrap();
+    let hub = full.snapshot().mode_state.unwrap().custom.unwrap()["rest_hub"].clone();
+    assert_eq!(hub["has_free_slot"], json!(false));
+
+    // Replacing royal king is rejected.
+    let king_id = full.battle.king_id;
+    assert_rejected(&mut full, rest_recruit(0, 60, Some(king_id)));
+
+    // Skipping recruit when full grants 10G and completes recruit.
+    let mut skip_branch = full.clone();
+    skip_branch.dispatch(rest_skip_recruit()).unwrap();
+    assert_eq!(skip_branch.gold, REST_RECRUIT_SKIP_GOLD);
+    assert_rejected(&mut skip_branch, rest_skip_recruit());
+    assert_rejected(&mut skip_branch, rest_recruit(0, 48, Some(dead_pawn.id)));
+
+    // Replacing the dead slot with a starter succeeds when full.
+    let expected_kind = hub["recruit_offers"][0]["kind"].as_u64().unwrap() as PieceType;
+    full.dispatch(rest_recruit(0, 48, Some(dead_pawn.id)))
+        .unwrap();
+    let replaced = full
+        .battle
+        .outcome()
+        .into_iter()
+        .find(|p| battle_cell(p.origin) == 48)
+        .unwrap();
+    assert_ne!(replaced.id, dead_pawn.id);
+    assert_eq!(replaced.kind, expected_kind);
+    assert!(replaced.position.is_some());
+}
+
+#[test]
+fn ghost_slot_revive_and_clear_slot_enforce_gold_and_preserve_hub() {
+    let mut game = hero(43);
+    let dead_knight = hire(&mut game, KNIGHT, 0);
+    let dead_rook = hire(&mut game, ROOK, 1);
+    kill_roster_piece(&mut game, dead_knight.id);
+    kill_roster_piece(&mut game, dead_rook.id);
+
+    let knight_cost = get_revive_cost(game.piece_pricing(KNIGHT).unwrap());
+    let rook_cost = get_revive_cost(game.piece_pricing(ROOK).unwrap());
+    assert_eq!(
+        knight_cost,
+        ((u64::from(get_piece_price(PiecePricing { base_kind: KNIGHT, upgrade_level: 0 })) * 35 + 50) / 100) as u32
+    );
+
+    game.gold = knight_cost - 1;
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
+    assert_rejected(&mut game, Command::RestRevive { id: dead_knight.id });
+
+    game.gold = knight_cost;
+    game.dispatch(Command::RestRevive { id: dead_knight.id }).unwrap();
+    assert_eq!(game.gold, 0);
+    assert_eq!(game.phase, RunPhase::Rest);
+    assert!(piece(&game, KNIGHT).position.is_some());
+
+    // Cannot clear a living piece or the royal king, only dead non-royal pieces.
+    let king_id = game.battle.king_id;
+    assert_rejected(&mut game, rest_clear_slot(dead_knight.id));
+    assert_rejected(&mut game, rest_clear_slot(king_id));
+    game.dispatch(rest_clear_slot(dead_rook.id)).unwrap();
+    assert!(game.battle.outcome().iter().all(|p| p.id != dead_rook.id));
+    assert_eq!(game.phase, RunPhase::Rest);
+    assert!(rook_cost > 0);
+}
+
+#[test]
+fn dead_pieces_cannot_be_enhanced_or_extracted_at_rest() {
+    let mut game = hero(51);
+    let pawn = hire(&mut game, PAWN, 0);
+    game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
+    game.grant_item(EXTRACTION, 1).unwrap();
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
+    game.dispatch(evolve(pawn.id, TEMPEST_PAWN, "perfect", 1))
+        .unwrap();
+    kill_roster_piece(&mut game, pawn.id);
+
+    assert_rejected(&mut game, evolve(pawn.id, TYPHOON_PAWN, "perfect", 1));
+    assert_rejected(
+        &mut game,
+        use_item(EXTRACTION, ItemTarget::Piece { id: pawn.id }),
+    );
+}
+
+#[test]
+fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_replay_deterministically() {
+    fn fixture() -> Game {
+        let mut game = hero(77);
+        let dead_pawn = hire(&mut game, PAWN, 0);
+        let dead_bishop = hire(&mut game, BISHOP, 1);
+        kill_roster_piece(&mut game, dead_pawn.id);
+        kill_roster_piece(&mut game, dead_bishop.id);
+        game.gold = 100;
+        game.grant_item(PERFECT_EVOLUTION, 3).unwrap();
+        let next_id = game.available_nodes()[0];
+        game.map.nodes[next_id].kind = NodeKind::Rest;
+        game
+    }
+
+    let mut game = fixture();
+    let rest_node = game.available_nodes()[0];
+    let dead_pawn = piece(&game, PAWN);
+    let dead_bishop = piece(&game, BISHOP);
+
+    let mut history = vec![game
+        .dispatch_for_history(Command::SelectNode { id: rest_node })
+        .unwrap()];
+    let hub = game.snapshot().mode_state.unwrap().custom.unwrap()["rest_hub"].clone();
+    let offered_kind = hub["recruit_offers"][0]["kind"].as_u64().unwrap() as PieceType;
+    let first_target = super::DEFINITION
+        .upgrades()
+        .permanent_from(offered_kind)
+        .next()
+        .unwrap()
+        .to;
+
+    let step_commands = vec![
+        rest_recruit(0, 50, None),
+        Command::RestRevive { id: dead_pawn.id },
+        rest_clear_slot(dead_bishop.id),
+        evolve(dead_pawn.id, TEMPEST_PAWN, "perfect", 1),
+    ];
+    for cmd in step_commands {
+        history.push(game.dispatch_for_history(cmd).unwrap());
+    }
+    let recruited = game
+        .battle
+        .outcome()
+        .into_iter()
+        .find(|p| battle_cell(p.origin) == 50)
+        .unwrap();
+    history.push(
+        game.dispatch_for_history(evolve(recruited.id, first_target, "perfect", 1))
+            .unwrap(),
+    );
+    history.push(game.dispatch_for_history(Command::RestSkip).unwrap());
+
+    assert_eq!(game.phase, RunPhase::Map);
+    assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 1);
+    assert_eq!(piece(&game, TEMPEST_PAWN).id, dead_pawn.id);
+    assert_eq!(
+        game.battle
+            .outcome()
+            .into_iter()
+            .find(|p| p.id == recruited.id)
+            .unwrap()
+            .kind,
+        first_target
+    );
+
+    let encoded = serde_json::to_string(&history).unwrap();
+    let mut replay = fixture();
+    for cmd in serde_json::from_str::<Vec<Command>>(&encoded).unwrap() {
+        replay.replay_command(cmd).unwrap();
     }
     assert_eq!(
         serde_json::to_value(replay.snapshot()).unwrap(),

@@ -168,16 +168,21 @@ pub(crate) struct CardRules {
 }
 
 pub(crate) struct ShopRules {
-    /// Stock is generated once per visit, in the order used by purchase commands.
-    pub offers: fn(&mut Game) -> Vec<ShopOffer>,
+    /// Stock is generated in purchase order with the visit's current reroll count.
+    pub offers: fn(&mut Game, u32) -> Vec<ShopOffer>,
     /// Receives the number of cards previously burned at shops.
     pub card_burn_cost: Option<fn(u32) -> u32>,
+    pub incinerates_pieces: bool,
+    /// Receives the floor and the number of rerolls at this shop.
+    pub reroll_cost: Option<fn(u32, u32) -> u32>,
 }
 
 impl ShopRules {
     pub(crate) const NONE: Self = Self {
-        offers: |_| vec![],
+        offers: |_, _| vec![],
         card_burn_cost: None,
+        incinerates_pieces: false,
+        reroll_cost: None,
     };
 }
 
@@ -189,7 +194,7 @@ impl Default for ShopRules {
 
 pub(crate) struct RewardRules {
     pub relics: fn(legacy_expansion: bool) -> &'static [Relic],
-    pub victory_gold: fn(Option<NodeKind>, bool) -> u32,
+    pub victory_gold: fn(&Game) -> u32,
     pub offers: fn(&mut Game) -> Vec<Reward>,
     /// Eligibility within this reward stage, also queried for a map revisit.
     pub can_claim: fn(&Game, &RewardOffer) -> bool,
@@ -202,7 +207,7 @@ pub(crate) struct RewardRules {
 impl RewardRules {
     pub(crate) const NONE: Self = Self {
         relics: |_| &[],
-        victory_gold: |_, _| 0,
+        victory_gold: |_| 0,
         offers: |_| vec![],
         can_claim: |_, _| false,
         claim: |_, _| Err("받을 수 없는 보상입니다.".into()),

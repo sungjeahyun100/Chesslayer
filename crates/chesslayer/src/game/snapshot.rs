@@ -32,7 +32,9 @@ impl Game {
                         lane: n.lane,
                         kind: n.kind,
                         name: n.name_with(encounter),
-                        description: if self.mode == RunMode::Endless
+                        description: if n.kind == NodeKind::Shop && self.definition.shop.incinerates_pieces {
+                            "금화로 기물과 소모품을 구입하거나 아군 기물을 소각해 금화를 환급받습니다.".into()
+                        } else if self.mode == RunMode::Endless
                             && matches!(n.kind, NodeKind::Combat | NodeKind::Elite | NodeKind::Boss)
                         {
                             self.scaling_for_node(
@@ -538,6 +540,8 @@ impl Game {
             shop_offers: vec![],
             shop_bought: vec![],
             shop_products: vec![],
+            shop_roster: None,
+            shop_reroll_cost: None,
             reinforcement_options,
             hunger_protection_options,
             ppongtta_options,
@@ -1369,6 +1373,10 @@ pub struct Snapshot {
     pub shop_bought: Vec<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shop_products: Vec<ShopOfferView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shop_roster: Option<ShopRosterView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shop_reroll_cost: Option<u32>,
     pub reinforcement_options: Vec<RestOption>,
     pub hunger_protection_options: Vec<RestOption>,
     pub ppongtta_options: Vec<RestOption>,

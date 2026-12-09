@@ -74,8 +74,9 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     }),
     nodes: crate::game::NodeDefinitions::STANDARD,
     shop: ShopRules {
-        offers: |game| game.card_shop_stock(3, 20),
+        offers: |game, _| game.card_shop_stock(3, 20),
         card_burn_cost: Some(|burned| burned.saturating_add(1).saturating_mul(100)),
+        ..ShopRules::NONE
     },
     items: &[],
     ammo_capacity: Some(|battle| {
@@ -94,10 +95,10 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
                 content::RELIC_POOL
             }
         },
-        victory_gold: |kind, ambush| {
-            if ambush {
+        victory_gold: |game| {
+            if game.is_ambush() {
                 AMBUSH_GOLD
-            } else if kind == Some(NodeKind::Combat) {
+            } else if game.node_kind() == Some(NodeKind::Combat) {
                 15
             } else {
                 30

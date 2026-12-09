@@ -1,11 +1,15 @@
 //! The hero expedition's stone progression and captured-piece rewards.
 mod growth;
+mod rest;
 mod rewards;
+mod shop;
 mod tech_tree;
 #[cfg(test)]
 mod tests;
 
-use super::{avenger, ModeDefinition, ModeInfo, RouteRules, ShopRules};
+pub(crate) use rest::HeroRestState;
+
+use super::{avenger, ModeDefinition, ModeInfo, RouteRules};
 use crate::content::pieces::{KING, QUEEN};
 use crate::game::{Game, RewardId, RunPhase};
 use crate::{
@@ -19,6 +23,11 @@ use serde_json::{json, Value};
 const ID: &str = "hero";
 const TURN_MANA: u32 = 3;
 
+const HERO_NODES: crate::game::NodeDefinitions = crate::game::NodeDefinitions {
+    rest: &rest::HeroRestNode,
+    ..crate::game::NodeDefinitions::WITHOUT_EVENTS
+};
+
 pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     character: ModeInfo {
         id: ID,
@@ -28,7 +37,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         relic: None,
         unlock_floor: 0,
     },
-    save_revision: Some(1),
+    save_revision: Some(2),
     starting_roster,
     encounters: avenger::DEFINITION.encounters,
     campaign_encounter_visible: avenger::DEFINITION.campaign_encounter_visible,
@@ -51,8 +60,8 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     starting_mode_state: None,
     snapshot_view: Some(snapshot_view),
     cards: None,
-    nodes: crate::game::NodeDefinitions::WITHOUT_EVENTS,
-    shop: ShopRules::NONE,
+    nodes: HERO_NODES,
+    shop: shop::RULES,
     items: growth::ITEMS,
     ammo_capacity: avenger::DEFINITION.ammo_capacity,
     rewards: rewards::RULES,
@@ -99,6 +108,15 @@ enum HeroCommand {
         cell: usize,
         replace_id: Option<PieceId>,
     },
+    RestRecruit {
+        offer_index: usize,
+        cell: usize,
+        replace_id: Option<PieceId>,
+    },
+    RestSkipRecruit,
+    RestClearSlot {
+        piece_id: PieceId,
+    },
 }
 
 fn dispatch(game: &mut Game, command: Value) -> Result<(), String> {
@@ -115,12 +133,20 @@ fn dispatch(game: &mut Game, command: Value) -> Result<(), String> {
             cell,
             replace_id,
         } => rewards::recruit(game, offer_id, cell, replace_id),
+        HeroCommand::RestRecruit {
+            offer_index,
+            cell,
+            replace_id,
+        } => rest::recruit_starter(game, offer_index, cell, replace_id),
+        HeroCommand::RestSkipRecruit => rest::skip_recruit(game),
+        HeroCommand::RestClearSlot { piece_id } => rest::clear_dead_slot(game, piece_id),
     }
 }
 
 fn snapshot_view(game: &Game) -> Option<Value> {
     match game.phase {
-        RunPhase::Map => Some(growth::view(game)),
+        RunPhase::Map if game.legacy_hero_economy => Some(growth::view(game)),
+        RunPhase::Rest if !game.legacy_hero_economy => Some(rest::view(game)),
         RunPhase::Reward => Some(json!({ "recruit_placements": rewards::placements(game) })),
         _ => None,
     }

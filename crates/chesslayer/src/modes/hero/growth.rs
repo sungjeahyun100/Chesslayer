@@ -4,17 +4,37 @@ use crate::{Phase, PieceId, PieceType, PlayerPiece};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-pub(super) const IMPERFECT_EVOLUTION: &str = "imperfect_evolution_stone";
-pub(super) const PERFECT_EVOLUTION: &str = "perfect_evolution_stone";
-pub(super) const PHILOSOPHERS: &str = "philosophers_stone";
-pub(super) const IMPERFECT_EXTRACTION: &str = "imperfect_extraction_stone";
-pub(super) const EXTRACTION: &str = "extraction_stone";
+pub(super) use crate::game::economy::{
+    EXTRACTION, IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, PERFECT_EVOLUTION, PHILOSOPHERS,
+};
 
 const CONVERSION_COST: u32 = 4;
 const CONVERSION_OUTPUT: u32 = 1;
 const IMPERFECT_REFUND: u32 = 3;
 const PERFECT_REFUND: u32 = 1;
-const MAP_ONLY: &[RunPhase] = &[RunPhase::Map];
+const STONE_PHASES: &[RunPhase] = &[RunPhase::Rest, RunPhase::Map];
+const ALL_STONE_IDS: &[&str] = &[
+    IMPERFECT_EVOLUTION,
+    PERFECT_EVOLUTION,
+    PHILOSOPHERS,
+    IMPERFECT_EXTRACTION,
+    EXTRACTION,
+];
+
+fn stone_phase_active(game: &Game) -> bool {
+    let required = if game.legacy_hero_economy {
+        RunPhase::Map
+    } else {
+        RunPhase::Rest
+    };
+    game.phase == required && game.battle.phase == Phase::Finished
+}
+
+pub(super) fn total_stone_count(game: &Game) -> u32 {
+    ALL_STONE_IDS
+        .iter()
+        .fold(0u32, |acc, id| acc.saturating_add(game.inventory().quantity(id)))
+}
 
 pub(super) const ITEMS: &[ItemDefinition] = &[
     ItemDefinition {
@@ -22,28 +42,30 @@ pub(super) const ITEMS: &[ItemDefinition] = &[
         name: "불완전한 진화석",
         description: "1개 50%, 2개 80%, 3개 95% 확률로 기물을 한 단계 강화합니다.",
         image: IMPERFECT_EVOLUTION,
-        phases: MAP_ONLY,
+        phases: STONE_PHASES,
         can_use: |_| false,
         targets: |_| vec![],
-        consume: |_, _| Err("기물 성장 패널에서 진화석을 사용하세요.".into()),
+        consume: |_, _| Err("휴식 공간의 전용 강화 공간에서 진화석을 사용하세요.".into()),
     },
     ItemDefinition {
         id: PERFECT_EVOLUTION,
         name: "완전한 진화석",
         description: "기물을 한 단계 확정 강화합니다.",
         image: PERFECT_EVOLUTION,
-        phases: MAP_ONLY,
+        phases: STONE_PHASES,
         can_use: |_| false,
         targets: |_| vec![],
-        consume: |_, _| Err("기물 성장 패널에서 진화석을 사용하세요.".into()),
+        consume: |_, _| Err("휴식 공간의 전용 강화 공간에서 진화석을 사용하세요.".into()),
     },
     ItemDefinition {
         id: PHILOSOPHERS,
         name: "현자의 돌",
         description: "현자의 돌 1개와 불완전한 진화석 4개를 완전한 진화석 1개로 변환합니다.",
         image: PHILOSOPHERS,
-        phases: MAP_ONLY,
-        can_use: |game| game.inventory().quantity(IMPERFECT_EVOLUTION) >= CONVERSION_COST,
+        phases: STONE_PHASES,
+        can_use: |game| {
+            stone_phase_active(game) && game.inventory().quantity(IMPERFECT_EVOLUTION) >= CONVERSION_COST
+        },
         targets: |_| vec![ItemTarget::None],
         consume: |game, _| {
             game.consume_item(IMPERFECT_EVOLUTION, CONVERSION_COST)?;
@@ -55,8 +77,8 @@ pub(super) const ITEMS: &[ItemDefinition] = &[
         name: "불완전한 경험 추출석",
         description: "강화 기록을 초기화하고 거슬러 오른 단계마다 불완전한 진화석 3개를 얻습니다.",
         image: IMPERFECT_EXTRACTION,
-        phases: MAP_ONLY,
-        can_use: |_| true,
+        phases: STONE_PHASES,
+        can_use: stone_phase_active,
         targets: extraction_targets,
         consume: |game, target| extract(game, target, IMPERFECT_EVOLUTION, IMPERFECT_REFUND),
     },
@@ -65,8 +87,8 @@ pub(super) const ITEMS: &[ItemDefinition] = &[
         name: "경험 추출석",
         description: "강화 기록을 초기화하고 거슬러 오른 단계마다 완전한 진화석 1개를 얻습니다.",
         image: EXTRACTION,
-        phases: MAP_ONLY,
-        can_use: |_| true,
+        phases: STONE_PHASES,
+        can_use: stone_phase_active,
         targets: extraction_targets,
         consume: |game, target| extract(game, target, PERFECT_EVOLUTION, PERFECT_REFUND),
     },
@@ -121,8 +143,8 @@ pub(super) fn evolve(
     stone: EvolutionStoneKind,
     count: u32,
 ) -> Result<(), String> {
-    if game.phase != RunPhase::Map || game.battle.phase != Phase::Finished {
-        return Err("지도에서만 진화석을 사용할 수 있습니다.".into());
+    if !stone_phase_active(game) {
+        return Err("휴식 공간에서만 진화석을 사용할 수 있습니다.".into());
     }
     let cost = EVOLUTION_COSTS
         .iter()

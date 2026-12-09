@@ -41,6 +41,32 @@ export interface HeroRecruitPlacement {
   replace_id: number | null;
 }
 
+export interface HeroRestStarterOffer {
+  index: number;
+  kind: number;
+  key: string;
+  name: string;
+  description: string;
+}
+
+export interface HeroRestReviveCost {
+  piece_id: number;
+  shop_price: number;
+  revive_cost: number;
+}
+
+export interface HeroRestHubView {
+  recruit_done: boolean;
+  recruit_skipped: boolean;
+  recruited_kind: number | null;
+  has_free_slot: boolean;
+  skip_gold: number;
+  recruit_offers: HeroRestStarterOffer[];
+  recruit_placements: HeroRecruitPlacement[];
+  revive_costs: HeroRestReviveCost[];
+  enhancement_stones_total: number;
+}
+
 export function getHeroGrowthView(state: Snapshot): HeroGrowthView | null {
   const custom = state.mode_state?.custom;
   if (!custom || typeof custom !== "object") return null;
@@ -59,4 +85,23 @@ export function getHeroRecruitPlacements(state: Snapshot): HeroRecruitPlacement[
   return Array.isArray(candidate.recruit_placements)
     ? candidate.recruit_placements as HeroRecruitPlacement[]
     : [];
+}
+
+export function getHeroRestHubView(state: Snapshot): HeroRestHubView | null {
+  const custom = state.mode_state?.custom;
+  if (!custom || typeof custom !== "object") return null;
+  const hub = (custom as { rest_hub?: unknown }).rest_hub;
+  if (!hub || typeof hub !== "object") return null;
+  const candidate = hub as Partial<HeroRestHubView>;
+  if (
+    typeof candidate.recruit_done !== "boolean"
+    || typeof candidate.has_free_slot !== "boolean"
+    || !Array.isArray(candidate.recruit_offers)
+    || !Array.isArray(candidate.recruit_placements)
+    || !Array.isArray(candidate.revive_costs)
+    || typeof candidate.enhancement_stones_total !== "number"
+  ) {
+    return null;
+  }
+  return candidate as HeroRestHubView;
 }

@@ -16,6 +16,7 @@ impl NodeDefinition for ShopNode {
                     .map(|offer| offer.resolve(game))
                     .collect::<Result<_, _>>()?,
                 bought: vec![],
+                rerolls: None,
             };
         } else {
             game.generate_shop_offers();
@@ -27,7 +28,9 @@ impl NodeDefinition for ShopNode {
         let NodeState::Shop(state) = self.state(game) else {
             unreachable!()
         };
-        view.shop_products = state.products();
+        view.shop_products = game.shop_products();
+        view.shop_roster = game.shop_roster_view();
+        view.shop_reroll_cost = game.shop_reroll_cost();
         if game.card_state().is_some() {
             let (offers, bought) = state.legacy_cards();
             view.shop_offers = offers.into_iter().map(CardKind::definition).collect();
@@ -61,6 +64,19 @@ impl NodeDefinition for ShopNode {
         {
             actions.push("shop_burn");
         }
+        if view
+            .shop_roster
+            .as_ref()
+            .is_some_and(|roster| !roster.incineration.is_empty())
+        {
+            actions.push("shop_incinerate");
+        }
+        if view
+            .shop_reroll_cost
+            .is_some_and(|price| price <= game.gold)
+        {
+            actions.push("shop_reroll");
+        }
         actions
     }
 
@@ -68,6 +84,8 @@ impl NodeDefinition for ShopNode {
         match command {
             Command::ShopBuy { index } => game.buy_shop_offer(index)?,
             Command::ShopBurn { id } => game.burn_shop_card(id)?,
+            Command::ShopIncinerate { id } => game.incinerate_shop_piece(id)?,
+            Command::ShopReroll => game.reroll_shop()?,
             Command::ShopLeave => return Ok(NodeTransition::Complete),
             _ => return Err("이 노드에서 실행할 수 없는 행동입니다.".into()),
         }

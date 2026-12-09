@@ -51,7 +51,7 @@ pub(super) static INVENTORY: ModeDefinition = ModeDefinition {
     cards: None,
     nodes: crate::game::NodeDefinitions::WITHOUT_EVENTS,
     shop: ShopRules {
-        offers: |game| vec![
+        offers: |game, _| vec![
             ShopOffer {
                 product: ShopProduct::Item { id: crate::game::TEST_ITEM.id, quantity: 2 },
                 price: 3,
@@ -191,7 +191,7 @@ pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
     items: &[],
     ammo_capacity: None,
     rewards: RewardRules {
-        victory_gold: |_, _| 8,
+        victory_gold: |_| 8,
         ..RewardRules::NONE
     },
     route: RouteRules {

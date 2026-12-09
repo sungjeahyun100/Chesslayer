@@ -1,13 +1,106 @@
 import { useState } from "react";
 import { CardFace } from "./CardFace";
-import type { Command, Snapshot } from "./types";
+import { ItemIcon, RelicIcon } from "./ContentArt";
+import { PieceImage } from "./PieceImage";
+import { cellSquareName } from "./board/boardCoords";
+import type { Command, ShopOffer, Snapshot } from "./types";
 
-export function LocationPanel({ state, send }: { state: Snapshot; send: (command: Command) => void }) {
-  if (state.phase === "shop") return <ShopPanel state={state} send={send} />;
-  return null;
+type ShopProps = { state: Snapshot; send: (command: Command) => void };
+
+export function LocationPanel({ state, send }: ShopProps) {
+  if (state.phase !== "shop") return null;
+  return state.shop_roster
+    ? <RosterShopPanel state={state} send={send} roster={state.shop_roster} />
+    : <CardShopPanel state={state} send={send} />;
 }
 
-function ShopPanel({ state, send }: { state: Snapshot; send: (command: Command) => void }) {
+function RosterShopPanel({ state, send, roster }: ShopProps & { roster: NonNullable<Snapshot["shop_roster"]> }) {
+  const [burnOpen, setBurnOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<number>();
+  const selected = roster.incineration.find((piece) => piece.id === selectedId);
+  const offers = state.shop_products ?? [];
+  const pieces = offers.filter((offer) => offer.product.type === "piece");
+  const supplies = offers.filter((offer) => offer.product.type !== "piece");
+  const rerollCost = state.shop_reroll_cost;
+
+  return <>
+    <h2>원정 상점</h2>
+    <p className="shop-balance">보유 금화 <strong>{state.gold}G</strong></p>
+    <div className="shop-tabs" role="group" aria-label="상점 기능">
+      <button className={!burnOpen ? "active" : ""} aria-pressed={!burnOpen}
+        onClick={() => setBurnOpen(false)}>상품 진열대</button>
+      <button className={burnOpen ? "active" : ""} aria-pressed={burnOpen}
+        onClick={() => setBurnOpen(true)}>기물 소각</button>
+    </div>
+    {burnOpen ? <div className="shop-burn">
+      <p className="muted">선택한 기물을 영구적으로 제거하고 금화를 환급받습니다.</p>
+      <div className="shop-burn-layout">
+        <div className="shop-burn-list" role="group" aria-label="소각할 기물 선택">
+          {roster.incineration.map((piece) => <button key={piece.id} type="button"
+            className={selectedId === piece.id ? "selected" : ""} aria-pressed={selectedId === piece.id}
+            onClick={() => setSelectedId(piece.id)}>
+            <span>{piece.name} · {cellSquareName(piece.origin)}{piece.alive ? "" : " · 전사"}</span>
+            <small>+{piece.refund}G</small>
+          </button>)}
+          {roster.incineration.length === 0 && <p className="muted">소각할 기물이 없습니다.</p>}
+        </div>
+        <div className="shop-burn-detail">
+          {selected ? <>
+            <PieceImage pieceKey={selected.image} className="shop-art" />
+            <strong>{selected.name}</strong>
+            <p>소각 환급 <strong>+{selected.refund}G</strong></p>
+            <button className="primary" onClick={() => send({ type: "shop_incinerate", id: selected.id })}>
+              이 기물 소각하기
+            </button>
+          </> : <p className="muted">소각할 기물을 선택하세요.</p>}
+        </div>
+      </div>
+    </div> : <div className="shop-shelves">
+      {pieces.length > 0 && <section aria-label="기물 진열대">
+        <h3>기물 진열대</h3>
+        <p className="muted">{roster.has_free_slot
+          ? "구매한 기물은 아군 진형의 첫 빈 칸에 배치됩니다."
+          : "아군 진형에 빈 칸이 없습니다."}</p>
+        <div className="shop-stock-grid">{pieces.map((offer) =>
+          <StockOffer key={offer.index} offer={offer} gold={state.gold} hasSpace={roster.has_free_slot} send={send} />)}</div>
+      </section>}
+      {supplies.length > 0 && <section aria-label="강화석 및 소모품">
+        <h3>강화석 및 소모품</h3>
+        <div className="shop-stock-grid">{supplies.map((offer) =>
+          <StockOffer key={offer.index} offer={offer} gold={state.gold} hasSpace={true} send={send} />)}</div>
+      </section>}
+      {offers.length === 0 && <p className="muted">진열된 상품이 없습니다.</p>}
+      {rerollCost !== undefined && <button type="button" className="shop-reroll" disabled={state.gold < rerollCost}
+        onClick={() => send({ type: "shop_reroll" })}>진열대 새로고침 · {rerollCost}G</button>}
+    </div>}
+    <button className="primary large" onClick={() => send({ type: "shop_leave" })}>맵으로 돌아가기 →</button>
+  </>;
+}
+
+function StockOffer({ offer, gold, hasSpace, send }: {
+  offer: ShopOffer; gold: number; hasSpace: boolean; send: ShopProps["send"];
+}) {
+  const { product } = offer;
+  const unavailable = offer.purchased ? "구매 완료" : !hasSpace ? "배치할 빈 칸 없음" : gold < offer.price ? "금화 부족" : null;
+  return <article className="shop-stock">
+    {offer.image && (product.type === "item"
+      ? <ItemIcon image={offer.image} />
+      : <PieceImage pieceKey={offer.image} className="shop-art" />)}
+    {product.type === "relic" && <RelicIcon id={product.relic} name={offer.name} className="shop-art" />}
+    <div><strong>{offer.name}</strong>
+      {offer.upgrade_level !== null && <small> · {offer.upgrade_level}강</small>}
+      {product.type === "item" && product.quantity > 1 && <small> · {product.quantity}개</small>}
+      <p>{offer.description}</p>
+    </div>
+    <button type="button" disabled={unavailable !== null}
+      aria-label={`${offer.name} ${unavailable ?? "구매"} · ${offer.price}G`}
+      onClick={() => send({ type: "shop_buy", index: offer.index })}>
+      {offer.price}G · {unavailable ?? "구매"}
+    </button>
+  </article>;
+}
+
+function CardShopPanel({ state, send }: ShopProps) {
   const [burnOpen, setBurnOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = state.deck.find((card) => card.id === selectedId);

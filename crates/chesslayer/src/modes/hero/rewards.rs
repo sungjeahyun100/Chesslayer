@@ -2,6 +2,7 @@ use super::growth::{
     EXTRACTION, IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, PERFECT_EVOLUTION, PHILOSOPHERS,
 };
 use crate::game::{CustomReward, Game, Reward, RewardId, RewardOffer};
+use crate::game::economy::get_battle_gold;
 use crate::map::NodeKind;
 use crate::modes::RewardRules;
 use crate::{PieceId, PieceType, ENEMY, PLAYER};
@@ -13,7 +14,10 @@ const ITEM_REWARD: &str = "hero_growth_item";
 const RECRUIT_REWARD: &str = "hero_recruit";
 
 pub(super) const RULES: RewardRules = RewardRules {
-    victory_gold: |kind, _| drops(kind).map_or(0, |drop| drop.gold),
+    victory_gold: |game| {
+        let floor = if game.legacy_hero_economy { 1 } else { game.floor };
+        game.node_kind().map_or(0, |kind| get_battle_gold(kind, floor))
+    },
     offers,
     can_claim: |game, offer| match &offer.reward {
         Reward::Custom(reward) if reward.kind == ITEM_REWARD => true,
@@ -25,21 +29,19 @@ pub(super) const RULES: RewardRules = RewardRules {
 };
 
 struct BattleDrops {
-    gold: u32,
     guaranteed: &'static str,
     bonus: &'static str,
     chance: usize,
 }
 
 fn drops(kind: Option<NodeKind>) -> Option<BattleDrops> {
-    let (gold, guaranteed, bonus, chance) = match kind? {
-        NodeKind::Combat => (14, IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, 30),
-        NodeKind::Elite => (50, PHILOSOPHERS, IMPERFECT_EXTRACTION, 50),
-        NodeKind::Boss => (100, PERFECT_EVOLUTION, EXTRACTION, 30),
+    let (guaranteed, bonus, chance) = match kind? {
+        NodeKind::Combat => (IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, 30),
+        NodeKind::Elite => (PHILOSOPHERS, IMPERFECT_EXTRACTION, 50),
+        NodeKind::Boss => (PERFECT_EVOLUTION, EXTRACTION, 30),
         _ => return None,
     };
     Some(BattleDrops {
-        gold,
         guaranteed,
         bonus,
         chance,
@@ -105,8 +107,8 @@ fn claim(game: &mut Game, offer: &RewardOffer) -> Result<(), String> {
 
 #[derive(Serialize)]
 pub(super) struct RecruitPlacement {
-    cell: usize,
-    replace_id: Option<PieceId>,
+    pub(super) cell: usize,
+    pub(super) replace_id: Option<PieceId>,
 }
 
 pub(super) fn placements(game: &Game) -> Vec<RecruitPlacement> {

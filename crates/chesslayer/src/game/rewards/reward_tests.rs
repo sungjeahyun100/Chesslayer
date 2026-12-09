@@ -48,7 +48,7 @@ static GATED: ModeDefinition = ModeDefinition {
     ammo_capacity: None,
     rewards: RewardRules {
         relics: |_| &[],
-        victory_gold: |_, _| 0,
+        victory_gold: |_| 0,
         offers: |_| {
             vec![
                 custom_reward("reject"),
