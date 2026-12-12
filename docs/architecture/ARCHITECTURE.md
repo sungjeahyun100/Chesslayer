@@ -61,7 +61,7 @@ v32 저장에는 `game_mode`가 명시된다. 이전 `character`와 원정 형�
 
 보상 후보 ID는 원정에서 생성 순서대로 부여하며 같은 보상 단계를 다시 열 때 유지된다. `claim_reward_offer`는 후보 ID를 기록한다. `choose_reward`와 `claim_reward`는 기존 카드·유물 인덱스를 해석하며 같은 수령 조건을 적용한다. `choose_reward`는 수령과 진행 조건을 모두 통과해야 확정된다. `use_item`은 등록된 소모품 ID와 대상 값을 기록한다. 복원 시 모드에서 보상과 지급을 다시 실행한 후 사용 명령을 적용한다. 보상 상태, 인벤토리 수량, 마나와 정책 함수는 저장 봉투에 별도로 직렬화할 필요가 없다. [보상 처리](../../crates/chesslayer/src/game/rewards.rs) · [인벤토리](../../crates/chesslayer/src/game/inventory.rs)
 
-원정 재개와 적 AI Worker는 모두 이력 재생을 사용한다. 체크포인트 저장과 독립 리플레이는 [저장과 리플레이 분리 제안](../roadmap/SAVE_AND_REPLAY_DESIGN.md)에서 검토한다.
+원정 재개와 적 AI Worker는 모두 이력 재생을 사용한다. 아직 구현하지 않은 [상태 저장 타입과 복원 계약](../roadmap/SAVE_STATE_DESIGN.md)은 원정 재개와 적 AI 요청의 입력을 분리한다. 독립 리플레이는 [저장과 리플레이 분리 제안](../roadmap/SAVE_AND_REPLAY_DESIGN.md)에서 검토한다.
 
 ## 남은 경계
 

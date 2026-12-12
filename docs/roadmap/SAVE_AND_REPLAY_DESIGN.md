@@ -1,6 +1,6 @@
 # 저장과 명령 리플레이 분리 제안
 
-상태는 검토 중(미구현·보류)이다. 저장소에서 확인한 현행 구현은 v32의 전체 명령 재생이다. 체크포인트 저장, 독립 리플레이, 전투 전용 AI 요청은 아래의 후속 설계이며 구현 일정과 지원 종료 버전은 별도 결정이 필요하다.
+이 문서는 초기 제안이다. 현행 구현은 v32의 전체 명령 재생이다. [저장 의존성 조사](SAVE_STATE_AUDIT.md)를 반영한 [상태 저장 타입과 복원 계약](SAVE_STATE_DESIGN.md)이 신규 저장과 AI 요청의 기준이다. 아래의 구버전 병행 읽기·변환 절차는 새 계약에서 제외했다. 독립 리플레이는 검토 중이다.
 
 ## 현재 계약
 
@@ -9,7 +9,7 @@
 - 읽기 범위는 v23–32다. 지원을 종료한 부대나 독립 베타 원정(`floor_one_beta_retired`), 읽기 범위 밖의 버전, 시작 설정과 `game_mode`가 불일치하는 v32 저장은 복원 오류를 반환한다. 브라우저는 복원에 성공한 뒤 저장 슬롯을 v32로 갱신한다. 해금 정보는 원정 슬롯과 별도로 관리한다. [원정 재개](../../web/src/game/useGameSession.ts) · [슬롯 관리](../../web/src/game/useRunStorage.ts)
 - 이미 기록된 동작을 보존하기 위해 구버전 구간의 길이를 봉투에 유지한다. 그 구간에서는 당시의 카드·유물·칸 효과와 보스 턴 호환 경로를 사용한다. v23–29의 기존 명령 또는 디버거 작업 수는 `legacy_enemy_intent_steps`에 저장한다. 재개 후 새 명령은 현행 예고 규칙으로 기록된다. `special_action`, 인덱스 기반 `enemy_step_selected`, 선택값 없는 과거 `enemy_step`도 복원 계약의 일부다. [적 명령 재생](../../crates/chesslayer/src/game/enemy_turn.rs)
 - 양측 아비터 적용 전의 미들 전투 기록은 적 전용 판정으로 재생한다. `legacy_arbiter_steps`는 그 판정을 적용할 기존 명령 또는 디버거 작업의 수다. 재개 시 진행 중인 미들 전투의 아군에게도 아비터를 부여하고 새 명령에 양측 규칙을 적용한다.
-- 적 AI Worker는 이 JSON을 받아 `WebGame::restore`한 뒤 추천만 반환한다. 디버거는 같은 JSON을 내보내고 전이 직전·직후 복원과 비교에 사용한다. 화면 스냅샷의 상태 표시와 전투 이벤트는 명령의 결과로 생성된다. [Worker](../../web/src/enemyWorker.ts) · [원정 디버거](../../web/src/expedition-debugger/ExpeditionDebugger.tsx)
+- 적 AI Worker는 이 JSON을 받아 `WebGame::restore`한 뒤 추천만 반환한다. 디버거는 활성 원정을 저장·재개하며 노드 재시작에는 진입 시점의 별도 사본을 사용한다. 화면 스냅샷의 상태 표시와 전투 이벤트는 명령의 결과로 생성된다. [Worker](../../web/src/enemyWorker.ts) · [원정 디버거](../../web/src/expedition-debugger/ExpeditionDebugger.tsx)
 - UI는 원정 기록의 휴식 강화와 보상 강화를 추려 강화 트리에 표시한다. 저장 형식을 분리할 때 재개 후에도 이 표시를 복원할 수 있도록 별도 조회가 필요하다. [슬롯 관리](../../web/src/game/useRunStorage.ts)
 
 ## 분리하는 이유
