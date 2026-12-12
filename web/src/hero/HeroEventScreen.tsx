@@ -587,10 +587,18 @@ export function HeroEventScreen({
           body: "강조된 아군 기물을 좌클릭하면 전체 화면 강화 트리가 열립니다. 상단 바에서 진화석 변환·추출도 가능합니다.",
         };
       case "revive":
-        return {
-          title: "영혼 부활",
-          body: "영혼으로 빛나는 사망 기물을 선택해 원래 위치에 부활시키세요.",
-        };
+        return hero.targets.length > 0
+          ? {
+              title: "영혼 부활",
+              body: "영혼으로 빛나는 사망 기물을 선택해 원래 위치에 부활시키세요.",
+            }
+          : {
+              title: "부활 대상 없음",
+              body:
+                deadCount === 0
+                  ? "전사한 아군 기물이 없어 부활할 영혼이 없습니다. 원정 경로로 돌아가세요."
+                  : "사망 기물의 원래 칸이 다른 기물로 점유되어 부활할 수 없습니다. 원정 경로로 돌아가세요.",
+            };
       case "sacrifice":
         return {
           title: "제물 선택",
@@ -690,7 +698,14 @@ export function HeroEventScreen({
               })}
             </div>
           ) : (
-            <p className="hero-event-service-note">부활 가능한 기물이 없습니다.</p>
+            <div className="hero-prayer-empty-notice" role="status">
+              <strong>부활 가능한 기물이 없습니다.</strong>
+              <p>
+                {deadCount === 0
+                  ? "현재 부대에 전사한 기물이 없어 무료 부활을 사용할 수 없습니다. 원정 경로로 돌아가세요."
+                  : "전사한 기물의 원래 위치가 다른 기물로 채워져 있어 지금 부활시킬 수 없습니다. 원정 경로로 돌아가세요."}
+              </p>
+            </div>
           )}
         </div>
       )}

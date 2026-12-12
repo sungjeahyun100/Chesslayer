@@ -57,8 +57,10 @@ test("스키마 및 규칙 불일치는 각 슬롯에서 안내하고 새 원정
   await expectStorage(page, values);
 
   await startRun(page, "campaign");
+  await expect(page.locator(".save-notice")).toHaveCount(0);
   await page.locator('.map-node:enabled[data-kind="combat"]').first().click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+  await expect(page.locator(".save-notice")).toHaveCount(0);
   await expectStorage(page, { ...account, [endlessKey]: values[endlessKey] });
   await page.reload();
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
@@ -82,18 +84,24 @@ for (const [mode, key, otherKey] of [
     const resumeLabel = mode === "campaign" ? "저장된 원정 이어하기" : "무한 원정 이어하기";
     await expect(page.getByRole("button", { name: resumeLabel })).toBeVisible();
     await page.evaluate((slotKey) => {
+      const target = window as unknown as { __saveWriteFailures?: number };
+      target.__saveWriteFailures = 0;
       const set = Storage.prototype.setItem;
       Storage.prototype.setItem = function (name, value) {
-        if (name === slotKey) throw new DOMException("Test write failure", "QuotaExceededError");
+        if (name === slotKey) {
+          target.__saveWriteFailures = (target.__saveWriteFailures ?? 0) + 1;
+          throw new DOMException("Test write failure", "QuotaExceededError");
+        }
         set.call(this, name, value);
       };
     }, key);
 
     await startRun(page, mode);
-    const status = page.locator(".save-notice");
-    await expect(status).toContainText("진행 상태를 저장하지 못했습니다");
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __saveWriteFailures?: number }).__saveWriteFailures ?? 0)).toBeGreaterThan(0);
+    await expect(page.locator(".save-notice")).toHaveCount(0);
     await page.locator('.map-node:enabled[data-kind="combat"]').first().click();
     await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+    await expect(page.locator(".save-notice")).toHaveCount(0);
     await expectStorage(page, values);
   });
 }

@@ -30,7 +30,7 @@ export function App() {
     <FloorOverlay floorTransition={floorTransition} skipFloorTransition={skipFloorTransition} />
     <AppChrome screen={screen} state={displayState} onHome={() => setScreen("home")} />
     {error && <div className="error" role="alert">{error}<button className="text-button" onClick={() => setError("")}>닫기</button></div>}
-    {saveNotice && <p className="save-notice" role="status">{saveNotice}</p>}
+    {screen === "home" && saveNotice && <p className="save-notice" role="status">{saveNotice}</p>}
     {screen === "home" && <HomeScreen ready={ready} hasSave={hasSave} hasEndlessSave={storage.hasEndlessSave}
       endlessBest={storage.endlessBest} resume={session.resume} onNavigate={setScreen}
       onStart={choose} />}

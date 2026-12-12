@@ -381,7 +381,6 @@ export function ExpeditionDebugger() {
 
     return (
       <section className="ed-run" aria-label="실제 게임 화면" data-stage={isDarkPhase ? "dark" : "light"}>
-        {saveNotice && <p className="save-notice" role="status">{saveNotice}</p>}
         <FloorOverlay
           floorTransition={presentation.floorTransition}
           skipFloorTransition={presentation.skipFloorTransition}

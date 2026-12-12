@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `hero_rescue` | 구조 | `positive` | `recruit` | 휴식과 같은 풀에서 서로 다른 후보 최대 3종 확정 | 무료 1기 배치 또는 교체 후 결과 확인. 영입 없이 나가도 됨 |
 | `hero_enhancement` | 강화의 방 | `positive` | `enhance` | 완전한 진화석 1개 즉시 지급 | 0회 이상 사용 후 나가기 |
-| `hero_prayer` | 기도의 방 | `positive` | `revive` | 원래 칸이 비어 있는 부활 가능한 사망 기물이 있어야 함 | 무료 1기 부활 후 결과 확인 또는 나가기 |
+| `hero_prayer` | 기도의 방 | `positive` | `revive` | 사망 기물 유무와 무관하게 등장 | 부활 가능 대상이 있으면 무료 1기 부활 후 결과 확인, 없으면 안내 확인 후 나가기(대체 보상 없음) |
 | `hero_shop` | 상점 | `neutral` | `shop` | 기존 영웅 상점 개점 | `shop_leave` |
 | `hero_sacrifice` | 제물방 | `neutral` | `sacrifice` | 생존 비로얄만 선택 가능 | 일괄 확정 후 결과 확인 또는 나가기 |
 | `hero_blacksmith` | 대장장이의 방 | `neutral` | `enhance` | 진입 지급 없음 | 0회 이상 사용 후 나가기 |
@@ -116,7 +116,7 @@ type HeroData = { category: "positive" | "neutral" | "negative", revision: numbe
 
 ## 디버거, 저장과 재진입
 
-- 원정 디버거에서 영웅 부대를 선택하고 원정 경로 빌더에서 지점을 이벤트로 바꾼다. 무작위 또는 8종 중 하나를 선택한다. `expedition_debug_mode_catalog("hero")`의 `events`와 `nodes`가 목록의 원본이다. 기도의 방은 사망 아군을, 앰부쉬와 지뢰밭은 생존 비로얄을 준비한다. 지정 진입도 대상 유효성을 검사한다.
+- 원정 디버거에서 영웅 부대를 선택하고 원정 경로 빌더에서 지점을 이벤트로 바꾼다. 무작위 또는 8종 중 하나를 선택한다. `expedition_debug_mode_catalog("hero")`의 `events`와 `nodes`가 목록의 원본이다. 부활 테스트 시에는 기도의 방에 사망 아군을, 앰부쉬와 지뢰밭에는 생존 비로얄을 준비한다. 지정 진입도 대상 유효성을 검사한다.
 - 커스텀 노드에 `"kind":"event","spec":{"type":"event","kind":"hero_prayer"}`를 설정한다. 지도에서 즉시 진입하려면 `game.debug_dispatch(JSON.stringify({type:"enter_node",kind:"event",spec:{type:"event",kind:"hero_prayer"}}))`를 호출한다. 결과는 일반 진입과 같은 스냅샷 문자열이다. `spec`을 생략하면 무작위다. `{type:"restart_node"}`는 진입 **직후** 체크포인트로 돌아가며 이후의 선택은 되돌린다.
 - `game.export_state()`로 현재 방문과 대기 중인 선택을 포함한 `GameSave` JSON을 내보낸다. `WebGame.restore_state(saved)`로 상태를 복원하거나 `WebGame.restore_slot(saved, "debugger")`로 디버거 슬롯도 함께 확인한다.
 - 재진입 시 스냅샷만 읽는다. 복원한 결과를 다시 연출할지는 화면에서 결정할 수 있다. 연출 중복을 막으려면 저장 슬롯·방문 순번·단계로 구분한다. 화면 로딩, 새로고침, 뒤로 가기, 애니메이션 콜백에서 진입, 추첨, 지급, 제거, 강제 승패를 호출하지 않는다.
@@ -125,5 +125,5 @@ type HeroData = { category: "positive" | "neutral" | "negative", revision: numbe
 ## 임시 규칙과 조정 위치
 
 - [앰부쉬 설정](../../crates/chesslayer/src/modes/hero/events/ambush.rs)의 적 종류는 **룩**, 아군 시작 칸은 **e2**로 임시 지정했다. 적 위치 e8은 고정이다. 전투 중 탄약과 임시 상태는 이월하지 않고 사망 결과만 반영한다.
-- [이벤트 정의](../../crates/chesslayer/src/modes/hero/events/mod.rs)에서 기도의 방은 1회·0골드, 제물방은 영구 제거, 지뢰밭은 부활 가능한 사망으로 정했다. 구조와 기도의 방도 사용하지 않고 나갈 수 있다. 후보가 없는 제물방은 그냥 나갈 수 있다.
+- [이벤트 정의](../../crates/chesslayer/src/modes/hero/events/mod.rs)에서 기도의 방은 1회·0골드(부활 대상이 없으면 대체 보상 없이 나가기), 제물방은 영구 제거, 지뢰밭은 부활 가능한 사망으로 정했다. 구조와 기도의 방도 사용하지 않고 나갈 수 있다. 후보가 없는 제물방은 그냥 나갈 수 있다.
 - 저장된 방문의 선택지와 임시 전투는 확정된 상태에서 이어진다.

@@ -71,7 +71,7 @@ const EVENTS: &[Definition] = &[
         category: Positive,
         title: "기도의 방",
         description: "아직 삶에 미련이 남아 있는 영혼들이 느껴진다...",
-        eligible: |game| !view::revive_targets(game).is_empty(),
+        eligible: |_| true,
         enter: |_| Ok(HeroService::Revive { remaining: 1, cost: 0, targets: vec![], revived: vec![] }),
     },
     Definition {

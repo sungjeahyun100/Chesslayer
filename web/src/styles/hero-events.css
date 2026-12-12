@@ -299,6 +299,28 @@
   color: #b4d8cf;
 }
 
+.hero-prayer-empty-notice {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(130, 178, 162, 0.28);
+  background: rgba(24, 42, 38, 0.56);
+  color: #dbe8e2;
+}
+
+.hero-prayer-empty-notice strong {
+  font-size: 13px;
+  color: #f1f7f4;
+}
+
+.hero-prayer-empty-notice p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #bed1ca;
+}
+
 /* Sacrifice Altar Controls */
 .hero-sacrifice-stats {
   display: grid;

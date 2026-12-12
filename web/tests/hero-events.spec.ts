@@ -3,15 +3,15 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 async function enterEvent(
   page: Page,
   name: string,
-  options: { reducedMotion?: boolean } = {},
+  options: { reducedMotion?: boolean; prepareDeadQueen?: boolean } = {},
 ) {
-  const { reducedMotion = true } = options;
+  const { reducedMotion = true, prepareDeadQueen = name === "기도의 방" } = options;
   if (reducedMotion) {
     await page.emulateMedia({ reducedMotion: "reduce" });
   }
   await page.goto("/expedition-debugger.html");
   await page.locator(".ed-squad-card", { hasText: "영웅 부대" }).click();
-  if (name === "기도의 방") {
+  if (prepareDeadQueen) {
     await page.locator('.ed-editor-board-frame .board [data-square="d1"]').click();
     await page.getByRole("button", { name: /사망으로 전환/ }).click();
   }
@@ -293,4 +293,21 @@ test("지뢰밭(hero_minefield)에서 룰렛·폭발 연출 후 대상 기물이
 
   await game.getByRole("button", { name: /원정 경로로 돌아가기/ }).click();
   await expect(page.locator(".act-map-screen")).toBeVisible();
+});
+
+test("기도의 방(hero_prayer)에 부활 가능한 기물이 없으면 안내만 표시하고 대체 보상 없이 복귀한다", async ({ page }) => {
+  const game = await enterEvent(page, "기도의 방", { prepareDeadQueen: false });
+  const scene = game.locator('.hero-event-scene[data-event-kind="hero_prayer"]');
+  await expect(scene).toBeVisible();
+  await expect(scene.locator(".hero-prayer-empty-notice")).toContainText("부활 가능한 기물이 없습니다.");
+  await expect(scene.locator(".hero-dead-ghost")).toHaveCount(0);
+  await expect(page.locator(".expedition-gold")).toContainText("100");
+
+  await page.reload();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
+  await expect(game.locator(".hero-prayer-empty-notice")).toContainText("부활 가능한 기물이 없습니다.");
+
+  await game.getByRole("button", { name: /원정 경로로 돌아가기/ }).click();
+  await expect(page.locator(".act-map-screen")).toBeVisible();
+  await expect(page.locator(".expedition-gold")).toContainText("100");
 });

@@ -84,3 +84,35 @@ fn debugger_catalog_events_restore_during_selection_combat_shop_and_after_comple
         roundtrip(&mut game);
     }
 }
+
+#[test]
+fn prayer_without_revivable_targets_roundtrips_and_leaves_without_reward() {
+    let setup = json!({
+        "squad": "hero", "seed": 22, "floor": 1, "gold": 150,
+        "dead": [],
+        "map": { "nodes": [
+            {"id":0,"row":0,"lane":1,"kind":"event","next":[1],"spec":{"type":"event","kind":"hero_prayer"}},
+            {"id":1,"row":1,"lane":2,"kind":"rest","next":[]}
+        ]}
+    });
+    let mut game = WebGame::start_expedition_debugger(&setup.to_string()).unwrap();
+    let entered: Value = serde_json::from_str(&game.dispatch(r#"{"type":"select_node","id":0}"#).unwrap()).unwrap();
+    assert_eq!(entered["event"]["kind"], "hero_prayer");
+    assert_eq!(entered["event"]["hero"]["targets"], json!([]));
+
+    let saved = game.export_state();
+    let mut restored = WebGame::restore_state(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&game.snapshot()).unwrap(),
+        serde_json::from_str::<Value>(&restored.snapshot()).unwrap()
+    );
+
+    let event = game.game.snapshot().event.unwrap();
+    let leave_cmd = json!({"type":"event_choice","instance_id":event.instance_id,"choice":event.choices[0].id}).to_string();
+    let g_after: Value = serde_json::from_str(&game.dispatch(&leave_cmd).unwrap()).unwrap();
+    let r_after: Value = serde_json::from_str(&restored.dispatch(&leave_cmd).unwrap()).unwrap();
+    assert_eq!(g_after, r_after);
+    assert_eq!(g_after["phase"], "map");
+    assert_eq!(g_after["gold"], 150);
+    assert_eq!(g_after["inventory"], entered["inventory"]);
+}

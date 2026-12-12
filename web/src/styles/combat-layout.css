@@ -82,8 +82,7 @@ body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .guide 
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
 }
 
-body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .error,
-body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .save-notice {
+body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .error {
   position: fixed;
   top: 44px;
   left: 50%;

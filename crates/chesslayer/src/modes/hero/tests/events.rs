@@ -70,7 +70,24 @@ fn registry_filters_by_mode_targets_and_previous_visit() {
             })
         })
         .is_err());
-    assert!(enter(&mut game, HeroPrayer).is_err());
+    let mut no_dead = game.clone();
+    enter(&mut no_dead, HeroPrayer).unwrap();
+    leave(&mut no_dead);
+    for seed in 0..32 {
+        let mut next = no_dead.clone();
+        next.rng = Rng::new(seed);
+        next.debug_enter_node(NodeKind::Event, None).unwrap();
+        assert_ne!(
+            next.snapshot().event.unwrap().kind,
+            EventKind::Hero(HeroPrayer)
+        );
+    }
+    assert!((0..64).any(|seed| {
+        let mut run = game.clone();
+        run.rng = Rng::new(seed);
+        run.debug_enter_node(NodeKind::Event, None).unwrap();
+        run.snapshot().event.unwrap().kind == EventKind::Hero(HeroPrayer)
+    }));
     kill_roster_piece(&mut game, 4);
     assert!(enter(&mut game, HeroAmbush).is_err());
     assert!(enter(&mut game, HeroMinefield).is_err());
@@ -217,6 +234,44 @@ fn prayer_only_revives_one_valid_piece_with_its_growth() {
     assert_rejected(&mut game, extra);
     assert_eq!(game.gold, 0);
     leave(&mut game);
+}
+
+#[test]
+fn prayer_allows_entry_and_leave_without_revivable_targets_or_reward() {
+    let mut no_dead = debugger();
+    let gold_before = no_dead.gold;
+    let outcome_before = no_dead.battle.outcome();
+    let stones_before = no_dead.inventory().quantity(PERFECT_EVOLUTION);
+    enter(&mut no_dead, HeroPrayer).unwrap();
+    let visit = data(&no_dead);
+    assert_eq!(visit["targets"], json!([]));
+    assert_eq!(visit["remaining"], 1);
+    assert_eq!(visit["cost"], 0);
+    let revive = action(&no_dead, json!({"type":"revive","piece_id":4}));
+    assert_rejected(&mut no_dead, revive);
+    leave(&mut no_dead);
+    assert_eq!(no_dead.gold, gold_before);
+    assert_eq!(no_dead.battle.outcome(), outcome_before);
+    assert_eq!(
+        no_dead.inventory().quantity(PERFECT_EVOLUTION),
+        stones_before
+    );
+
+    let mut blocked = debugger();
+    let pawn = hire(&mut blocked, PAWN, 0);
+    kill_roster_piece(&mut blocked, 4);
+    let mut roster = blocked.battle.outcome();
+    roster.iter_mut().find(|p| p.id == pawn.id).unwrap().position = Some(Position::new(3, 7));
+    blocked.battle.replace_roster_at_rest(roster).unwrap();
+    let blocked_gold = blocked.gold;
+    let blocked_outcome = blocked.battle.outcome();
+    enter(&mut blocked, HeroPrayer).unwrap();
+    assert_eq!(data(&blocked)["targets"], json!([]));
+    let revive_blocked = action(&blocked, json!({"type":"revive","piece_id":4}));
+    assert_rejected(&mut blocked, revive_blocked);
+    leave(&mut blocked);
+    assert_eq!(blocked.gold, blocked_gold);
+    assert_eq!(blocked.battle.outcome(), blocked_outcome);
 }
 
 #[test]
