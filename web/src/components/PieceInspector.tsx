@@ -25,7 +25,7 @@ function enemyEffectNote(effect: NonNullable<EnemyInspection["effects"]>[number]
     case "escort":
       return `연행 가능 · 대상 ${effect.targets.length}기 → 인접 빈 칸 ${effect.area.length}칸`;
     case "space_expansion":
-      return `공간 팽창 가능 · 보드 외곽 아공간(36칸) 2수 개방`;
+      return `공간 팽창 가능 · 시전 후 게릴라의 두 번째 턴이 끝날 때까지 외곽 ${effect.area.length}칸 개방`;
     case "time_stop":
       return `시간정지 가능 · 3수 동안 플레이어 행동·드로우 제한`;
     case "space_erasure":
@@ -93,9 +93,13 @@ export function PieceInspector({
         </small>}
         {selectedPiece.key === "tribal_dictator" && boss?.learned.length ? <small className="effect-note">습득 행마: {boss.learned.join(", ")}</small> : null}
         {selectedPiece.key === "tribal_dictator" && boss?.learned_abilities.map((ability) => <small className="effect-note" key={ability.name}><b>제왕학 · {ability.name}</b> — {ability.description}</small>)}
-        {canUseAbility && !inspectedEnemy && abilities.map((ability) => <button key={ability.id} className={`ability-button ${activeAbility?.id === ability.id ? "selected" : ""}`}
-          title={ability.description} onClick={() => onAbility(ability)}
-          disabled={!inputEnabled || ability.targets.length === 0}>{ability.name}{ability.mana_cost != null && ability.mana_cost > 0 ? ` · 마나 ${ability.mana_cost}` : ""} <span>{ability.targets.length ? "대상 선택 →" : "대상 없음"}</span></button>)}
+        {canUseAbility && !inspectedEnemy && abilities.map((ability) => {
+          const targetless = ability.min_targets === 0 && ability.max_targets === 0;
+          const usable = targetless || ability.targets.length >= ability.min_targets;
+          return <button key={ability.id} className={`ability-button ${activeAbility?.id === ability.id ? "selected" : ""}`}
+            title={ability.description} onClick={() => onAbility(ability)}
+            disabled={!inputEnabled || !usable}>{ability.name}{ability.mana_cost != null && ability.mana_cost > 0 ? ` · 마나 ${ability.mana_cost}` : ""} <span>{targetless ? "즉시 발동" : usable ? "대상 선택 →" : "대상 없음"}</span></button>;
+        })}
         <PieceStatuses statuses={selectedPiece.statuses} compact details />
         {typeof selectedPiece.hatch_turns_remaining === "number" && (
           <small className="effect-note hatch-note">
@@ -105,7 +109,7 @@ export function PieceInspector({
         )}
         {subspace && (subspace.actor_id === selectedPiece.id || inSubspace) && (
           <small className="effect-note timed-note">
-            아공간 활성 · 남은 {subspace.remaining}수{inSubspace ? " · 현재 아공간 체류 중 (플레이어 공격·카드 불가)" : ""}
+            아공간 활성 · 남은 {subspace.remaining}수{inSubspace ? (selectedPiece.owner === 0 ? " · 현재 아공간 체류 중 (상대 공격·효과 불가)" : " · 현재 아공간 체류 중 (플레이어 공격·카드 불가)") : ""}
           </small>
         )}
         {timeStop && timeStop.actor_id === selectedPiece.id && (

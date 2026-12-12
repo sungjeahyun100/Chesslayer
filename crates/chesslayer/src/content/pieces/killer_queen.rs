@@ -45,7 +45,7 @@ impl Battle {
     pub(crate) fn explosive_centers(&self) -> Vec<(Position, PieceId)> {
         let width = self.board.width();
         self.board
-            .cells()
+            .base_cells()
             .iter()
             .enumerate()
             .filter_map(|(i, piece)| {

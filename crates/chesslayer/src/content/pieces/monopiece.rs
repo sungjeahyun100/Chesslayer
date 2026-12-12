@@ -1,6 +1,7 @@
 use super::{centaur, double_king, king, movement, nova_phoenix, typhoon_rook, PieceDefinition};
+use crate::ai::{intent::WeightedIntent, EnemyIntent, IntentPolicy};
 use crate::content::pieces::{PassivePresentation, PiecePresentation};
-use crate::{ActiveAbilityDefinition, PieceType};
+use crate::{ActiveAbilityDefinition, ActiveAbilityId, Battle, BattleAction, Error, PieceType, PLAYER};
 
 pub const TELEPORTER: PieceType = 104;
 pub const PREGNANT_GHOST: PieceType = 105;
@@ -112,6 +113,24 @@ pub const DIMENSIONAL_GUERRILLA_DEFINITION: PieceDefinition = PieceDefinition {
     },
     starting_stats: Some((4, 3)),
     active_abilities: &[ActiveAbilityDefinition::SPACE_EXPANSION],
+    enemy_intents: Some(IntentPolicy::Random(&[
+        WeightedIntent {
+            intent: EnemyIntent::Move,
+            weight: 1,
+            condition: None,
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::SpaceExpansion,
+            },
+            weight: 1,
+            condition: Some(|battle, _, _| {
+                battle.legacy_subspace
+                    || (battle.subspace().is_none() && can_enter_after_expansion(battle).unwrap_or(false))
+            }),
+        },
+    ])),
+    preferred_enemy_move: Some(guerrilla_move),
     description: "보드 바깥에 아공간을 열고 그 안으로 들어갈 수 있습니다.",
     ..PieceDefinition::new(
         DIMENSIONAL_GUERRILLA,
@@ -120,6 +139,39 @@ pub const DIMENSIONAL_GUERRILLA_DEFINITION: PieceDefinition = PieceDefinition {
         centaur::DEFINITION.movement,
     )
 };
+
+// Check the actual next move on a copy, including turn effects and movement overrides.
+fn can_enter_after_expansion(battle: &Battle) -> Result<bool, Error> {
+    let Some((from, _)) = battle.piece_position(battle.royal_id) else {
+        return Ok(false);
+    };
+    let Some(cast) = battle.generated_battle_actions(from)?.into_iter().find(|candidate| {
+        matches!(candidate.action(), BattleAction::Ability(a) if a.id == ActiveAbilityId::SpaceExpansion)
+    }) else {
+        return Ok(false);
+    };
+    let mut next = cast.project(None, None, 0)?;
+    if next.turn == PLAYER {
+        next.end_turn()?;
+    }
+    Ok(next.battle_actions(from)?.iter().any(|action| {
+        matches!(action, BattleAction::Move(_)) && !next.board.contains_base(action.destination())
+    }))
+}
+
+fn guerrilla_move(battle: &Battle, action: &BattleAction) -> bool {
+    // Use the first move for cover, but keep attacks on the opposing royal.
+    // On the final move the regular search can return, capture or stay outside.
+    !battle.legacy_subspace
+        && battle.subspace().is_some_and(|space| {
+            space.actor_id == battle.royal_id && space.remaining > 1
+        })
+        && battle.board.contains_base(action.from())
+        && (!battle.board.contains_base(action.destination())
+            || battle.board.piece_at(action.target()).ok().flatten().is_some_and(|target| {
+                target.owner == PLAYER && battle.is_royal_piece(target.id)
+            }))
+}
 
 pub const THE_WORLD_DEFINITION: PieceDefinition = PieceDefinition {
     presentation: PiecePresentation {

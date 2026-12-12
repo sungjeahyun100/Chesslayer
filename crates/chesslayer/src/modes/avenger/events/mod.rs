@@ -1,5 +1,6 @@
 //! Seeded, eligibility-filtered expedition events. Choice execution is transactional.
 use super::*;
+use nodes::{choice, continue_choice, EventState};
 use crate::content::cards::Rarity;
 use crate::modes::avenger::content::encounters;
 use crate::modes::avenger::{expansion_upgrade_allowed, floors, AMBUSH_CARD_OFFERS, AMBUSH_CARD_RARITY, AMBUSH_GOLD};
@@ -17,28 +18,6 @@ const FATE_GOLD_GAIN: i64 = 50;
 const FATE_ROSTER_FALLBACK: i64 = 25;
 const SUPPLIES_GOLD: i64 = 30;
 
-#[derive(Clone, Default)]
-pub(crate) struct EventState {
-    pub active: Option<EventView>,
-    pub last: Option<EventKind>,
-    pub ambushed: bool,
-    pub ambush_combat: bool,
-    pub next_battle_penalty: bool,
-    instance_id: u32,
-    ambush_rng_after_draw: Option<Rng>,
-}
-
-fn choice(id: impl ToString, label: impl ToString, enabled: bool) -> EventChoiceView {
-    EventChoiceView {
-        id: id.to_string(),
-        label: label.to_string(),
-        disabled: !enabled,
-        card: None,
-        card_id: None,
-        offers: vec![],
-    }
-}
-
 fn burn_choice(card: &Card, label: String) -> EventChoiceView {
     EventChoiceView {
         card: Some(card.kind.definition()),
@@ -47,19 +26,7 @@ fn burn_choice(card: &Card, label: String) -> EventChoiceView {
     }
 }
 
-fn continue_choice() -> EventChoiceView {
-    choice("continue", "원정 경로로 돌아가기", true)
-}
-
 impl Game {
-    fn event_nonroyals(&self) -> Vec<PieceId> {
-        self.battle
-            .player_pieces()
-            .iter()
-            .filter(|p| p.position.is_some() && !self.battle.is_royal_piece(p.id))
-            .map(|p| p.id)
-            .collect()
-    }
     fn threshold_candidates(&self) -> Vec<PieceId> {
         self.battle
             .outcome()
@@ -98,6 +65,18 @@ impl Game {
             .filter(|r| !self.relics.contains(r) && r.rarity() >= min)
             .collect()
     }
+    pub(crate) fn enter_avenger_event(&mut self, specified: Option<EventKind>) -> Result<nodes::NodeTransition, String> {
+        if let Some(kind) = specified {
+            self.enter_debug_event(kind)?;
+        } else {
+            if self.custom_boss_policy().is_some() {
+                self.battle.phase = Phase::Finished;
+            }
+            self.enter_random_event();
+        }
+        Ok(nodes::NodeTransition::Stay)
+    }
+
     pub(crate) fn enter_random_event(&mut self) {
         use EventKind::*;
         let removable = !self.event_nonroyals().is_empty();
@@ -133,6 +112,7 @@ impl Game {
 
     pub(crate) fn enter_debug_event(&mut self, kind: EventKind) -> Result<(), String> {
         match kind {
+            EventKind::Hero(_) => return Err("이 부대에 등록되지 않은 이벤트입니다.".into()),
             EventKind::Roulette if self.event_nonroyals().is_empty() || self.event_upgrades().is_empty() =>
                 return Err("룰렛에는 희생 가능한 기물과 강화 후보가 필요합니다.".into()),
             EventKind::Disposal | EventKind::DoubleBurn if self.deck().is_empty() =>
@@ -150,15 +130,13 @@ impl Game {
         use EventKind::*;
         let removable = !self.event_nonroyals().is_empty();
         let upgradeable = !self.event_upgrades().is_empty();
-        self.clear_event();
-        self.nodes.event.instance_id += 1;
-        self.nodes.event.last = Some(kind);
-        self.phase = RunPhase::Event;
+        self.begin_event(kind);
         let mut subtype = None;
         let mut entry_draw = None;
         let mut battle = None;
         let mut burn = None;
         let (title, description, grade, choices) = match kind {
+            Hero(_) => unreachable!("hero events have their own registration"),
             Ambush => {
                 self.nodes.event.ambushed = true;
                 let mut rng = self.rng.clone();
@@ -318,6 +296,7 @@ impl Game {
             burn,
             battle,
             result: None,
+            hero: None,
         };
         if kind == RandomBurn {
             let candidates = self.deck().iter().map(event_card_view).collect();
@@ -350,39 +329,17 @@ impl Game {
         self.nodes.event.active = Some(event);
     }
 
-    pub(super) fn clear_event(&mut self) {
-        self.nodes.event.active = None;
-        self.nodes.event.ambush_rng_after_draw = None;
-    }
-
-    pub(super) fn complete_event(&mut self) {
-        if let Some(event) = &mut self.nodes.event.active {
-            event.stage = EventStage::Completed;
-            event.choices.clear();
-        }
-    }
-
     fn event_remove_random(&mut self) -> Result<(String, EventEffect), String> {
         let ids = self.event_nonroyals();
         if ids.is_empty() {
             return Err("희생할 비로얄이 없습니다.".into());
         }
         let id = ids[self.rng.index(ids.len())];
-        let mut roster = self.battle.outcome();
-        let piece = roster.iter_mut().find(|p| p.id == id).unwrap();
-        let before = EventPiece::with_catalog(piece, self.battle.piece_catalog());
-        piece.position = None;
-        piece.moved = false;
-        let after = EventPiece::with_catalog(piece, self.battle.piece_catalog());
-        self.battle
-            .replace_roster_at_rest(roster)
-            .map_err(engine_error)?;
+        let effect = self.lose_event_piece(id)?;
+        let EventEffect::PieceLoss { before, .. } = &effect else { unreachable!() };
         Ok((
-            format!(
-                "{} 제거 · 휴식이나 보스 격파로 부활 가능",
-                before.definition.name
-            ),
-            EventEffect::PieceLoss { before, after },
+            format!("{} 제거 · 휴식이나 보스 격파로 부활 가능", before.definition.name),
+            effect,
         ))
     }
 
@@ -555,7 +512,7 @@ impl Game {
         Ok(effects)
     }
 
-    pub(in crate::game) fn resolve_event_choice(
+    pub(crate) fn resolve_event_choice(
         &mut self,
         id: &str,
         instance_id: Option<u32>,
@@ -591,6 +548,7 @@ impl Game {
         };
         use EventKind::*;
         let (message, effect) = match event_kind {
+            Hero(_) => return Err("이 부대에 등록되지 않은 이벤트입니다.".into()),
             Ambush => {
                 let fight = id == "fight";
                 let view = next.nodes.event.active.as_mut().unwrap();
@@ -725,15 +683,6 @@ impl Game {
         next.resolve_event(result, message);
         *self = next;
         Ok(false)
-    }
-
-    fn resolve_event(&mut self, mut result: EventResult, message: String) {
-        self.log(message.clone());
-        result.message = message;
-        let view = self.nodes.event.active.as_mut().unwrap();
-        view.stage = EventStage::Resolved;
-        view.result = Some(result);
-        view.choices = vec![continue_choice()];
     }
 }
 

@@ -452,6 +452,9 @@ impl Game {
                 self.battle
                     .debug_set_status(setup.id, setup.status, setup.stacks, setup.ignore_cap)
                     .map_err(engine_error)?;
+            } else if self.nodes.duel.is_some() {
+                // Nonparticipants still have their original opening pending.
+                self.debug.opening_statuses.push(setup);
             }
         }
         Ok(())
@@ -511,11 +514,14 @@ impl Game {
         if restored.legacy_content && !self.legacy_content {
             restored.remove_retired_cards();
         }
+        restored.legacy_hero_events = self.legacy_hero_events;
+        restored.legacy_hero_economy = self.legacy_hero_economy;
         restored.legacy_content = self.legacy_content;
         restored.legacy_expansion_content = self.legacy_expansion_content;
         restored.battle.legacy_card_balance = self.battle.legacy_card_balance;
         restored.battle.legacy_cell_effects = self.battle.legacy_cell_effects;
         restored.battle.legacy_gun_barrage = self.battle.legacy_gun_barrage;
+        restored.battle.set_legacy_subspace_replay(self.battle.legacy_subspace);
         restored.set_legacy_divinity_replay(self.battle.legacy_divinity.is_some())?;
         restored.set_legacy_summon_replay(self.battle.legacy_summons.is_some())?;
         restored.set_legacy_arbiter_replay(self.battle.legacy_enemy_only_arbiter)?;

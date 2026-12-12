@@ -388,7 +388,7 @@ impl Battle {
                 self.piece_catalog.is_royal(piece.kind) || piece.kind == pieces::WAREHOUSE
             });
         }
-        id == self.king_id
+        (id == self.king_id && !self.capture_duel)
             || self.is_enemy_royal(id)
             || self.piece_position(id).is_some_and(|(_, p)| {
                 if p.owner == PLAYER {

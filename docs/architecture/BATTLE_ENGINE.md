@@ -36,6 +36,14 @@
 
 [콘텐츠 개발 가이드](../game-design/README.md)
 
+## 4차원 게릴라의 공간 팽창
+
+[공간 팽창](../../crates/chesslayer/src/battle/timed_effects.rs)은 한 행동을 쓰고 8×8 보드의 외곽 36칸을 연다. 기존 칸 ID 0–63은 유지하고 좌표 −1부터 8까지의 외곽을 행 우선으로 64–99에 대응시킨다. 시전자만 확장된 보드에서 킹과 나이트의 행마를 사용한다. 상대의 행마·포획·카드·능력은 외곽에 닿지 않는다.
+
+시전 턴을 제외하고 시전자 진영의 턴이 끝날 때마다 남은 수가 2에서 1, 0으로 줄어든다. 첫 수에 진입하면 상대 턴을 아공간에서 보낸 뒤 둘째 수에 외곽에서 움직이거나 일반 칸으로 돌아올 수 있다. 붕괴 시 외곽에 남아 있으면 킹 거리 기준으로 가장 가까운 빈 칸으로 돌아오며 동률이면 칸 ID가 작은 쪽을 택한다. 유효한 빈 칸이 없으면 기물을 유지하고 다음 턴 종료에 다시 확인한다. [전투 회귀 테스트](../../crates/chesslayer/tests/timed_monsters.rs)
+
+기존 저장은 [저장 어댑터](../../crates/chesslayer-web/src/lib.rs)가 `legacy_subspace_steps`까지 양측 턴 종료마다 차감하던 규칙으로 재생한다. 첫 진입 직전에 재개하면 상대 턴에서 차감했던 한 수를 복구한다. 이미 끝난 붕괴와 복귀 위치는 보존한다.
+
 ## 기물 레이어와 확정 포획
 
 `PieceDefinition`의 `layers`에 형태별 재정의를 등록하고 `initial_layer`로 새 인스턴스의 형태를 선택한다. 레이어 ID는 해당 종류 안에서 유일하며 기본 레이어 0은 별도 등록 없이 사용할 수 있다. `PieceLayer`는 `image_key`, `name`, `description`, `presentation`, `movement`(`LayerMovement::Program`·`Native`), `can_act`, `starting_stats`, `capture_condition`, `on_defeat`, `on_turn_end`뿐 아니라 형태별 능력(`active_abilities`, `abilities`, `passive_abilities`)도 재정의할 수 있다(빈 슬라이스 `Some(&[])`는 해당 형태에서 기본 능력을 제거한다). `on_turn_end`는 `advance_turn_end_layers(owner)`를 통해 아군과 적군 양 진영의 턴 종료에 모두 동작하며, 로얄 목표 잠금(`locks_royal_objective`)과 보호 판정은 주 로얄과 `additional_royal_ids`를 포함한 다중 로얄에 일반화되어 있다.

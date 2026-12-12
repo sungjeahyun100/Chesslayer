@@ -51,7 +51,7 @@ fn explode(
     ));
     for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
         let neighbor = crate::Position::new(at.file + dx, at.rank + dy);
-        if battle.board.contains(neighbor) {
+        if battle.board.contains_base(neighbor) {
             battle.execute_effect_follow_up(EffectCommand::RemoveOccupantWithReactions {
                 at: neighbor,
                 leave_ingredient_corpse: true,

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { EventKind, HiddenSubtype } from "../types";
+import type { AvengerEventKind, HiddenSubtype } from "../types";
 import { getEventMeta, type EventAssetKey } from "./eventCatalog";
 
 const eventAssets = import.meta.glob<string>(
@@ -14,7 +14,7 @@ const eventAssets = import.meta.glob<string>(
 const EXT_PRIORITY = ["webp", "png", "jpg", "jpeg", "svg"] as const;
 
 export function resolveEventAssetUrl(
-  kind: EventKind,
+  kind: AvengerEventKind,
   subtype: HiddenSubtype | null,
 ): string | undefined {
   const candidates: string[] = [];
@@ -54,7 +54,7 @@ export function EventArtwork({
   title,
   compact = false,
 }: {
-  kind: EventKind;
+  kind: AvengerEventKind;
   subtype: HiddenSubtype | null;
   title: string;
   compact?: boolean;

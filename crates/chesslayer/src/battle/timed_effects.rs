@@ -68,6 +68,7 @@ pub struct TimeStopView {
 #[derive(Clone, Copy, Hash)]
 struct Subspace {
     view: SubspaceView,
+    owner: PlayerId,
     casting_turn: bool,
 }
 
@@ -81,6 +82,19 @@ pub(super) struct TimedEffects {
 impl Battle {
     pub fn subspace(&self) -> Option<SubspaceView> {
         self.timed_effects.subspace.map(|state| state.view)
+    }
+
+    /// Old histories counted both sides. If replay ends just before the first
+    /// move, restore the turn that the opponent's pass used to consume.
+    pub fn set_legacy_subspace_replay(&mut self, enabled: bool) {
+        if self.legacy_subspace && !enabled {
+            if let Some(space) = &mut self.timed_effects.subspace {
+                if self.turn == space.owner && space.view.remaining == 1 {
+                    space.view.remaining = SUBSPACE_DURATION;
+                }
+            }
+        }
+        self.legacy_subspace = enabled;
     }
 
     pub fn time_stop(&self) -> Option<TimeStopView> {
@@ -101,6 +115,7 @@ impl Battle {
                 actor_id: actor.id,
                 remaining: SUBSPACE_DURATION,
             },
+            owner: actor.owner,
             casting_turn: true,
         });
         if self.record_action_events {
@@ -159,7 +174,11 @@ impl Battle {
         let Some(space) = self.timed_effects.subspace.as_mut() else {
             return Ok(());
         };
-        if std::mem::take(&mut space.casting_turn) {
+        // Casting consumes the action. Leave two subsequent turns for entry
+        // and movement/return, with a full opposing turn between them.
+        if std::mem::take(&mut space.casting_turn)
+            || (!self.legacy_subspace && self.turn != space.owner && space.view.remaining > 0)
+        {
             return Ok(());
         }
         space.view.remaining = space.view.remaining.saturating_sub(1);
@@ -183,11 +202,10 @@ impl Battle {
                 .enumerate()
                 .filter(|(_, piece)| piece.is_none())
                 .filter_map(|(id, _)| battle_position(id))
+                .filter(|&at| self.board.contains_base(at))
                 .min_by_key(|&at| (distance(from, at), battle_cell(at)));
             let Some(to) = to else {
-                // Mono-piece encounters vacate a base cell on the final ply.
-                // An arbitrary sandbox setup can fill every base cell before
-                // collapse. Keep its occupant until a vacancy is available.
+                // Retry at the next turn boundary without overwriting an occupant.
                 return Ok(());
             };
             self.relocate_for_effect(actor_id, to)?;

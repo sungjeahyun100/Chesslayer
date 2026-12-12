@@ -1,13 +1,16 @@
 //! The hero expedition's stone progression and captured-piece rewards.
+pub(crate) mod events;
 mod growth;
 mod rest;
 mod rewards;
+mod services;
 mod shop;
 mod tech_tree;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use rest::HeroRestState;
+pub use rewards::RecruitPlacement;
 
 use super::{avenger, ModeDefinition, ModeInfo, RouteRules};
 use crate::content::pieces::{KING, QUEEN};
@@ -25,7 +28,7 @@ const TURN_MANA: u32 = 4;
 
 const HERO_NODES: crate::game::NodeDefinitions = crate::game::NodeDefinitions {
     rest: &rest::HeroRestNode,
-    ..crate::game::NodeDefinitions::WITHOUT_EVENTS
+    ..crate::game::NodeDefinitions::STANDARD
 };
 
 pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
@@ -37,7 +40,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         relic: None,
         unlock_floor: 0,
     },
-    save_revision: Some(2),
+    save_revision: Some(3),
     starting_roster,
     encounters: avenger::DEFINITION.encounters,
     campaign_encounter_visible: avenger::DEFINITION.campaign_encounter_visible,
@@ -71,7 +74,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         endless: None,
         endless_scaling: None,
         finale: None,
-        event: None,
+        event: Some(events::RULES),
     },
     dispatch: Some(dispatch),
 };
@@ -105,6 +108,11 @@ fn starting_roster() -> Vec<PlayerPiece> {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum HeroCommand {
+    Event {
+        instance_id: u32,
+        revision: u32,
+        action: events::Action,
+    },
     Evolve {
         piece_id: PieceId,
         target: PieceType,
@@ -130,12 +138,18 @@ enum HeroCommand {
 fn dispatch(game: &mut Game, command: Value) -> Result<(), String> {
     // Game::dispatch runs the mode handler on a clone and commits successful commands.
     match serde_json::from_value(command).map_err(|err| err.to_string())? {
+        HeroCommand::Event { instance_id, revision, action } => events::dispatch(game, instance_id, revision, action),
         HeroCommand::Evolve {
             piece_id,
             target,
             stone,
             count,
-        } => growth::evolve(game, piece_id, target, stone, count),
+        } => {
+            if game.phase == RunPhase::Event {
+                return Err("현재 이벤트의 방문 정보가 필요합니다.".into());
+            }
+            growth::evolve(game, piece_id, target, stone, count)
+        }
         HeroCommand::Recruit {
             offer_id,
             cell,
@@ -153,6 +167,7 @@ fn dispatch(game: &mut Game, command: Value) -> Result<(), String> {
 
 fn snapshot_view(game: &Game) -> Option<Value> {
     match game.phase {
+        RunPhase::Event if events::can_enhance(game) => Some(growth::view(game)),
         RunPhase::Map if game.legacy_hero_economy => Some(growth::view(game)),
         RunPhase::Rest if !game.legacy_hero_economy => Some(rest::view(game)),
         RunPhase::Reward => Some(json!({ "recruit_placements": rewards::placements(game) })),

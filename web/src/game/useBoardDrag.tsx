@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { Card, Piece, Snapshot } from "../types";
 import type { GameInput } from "./useGameInput";
 import { PieceImage } from "../PieceImage";
+import { SUBSPACE_RING, type SubspaceCellCoord } from "../board/boardCoords";
 
 const threshold = 7;
 type Source = { kind: "card"; card: Card } | { kind: "piece"; piece: Piece };
@@ -10,7 +11,12 @@ type Pending = Source & { pointerId: number; x: number; y: number; rect: DOMRect
 type Drag = Source & { x: number; y: number; offsetX: number; offsetY: number; width: number; height: number;
   originX: number; originY: number; cell: number | null; valid: boolean; returning?: boolean };
 
-function boardCell(board: HTMLDivElement | null, x: number, y: number): number | null {
+function boardCell(
+  board: HTMLDivElement | null,
+  x: number,
+  y: number,
+  subspaceCells?: SubspaceCellCoord[],
+): number | null {
   const surface = board?.querySelector<HTMLElement>(".board");
   if (!surface) return null;
   const rect = surface.getBoundingClientRect();
@@ -18,7 +24,14 @@ function boardCell(board: HTMLDivElement | null, x: number, y: number): number |
   const top = rect.top + surface.clientTop;
   const file = Math.floor((x - left) / surface.clientWidth * 8);
   const rank = Math.floor((y - top) / surface.clientHeight * 8);
-  return file >= 0 && file < 8 && rank >= 0 && rank < 8 ? rank * 8 + file : null;
+  if (file >= 0 && file < 8 && rank >= 0 && rank < 8) {
+    return rank * 8 + file;
+  }
+  if (subspaceCells) {
+    const ring = subspaceCells.length ? subspaceCells : SUBSPACE_RING;
+    return ring.find((entry) => entry.file === file && entry.rank === rank)?.cell ?? null;
+  }
+  return null;
 }
 
 export function useBoardDrag(state: Snapshot, input: GameInput, boardRef: RefObject<HTMLDivElement | null>) {
@@ -65,7 +78,7 @@ export function useBoardDrag(state: Snapshot, input: GameInput, boardRef: RefObj
       if (!candidate.active && Math.hypot(event.clientX - candidate.x, event.clientY - candidate.y) < threshold) return;
       candidate.active = true;
       event.preventDefault();
-      const cell = boardCell(boardRef.current, event.clientX, event.clientY);
+      const cell = boardCell(boardRef.current, event.clientX, event.clientY, latest.current.state.subspace?.cells);
       setDrag({ kind: candidate.kind, ...(candidate.kind === "card" ? { card: candidate.card } : { piece: candidate.piece }),
         x: event.clientX, y: event.clientY, offsetX: candidate.x - candidate.rect.left,
         offsetY: candidate.y - candidate.rect.top, width: candidate.rect.width, height: candidate.rect.height,
@@ -85,7 +98,7 @@ export function useBoardDrag(state: Snapshot, input: GameInput, boardRef: RefObj
       if (!candidate.active) { pending.current = null; return; }
       suppressClick.current = true;
       window.setTimeout(() => { suppressClick.current = false; }, 0);
-      const cell = boardCell(boardRef.current, event.clientX, event.clientY);
+      const cell = boardCell(boardRef.current, event.clientX, event.clientY, latest.current.state.subspace?.cells);
       const valid = validAt(candidate, cell);
       if (valid && cell !== null) {
         const { input: controller } = latest.current;

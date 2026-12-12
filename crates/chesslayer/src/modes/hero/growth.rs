@@ -12,7 +12,7 @@ const CONVERSION_COST: u32 = 4;
 const CONVERSION_OUTPUT: u32 = 1;
 const IMPERFECT_REFUND: u32 = 3;
 const PERFECT_REFUND: u32 = 1;
-const STONE_PHASES: &[RunPhase] = &[RunPhase::Rest, RunPhase::Map];
+const STONE_PHASES: &[RunPhase] = &[RunPhase::Rest, RunPhase::Map, RunPhase::Event];
 const ALL_STONE_IDS: &[&str] = &[
     IMPERFECT_EVOLUTION,
     PERFECT_EVOLUTION,
@@ -27,7 +27,7 @@ fn stone_phase_active(game: &Game) -> bool {
     } else {
         RunPhase::Rest
     };
-    game.phase == required && game.battle.phase == Phase::Finished
+    (game.phase == required || super::events::can_enhance(game)) && game.battle.phase == Phase::Finished
 }
 
 pub(super) fn total_stone_count(game: &Game) -> u32 {

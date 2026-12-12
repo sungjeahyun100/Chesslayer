@@ -30,6 +30,8 @@ pub use snapshot::*;
 mod expansion_tests;
 pub use debugger::{expedition_debug_mode_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog, DebugPosition, DebugResources, DebugRosterEdit, DebugRosterPiece, DebugStatus, ExpeditionDebugConfig, ExpeditionDebugOp};
 pub use events::*;
+pub use crate::modes::hero::RecruitPlacement;
+pub use crate::modes::hero::events::{HeroEventKind, HeroEventView, HeroService, HeroCategory};
 pub use nodes::{BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer, DebugShopProduct, NodeSpec};
 pub(crate) use nodes::NodeDefinitions;
 pub use inventory::{Inventory, InventoryItemView, ItemDefinition, ItemTarget};
@@ -348,6 +350,7 @@ pub struct Game {
     /// Replay earlier reward pools and upgrade paths.
     pub legacy_expansion_content: bool,
     pub(crate) legacy_hero_economy: bool,
+    pub(crate) legacy_hero_events: bool,
     legacy_boss_turn: bool,
     legacy_boss_choice: bool,
 }
@@ -363,10 +366,15 @@ fn pos(index: usize) -> Result<Position, String> {
 fn cell(p: Position) -> usize {
     crate::battle_cell(p)
 }
-fn enemy_pos(index: usize) -> Result<Position, String> {
+fn battle_pos(index: usize) -> Result<Position, String> {
     crate::battle_position(index).ok_or_else(|| "보드 밖의 칸입니다.".into())
 }
 impl Game {
+    /// Hero revisions 1 and 2 automatically completed event nodes.
+    pub fn set_legacy_hero_event_replay(&mut self, enabled: bool) {
+        self.legacy_hero_events = enabled;
+    }
+
     /// Replay the gold rewards recorded before Hero's floor scaling was introduced.
     pub fn set_legacy_hero_economy_replay(&mut self, enabled: bool) {
         self.legacy_hero_economy = enabled;
@@ -512,6 +520,7 @@ impl Game {
             legacy_content: false,
             legacy_expansion_content: false,
             legacy_hero_economy: false,
+            legacy_hero_events: false,
             legacy_boss_turn: false,
             legacy_boss_choice: false,
         };
@@ -812,6 +821,11 @@ impl Game {
         match command {
             Command::Mode { .. } => unreachable!("mode commands are dispatched above"),
             Command::ChoosePpongttaPiece { id } => self.choose_ppongtta_piece(id)?,
+            // Event services use the visit and revision checked by the mode command.
+            Command::UseItem { .. } if self.phase == RunPhase::Event
+                && self.event_state().active.as_ref().is_some_and(|event| event.hero.is_some()) => {
+                return Err("현재 이벤트의 방문 정보가 필요합니다.".into());
+            }
             Command::UseItem { id, target } => self.use_item(&id, target)?,
             Command::AdvanceFloor => self.advance_floor()?,
             Command::SelectNode { id } => self.select_node(id)?,

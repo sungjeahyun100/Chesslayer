@@ -109,8 +109,8 @@ impl NodeDefinition for CombatNode {
                 promotion,
             } => {
                 game.require_player()?;
-                let from = pos(from)?;
-                let to = pos(to)?;
+                let from = battle_pos(from)?;
+                let to = battle_pos(to)?;
                 let promotion_key = promotion
                     .map(|kind| {
                         game.battle
@@ -269,11 +269,11 @@ impl NodeDefinition for CombatNode {
                 copied_kind,
             } => {
                 game.enemy_battle_step_selected(Some(BattleAction::Ability(AbilityAction {
-                    from: enemy_pos(from)?,
+                    from: battle_pos(from)?,
                     id: ability,
                     targets: targets
                         .into_iter()
-                        .map(enemy_pos)
+                        .map(battle_pos)
                         .collect::<Result<_, _>>()?,
                     copied_kind,
                 })))?;
@@ -309,6 +309,20 @@ impl Game {
         if let GameResult::Win { winner, reason } = self.battle.result {
             self.debug_event("battle_end_before", None, None, "전투 종료 처리 시작");
             self.resource_effects();
+            // A duel owns a temporary board. Never run normal rewards, run defeat or
+            // carried-stat cleanup against the one-piece roster.
+            if let Some(duel) = self.nodes.duel.take() {
+                let events = std::mem::take(&mut self.battle.combat_events);
+                self.battle = std::sync::Arc::unwrap_or_clone(duel.expedition);
+                self.battle.combat_events = events;
+                self.ammo = duel.ammo;
+                self.round = duel.round;
+                self.phase = RunPhase::Event;
+                self.plan_enemy_turn();
+                (duel.finish)(self, winner == PLAYER)?;
+                self.debug_event("battle_end_after", None, None, "이벤트 전투 결과 반영");
+                return Ok(());
+            }
             if self.simulator {
                 self.phase = if winner == PLAYER {
                     RunPhase::Victory

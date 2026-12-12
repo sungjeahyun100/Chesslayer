@@ -1,5 +1,16 @@
 use super::*;
 
+#[derive(Clone, Default)]
+pub(crate) struct EventState {
+    pub active: Option<EventView>,
+    pub last: Option<EventKind>,
+    pub ambushed: bool,
+    pub ambush_combat: bool,
+    pub next_battle_penalty: bool,
+    pub(in crate::game) instance_id: u32,
+    pub(in crate::game) ambush_rng_after_draw: Option<Rng>,
+}
+
 pub(super) struct EventNode;
 
 impl NodeDefinition for EventNode {
@@ -11,15 +22,11 @@ impl NodeDefinition for EventNode {
         let Some(events) = &game.definition.route.event else {
             return Ok(NodeTransition::Complete);
         };
-        if let Some(NodeSpec::Event { kind }) = spec {
-            (events.specified)(game, *kind)?;
-        } else {
-            if game.custom_boss_policy().is_some() {
-                game.battle.phase = Phase::Finished;
-            }
-            (events.random)(game);
-        }
-        Ok(NodeTransition::Stay)
+        let specified = match spec {
+            Some(NodeSpec::Event { kind }) => Some(*kind),
+            _ => None,
+        };
+        (events.enter)(game, specified)
     }
 
     fn snapshot(&self, game: &Game, view: &mut Snapshot) {
@@ -30,10 +37,16 @@ impl NodeDefinition for EventNode {
     }
 
     fn available_actions(&self, _game: &Game, view: &Snapshot) -> Vec<&'static str> {
-        view.event
-            .as_ref()
-            .filter(|event| event.choices.iter().any(|choice| !choice.disabled))
-            .map_or_else(Vec::new, |_| vec!["event_choice"])
+        let mut actions = vec![];
+        if let Some(event) = &view.event {
+            if event.choices.iter().any(|choice| !choice.disabled) {
+                actions.push("event_choice");
+            }
+            if event.hero.is_some() && event.stage == EventStage::Choosing {
+                actions.push("mode");
+            }
+        }
+        actions
     }
 
     fn on_exit(&self, game: &mut Game, reason: NodeExit) {
@@ -52,10 +65,98 @@ impl NodeDefinition for EventNode {
         else {
             return Err("이 노드에서 실행할 수 없는 행동입니다.".into());
         };
-        Ok(if game.resolve_event_choice(&choice, instance_id)? {
+        let rules = game
+            .definition
+            .route
+            .event
+            .as_ref()
+            .ok_or("등록된 이벤트가 없습니다.")?;
+        Ok(if (rules.choose)(game, &choice, instance_id)? {
             NodeTransition::Complete
         } else {
             NodeTransition::Stay
         })
+    }
+}
+
+pub(crate) fn choice(id: impl ToString, label: impl ToString, enabled: bool) -> EventChoiceView {
+    EventChoiceView {
+        id: id.to_string(),
+        label: label.to_string(),
+        disabled: !enabled,
+        card: None,
+        card_id: None,
+        offers: vec![],
+    }
+}
+
+pub(in crate::game) fn continue_choice() -> EventChoiceView {
+    choice("continue", "원정 경로로 돌아가기", true)
+}
+
+impl Game {
+    pub(crate) fn event_state(&self) -> &EventState {
+        &self.nodes.event
+    }
+
+    pub(crate) fn set_active_event(&mut self, event: EventView) {
+        self.nodes.event.active = Some(event);
+    }
+
+    pub(crate) fn active_event_mut(&mut self) -> &mut EventView {
+        self.nodes.event.active.as_mut().expect("active event")
+    }
+
+    pub(crate) fn begin_event(&mut self, kind: EventKind) -> u32 {
+        self.clear_event();
+        self.nodes.event.instance_id += 1;
+        self.nodes.event.last = Some(kind);
+        self.phase = RunPhase::Event;
+        self.nodes.event.instance_id
+    }
+
+    pub(crate) fn lose_event_piece(&mut self, id: PieceId) -> Result<EventEffect, String> {
+        let mut roster = self.battle.outcome();
+        let piece = roster
+            .iter_mut()
+            .find(|p| p.id == id && p.position.is_some() && !self.battle.is_royal_piece(id))
+            .ok_or("생존한 비로얄 아군을 선택하세요.")?;
+        let before = EventPiece::with_catalog(piece, self.battle.piece_catalog());
+        piece.position = None;
+        piece.moved = false;
+        let after = EventPiece::with_catalog(piece, self.battle.piece_catalog());
+        self.battle
+            .replace_roster_at_rest(roster)
+            .map_err(engine_error)?;
+        Ok(EventEffect::PieceLoss { before, after })
+    }
+
+    pub(crate) fn event_nonroyals(&self) -> Vec<PieceId> {
+        self.battle
+            .player_pieces()
+            .iter()
+            .filter(|p| p.position.is_some() && !self.battle.is_royal_piece(p.id))
+            .map(|p| p.id)
+            .collect()
+    }
+    pub(in crate::game) fn clear_event(&mut self) {
+        self.nodes.event.active = None;
+        self.nodes.event.ambush_rng_after_draw = None;
+    }
+
+    pub(in crate::game) fn complete_event(&mut self) {
+        if let Some(event) = &mut self.nodes.event.active {
+            event.stage = EventStage::Completed;
+            event.choices.clear();
+        }
+    }
+
+    pub(crate) fn resolve_event(&mut self, mut result: EventResult, message: String) {
+        self.log(message.clone());
+        result.message = message;
+        let view = self.nodes.event.active.as_mut().unwrap();
+        view.stage = EventStage::Resolved;
+        view.result = Some(result);
+        view.choices = vec![continue_choice()];
     }
 }

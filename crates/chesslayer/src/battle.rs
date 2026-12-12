@@ -69,6 +69,8 @@ use crate::content::{
 
 #[derive(Debug, Clone, Copy)]
 pub struct BattleOptions {
+    /// A single combatant on each side. Only their removal decides the battle.
+    pub capture_duel: bool,
     pub enemy_racing_goal: Option<i32>,
     pub actions_per_turn: u8,
     pub self_defense: bool,
@@ -79,6 +81,7 @@ pub struct BattleOptions {
 impl Default for BattleOptions {
     fn default() -> Self {
         Self {
+            capture_duel: false,
             enemy_racing_goal: None,
             actions_per_turn: 1,
             self_defense: false,
@@ -254,6 +257,7 @@ pub struct Battle {
     /// Only stores forms that differ from the active kind's initial layer.
     active_layers: BTreeMap<PieceId, (PieceType, LayerId)>,
     timed_effects: TimedEffects,
+    pub(crate) legacy_subspace: bool,
     movement_god_this_turn: bool,
     limited_cards_played_this_turn: BTreeSet<CardKind>,
     /// Enabled only while replaying card plays recorded before save version 26.
@@ -271,6 +275,7 @@ pub struct Battle {
     pub royal_id: PieceId,
     additional_royal_ids: Vec<PieceId>,
     pub king_id: PieceId,
+    capture_duel: bool,
     pub actions_left: u8,
     normal_actions_used: u8,
     limiter_turn: bool,
@@ -400,6 +405,7 @@ impl Battle {
             }
         }
         self.timed_effects.hash(&mut h);
+        self.legacy_subspace.hash(&mut h);
         self.combat_stats.hash(&mut h);
         self.uses_move_rights().hash(&mut h);
         if self.uses_mana_movement()
@@ -414,6 +420,9 @@ impl Battle {
         self.ppongtta_piece.hash(&mut h);
         self.en_passant.hash(&mut h);
         self.king_id.hash(&mut h);
+        if self.capture_duel {
+            self.capture_duel.hash(&mut h);
+        }
         self.royal_id.hash(&mut h);
         self.boss_id.hash(&mut h);
         self.additional_royal_ids.hash(&mut h);
@@ -560,6 +569,10 @@ impl Battle {
         )?;
         let mut ids = HashSet::new();
         let mut origins = HashSet::new();
+        if options.capture_duel && (start.players.len() != 1 || start.encounter.enemies.len() != 1
+            || start.players[0].position.is_none() || options.enemy_racing_goal.is_some()) {
+            return Err(Error::InvalidSetup);
+        }
         let mut king_id = None;
         for p in &start.players {
             if !ids.insert(p.id)
@@ -592,7 +605,9 @@ impl Battle {
                 )?
             }
         }
+        // Keep the ordinary objective ID for AI and capture processing without granting royal traits.
         let king_id = king_id
+            .or_else(|| options.capture_duel.then(|| start.players[0].id))
             .or_else(|| {
                 start
                     .players
@@ -681,6 +696,7 @@ impl Battle {
                 rules.mana.map_or(0, |policy| policy.initial)
             },
             timed_effects: TimedEffects::default(),
+            legacy_subspace: false,
             combat_stats: board
                 .cells()
                 .iter()
@@ -754,6 +770,7 @@ impl Battle {
             royal_id: start.encounter.royal_id,
             additional_royal_ids: start.encounter.additional_royal_ids,
             king_id,
+            capture_duel: options.capture_duel,
             players,
             programs: Arc::new(programs),
             initial_double_step: Arc::new(initial_double_step),

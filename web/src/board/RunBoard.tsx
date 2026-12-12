@@ -47,6 +47,8 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
   const subspaceClosing = animation?.kind === "space_expansion_close";
   const subspaceActive = state.phase === "combat" && (Boolean(state.subspace) || subspaceOpening || subspaceClosing);
   const subspaceCells = state.subspace?.cells ?? animation?.subspaceCells;
+  const casterCell = state.subspace && boardPieces.find((p) => p.id === state.subspace?.actor_id)?.cell;
+  const badgeOnRight = subspaceCells?.some(({ cell, file, rank }) => cell === casterCell && rank < 0 && file < 4);
   const concealedActive = state.phase === "combat" && (state.concealed_enemies?.length ?? 0) > 0;
   const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
   const [hoveredExplosiveSquare, setHoveredExplosiveSquare] = useState<number | null>(null);
@@ -136,10 +138,10 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
       data-concealed-active={concealedActive ? "true" : undefined}
     >
       {state.phase === "combat" && (state.subspace || state.time_stop) && (
-        <div className="board-timed-badges" aria-live="polite">
+        <div className="board-timed-badges" aria-live="polite" style={badgeOnRight ? { justifyContent: "flex-end" } : undefined}>
           {state.subspace && (
             <span className="timed-badge subspace" data-testid="subspace-status">
-              아공간 개방 · 남은 {state.subspace.remaining}수
+              아공간 개방 · 게릴라 남은 {state.subspace.remaining}수
             </span>
           )}
           {state.time_stop && (
@@ -161,9 +163,11 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
             <SubspaceRing
               state={state}
               input={input}
+              drag={drag}
               inspectedEnemy={inspectedEnemy}
               enemyInspection={enemyInspection}
               previewCells={subspacePreviewCells}
+              lastEnemyMove={concealedActive ? null : lastEnemyMove}
               opening={subspaceOpening}
               closing={subspaceClosing}
               debugStatusEdit={statusEditOn ? debugStatusEdit : undefined}

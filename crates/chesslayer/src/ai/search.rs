@@ -114,6 +114,18 @@ impl<P: Policy> Search<P> {
             };
             let mut actions = candidates(self.policy, battle, self.legacy)?;
             actions.retain(|a| slot.accepts(battle, a.action()));
+            if slot.intent == EnemyIntent::Move {
+                if let Some(prefer) = battle
+                    .piece_position(battle.royal_id)
+                    .and_then(|(_, royal)| battle.piece_definition(royal.kind))
+                    .and_then(|definition| definition.preferred_enemy_move)
+                {
+                    // Preferences never invalidate an announcement or change move indices.
+                    if actions.iter().any(|a| prefer(battle, a.action())) {
+                        actions.retain(|a| prefer(battle, a.action()));
+                    }
+                }
+            }
             return Ok(actions);
         }
         candidates(self.policy, battle, self.legacy)

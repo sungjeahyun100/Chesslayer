@@ -1,14 +1,10 @@
 use super::rewards;
-use crate::content::pieces::{PieceCatalog, BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK};
-use crate::content::Rng;
-use crate::game::economy::{get_piece_price, get_revive_cost};
+use super::services::{draw_recruit_offers, piece_shop_and_revive_cost, place_recruit, revive};
 use crate::game::nodes::{standard_rest_node, NodeDefinition, NodeTransition};
-use crate::game::{engine_error, Command, Game, RunPhase, Snapshot};
+use crate::game::{Command, Game, RunPhase, Snapshot};
 use crate::{square, Phase, PieceId, PieceType};
 use serde_json::{json, Value};
 
-pub(crate) const REST_STARTER_POOL: &[PieceType] = &[PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING];
-pub(crate) const REST_RECRUIT_OFFERS: usize = 3;
 pub(crate) const REST_RECRUIT_SKIP_GOLD: u32 = 10;
 
 #[derive(Clone, Default)]
@@ -23,37 +19,6 @@ impl HeroRestState {
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }
-}
-
-pub(crate) fn starter_pool(catalog: &PieceCatalog) -> Vec<PieceType> {
-    REST_STARTER_POOL
-        .iter()
-        .copied()
-        .filter(|&kind| {
-            catalog.definition(kind).is_some()
-                && !catalog.is_monster_only(kind)
-                && !catalog.has_boss_rules(kind)
-        })
-        .collect()
-}
-
-fn draw_recruit_offers(game: &Game) -> Vec<PieceType> {
-    let mut pool = starter_pool(game.mode_definition().piece_catalog());
-    let base_seed = game.rng.clone().index(u32::MAX as usize) as u32;
-    let node = game.current_node.unwrap_or(0) as u32;
-    let visit = game.path.len() as u32;
-    let seed = base_seed
-        ^ game.floor.wrapping_mul(0x9e37_79b9)
-        ^ visit.wrapping_mul(0x85eb_ca6b)
-        ^ node.wrapping_mul(0xc2b2_ae35);
-    Rng::new(seed).shuffle(&mut pool);
-    pool.truncate(REST_RECRUIT_OFFERS);
-    pool
-}
-
-pub(crate) fn piece_shop_and_revive_cost(game: &Game, kind: PieceType) -> Option<(u32, u32)> {
-    let pricing = game.piece_pricing(kind)?;
-    Some((get_piece_price(pricing), get_revive_cost(pricing)))
 }
 
 pub(super) struct HeroRestNode;
@@ -110,7 +75,7 @@ impl NodeDefinition for HeroRestNode {
         }
         match command {
             Command::RestRevive { id } => {
-                revive_piece(game, id)?;
+                revive(game, id, None)?;
                 Ok(NodeTransition::Stay)
             }
             Command::RestSkip => {
@@ -122,46 +87,6 @@ impl NodeDefinition for HeroRestNode {
             _ => Err("이 부대의 휴식 공간에서는 실행할 수 없는 행동입니다.".into()),
         }
     }
-}
-
-pub(super) fn revive_piece(game: &mut Game, id: PieceId) -> Result<(), String> {
-    if game.phase != RunPhase::Rest || game.battle.phase != Phase::Finished {
-        return Err("휴식 공간에서만 부활할 수 있습니다.".into());
-    }
-    let mut roster = game.battle.outcome();
-    let origin = roster
-        .iter()
-        .find(|p| p.id == id)
-        .map(|p| p.origin)
-        .ok_or("잘못된 기물입니다.")?;
-    if roster.iter().any(|p| p.position == Some(origin)) {
-        return Err("원래 초기 위치가 점유되어 부활할 수 없습니다.".into());
-    }
-    let kind = roster
-        .iter()
-        .find(|p| p.id == id && p.position.is_none() && p.id != game.battle.king_id)
-        .map(|p| p.kind)
-        .ok_or("사망한 아군 기물을 선택하세요.")?;
-    let (_, cost) = piece_shop_and_revive_cost(game, kind).ok_or("등록되지 않은 기물입니다.")?;
-    if game.gold < cost {
-        return Err(format!("금화가 부족합니다. (필요: {cost}G)"));
-    }
-    let piece = roster
-        .iter_mut()
-        .find(|p| p.id == id && p.position.is_none() && p.id != game.battle.king_id)
-        .expect("dead non-king piece checked above");
-    piece.position = Some(origin);
-    piece.moved = false;
-    let name = game.battle.piece_name(kind);
-    game.battle
-        .replace_roster_at_rest(roster)
-        .map_err(engine_error)?;
-    game.gold -= cost;
-    game.log(format!(
-        "휴식 부활 · {name} ({}) · 금화 {cost}",
-        square(origin)
-    ));
-    Ok(())
 }
 
 pub(super) fn clear_dead_slot(game: &mut Game, piece_id: PieceId) -> Result<(), String> {
@@ -203,20 +128,15 @@ pub(super) fn recruit_starter(
         .recruit_offers
         .get(offer_index)
         .ok_or("유효한 시작 기물 후보를 선택하세요.")?;
-    let origin = crate::battle_position(cell).ok_or("보드 밖의 칸입니다.")?;
-    if !rewards::placements(game)
-        .iter()
-        .any(|placement| placement.cell == cell && placement.replace_id == replace_id)
-    {
-        return Err("영입 기물을 둘 수 없는 칸입니다.".into());
-    }
-    game.battle.combat_events.clear();
-    game.recruit_piece(kind, origin, replace_id)?;
+    place_recruit(game, kind, cell, replace_id)?;
     let state = game.hero_rest_state_mut();
     state.recruit_done = true;
     state.recruited_kind = Some(kind);
     let name = game.battle.piece_name(kind);
-    game.log(format!("휴식 영입 · {name} ({})", square(origin)));
+    game.log(format!(
+        "휴식 영입 · {name} ({})",
+        square(crate::battle_position(cell).unwrap())
+    ));
     Ok(())
 }
 

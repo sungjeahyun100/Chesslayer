@@ -483,6 +483,8 @@ pub struct PieceDefinition {
     pub(crate) enemy_policy: Option<crate::ai::EnemyPolicy>,
     /// Supplies the action table when this piece is the designated enemy royal.
     pub(crate) enemy_intents: Option<crate::ai::IntentPolicy>,
+    /// Optional royal policy for choosing among legal moves in an announced slot.
+    pub(crate) preferred_enemy_move: Option<fn(&crate::Battle, &crate::BattleAction) -> bool>,
     pub active_abilities: &'static [crate::ActiveAbilityDefinition],
     pub abilities: &'static [crate::AbilityDefinition],
     /// Optional variant-specific class and game score, independent of royal status and AI value.
@@ -527,6 +529,7 @@ impl PieceDefinition {
             boss: None,
             enemy_policy: None,
             enemy_intents: None,
+            preferred_enemy_move: None,
             on_defeat: None,
             on_turn_end: None,
             locks_royal_objective: false,

@@ -210,3 +210,59 @@ test("홈 화면의 원정 테스트 버튼이 커스텀 원정 디버거로 연
   await expect(page).toHaveURL(/\/expedition-debugger\.html$/);
   await expect(page.getByRole("heading", { name: "커스텀 원정 편성실" })).toBeVisible();
 });
+
+test("영웅 부대 커스텀 원정 디버거에서 아군 4차원 게릴라가 공간 팽창을 발동하고 아공간 진입 및 소멸까지 수행한다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/expedition-debugger.html");
+
+  await page.locator(".ed-squad-card", { hasText: "영웅 부대" }).click();
+  await page.getByRole("tab", { name: "몬스터" }).click();
+  await page.locator(".ed-palette-item", { hasText: "4차원 게릴라" }).click();
+  await page.locator('.ed-editor-board-frame .board [data-square="a1"]').click();
+
+  await page.getByRole("button", { name: "원정 시작" }).click();
+  await expect(page.locator(".act-map-screen")).toBeVisible();
+  await page.locator(".map-node-slot.is-available .map-node").first().click();
+  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+
+  await page.locator('.board .square[data-square="a1"]').click();
+  const abilityButton = page.locator(".selected-piece-info .ability-button", { hasText: "공간 팽창" });
+  await expect(abilityButton).toBeVisible();
+  await expect(abilityButton).toBeEnabled();
+  await expect(abilityButton).toContainText("즉시 발동");
+  await expect(abilityButton).not.toContainText("대상 없음");
+
+  await abilityButton.click();
+  await expect(page.getByTestId("subspace-ring")).toBeVisible();
+  await expect(page.locator(".subspace-cell")).toHaveCount(36);
+
+  const endTurn = page.getByRole("button", { name: "턴 종료", exact: true });
+  await expect(endTurn).toBeEnabled();
+  await expect(page.getByTestId("subspace-status")).toContainText("남은 2수");
+
+  await page.locator('.board .square[data-square="a1"]').click();
+  const legalSubspace = page.locator(".subspace-cell.legal");
+  expect(await legalSubspace.count()).toBeGreaterThan(0);
+  const targetCell = await legalSubspace.first().getAttribute("data-subspace-cell");
+  expect(targetCell).toBeTruthy();
+  await legalSubspace.first().click();
+
+  const guerrillaInSubspace = page.locator(`.board .piece.owner-0[data-cell="${targetCell}"]`);
+  await expect(guerrillaInSubspace).toBeVisible();
+  await expect(guerrillaInSubspace).toHaveAttribute("data-subspace-piece", "true");
+
+  await page.locator(`[data-subspace-cell="${targetCell}"]`).click();
+  await expect(page.locator(".selected-piece-info")).toContainText("현재 아공간 체류 중 (상대 공격·효과 불가)");
+
+  await endTurn.click();
+  await expect(endTurn).toBeEnabled();
+  await expect(page.getByTestId("subspace-status")).toContainText("남은 1수");
+  await expect(guerrillaInSubspace).toHaveAttribute("data-subspace-piece", "true");
+
+  await endTurn.click();
+  await expect(endTurn).toBeEnabled();
+  await expect(page.getByTestId("subspace-ring")).toHaveCount(0);
+  await expect(page.getByTestId("subspace-status")).toHaveCount(0);
+  await expect(page.locator('.board .piece.owner-0[data-subspace-piece="true"]')).toHaveCount(0);
+});

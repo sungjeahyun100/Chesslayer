@@ -428,7 +428,7 @@ impl Battle {
         if self.sandbox {
             return;
         }
-        let king_alive = if self.mechanics.player_artillery {
+        let king_alive = if self.mechanics.player_artillery && !self.capture_duel {
             self.board
                 .cells()
                 .iter()
@@ -475,6 +475,7 @@ impl Battle {
     }
     pub(in crate::battle) fn check_king_goal(&mut self, actor: Piece, from: Position) {
         if self.sandbox
+            || self.capture_duel
             || self.result != GameResult::Ongoing
             || (actor.owner == ENEMY && self.enemy_racing_goal.is_some())
         {

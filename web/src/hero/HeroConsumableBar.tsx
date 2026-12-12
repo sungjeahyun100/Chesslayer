@@ -4,6 +4,7 @@ import { PieceImage } from "../PieceImage";
 import type { Command, Snapshot } from "../types";
 import {
   getHeroGrowthView,
+  heroGrowthCommand,
   HERO_ALL_STONE_IDS,
   HERO_ITEM_FALLBACK_NAMES,
   HERO_ITEM_IDS,
@@ -105,7 +106,7 @@ export function HeroConsumableBar({
 
   if (!growth) return null;
 
-  const canUseStones = state.phase === "rest" && !busy;
+  const canUseStones = (state.phase === "rest" || state.event?.hero?.service === "enhance") && !busy;
   const alive = state.rest_options.filter((p) => !p.dead);
   const extractions = growth.extractions;
   const selectedExtraction =
@@ -127,7 +128,7 @@ export function HeroConsumableBar({
 
   function handleConvert() {
     if (!canConvert) return;
-    if (send({ type: "use_item", id: philosophers, target: { type: "none" } })) {
+    if (send(heroGrowthCommand(state, { type: "use_item", id: philosophers, target: { type: "none" } }))) {
       setToast({
         text: `${itemName(perfectEvolution)} ${growth!.conversion_output}개 변환 완료`,
         key: Date.now(),
@@ -139,11 +140,11 @@ export function HeroConsumableBar({
   function handleExtract(toolId: typeof imperfectExtraction | typeof extraction) {
     if (!selectedExtraction || !canExtract(toolId)) return;
     if (
-      send({
+      send(heroGrowthCommand(state, {
         type: "use_item",
         id: toolId,
         target: { type: "piece", id: selectedExtraction.piece_id },
-      })
+      }))
     ) {
       const refundCount =
         toolId === imperfectExtraction

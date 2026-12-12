@@ -22,6 +22,7 @@ import { BattleScreen } from "./BattleScreen";
 import { RestScreen } from "./RestScreen";
 import { OutcomeScreen } from "./OutcomeScreen";
 import { EventScreen } from "./EventScreen";
+import { HeroEventControls } from "../hero/HeroEventControls";
 import { HeroRestScreen } from "../hero/HeroRestScreen";
 import { getHeroRestHubView } from "../hero/heroView";
 import type { EndlessRecord } from "../endless";
@@ -161,7 +162,7 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
             · {state.node_kind && nodeTypes[state.node_kind].label}
             {state.mode === "endless" && ` · 무한 원정 · 누적 ${state.cleared_stages}단계 클리어`}</>}</span>
         </nav>
-        {!rewardOpen && !isHeroRest && inventory}
+        {!rewardOpen && !isHeroRest && !(state.phase === "event" && state.event?.hero) && inventory}
         {!["treasure", "event", "shop", "victory", "defeat"].includes(state.phase) && (restView
           ? (isHeroRest && heroRestHub
             ? <HeroRestScreen state={state} hub={heroRestHub} send={send} compendiumPieces={compendiumPieces}
@@ -170,7 +171,10 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
                 history={rewardUpgradeOpen ? rewardUpgradeHistory : upgradeHistory}
                 onClose={() => { input.chooseRest(null); if (rewardUpgradeOpen) closeRewardUpgrade(); }} />)
           : <BattleScreen state={state} cardState={snapshot.phase === "combat" ? snapshot : state} cardMovement={cardMovement} input={input} drag={drag} board={board} battleNotice={battleNotice} />)}
-        {!simulator && state.phase === "event" && state.event && (
+        {!simulator && state.phase === "event" && state.event && (state.event.hero ? (
+          <HeroEventControls key={state.event.instance_id} state={state} event={state.event}
+            send={dispatchCommand} busy={statusOpen || presentationBusy} compendiumPieces={compendiumPieces} />
+        ) : (
           <EventScreen
             state={state}
             encounters={encounters}
@@ -179,7 +183,7 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
             onSkipPresentation={onSkipEventPresentation ?? (() => {})}
             send={dispatchCommand}
           />
-        )}
+        ))}
         {!simulator && !["combat", "rest", "reward", "event"].includes(state.phase) && <OutcomeScreen state={state} send={send}
           endlessBest={endlessBest} endlessRunBest={endlessRunBest}
           onRestart={() => { if (!statusOpen && !presentationBusy) onRestart(); }}

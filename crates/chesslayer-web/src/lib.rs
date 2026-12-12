@@ -57,9 +57,15 @@ struct SavedRun {
     /// Earlier histories apply 2F Arbiter only to enemies during this prefix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     legacy_arbiter_steps: Option<usize>,
+    /// Prefix where Space Expansion expired after two alternating turns.
+    #[serde(default)]
+    legacy_subspace_steps: Option<usize>,
     /// Hero revision 1 used the same battle gold on every floor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     legacy_hero_economy_steps: Option<usize>,
+    /// Hero revisions 1 and 2 skipped event nodes without consuming a draw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    legacy_hero_event_steps: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     simulator: Option<SimulatorConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -186,7 +192,9 @@ impl WebGame {
                 legacy_enemy_intent_steps: 0,
                 enemy_intent_history: EnemyIntentHistory::Patterns,
                 legacy_arbiter_steps: (mode == RunMode::Campaign).then_some(0),
+                legacy_subspace_steps: Some(0),
                 legacy_hero_economy_steps: None,
+                legacy_hero_event_steps: None,
                 simulator: None,
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -226,7 +234,9 @@ impl WebGame {
                 legacy_enemy_intent_steps: 0,
                 enemy_intent_history: EnemyIntentHistory::Patterns,
                 legacy_arbiter_steps: Some(0),
+                legacy_subspace_steps: Some(0),
                 legacy_hero_economy_steps: None,
+                legacy_hero_event_steps: None,
                 simulator: Some(config),
                 expedition_debugger: None,
                 debug_ops: vec![],
@@ -267,7 +277,9 @@ impl WebGame {
                 legacy_enemy_intent_steps: 0,
                 enemy_intent_history: EnemyIntentHistory::Patterns,
                 legacy_arbiter_steps: Some(0),
+                legacy_subspace_steps: Some(0),
                 legacy_hero_economy_steps: None,
+                legacy_hero_event_steps: None,
                 simulator: None,
                 expedition_debugger: Some(config),
                 debug_ops: vec![],
@@ -416,7 +428,7 @@ fn saved_run_mode(header: &serde_json::Value) -> Result<(u64, &str), String> {
     }
     let revision = header.get("mode_revision").and_then(|value| value.as_u64());
     if revision != definition.save_revision.map(u64::from)
-        && !(game_mode == "hero" && revision == Some(1))
+        && !(game_mode == "hero" && matches!(revision, Some(1 | 2)))
     {
         return Err(format!(
             "{}의 규칙이 변경되어 새 원정을 시작해야 합니다.",
@@ -443,11 +455,16 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     } else {
         save.commands.len()
     };
-    if game_mode == "hero" && save.mode_revision == Some(1) {
-        save.legacy_hero_economy_steps = Some(steps);
+    if game_mode == "hero" && matches!(save.mode_revision, Some(1 | 2)) {
+        if save.mode_revision == Some(1) {
+            save.legacy_hero_economy_steps = Some(steps);
+        }
+        save.legacy_hero_event_steps = Some(steps);
         save.mode_revision = modes::definition(game_mode).and_then(|mode| mode.save_revision);
     }
+    let legacy_hero_event_steps = save.legacy_hero_event_steps.unwrap_or(0);
     let legacy_hero_economy_steps = save.legacy_hero_economy_steps.unwrap_or(0);
+    let legacy_subspace_steps = *save.legacy_subspace_steps.get_or_insert(steps);
     if matches!(version, 23 | 24) {
         save.legacy_expansion_steps = steps;
     }
@@ -492,6 +509,9 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         || save.legacy_cell_effect_steps > steps
         || save.legacy_gun_barrage_steps > steps
         || legacy_arbiter_steps > steps
+        || legacy_subspace_steps > steps
+        || legacy_hero_event_steps > steps
+        || (legacy_hero_event_steps > 0 && game_mode != "hero")
         || legacy_hero_economy_steps > steps
         || (legacy_hero_economy_steps > 0 && game_mode != "hero")
         || !(save.legacy_enemy_intent_steps..=steps).contains(&search_intent_steps.unwrap_or(0))
@@ -519,6 +539,7 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         )?
     };
     game.set_legacy_arbiter_replay(legacy_arbiter_steps > 0)?;
+    game.battle.set_legacy_subspace_replay(legacy_subspace_steps > 0);
     if save.legacy_expansion_steps > 0 {
         game.begin_legacy_expansion_replay();
     }
@@ -533,6 +554,10 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
             return Err("디버거 기록이 올바르지 않습니다.".into());
         }
         for (index, op) in save.debug_ops.iter().cloned().enumerate() {
+            if index == legacy_subspace_steps {
+                game.battle.set_legacy_subspace_replay(false);
+            }
+            game.set_legacy_hero_event_replay(index < legacy_hero_event_steps);
             game.set_legacy_hero_economy_replay(index < legacy_hero_economy_steps);
             game.legacy_expansion_content = index < save.legacy_expansion_steps;
             game.battle.legacy_card_balance = index < save.legacy_card_balance_steps;
@@ -563,6 +588,10 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
         }
     }
     for (index, command) in save.commands.iter().enumerate() {
+        if index == legacy_subspace_steps {
+            game.battle.set_legacy_subspace_replay(false);
+        }
+        game.set_legacy_hero_event_replay(index < legacy_hero_event_steps);
         game.set_legacy_hero_economy_replay(index < legacy_hero_economy_steps);
         if index == save.legacy_content_commands {
             game.remove_retired_cards();
@@ -598,7 +627,9 @@ fn restore_saved_run(saved: &str) -> Result<(Game, SavedRun), String> {
     }
     game.legacy_content = false;
     game.legacy_expansion_content = false;
+    game.set_legacy_hero_event_replay(false);
     game.set_legacy_hero_economy_replay(false);
+    game.battle.set_legacy_subspace_replay(false);
     game.battle.legacy_card_balance = false;
     game.battle.legacy_cell_effects = false;
     game.battle.legacy_gun_barrage = false;
@@ -907,6 +938,7 @@ fn parse_ability_id(id: &str) -> Result<ActiveAbilityId, JsValue> {
 
 #[cfg(test)]
 mod save_tests {
+    mod hero_events;
     use super::*;
 
     #[test]
@@ -915,7 +947,7 @@ mod save_tests {
         use serde_json::{json, Value};
 
         let catalog: Value = serde_json::from_str(&expedition_debug_mode_catalog("hero").unwrap()).unwrap();
-        assert!(catalog["events"].as_array().unwrap().is_empty());
+        assert_eq!(catalog["events"].as_array().unwrap().len(), 8);
         let item = catalog["items"][0]["id"].as_str().unwrap();
         let config = json!({
             "squad": "hero", "seed": 17, "floor": 1, "gold": 90,
@@ -1587,9 +1619,9 @@ mod save_tests {
     #[test]
     fn beta_simulator_replays_subspace_and_time_stop_across_intent_migration() {
         use serde_json::{json, Value};
-        for (index, ability, field, duration) in [
-            (1007, "space_expansion", "subspace", 2),
-            (1008, "time_stop", "time_stop", 3),
+        for (index, ability, field, duration, after_player_turn) in [
+            (1007, "space_expansion", "subspace", 2, 2),
+            (1008, "time_stop", "time_stop", 3, 2),
         ] {
             let history = json!({
                 "version": 29, "character": "avenger", "seed": 19, "floor": 1,
@@ -1610,9 +1642,42 @@ mod save_tests {
             assert_eq!(WebGame::restore(&web.save()).unwrap().snapshot(), opened);
             let advanced = web.dispatch(r#"{"type":"end_turn"}"#).unwrap();
             let snapshot = serde_json::from_str::<Value>(&advanced).unwrap();
-            assert_eq!(snapshot[field]["remaining"], duration - 1);
+            assert_eq!(snapshot[field]["remaining"], after_player_turn);
             assert_eq!(WebGame::restore(&web.save()).unwrap().snapshot(), advanced);
         }
+    }
+
+    #[test]
+    fn subspace_preserves_recorded_collapses_and_migrates_before_entry() {
+        use serde_json::json;
+        let mut history = json!({
+            "version": 32, "character": "avenger", "game_mode": "avenger",
+            "seed": 17, "floor": 1, "progress": {}, "enemy_intent_history": "patterns",
+            "simulator": {
+                "squad":"avenger", "seed":17, "encounter":59,
+                "relics":[], "upgrades":[], "deck":[]
+            },
+            "commands": [
+                {"type":"end_turn"},
+                {"type":"enemy_ability_selected","from":4,"ability":"space_expansion","targets":[]},
+                {"type":"end_turn"}
+            ]
+        });
+        let mut resumed = WebGame::restore(&history.to_string()).unwrap();
+        let enter = json!({"type":"enemy_step_selected", "from":4, "index":6});
+        let inside = resumed.dispatch(&enter.to_string()).unwrap();
+        assert_eq!(resumed.game.inspect_enemy(69).unwrap().piece_id, 100);
+        assert_eq!(resumed.game.battle.subspace().unwrap().remaining, 1);
+        assert_eq!(WebGame::restore(&resumed.save()).unwrap().snapshot(), inside);
+
+        // The exact same move, if already recorded, returned the actor to d8.
+        history["commands"].as_array_mut().unwrap().push(enter);
+        let mut old = WebGame::restore(&history.to_string()).unwrap();
+        assert!(old.game.battle.subspace().is_none());
+        assert_eq!(old.game.inspect_enemy(3).unwrap().piece_id, 100);
+        old.dispatch(r#"{"type":"end_turn"}"#).unwrap();
+        old.dispatch(&old.recommend_enemy_battle().unwrap()).unwrap();
+        assert_eq!(WebGame::restore(&old.save()).unwrap().snapshot(), old.snapshot());
     }
 
     #[test]
@@ -1660,7 +1725,7 @@ mod save_tests {
 
         let mut resumed = WebGame::restore(&old_save.to_string()).unwrap();
         assert_eq!(resumed.game.gold, 1_014);
-        assert_eq!(resumed.save.mode_revision, Some(2));
+        assert_eq!(resumed.save.mode_revision, Some(3));
         assert_eq!(resumed.save.legacy_hero_economy_steps, Some(2));
         resumed.dispatch(r#"{"type":"continue_reward"}"#).unwrap();
         resumed.debug_enter_node("shop", None).unwrap();

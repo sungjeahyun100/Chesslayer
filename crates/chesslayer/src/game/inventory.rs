@@ -148,7 +148,7 @@ impl Game {
             .collect()
     }
 
-    pub(super) fn use_item(&mut self, id: &str, target: ItemTarget) -> Result<(), String> {
+    pub(crate) fn use_item(&mut self, id: &str, target: ItemTarget) -> Result<(), String> {
         let item = self
             .item_definition(id)
             .ok_or("등록되지 않은 소모품입니다.")?;

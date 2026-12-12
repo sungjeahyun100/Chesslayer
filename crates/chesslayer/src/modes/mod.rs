@@ -236,9 +236,9 @@ pub(crate) struct RouteRules {
 }
 
 pub(crate) struct EventRules {
-    pub kinds: &'static [EventKind],
-    pub random: fn(&mut Game),
-    pub specified: fn(&mut Game, EventKind) -> Result<(), String>,
+    pub kinds: fn() -> Vec<EventKind>,
+    pub enter: fn(&mut Game, Option<EventKind>) -> Result<crate::game::nodes::NodeTransition, String>,
+    pub choose: fn(&mut Game, &str, Option<u32>) -> Result<bool, String>,
 }
 
 pub(crate) struct Finale {

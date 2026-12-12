@@ -16,6 +16,8 @@ pub enum EventKind {
     RandomBurn,
     DoubleBurn,
     Restaurant,
+    #[serde(untagged)]
+    Hero(HeroEventKind),
 }
 
 
@@ -35,6 +37,7 @@ impl EventKind {
 
     pub fn metadata(self) -> (&'static str, &'static str) {
         match self {
+            Self::Hero(kind) => kind.metadata(),
             Self::Ambush => ("엠부쉬", "몬스터가 길을 막았습니다. 기습에 맞서거나 우회할 수 있습니다."),
             Self::Roulette => ("룰렛", "50%: 무작위 비로얄 기물 제거. 50%: 무작위 아군 영구 강화. 제거된 기물은 휴식이나 보스 격파로 부활할 수 있습니다."),
             Self::LuckyDay => ("운수 좋은 날", "희귀도 가중치 없이 추첨한 서로 다른 카드 중 한 장을 선택하세요."),
@@ -80,6 +83,8 @@ pub struct EventView {
     pub burn: Option<EventBurnProgress>,
     pub battle: Option<EventBattleView>,
     pub result: Option<EventResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hero: Option<HeroEventView>,
 }
 
 #[derive(Clone, Serialize)]
@@ -233,7 +238,7 @@ impl From<&PlayerPiece> for EventPiece {
 }
 
 impl EventPiece {
-    pub(super) fn with_catalog(piece: &PlayerPiece, catalog: &PieceCatalog) -> Self {
+    pub(in crate::game) fn with_catalog(piece: &PlayerPiece, catalog: &PieceCatalog) -> Self {
         Self {
             id: piece.id,
             definition: EventPieceKind::with_catalog(piece.kind, catalog),
@@ -309,7 +314,9 @@ pub enum EventEffect {
 impl EventState {
     pub(in crate::game) fn view(&self, game: &Game) -> Option<EventView> {
         let mut event = self.active.clone()?;
-        if event.stage == EventStage::Choosing {
+        if let Some(hero) = &mut event.hero {
+            hero.refresh(game, event.stage);
+        } else if event.stage == EventStage::Choosing {
             for choice in &mut event.choices {
                 if let Some(id) = choice.card_id {
                     choice.disabled |= !game.deck().iter().any(|card| card.id == id);

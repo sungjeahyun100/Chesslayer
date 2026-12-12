@@ -105,10 +105,10 @@ fn claim(game: &mut Game, offer: &RewardOffer) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Serialize)]
-pub(super) struct RecruitPlacement {
-    pub(super) cell: usize,
-    pub(super) replace_id: Option<PieceId>,
+#[derive(Clone, Serialize)]
+pub struct RecruitPlacement {
+    pub cell: usize,
+    pub replace_id: Option<PieceId>,
 }
 
 pub(super) fn placements(game: &Game) -> Vec<RecruitPlacement> {
@@ -147,14 +147,7 @@ pub(super) fn recruit(
         }
         let kind: PieceType = serde_json::from_value(reward.data["piece_kind"].clone())
             .map_err(|_| "영입 기물 정보가 잘못되었습니다.")?;
-        let origin = crate::battle_position(cell).ok_or("보드 밖의 칸입니다.")?;
-        if !placements(game)
-            .iter()
-            .any(|placement| placement.cell == cell && placement.replace_id == replace_id)
-        {
-            return Err("영입 기물을 둘 수 없는 칸입니다.".into());
-        }
-        game.recruit_piece(kind, origin, replace_id)?;
+        super::services::place_recruit(game, kind, cell, replace_id)?;
         game.log(format!("포획 영입 · {}", reward.name));
         Ok(())
     })

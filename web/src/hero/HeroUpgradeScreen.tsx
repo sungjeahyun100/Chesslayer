@@ -18,6 +18,7 @@ import { HeroConsumableBar } from "./HeroConsumableBar";
 import {
   buildSyntheticInspectPiece,
   getHeroGrowthView,
+  heroGrowthCommand,
   HERO_ITEM_FALLBACK_NAMES,
   HERO_ITEM_IDS,
   summarizePieceDiff,
@@ -346,7 +347,7 @@ export function HeroUpgradeScreen({
   const canExecuteFocus = Boolean(
     focusedEdge?.unlocked
     && activeStoneChoice
-    && state.phase === "rest"
+    && (state.phase === "rest" || state.event?.hero?.service === "enhance")
     && !isAnimating
     && (activeStoneChoice.stone === "perfect"
       ? ownedPerfect >= activeStoneChoice.count
@@ -439,17 +440,13 @@ export function HeroUpgradeScreen({
       startRects,
     };
 
-    const accepted = send({
-      type: "mode",
-      game_mode: state.game_mode,
-      command: {
-        type: "evolve",
-        piece_id: piece!.id,
-        target: focusedEdge.to,
-        stone: activeStoneChoice.stone,
-        count: activeStoneChoice.count,
-      },
-    });
+    const accepted = send(heroGrowthCommand(state, {
+      type: "evolve",
+      piece_id: piece!.id,
+      target: focusedEdge.to,
+      stone: activeStoneChoice.stone,
+      count: activeStoneChoice.count,
+    }));
 
     if (!accepted) {
       pendingRef.current = null;

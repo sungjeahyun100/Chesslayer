@@ -8,7 +8,7 @@
 | 카드와 부대 | [카드 정의와 효과](adding-cards.md), [부대 모드, 로스터, 상점과 보상](adding-characters.md) |
 | 유물과 상태 | [유물, 기물 상태이상과 칸 효과](relics-and-statuses.md) |
 | 원정 진행 | [지도와 층 진행](ACT_MAP.md), [몬스터 편성과 출현 경로](encounters.md) |
-| 이벤트 | [이벤트 규칙과 UI 계약](EVENTS.md) |
+| 이벤트 | [복수귀 이벤트](EVENTS.md), [영웅 이벤트와 UI 연동](HERO_EVENTS.md) |
 | 최종 결전 | [부족의 독재자](final-boss.md) |
 
 ## 콘텐츠 추가 최소 수정 체크리스트

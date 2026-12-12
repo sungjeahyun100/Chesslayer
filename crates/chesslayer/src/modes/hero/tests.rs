@@ -1,9 +1,8 @@
 use super::growth::{
     EXTRACTION, IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, PERFECT_EVOLUTION, PHILOSOPHERS,
 };
-use super::rest::{
-    starter_pool, REST_RECRUIT_OFFERS, REST_RECRUIT_SKIP_GOLD, REST_STARTER_POOL,
-};
+use super::rest::REST_RECRUIT_SKIP_GOLD;
+use super::services::{starter_pool, REST_RECRUIT_OFFERS, REST_STARTER_POOL};
 use super::ID;
 use crate::battle::CaptureOrigin;
 use crate::content::pieces::*;
@@ -1027,3 +1026,5 @@ fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_replay_deterministi
     );
     assert_eq!(replay.rng.index(usize::MAX), game.rng.index(usize::MAX));
 }
+
+mod events;

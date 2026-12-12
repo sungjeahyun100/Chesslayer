@@ -286,7 +286,7 @@ test("1층 모노피스 몬스터 8종의 연출 계획은 effect_id와 엔진 �
   );
   expect(escortSteps[0].plan).toMatchObject({ kind: "escort", target: 12 });
 
-  // 6. 4차원 게릴라: 공간 팽창 병합 + 아공간 진입 후 붕괴 동시 스테이징
+  // 6. 4차원 게릴라의 개방, 진입, 자력 복귀와 외곽 이동 후 강제 복귀
   const subspaceCells = [{ cell: 69, file: 4, rank: -1 }];
   const openEvents: CombatEvent[] = [
     { kind: "space_expansion", actor_id: 100, remaining: 2, phase: "started" },
@@ -299,12 +299,25 @@ test("1층 모노피스 몬스터 8종의 연출 계획은 effect_id와 엔진 �
   expect(openSteps).toHaveLength(1);
   expect(openSteps[0].plan).toMatchObject({ kind: "space_expansion_open", subspaceRemaining: 2, blast: [64, 69] });
 
+  const inside = makeState([{ ...actor, cell: 69 }], [], { subspace: { actor_id: 100, remaining: 1, cells: subspaceCells } });
+  const move = (from: number, to: number): CombatEvent => ({
+    kind: "action_resolved", action_id: "move", effect_id: "take_move", actor_id: 100, from,
+    targets: [{ cell: to, piece_id: null }], destination: to, result: "none", path: [from, to], area: [],
+  });
+  const entry = combatPresentationSteps(openSteps[0].after, { ...inside, combat_events: [move(4, 69)] });
+  expect(entry[0].plan).toMatchObject({ kind: "move", path: [4, 69], subspaceTransition: "enter" });
+  const exit = combatPresentationSteps(inside, makeState([actor], [
+    move(69, 4),
+    { kind: "space_expansion", actor_id: 100, remaining: 0, phase: "ended" },
+  ]));
+  expect(exit[0].plan).toMatchObject({ kind: "move", path: [69, 4], subspaceTransition: "exit" });
+  expect(exit[1].plan.kind).toBe("space_expansion_close");
   const moveThenCollapse: CombatEvent[] = [
-    { kind: "action_resolved", action_id: "move", effect_id: "take_move", actor_id: 100, from: 4, targets: [{ cell: 69, piece_id: null }], destination: 69, result: "none", path: [4, 69], area: [] },
+    move(68, 69),
     { kind: "space_expansion", actor_id: 100, remaining: 0, phase: "ended", relocations: [{ piece_id: 100, from: 69, to: 3 }] },
   ];
   const collapseSteps = combatPresentationSteps(
-    makeState([actor], [], { subspace: { actor_id: 100, remaining: 1, cells: subspaceCells } }),
+    makeState([{ ...actor, cell: 68 }], [], { subspace: { actor_id: 100, remaining: 1, cells: subspaceCells } }),
     makeState([{ ...actor, cell: 3 }], moveThenCollapse),
   );
   expect(collapseSteps.map((s) => s.plan.kind)).toEqual(["move", "space_expansion_close"]);
@@ -761,7 +774,10 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
     const subspaceOpenSave = campaign.save();
 
     send({ type: "end_turn" });
-    const afterMove = moveEnemy(4, 69);
+    const afterMove = moveEnemy(4, 67);
+    const insideSave = campaign.save();
+    send({ type: "end_turn" });
+    const afterCollapse = moveEnemy(67, 68);
     campaign.free();
 
     // 2) 정규 3층 일반전 1단계에서 은신비숍(stealth_bishop) 시드 저장 상태 생성
@@ -781,12 +797,17 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
       }
       game.free();
     }
-    return { afterOpen, afterMove, subspaceClosedSave, subspaceOpenSave, stealthSave };
+    return { afterOpen, afterMove, afterCollapse, subspaceClosedSave, subspaceOpenSave, insideSave, stealthSave };
   });
 
   expect(setup.afterOpen.subspace?.cells).toHaveLength(36);
   expect(setup.afterOpen.subspace?.remaining).toBe(2);
-  expect(setup.afterMove.pieces.find((p: { id: number }) => p.id === 100)?.cell).toBe(3);
+  expect(setup.afterMove.subspace?.remaining).toBe(1);
+  expect(setup.afterMove.pieces.find((p: { id: number }) => p.id === 100)?.cell).toBe(67);
+  expect(setup.afterCollapse.subspace).toBeUndefined();
+  expect(setup.afterCollapse.combat_events).toContainEqual(expect.objectContaining({
+    kind: "space_expansion", phase: "ended", relocations: [{ piece_id: 100, from: 68, to: 2 }],
+  }));
   expect(setup.stealthSave).not.toBeNull();
 
   // 은신비숍 저장 이어하기 시 지속 상태 복원 & 애니메이션 미재생
@@ -805,6 +826,12 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
   await expect(page.locator(".board .square")).toHaveCount(64);
   const initialBox = await page.locator(".board-frame").boundingBox();
   expect(initialBox).not.toBeNull();
+  const endTurn = page.getByRole("button", { name: "턴 종료", exact: true });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(page.getByTestId("enemy-intent")).toContainText("공간 팽창");
+  await endTurn.click();
+  await expect(page.getByTestId("subspace-status")).toContainText("남은 2수");
+  await expect(page.locator(".combat-effects")).toHaveCount(0);
 
   await page.goto("/");
   await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, setup.subspaceOpenSave]);
@@ -818,6 +845,35 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
   await expect(page.locator(".subspace-cell.legal")).toHaveCount(0);
   const expandedBox = await page.locator(".board-frame").boundingBox();
   expect(Math.abs((expandedBox?.width ?? 0) - initialBox!.width)).toBeLessThan(2);
+
+  await expect(page.getByTestId("enemy-intent")).toContainText("행마");
+  await endTurn.click();
+  const guerrilla = page.locator('.board .piece[data-piece-id="100"]');
+  await expect(guerrilla).toHaveAttribute("data-subspace-piece", "true");
+  await expect(page.getByTestId("subspace-status")).toContainText("남은 1수");
+  const entered = await guerrilla.getAttribute("data-cell");
+  await expect(page.locator(`[data-subspace-cell="${entered}"]`)).toHaveAttribute("data-last-enemy-move", "true");
+
+  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, setup.insideSave]);
+  await page.reload();
+  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+  await expect(guerrilla).toHaveAttribute("data-cell", "67");
+  await expect(page.locator(".combat-effects")).toHaveCount(0);
+  const cell = page.locator('[data-subspace-cell="67"]');
+  await expect(cell).toHaveAccessibleName(/아공간\(2,-1\) 4차원 게릴라/);
+  const pieceBox = await guerrilla.boundingBox();
+  expect(pieceBox).toEqual(await cell.boundingBox());
+  const badgeBox = await page.getByTestId("subspace-status").boundingBox();
+  expect(badgeBox!.x).toBeGreaterThan(pieceBox!.x + pieceBox!.width);
+  await cell.click();
+  await expect(page.locator(".enemy-piece-info")).toContainText("아공간 체류 중");
+  await expect(page.locator('[data-subspace-cell="68"]')).toHaveAttribute("data-enemy-move", "true");
+  await endTurn.click();
+  await expect(page.getByTestId("subspace-ring")).toHaveCount(0);
+  await expect(page.getByTestId("subspace-status")).toHaveCount(0);
+  await expect(page.locator(".combat-effects")).toHaveCount(0);
+  await expect(guerrilla).toHaveCount(1);
+  await expect(guerrilla).not.toHaveAttribute("data-subspace-piece", "true");
 });
 
 test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우를 멈추며 3수 후 정상 복원된다", async ({ page }) => {

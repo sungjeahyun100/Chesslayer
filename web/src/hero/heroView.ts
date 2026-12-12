@@ -1,5 +1,19 @@
 import type { CompendiumPiece } from "../Compendium";
-import type { Piece, PieceStatus, Snapshot, UpgradePath } from "../types";
+import type { Command, EventView, HeroEventAction, HeroEventCommand, HeroEventView, HeroGrowthAction, Piece, PieceStatus, Snapshot, UpgradePath } from "../types";
+
+export type HeroEvent = Extract<EventView, { hero: HeroEventView }>;
+
+export function heroEventCommand(event: HeroEvent, action: HeroEventAction): HeroEventCommand {
+  return {
+    type: "mode", game_mode: "hero",
+    command: { type: "event", instance_id: event.instance_id, revision: event.hero.revision, action },
+  };
+}
+
+export function heroGrowthCommand(state: Snapshot, action: HeroGrowthAction): Command {
+  if (state.phase === "event" && state.event?.hero) return heroEventCommand(state.event, action);
+  return action.type === "use_item" ? action : { type: "mode", game_mode: state.game_mode, command: action };
+}
 
 export const HERO_ITEM_IDS = {
   imperfectEvolution: "imperfect_evolution_stone",

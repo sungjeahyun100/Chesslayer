@@ -276,7 +276,7 @@ impl Game {
     ) -> Result<(), String> {
         let selected = match (from, index) {
             (Some(from), Some(index)) => Some(EnemySelection::Indexed {
-                from: enemy_pos(from)?,
+                from: battle_pos(from)?,
                 index,
             }),
             (None, None) => None,
@@ -392,7 +392,7 @@ impl Game {
                     if !piece.is_some_and(|p| p.owner == ENEMY) {
                         continue;
                     }
-                    let from = enemy_pos(i).map_err(|_| Error::IllegalAction)?;
+                    let from = battle_pos(i).map_err(|_| Error::IllegalAction)?;
                     let has_actions = if replaying {
                         !battle.legal_actions(from)?.is_empty()
                     } else {

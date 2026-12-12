@@ -47,7 +47,7 @@ pub fn expedition_debug_mode_catalog(mode: &ModeDefinition) -> serde_json::Value
         .route
         .event
         .iter()
-        .flat_map(|definition| definition.kinds)
+        .flat_map(|definition| (definition.kinds)())
         .map(|kind| {
             let (name, description) = kind.metadata();
             serde_json::json!({ "id": kind, "name": name, "description": description })

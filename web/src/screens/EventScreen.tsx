@@ -26,7 +26,7 @@ export function EventScreen({
   send: (command: Command) => boolean;
 }) {
   const event = state.event;
-  if (!event) return null;
+  if (!event || event.hero) return null;
 
   const meta = getEventMeta(event.kind, event.subtype);
   const currentStep = eventPresentation

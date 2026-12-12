@@ -104,9 +104,14 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
     return true;
   }
   function chooseAbility(ability: Ability) {
-    if (!policy.act || !ability.targets.length) return;
+    if (!policy.act) return;
     const actor = state.pieces.find((piece) => piece.id === ability.piece_id);
     if (!actor) return;
+    if (ability.min_targets === 0 && ability.max_targets === 0) {
+      execute({ type: "use_ability", from: actor.cell, ability: ability.id, targets: [] });
+      return;
+    }
+    if (ability.targets.length < ability.min_targets) return;
     dispatch(activeAbility?.id === ability.id && activeAbility.piece_id === ability.piece_id
       ? { type: "cancel-ability" }
       : { type: "select-ability", cell: actor.cell, ability });

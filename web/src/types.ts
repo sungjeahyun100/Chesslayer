@@ -239,7 +239,10 @@ export interface ManaResource {
   };
 }
 
-export type EventKind = "ambush" | "roulette" | "lucky_day" | "unlucky_day" | "hidden"
+export type HeroEventKind = "hero_rescue" | "hero_enhancement" | "hero_prayer" | "hero_shop"
+  | "hero_sacrifice" | "hero_blacksmith" | "hero_ambush" | "hero_minefield";
+export type EventKind = AvengerEventKind | HeroEventKind;
+export type AvengerEventKind = "ambush" | "roulette" | "lucky_day" | "unlucky_day" | "hidden"
   | "supplies" | "disposal" | "random_burn" | "double_burn" | "restaurant";
 export type HiddenSubtype = "hidden_warehouse" | "suspicious_contract" | "secret_weapon" | "twist_of_fate";
 export type EventStage = "choosing" | "resolved" | "completed";
@@ -309,9 +312,31 @@ export interface EventResult {
   offers: EventOffer[];
   effects: EventEffect[];
 }
-export interface EventView {
+export type HeroEventView = { category: "positive" | "neutral" | "negative"; revision: number } & (
+  | { service: "recruit"; offers: EventPieceKind[]; placements: { cell: number; replace_id: number | null }[]; recruited_id: number | null }
+  | { service: "enhance"; stones_gained: number; targets: number[] }
+  | { service: "revive"; remaining: number; cost: number; targets: number[]; revived: number[] }
+  | { service: "shop" }
+  | { service: "sacrifice"; stones_per_piece: number; targets: number[]; sacrificed: EventPiece[]; count: number; stones_gained: number }
+  | { service: "duel"; participant: EventPiece; start_cell: number; enemy: EventPiece; won: boolean | null }
+  | { service: "minefield"; target: EventPiece }
+);
+export type HeroGrowthAction =
+  | { type: "evolve"; piece_id: number; target: number; stone: "imperfect" | "perfect"; count: number }
+  | { type: "use_item"; id: string; target: ItemTarget };
+export type HeroEventAction = HeroGrowthAction
+  | { type: "recruit"; offer_index: number; cell: number; replace_id: number | null }
+  | { type: "revive"; piece_id: number }
+  | { type: "sacrifice"; piece_ids: number[] };
+export type HeroEventCommand = ModeCommand<{
+  type: "event"; instance_id: number; revision: number; action: HeroEventAction;
+}>;
+
+export type EventView = (
+  | { kind: AvengerEventKind; hero?: never }
+  | { kind: HeroEventKind; hero: HeroEventView }
+) & {
   instance_id: number;
-  kind: EventKind;
   subtype: HiddenSubtype | null;
   stage: EventStage;
   title: string;

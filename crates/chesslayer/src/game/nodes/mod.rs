@@ -8,6 +8,8 @@ mod shop;
 mod spec;
 mod treasure;
 
+pub(crate) use event::{choice, EventState};
+pub(in crate::game) use event::continue_choice;
 pub(in crate::game) use spec::node_content;
 pub use spec::{
     BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer,
@@ -16,10 +18,19 @@ pub use spec::{
 
 #[derive(Clone, Default)]
 pub(super) struct NodeStates {
-    pub(super) event: events::EventState,
+    pub(super) event: EventState,
+    pub(super) duel: Option<EventDuel>,
     pub(super) shop: super::shop::ShopState,
     pub(super) reward: rewards::RewardState,
     pub(crate) hero_rest: crate::modes::hero::HeroRestState,
+}
+
+#[derive(Clone)]
+pub(super) struct EventDuel {
+    pub(super) expedition: std::sync::Arc<Battle>,
+    pub(super) round: u32,
+    pub(super) ammo: Option<u32>,
+    pub(super) finish: fn(&mut Game, bool) -> Result<(), String>,
 }
 
 pub(crate) fn standard_rest_node() -> &'static dyn NodeDefinition {
@@ -47,7 +58,7 @@ pub(crate) enum NodeState<'a> {
         rewards: &'a rewards::RewardState,
     },
     Shop(&'a super::shop::ShopState),
-    Event(&'a events::EventState),
+    Event(&'a EventState),
     Treasure(Option<Relic>),
 }
 
@@ -93,6 +104,7 @@ impl NodeDefinitions {
         ],
     };
 
+    #[cfg(test)]
     pub(crate) const WITHOUT_EVENTS: Self = Self {
         supported: &[
             NodeKind::Combat,

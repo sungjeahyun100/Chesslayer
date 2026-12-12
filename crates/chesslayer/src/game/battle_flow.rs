@@ -98,6 +98,17 @@ impl Game {
         } else {
             kind
         };
+        self.begin_combat(players, encounter, policy_kind, options, opening)
+    }
+
+    fn begin_combat(
+        &mut self,
+        players: Vec<PlayerPiece>,
+        encounter: Encounter,
+        policy_kind: NodeKind,
+        options: BattleOptions,
+        opening: RelicOpening,
+    ) -> Result<(), String> {
         self.enemy_policy =
             EnemyPolicy::for_encounter(&encounter, policy_kind, self.endless_scaling.as_ref(), self.definition.piece_catalog());
         self.enemy_intent_policy = encounter
@@ -119,6 +130,7 @@ impl Game {
         battle.legacy_divinity = self.battle.legacy_divinity.take();
         battle.legacy_summons = self.battle.legacy_summons.take();
         battle.legacy_cell_effects = self.battle.legacy_cell_effects;
+        battle.set_legacy_subspace_replay(self.battle.legacy_subspace);
         self.battle = battle;
         if options.initiative && options.enemy_initiative {
             self.log("선공권: 양측 효과가 서로 상쇄되었습니다.");
@@ -164,6 +176,30 @@ impl Game {
         self.debug_event("battle_start_after", None, None, "전투 시작 처리 완료");
         Ok(())
     }
+    pub(crate) fn start_event_duel(
+        &mut self,
+        participant: PlayerPiece,
+        enemy: EnemyPiece,
+        finish: fn(&mut Game, bool) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if self.phase != RunPhase::Event || self.battle.phase != Phase::Finished || self.nodes.duel.is_some() {
+            return Err("지금은 이벤트 전투를 시작할 수 없습니다.".into());
+        }
+        let encounter = Encounter {
+            royal_id: enemy.id,
+            additional_royal_ids: vec![],
+            enemies: vec![enemy],
+        };
+        self.nodes.duel = Some(nodes::EventDuel {
+            expedition: std::sync::Arc::new(self.battle.clone()),
+            round: self.round,
+            ammo: self.ammo,
+            finish,
+        });
+        let options = BattleOptions { capture_duel: true, ..BattleOptions::default() };
+        self.begin_combat(vec![participant], encounter, NodeKind::Event, options, RelicOpening::default())
+    }
+
     pub(super) fn perform_action<F>(&mut self, select: F) -> Result<bool, String>
     where
         F: for<'a> FnOnce(&'a Battle) -> Result<Option<GeneratedBattleAction<'a>>, Error>,

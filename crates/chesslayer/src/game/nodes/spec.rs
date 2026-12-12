@@ -283,7 +283,7 @@ pub(in crate::game) fn node_content(
                 .route
                 .event
                 .as_ref()
-                .is_none_or(|events| !events.kinds.contains(kind))
+                .is_none_or(|events| !(events.kinds)().contains(kind))
             {
                 return Err("이 부대에 등록되지 않은 이벤트입니다.".into());
             }

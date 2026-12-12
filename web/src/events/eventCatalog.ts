@@ -1,6 +1,6 @@
 import type {
   EventChoiceView,
-  EventKind,
+  AvengerEventKind,
   EventView,
   HiddenSubtype,
   Snapshot,
@@ -177,7 +177,7 @@ const CATALOG: Record<EventAssetKey, EventCatalogEntry> = {
 };
 
 export function eventAssetKey(
-  kind: EventKind,
+  kind: AvengerEventKind,
   subtype: HiddenSubtype | null,
 ): EventAssetKey {
   if (kind === "hidden" && subtype) {
@@ -187,7 +187,7 @@ export function eventAssetKey(
 }
 
 export function getEventMeta(
-  kind: EventKind,
+  kind: AvengerEventKind,
   subtype: HiddenSubtype | null,
 ): EventCatalogEntry {
   return CATALOG[eventAssetKey(kind, subtype)];

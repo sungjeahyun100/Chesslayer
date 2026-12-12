@@ -248,10 +248,21 @@ function SandboxBoard({ engine, squad }: { engine: WebSandbox; squad: Compendium
             boardPiece ? <><strong>{boardPiece.owner === 0 ? "백" : "흑"} {boardPiece.stats.name ?? boardPiece.name} · {squareName(boardPiece.cell)}</strong>
               <span>체력 {boardPiece.stats.health}/{boardPiece.stats.max_health} · 공격력 {boardPiece.stats.attack} · 행마권 {boardPiece.stats.move_rights}</span>
               <span>{[boardPiece.dice_roll ? `🎲 ${boardPiece.dice_roll} · ${["폰", "나이트", "비숍", "룩", "퀸", "킹"][boardPiece.dice_roll - 1]} 행마` : "", boardPiece.ward ? "가호" : "", ...boardPiece.statuses.map((status) => status.label)].filter(Boolean).join(" · ") || (snapshot.actions.length ? "표시된 칸으로 이동할 수 있습니다." : "현재 배치에서 가능한 행동이 없습니다.")}</span>
-              {snapshot.abilities.map((ability) => <button key={ability.id} className={activeAbility?.id === ability.id ? "selected" : ""}
-                title={ability.description} onClick={() => { setHoveredAction(null); setAbilityChoice(activeAbility?.id === ability.id ? null : { id: ability.id, targets: [] }); }}>
-                {ability.name} · {ability.targets.length === 1 && ability.targets[0].blast.length > 0 ? "범위 보기" : `${ability.targets.length}곳`}
-              </button>)}
+              {snapshot.abilities.map((ability) => {
+                const targetless = ability.min_targets === 0 && ability.max_targets === 0;
+                const usable = targetless || ability.targets.length >= ability.min_targets;
+                return <button key={ability.id} className={activeAbility?.id === ability.id ? "selected" : ""}
+                  title={ability.description} disabled={!usable} onClick={() => {
+                    setHoveredAction(null);
+                    if (targetless) {
+                      useAbility(boardPiece.cell, ability, []);
+                      return;
+                    }
+                    setAbilityChoice(activeAbility?.id === ability.id ? null : { id: ability.id, targets: [] });
+                  }}>
+                  {ability.name} · {targetless ? "즉시 발동" : !usable ? "대상 없음" : ability.targets.length === 1 && ability.targets[0].blast.length > 0 ? "범위 보기" : `${ability.targets.length}곳`}
+                </button>;
+              })}
               {activeAbility && abilityChoice && activeAbility.max_targets > 1 && <button type="button"
                 disabled={abilityChoice.targets.length < activeAbility.min_targets} onClick={() => useAbility(boardPiece.cell, activeAbility, abilityChoice.targets)}>능력 확정</button>}
               <button onClick={() => run(() => engine.remove(boardPiece.cell))}>기물 제거</button></> :

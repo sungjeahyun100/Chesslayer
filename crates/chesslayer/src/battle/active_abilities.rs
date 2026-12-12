@@ -457,7 +457,7 @@ impl ActiveAbilityDefinition {
     pub(crate) const SPACE_EXPANSION: Self = Self::floor_one(
         FloorOneAbility::SpaceExpansion,
         "공간 팽창",
-        "이후 2수 동안 보드 외곽에 아공간을 엽니다.",
+        "시전 후 자신의 두 번째 턴이 끝날 때까지 외곽 36칸을 엽니다. 아공간에서는 상대의 공격과 효과를 받지 않습니다.",
     );
     pub(crate) const TIME_STOP: Self = Self::floor_one(
         FloorOneAbility::TimeStop,
@@ -920,7 +920,7 @@ impl Battle {
             }
             targeting => self
                 .board
-                .cells()
+                .base_cells()
                 .iter()
                 .enumerate()
                 .filter_map(|(index, piece)| {

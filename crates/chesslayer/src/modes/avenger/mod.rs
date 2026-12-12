@@ -161,9 +161,9 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
             victory_message: "부족의 독재자를 쓰러뜨렸습니다. 원정을 완수했습니다.",
         }),
         event: Some(super::EventRules {
-            kinds: crate::game::EventKind::ALL,
-            random: Game::enter_random_event,
-            specified: Game::enter_debug_event,
+            kinds: || crate::game::EventKind::ALL.to_vec(),
+            enter: Game::enter_avenger_event,
+            choose: Game::resolve_event_choice,
         }),
     },
     dispatch: Some(dispatch),
