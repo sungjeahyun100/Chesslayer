@@ -1,6 +1,6 @@
 use super::rewards;
 use super::services::{draw_recruit_offers, piece_shop_and_revive_cost, place_recruit, revive};
-use crate::game::nodes::{standard_rest_node, NodeDefinition, NodeTransition};
+use crate::game::nodes::{NodeDefinition, NodeTransition};
 use crate::game::{Command, Game, RunPhase, Snapshot};
 use crate::{square, Phase, PieceId, PieceType};
 use serde_json::{json, Value};
@@ -27,11 +27,8 @@ impl NodeDefinition for HeroRestNode {
     fn on_enter(
         &self,
         game: &mut Game,
-        spec: Option<&crate::game::NodeSpec>,
+        _spec: Option<&crate::game::NodeSpec>,
     ) -> Result<NodeTransition, String> {
-        if game.legacy_hero_economy {
-            return standard_rest_node().on_enter(game, spec);
-        }
         game.phase = RunPhase::Rest;
         let offers = draw_recruit_offers(game);
         *game.hero_rest_state_mut() = HeroRestState {
@@ -48,16 +45,7 @@ impl NodeDefinition for HeroRestNode {
         game.hero_rest_state_mut().clear();
     }
 
-    fn snapshot(&self, game: &Game, view: &mut Snapshot) {
-        if game.legacy_hero_economy {
-            standard_rest_node().snapshot(game, view);
-        }
-    }
-
     fn available_actions(&self, game: &Game, view: &Snapshot) -> Vec<&'static str> {
-        if game.legacy_hero_economy {
-            return standard_rest_node().available_actions(game, view);
-        }
         let mut actions = vec!["rest_skip"];
         if view.rest_options.iter().any(|piece| {
             piece.can_revive
@@ -70,9 +58,6 @@ impl NodeDefinition for HeroRestNode {
     }
 
     fn dispatch(&self, game: &mut Game, command: Command) -> Result<NodeTransition, String> {
-        if game.legacy_hero_economy {
-            return standard_rest_node().dispatch(game, command);
-        }
         match command {
             Command::RestRevive { id } => {
                 revive(game, id, None)?;
@@ -208,3 +193,5 @@ pub(super) fn view(game: &Game) -> Value {
     }
     value
 }
+
+pub(crate) mod state;

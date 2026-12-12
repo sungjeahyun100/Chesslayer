@@ -48,7 +48,7 @@ impl UpgradeTree {
             .any(|edge| edge.from == kind || edge.to == kind)
     }
 
-    /// Older save commands also used the destination's catalog key as an upgrade key.
+    /// Roster paths may contain the edge key or the destination's catalog key.
     pub(crate) fn recorded_edge(
         self,
         catalog: &PieceCatalog,
@@ -60,7 +60,7 @@ impl UpgradeTree {
             .find(|edge| edge.to == to && (edge.key == key || destination_key == Some(key)))
     }
 
-    /// Follow the recorded branches from newest to oldest, stopping at an unknown legacy edge.
+    /// Follow the recorded branches from newest to oldest, stopping at an unknown edge.
     pub fn upgrade_lineage(
         self,
         catalog: &PieceCatalog,

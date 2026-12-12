@@ -1,5 +1,5 @@
 mod avenger;
-mod boss;
+pub(crate) mod boss;
 pub(super) mod monopiece;
 mod phoenix;
 

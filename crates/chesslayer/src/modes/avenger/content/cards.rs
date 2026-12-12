@@ -96,7 +96,6 @@ pub const REWARD_POOL: &[CardKind] = &[
     CardKind::StandInHeaven,
     CardKind::Adrenaline,
 ];
-pub(crate) const LEGACY_REWARD_POOL: &[CardKind] = REWARD_POOL.split_at(REWARD_POOL.len() - 7).0;
 pub fn definition(kind: CardKind) -> CardDefinition {
     use CardKind::*;
     use Rarity::*;
@@ -140,7 +139,7 @@ pub fn definition(kind: CardKind) -> CardDefinition {
         .with_targets(|b| {
             allied_matching(b, |p| {
                 b.piece_class(p.id) == PieceClass::Major
-                    || (!b.legacy_card_balance && b.matches_kind(p, KING))
+                    || b.matches_kind(p, KING)
             })
         }),
         Castling => {
@@ -158,18 +157,6 @@ pub fn definition(kind: CardKind) -> CardDefinition {
             definition.ends_turn = true;
             definition.expedition_only =
                 Some("지정된 아군 로얄이 있는 원정 전투에서만 사용할 수 있습니다.");
-            definition
-        }
-        EnPassant => {
-            let mut definition = card(
-                "앙파상",
-                1,
-                "직전 적 턴에 두 칸 전진한 폰을 인접 폰으로 앙파상. 즉시 턴 종료.",
-                Common,
-                |b, s, _| b.en_passant(target(s)?).map_err(engine_error),
-            )
-            .with_targets(|b| allied_matching(b, |p| b.en_passant_action(p.id).is_some()));
-            definition.ends_turn = true;
             definition
         }
         MindControl => card(
@@ -333,21 +320,17 @@ pub fn definition(kind: CardKind) -> CardDefinition {
             },
         )
         .with_targets(|b| family_targets(b, false)),
-        BloodOffering => {
-            let mut definition = card(
-                "피의 인신공양",
-                0,
-                "아군 비로얄 하나를 제거하고 기물점수만큼 마나 획득.",
-                Epic,
-                |b, s, ctx| {
-                    ctx.effects.push(GainMana(sacrifice(b, target(s)?)?));
-                    Ok(())
-                },
-            )
-            .with_targets(nonroyal_allies);
-            definition.legacy_cost = Some(2);
-            definition
-        }
+        BloodOffering => card(
+            "피의 인신공양",
+            0,
+            "아군 비로얄 하나를 제거하고 기물점수만큼 마나 획득.",
+            Epic,
+            |b, s, ctx| {
+                ctx.effects.push(GainMana(sacrifice(b, target(s)?)?));
+                Ok(())
+            },
+        )
+        .with_targets(nonroyal_allies),
         WealthOffering => card(
             "재물의 인신공양",
             2,
@@ -386,18 +369,6 @@ pub fn definition(kind: CardKind) -> CardDefinition {
             tactical_move,
         )
         .with_targets(allies),
-        Rename => {
-            let mut definition = card(
-                "인쟈부터 니 이름은 춘식이여",
-                1,
-                "이번 턴 아군 하나의 이름을 원하는 기물 이름으로 변경.",
-                Epic,
-                rename_piece,
-            )
-            .with_targets(allies);
-            definition.requires_name = true;
-            definition
-        }
         AvengerLimiter => card(
             "리미터 해제",
             3,
@@ -830,7 +801,7 @@ fn remove_matching(
     matches: impl Fn(PieceClass) -> bool,
 ) -> Result<(), String> {
     let targets = piece_targets(battle, |piece| {
-        (battle.legacy_card_balance || !battle.is_royal_piece(piece.id))
+        !battle.is_royal_piece(piece.id)
             && matches(battle.piece_class(piece.id))
     });
     apply(battle, EffectCommand::ForceRemove { targets: &targets })
@@ -925,20 +896,6 @@ fn limiter(
     Ok(())
 }
 
-fn rename_piece(
-    battle: &mut Battle,
-    selection: &CardSelection,
-    _: &mut CardEffectContext<'_>,
-) -> Result<(), String> {
-    let name = selection
-        .name
-        .as_ref()
-        .filter(|name| pieces::ALL.iter().any(|piece| piece.name == *name))
-        .ok_or_else(|| engine_error(crate::Error::IllegalAction))?;
-    battle.stats_mut(target(selection)?).name = Some(name.clone());
-    Ok(())
-}
-
 fn sacrifice(battle: &mut Battle, target: PieceId) -> Result<u32, String> {
     let score = battle.piece_score(target).max(0) as u32;
     apply(battle, EffectCommand::ForceRemove { targets: &[target] })?;
@@ -970,10 +927,7 @@ fn divinity(
     let choices: Vec<_> = allies(battle)
         .into_iter()
         .filter_map(|id| {
-            let mut options = battle.temporary_upgrade_options(id);
-            options.retain(|&kind| {
-                crate::modes::avenger::expansion_upgrade_allowed(kind, ctx.legacy_expansion_content)
-            });
+            let options = battle.temporary_upgrade_options(id);
             (!options.is_empty()).then(|| (id, options[ctx.rng.index(options.len())]))
         })
         .collect();
@@ -1064,24 +1018,20 @@ fn gun_barrage(
         .into_iter()
         .find(|formation| formation[0] == id)
         .ok_or_else(|| engine_error(crate::Error::IllegalAction))?;
-    if battle.legacy_gun_barrage {
-        remove_ahead_of_gun(battle, id, |front, at| at.rank >= front.rank - 4)?;
-    } else {
-        let (front, _) = battle
-            .piece_position(id)
-            .ok_or_else(|| engine_error(crate::Error::IllegalAction))?;
-        let files = battle.board.width() as i32;
-        let cells: Vec<_> = ((front.rank - 5).max(0)..front.rank)
-            .flat_map(|rank| (0..files).map(move |file| Position::new(file, rank)))
-            .collect();
-        apply(
-            battle,
-            EffectCommand::DamageArea {
-                cells: &cells,
-                damage: 2,
-            },
-        )?;
-    }
+    let (front, _) = battle
+        .piece_position(id)
+        .ok_or_else(|| engine_error(crate::Error::IllegalAction))?;
+    let files = battle.board.width() as i32;
+    let cells: Vec<_> = ((front.rank - 5).max(0)..front.rank)
+        .flat_map(|rank| (0..files).map(move |file| Position::new(file, rank)))
+        .collect();
+    apply(
+        battle,
+        EffectCommand::DamageArea {
+            cells: &cells,
+            damage: 2,
+        },
+    )?;
     for target in formation {
         // Defeat reactions can remove members of the selected formation.
         battle

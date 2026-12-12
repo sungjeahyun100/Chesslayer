@@ -54,7 +54,7 @@ fn standard_takes_an_equal_defended_exchange() {
         &[(KING, Position::new(7, 7)), (ROOK, Position::new(3, 4))],
     );
     let action = StandardTier::Elite
-        .choose(&battle, false, false)
+        .choose(&battle)
         .unwrap()
         .unwrap();
     battle.apply_battle_action(&action).unwrap();
@@ -111,7 +111,7 @@ fn standard_values_permanent_attrition_when_its_royal_cannot_escape() {
 
     let mut with_capture = battle.clone();
     let action = StandardTier::Elite
-        .choose(&battle, false, false)
+        .choose(&battle)
         .unwrap()
         .unwrap();
     with_capture.apply_battle_action(&action).unwrap();

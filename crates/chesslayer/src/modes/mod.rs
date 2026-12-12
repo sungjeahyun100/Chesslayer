@@ -28,13 +28,11 @@ pub struct ModeInfo {
 
 pub struct ModeDefinition {
     pub character: ModeInfo,
-    /// Required mode rules revision for replay saves, when the mode has broken compatibility.
-    pub save_revision: Option<u32>,
     pub(crate) starting_roster: fn() -> Vec<PlayerPiece>,
     pub(crate) encounters: &'static [EncounterDefinition],
-    /// Filters historical encounters that remain available for replay and simulation.
+    /// Selects the mode’s campaign encounters from its full encounter catalog.
     pub(crate) campaign_encounter_visible: Option<fn(&EncounterDefinition) -> bool>,
-    pub(crate) legacy_setup_encounter: Option<usize>,
+    pub(crate) setup_encounter: Option<usize>,
     pub(crate) archived_simulator_encounter: Option<fn(usize) -> Option<&'static EncounterDefinition>>,
     pub(crate) deploy: Option<EncounterDeployment>,
     pub tech_tree: &'static [UpgradeEdge],
@@ -113,13 +111,11 @@ impl ModeDefinition {
     }
 
     pub(crate) fn campaign_map(&self, route: CampaignRoute, seed: u32, floor: u8) -> Result<ActMap, String> {
-        let encounters = match route {
-            CampaignRoute::Automatic { encounter_count } => self.encounters.get(..encounter_count)
-                .ok_or("저장된 원정의 조우 목록을 불러올 수 없습니다.")?,
-            _ => self.encounters,
-        };
+        let CampaignRoute::Automatic { encounter_count } = route;
+        let encounters = self.encounters.get(..encounter_count)
+            .ok_or("저장된 원정의 조우 목록을 불러올 수 없습니다.")?;
         if let Some(generate) = self.route.campaign {
-            return generate(encounters, route, seed, floor);
+            return generate(encounters, seed, floor);
         }
         let pool = FloorPool::for_floor(
             encounters.iter().filter(|encounter| self.is_campaign_encounter(encounter)),
@@ -153,17 +149,22 @@ impl ModeDefinition {
     }
 
     pub fn card_reward_pool(&self) -> &'static [CardKind] {
-        self.cards.as_ref().map_or(&[], |cards| (cards.pool)(false, false))
+        self.cards.as_ref().map_or(&[], |cards| cards.pool)
+    }
+
+    pub(crate) fn supports_saved_relic(&self, relic: Relic) -> bool {
+        // Avenger owns the relic definitions, including relics outside its current draws.
+        self.character.id == avenger::DEFINITION.character.id || self.character.relic == Some(relic)
     }
 
     pub fn relic_reward_pool(&self) -> &'static [Relic] {
-        (self.rewards.relics)(false)
+        self.rewards.relics
     }
 }
 
 pub(crate) struct CardRules {
     pub starting_deck: &'static [CardKind],
-    pub pool: fn(legacy_content: bool, legacy_expansion: bool) -> &'static [CardKind],
+    pub pool: &'static [CardKind],
     pub turn: CardTurnRule,
 }
 
@@ -193,7 +194,7 @@ impl Default for ShopRules {
 }
 
 pub(crate) struct RewardRules {
-    pub relics: fn(legacy_expansion: bool) -> &'static [Relic],
+    pub relics: &'static [Relic],
     pub victory_gold: fn(&Game) -> u32,
     pub offers: fn(&mut Game) -> Vec<Reward>,
     /// Eligibility within this reward stage, also queried for a map revisit.
@@ -206,7 +207,7 @@ pub(crate) struct RewardRules {
 
 impl RewardRules {
     pub(crate) const NONE: Self = Self {
-        relics: |_| &[],
+        relics: &[],
         victory_gold: |_| 0,
         offers: |_| vec![],
         can_claim: |_, _| false,
@@ -223,10 +224,10 @@ impl Default for RewardRules {
     }
 }
 
-type CampaignGenerator = fn(&[EncounterDefinition], CampaignRoute, u32, u8) -> Result<ActMap, String>;
+type CampaignGenerator = fn(&[EncounterDefinition], u32, u8) -> Result<ActMap, String>;
 
 pub(crate) struct RouteRules {
-    /// Avenger's historical map layouts and opening draws. New modes use metadata routing.
+    /// Avenger’s map layout and opening draws. Other modes can use the common generator.
     pub campaign: Option<CampaignGenerator>,
     pub last_floor: fn(CampaignRoute) -> u8,
     pub endless: Option<fn(u32, u32) -> ActMap>,
@@ -238,7 +239,7 @@ pub(crate) struct RouteRules {
 pub(crate) struct EventRules {
     pub kinds: fn() -> Vec<EventKind>,
     pub enter: fn(&mut Game, Option<EventKind>) -> Result<crate::game::nodes::NodeTransition, String>,
-    pub choose: fn(&mut Game, &str, Option<u32>) -> Result<bool, String>,
+    pub choose: fn(&mut Game, &str, u32) -> Result<bool, String>,
 }
 
 pub(crate) struct Finale {
@@ -265,3 +266,39 @@ pub fn definition(id: &str) -> Option<&'static ModeDefinition> {
 mod tests;
 #[cfg(test)]
 mod mana_tests;
+
+impl ModeDefinition {
+    pub(crate) fn encounter_for_key(
+        &self, key: &str, simulator: bool, ctx: &crate::save::RestoreContext,
+    ) -> Result<&'static EncounterDefinition, crate::save::SaveError> {
+        let archived = if simulator && self.character.id == "avenger" {
+            avenger::content::encounters::archived_simulator_encounters()
+        } else {
+            &[]
+        };
+        ctx.unique(
+            self.encounters.iter().chain(archived).filter(|encounter| encounter.id == key),
+            key,
+            &format!("{}.encounters", self.character.id),
+        )
+    }
+}
+
+pub(crate) fn export_mode_state(mode: &str, state: Option<serde_json::Value>) -> crate::save::ModeSave {
+    match mode {
+        "avenger" => avenger::export_state(state),
+        "hero" => hero::export_state(state),
+        _ => unreachable!("registered expedition mode"),
+    }
+}
+
+pub(crate) fn restore_mode_state(
+    state: crate::save::ModeSave,
+    ctx: &crate::save::RestoreContext,
+) -> Result<Option<serde_json::Value>, crate::save::SaveError> {
+    match ctx.mode.character.id {
+        "avenger" => avenger::restore_state(state, ctx),
+        "hero" => hero::restore_state(state, ctx),
+        _ => Err(ctx.invalid("unregistered mode state")),
+    }
+}

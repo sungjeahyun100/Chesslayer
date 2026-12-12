@@ -45,7 +45,6 @@ export function App() {
     {screen === "game" && snapshot && displayState && <GameScreen key={session.runId} snapshot={snapshot} displayState={displayState}
       cardMovement={session.cardMovement}
       send={session.send} inspectEnemy={session.inspectEnemy} setError={setError} developerMode={developerMode}
-      upgradeHistory={storage.upgradeHistory} rewardUpgradeHistory={storage.rewardUpgradeHistory}
       endlessBest={storage.endlessBest} endlessRunBest={storage.endlessRunBest}
       presentationBusy={presentation.presentationBusy} lastEnemyMove={presentation.lastEnemyMove} boardRevision={presentation.boardRevision}
       animation={presentation.animation}

@@ -2,7 +2,6 @@ import type { Progress, RunMode } from "./types";
 
 export const PROGRESS_KEY = "chesslayer.progress.v1";
 export const DEVELOPER_MODE_KEY = "chesslayer.developer_mode.v1";
-export const DEVELOPER_RUN_KEY = "chesslayer.run.developer.v1";
 export const initialProgress: Progress = {
   highest_floor: 1,
   unlocked_squads: ["avenger"],
@@ -28,19 +27,40 @@ export function developerProgress(progress: Progress, squadIds: string[]): Progr
   });
 }
 
+function decodeProgress(value: string): Partial<Progress> {
+  const parsed: Partial<Progress> = JSON.parse(value);
+  if (!parsed || !Array.isArray(parsed.unlocked_squads)) throw new Error("Invalid account progress");
+  return parsed;
+}
+
+function progressView(parsed: Partial<Progress>): Progress {
+  return mergeProgress(initialProgress, {
+    highest_floor: typeof parsed.highest_floor === "number" ? parsed.highest_floor : 1,
+    unlocked_squads: parsed.unlocked_squads ?? [],
+    final_unlocked: parsed.final_unlocked === true,
+    final_defeated: parsed.final_defeated === true,
+  });
+}
+
 export function readProgress(): Progress {
   const value = localStorage.getItem(PROGRESS_KEY);
-  if (!value) return initialProgress;
-  try {
-    const parsed: Partial<Progress> = JSON.parse(value);
-    if (!Array.isArray(parsed.unlocked_squads)) return initialProgress;
-    return mergeProgress(initialProgress, {
-      highest_floor: typeof parsed.highest_floor === "number" ? parsed.highest_floor : 1,
-      unlocked_squads: parsed.unlocked_squads.filter((value): value is string => typeof value === "string"),
-      final_unlocked: parsed.final_unlocked === true,
-      final_defeated: parsed.final_defeated === true,
-    });
-  } catch { return initialProgress; }
+  try { return value === null ? initialProgress : progressView(decodeProgress(value)); }
+  catch { return initialProgress; }
+}
+
+export function updateProgress(progress: Progress): Progress {
+  const raw = localStorage.getItem(PROGRESS_KEY);
+  const stored = raw === null ? initialProgress : decodeProgress(raw);
+  const previous = progressView(stored);
+  const next = mergeProgress(previous, progress);
+  const earned: Partial<Progress> = {};
+  if (next.highest_floor > previous.highest_floor) earned.highest_floor = next.highest_floor;
+  if (next.final_unlocked && !previous.final_unlocked) earned.final_unlocked = true;
+  if (next.final_defeated && !previous.final_defeated) earned.final_defeated = true;
+  if (Object.keys(earned).length > 0) {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ ...stored, ...earned }));
+  }
+  return next;
 }
 
 const floorNames = ["최종 결전", "오프닝", "미들", "엔드", "침묵의 작전"];

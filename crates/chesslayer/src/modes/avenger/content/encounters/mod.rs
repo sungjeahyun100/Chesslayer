@@ -1,6 +1,6 @@
-//! Avenger encounters. Indices and deployment order are part of save and replay compatibility.
+//! Avenger encounter definitions in catalog order.
 use crate::content::encounters::{
-    EncounterDefinition, EncounterTier, FloorEncounters, Placement, RoyalSelection, StartRule,
+    EncounterDefinition, EncounterTier, Placement, RoyalSelection, StartRule,
 };
 use crate::{content::Rng, Encounter};
 
@@ -9,7 +9,7 @@ mod floor1;
 mod floor2;
 mod floor3;
 mod floor4;
-mod legacy_monopiece;
+mod simulator_monopiece;
 mod monopiece;
 mod plain;
 
@@ -77,23 +77,7 @@ pub fn floor_elites(floor: u8) -> &'static [usize] {
     }
 }
 
-pub(crate) fn revised_floor(floor: u32) -> Option<FloorEncounters> {
-    match floor {
-        2 => Some(FloorEncounters {
-            normals: plain::NORMALS,
-            elites: plain::ELITES,
-            boss: plain::BOSS,
-        }),
-        3 => Some(FloorEncounters {
-            normals: monopiece::CAMPAIGN_NORMALS,
-            elites: monopiece::CAMPAIGN_ELITES,
-            boss: monopiece::CAMPAIGN_BOSS,
-        }),
-        _ => None,
-    }
-}
-
-pub(crate) const LEGACY_ENCOUNTER_COUNT: usize = 37;
+pub(crate) const ENDLESS_ENCOUNTER_COUNT: usize = 37;
 // Append new definitions so previously recorded catalog lengths still identify the same pool.
 pub const ENCOUNTERS: &[EncounterDefinition] = &[
     floor1::encounter_00::DEFINITION,
@@ -168,7 +152,7 @@ pub fn campaign_definitions() -> impl Iterator<Item = &'static EncounterDefiniti
 
 pub(in crate::modes::avenger) fn is_campaign_encounter(definition: &EncounterDefinition) -> bool {
     let index = definition.index;
-    index >= LEGACY_ENCOUNTER_COUNT
+    index >= ENDLESS_ENCOUNTER_COUNT
         || (definition.floor == 1 && !matches!(index, HORDE | HOOK_BOSS))
         || definition.has_start_rule(StartRule::FinalBoss)
 }
@@ -182,7 +166,7 @@ pub fn simulator_definition(index: usize) -> Option<&'static EncounterDefinition
 }
 
 pub(in crate::modes::avenger) fn archived_simulator_definition(index: usize) -> Option<&'static EncounterDefinition> {
-    legacy_monopiece::definition(index)
+    simulator_monopiece::definition(index)
 }
 
 /// Build a fresh roster without consuming RNG. The first placement retains enemy ID 100.
@@ -193,4 +177,8 @@ pub fn encounter(index: usize) -> Encounter {
 /// Royal lottery remains at battle entry and consumes one draw only for lottery encounters.
 pub fn choose_random_royal(index: usize, encounter: &mut Encounter, rng: &mut Rng) {
     ENCOUNTERS[index].choose_random_royal(encounter, rng);
+}
+
+pub(crate) fn archived_simulator_encounters() -> &'static [EncounterDefinition] {
+    &simulator_monopiece::DEFINITIONS
 }

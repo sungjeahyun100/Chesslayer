@@ -1,16 +1,6 @@
-# 1층 리워크 베타 · 네온 연동 계약
+# 모노피스형 몬스터 화면 연동
 
-> **상태** 모노피스형 몬스터·능력·화면 계약은 구현되어 정규 캠페인 3층([`modes/avenger/content/encounters/monopiece.rs`](../../crates/chesslayer/src/modes/avenger/content/encounters/monopiece.rs))으로 편입되었다. 독립 `floor_one_beta` 원정 모드는 종료되었으며(`floor_one_beta_retired`), 구형 시뮬레이터 호환 조우는 [`legacy_monopiece.rs`](../../crates/chesslayer/src/modes/avenger/content/encounters/legacy_monopiece.rs)에 보존한다. 아래 본문은 당시 베타 연동 계약과 JSON 이벤트 형식을 기록한다.
-
-## 시작과 이어하기
-
-기존 `WebGame.start_run_with_mode("avenger", seed, 1, "{}", "floor_one_beta")`로 시작한다. 세션에서는 `start("avenger", 1, "floor_one_beta")`, `resume("floor_one_beta")`, `storage.hasBetaSave`를 사용한다. WASM 명령, 적 Worker, `save()`, `restore(saved)`는 기존 원정과 같다. 브라우저는 베타 이력과 개발자 실행 여부를 `chesslayer.floor_one_beta.run.v1`에 함께 저장한다.
-
-새 베타 원정은 같은 시드의 정규 1층과 동일한 7열 × 15단계 지도와 별도 보스 노드를 사용한다. 경로, 방 유형과 유물 배정을 공유하고, 전투 상대는 별도 난수로 정한다. 일반전마다 일반 몬스터 5종에서, 엘리트전마다 엘리트 4종에서 같은 확률로 한 종을 뽑는다. 엠부쉬 이벤트도 베타 엘리트 4종 중 하나와 싸우며 승리하면 엠부쉬 보상을 받는다. [지도 규칙](../game-design/ACT_MAP.md#1층-리워크-베타)
-
-지도에서 선택할 노드는 `snapshot.map.nodes`의 `available`과 `id`로 읽는다. 조우 ID와 번호는 시드에 관계없이 고정이며, 전투 시뮬레이터는 `simulator_catalog().encounters`에서 같은 번호를 쓴다. 킬러 퀸은 `beta-1F-N02`(1000)이며 마지막 보스는 신성 불사조 `beta-1F-B01`(1001)로 고정이다. 신성의 알을 파괴해 승리한 명령의 응답부터 `mode === "floor_one_beta" && phase === "victory"`이며 `floor`는 1이다.
-
-v28부터 생성형 지도로 시작한 베타 원정은 `"floor_one_beta_map":"generated"`를 기록한다. 이 필드가 없는 기존 베타 저장은 복원 시 시연용 지도를 사용한다. 구형 기록의 0번 킬러 퀸과 1번 신성 불사조처럼 명령에 기록된 노드 번호가 같은 전투를 가리키도록 유지한다.
+모노피스형 몬스터는 정규 캠페인 3층에 배치된다. 아래는 베타 개발 때 작성한 화면 연동 예시다. 정규 원정의 편성 및 진행은 현재 지도 규칙을 따른다. [현재 편성](../../crates/chesslayer/src/modes/avenger/content/encounters/monopiece.rs) · [지도 규칙](../game-design/ACT_MAP.md)
 
 ## 보드 상태
 
@@ -42,7 +32,7 @@ v28부터 생성형 지도로 시작한 베타 원정은 `"floor_one_beta_map":"
 {"kind":"concealed_impact","targets":[{"cell":52,"piece_id":13}],"result":"hit","hits":[{"cell":52,"piece_id":13,"hp_before":1,"hp_after":0}],"removals":[{"piece_id":13,"cell":52}]}
 ```
 
-적 Worker는 기존처럼 `recommend_enemy_battle()`의 응답을 그대로 실행한다. 은신비숍의 이동 추천은 `{"type":"enemy_piece_step_selected","piece_id":100,"index":3}`처럼 기물 ID와 후보 인덱스를 전달한다. 엔진이 실행 및 저장 복원 시 실제 출발 칸을 찾는다. 디버거 진단과 저장 재생은 엔진 내부 상태를 다룬다. 공개된 포획 결과와 합법 행마로부터 위치를 추론할 수 있다.
+적 Worker는 전투 상태에서 추천을 계산한다. 은신비숍의 이동 명령은 `enemy_piece_step_selected`에 기물 ID와 후보 인덱스를 전달하며, 엔진이 실행할 때 실제 출발 칸을 찾는다. [적 Worker와 상태 복원](../architecture/AI_SEARCH.md#worker와-상태-복원)
 
 ## 미리보기
 
@@ -211,7 +201,7 @@ v28부터 생성형 지도로 시작한 베타 원정은 `"floor_one_beta_map":"
 
 | 영역 | 주요 파일 |
 | --- | --- |
-| 기물과 편성 | `content/pieces/monopiece.rs`, `content/pieces/killer_queen.rs`, `content/pieces/nova_phoenix.rs`, `content/pieces/divine_egg.rs`, `modes/avenger/content/encounters/monopiece.rs`, `modes/avenger/content/encounters/legacy_monopiece.rs` |
+| 기물과 편성 | `content/pieces/monopiece.rs`, `content/pieces/killer_queen.rs`, `content/pieces/nova_phoenix.rs`, `content/pieces/divine_egg.rs`, `modes/avenger/content/encounters/monopiece.rs`, `modes/avenger/content/encounters/simulator_monopiece.rs` |
 | 능력과 격리 기믹 | `battle/active_abilities.rs`, `battle/specials/monopiece.rs`, `battle/specials/phoenix.rs`, `battle/layers.rs`, `battle/effect_command.rs`, `battle/combat_state.rs` |
 | 지속 상태와 전투 제한 | `battle/timed_effects.rs`, `battle/fog.rs`, `battle.rs`, `game.rs`, `game/battle_flow.rs`, `cards.rs`, 체섬블리 보드 |
 | 탐색과 명령 | `ai.rs`, `ai/analysis.rs`, `ai/evaluation.rs`, `game/enemy_turn.rs` |

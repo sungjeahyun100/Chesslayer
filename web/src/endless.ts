@@ -1,5 +1,4 @@
 export const ENDLESS_BEST_KEY = "chesslayer.endless.best.v1";
-export const ENDLESS_SAVE_KEY = "chesslayer.endless.run.v1";
 
 export interface EndlessRecord {
   clearedStages: number;
@@ -37,20 +36,24 @@ export function mergeEndlessRecord(previous: EndlessRecord, next: EndlessRecord)
   const better = nextStage > previousStage || (nextStage === previousStage &&
     (next.clearedStages > previous.clearedStages || next.highestFloor > previous.highestFloor));
   if (better) return { ...next };
-  if (nextStage === previousStage && next.clearedStages === previous.clearedStages && next.runSeed !== undefined && next.runSeed === previous.runSeed) {
+  if (nextStage === previousStage && next.clearedStages === previous.clearedStages && next.highestFloor === previous.highestFloor &&
+      next.runSeed !== undefined && next.runSeed === previous.runSeed) {
     return { ...next, achievedAt: previous.achievedAt ?? next.achievedAt };
   }
   return { ...previous };
 }
 
 export function updateEndlessBest(record: EndlessRecord): EndlessRecord {
-  const previous = readEndlessBest();
-  const next = mergeEndlessRecord(previous, record);
-  if (JSON.stringify(next) !== JSON.stringify(previous)) {
-    try { localStorage.setItem(ENDLESS_BEST_KEY, JSON.stringify(next)); }
-    catch { /* The in-memory record and the expedition remain usable. */ }
-  }
-  return next;
+  try {
+    const raw = localStorage.getItem(ENDLESS_BEST_KEY);
+    const previous = raw === null ? emptyEndlessRecord : parseEndlessRecord(JSON.parse(raw));
+    const next = mergeEndlessRecord(previous, record);
+    if (JSON.stringify(next) !== JSON.stringify(previous)) {
+      try { localStorage.setItem(ENDLESS_BEST_KEY, JSON.stringify(next)); }
+      catch { /* Keep the better record in memory if storage is full. */ }
+    }
+    return next;
+  } catch { return record; }
 }
 
 export function formatEndlessRecord(record: EndlessRecord) {

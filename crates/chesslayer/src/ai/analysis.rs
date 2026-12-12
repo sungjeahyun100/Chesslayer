@@ -141,16 +141,15 @@ impl PositionAnalysis {
     pub(super) fn new(
         battle: &Battle,
         current_candidates: Option<&[GeneratedBattleAction<'_>]>,
-        legacy: bool,
     ) -> Result<Self, Error> {
         if battle.phase != Phase::Active || battle.pending_choice().is_some() {
             return Ok(Self::default());
         }
-        let current = SideAnalysis::new(battle, current_candidates, legacy)?;
+        let current = SideAnalysis::new(battle, current_candidates)?;
         let mut passed = battle.clone();
         passed.end_turn()?;
         let other = if passed.phase == Phase::Active && passed.turn != battle.turn {
-            SideAnalysis::new(&passed, None, legacy)?
+            SideAnalysis::new(&passed, None)?
         } else {
             SideAnalysis::default()
         };
@@ -229,7 +228,6 @@ impl SideAnalysis {
     fn new(
         battle: &Battle,
         known: Option<&[GeneratedBattleAction<'_>]>,
-        legacy: bool,
     ) -> Result<Self, Error> {
         if battle.pending_choice().is_some() {
             return Ok(Self::default());
@@ -240,7 +238,7 @@ impl SideAnalysis {
         let actions = match (known, &prospective_cards) {
             (Some(known), None) => known,
             _ => {
-                generated = legal_actions(position, legacy)?;
+                generated = legal(position)?;
                 &generated
             }
         };
@@ -318,7 +316,6 @@ impl SideAnalysis {
             position,
             actions,
             &hints,
-            legacy,
             prospective_cards.is_none(),
         )?;
         if prospective_cards.is_some() {
@@ -351,7 +348,6 @@ fn best_probes(
     battle: &Battle,
     actions: &[GeneratedBattleAction<'_>],
     hints: &[ActionHint],
-    legacy: bool,
     follow_up: bool,
 ) -> Result<i32, Error> {
     let ranked = best_targets(actions, hints);
@@ -375,7 +371,7 @@ fn best_probes(
             && next.pending_choice().is_none()
         {
             tested_follow_up = true;
-            let replies = legal_actions(&next, legacy)?;
+            let replies = legal(&next)?;
             let reply = replies
                 .iter()
                 .filter_map(|action| {
@@ -402,7 +398,7 @@ fn best_probes(
                 .piece_at(action.from())?
                 .expect("generated action has an actor");
             if let Some((landed, _)) = next.piece_position(actor.id) {
-                attack = countered_value(&original, &next, landed, first, legacy)?;
+                attack = countered_value(&original, &next, landed, first)?;
             }
         }
         attack = attack * chance / 100;
@@ -430,12 +426,11 @@ fn countered_value(
     next: &Battle,
     landed: Position,
     initial: i32,
-    legacy: bool,
 ) -> Result<i32, Error> {
     let card_position = prospective_player_moves(next)?;
     let next = card_position.as_ref().unwrap_or(next);
     let target = bit(next, landed);
-    let actions = legal_actions(next, legacy)?;
+    let actions = legal(next)?;
     let reply = actions
         .iter()
         .filter_map(|candidate| {
@@ -456,14 +451,6 @@ fn countered_value(
     } else {
         Ok(initial)
     }
-}
-
-fn legal_actions(battle: &Battle, legacy: bool) -> Result<Vec<GeneratedBattleAction<'_>>, Error> {
-    let mut actions = legal(battle)?;
-    if legacy {
-        actions.retain(|a| a.action().legacy_action().is_some());
-    }
-    Ok(actions)
 }
 
 fn best_targets(actions: &[GeneratedBattleAction<'_>], hints: &[ActionHint]) -> Vec<(usize, i32)> {

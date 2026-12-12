@@ -2,7 +2,6 @@ import type { ScenarioPreset, ScenarioState } from "./types";
 
 export const PRESETS_KEY = "chesslayer.expedition-debugger.presets.v1";
 export const DRAFT_KEY = "chesslayer.expedition-debugger.draft.v2";
-export const RUN_KEY = "chesslayer.expedition-debugger.run.v1";
 
 export function loadPresets(): ScenarioPreset[] {
   try {
@@ -40,29 +39,5 @@ export function saveDraft(state: ScenarioState): void {
     localStorage.setItem(DRAFT_KEY, JSON.stringify(state));
   } catch {
     /* Draft remains active in memory. */
-  }
-}
-
-export function loadSavedRun(): string | null {
-  try {
-    return localStorage.getItem(RUN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function saveActiveRun(saved: string): void {
-  try {
-    localStorage.setItem(RUN_KEY, saved);
-  } catch {
-    /* Active run continues in memory. */
-  }
-}
-
-export function clearSavedRun(): void {
-  try {
-    localStorage.removeItem(RUN_KEY);
-  } catch {
-    /* Ignore storage cleanup failures. */
   }
 }

@@ -2,11 +2,6 @@
 use super::*;
 
 impl Game {
-    pub fn begin_legacy_expansion_replay(&mut self) {
-        self.legacy_expansion_content = true;
-        self.assign_map_relics();
-    }
-
     pub(super) fn assign_map_relics(&mut self) {
         if self.custom_boss_policy().is_some() { return; }
         let pool = self.relic_pool();
@@ -273,16 +268,6 @@ mod tests {
     #[test]
     fn revised_campaign_enters_the_finale_after_the_phoenix_reward_and_floor_cleanup() {
         let mut game = Game::new_run("avenger", 19, 1, Progress::default()).unwrap();
-        let legacy = Game::new_run_with_route(
-            "avenger",
-            19,
-            1,
-            Progress::default(),
-            RunMode::Campaign,
-            CampaignRoute::Legacy,
-        )
-        .unwrap();
-        assert_eq!(game.map, legacy.map);
 
         for floor in 1..=3 {
             game.debug_jump(floor, MAP_ROWS).unwrap();
@@ -476,3 +461,5 @@ mod tests {
         assert_eq!(game.gold, gold);
     }
 }
+
+pub(crate) mod state;

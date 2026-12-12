@@ -13,8 +13,8 @@ mod tests;
 use crate::{battle::GeneratedBattleAction, Battle, BattleAction, Error};
 #[cfg(test)]
 use crate::Position;
-use search::{ActionRank, Search};
-use standard::{Classic, Standard};
+use search::Search;
+use standard::Standard;
 pub use intent::EnemyIntent;
 pub(crate) use intent::{announce, IntentPolicy, IntentSeed, IntentSlot};
 const WIN: i32 = 1_000_000;
@@ -98,23 +98,12 @@ impl StandardTier {
         }
     }
 
-    pub(crate) fn choose(
-        self,
-        battle: &Battle,
-        legacy: bool,
-        revive_after_player_win: bool,
-    ) -> Result<Option<BattleAction>, Error> {
-        let choice = if legacy {
-            // Unselected historical commands must reproduce their original move.
-            let policy = Classic {
-                guarded: self != Self::Elite,
-            };
-            Search::new(self.budget(), policy, true).choose(battle)?
-        } else {
-            let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win);
-            Search::new(self.budget(), Standard::new(&evaluation), false).choose(battle)?
-        };
-        Ok(choice.map(GeneratedBattleAction::into_action))
+    #[cfg(test)]
+    pub(crate) fn choose(self, battle: &Battle) -> Result<Option<BattleAction>, Error> {
+        let evaluation = evaluation::Evaluation::new(battle, false);
+        Search::new(self.budget(), Standard::new(&evaluation))
+            .choose(battle)
+            .map(|choice| choice.map(GeneratedBattleAction::into_action))
     }
 
     pub(crate) fn diagnose(
@@ -125,7 +114,7 @@ impl StandardTier {
     ) -> Result<serde_json::Value, Error> {
         let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win);
         let policy = Standard::new(&evaluation);
-        let mut search = Search::new(self.budget(), policy, false);
+        let mut search = Search::new(self.budget(), policy);
         search.enable_diagnostics();
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
@@ -153,7 +142,7 @@ impl StandardTier {
         intents: &[IntentSlot],
     ) -> Result<Option<BattleAction>, Error> {
         let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win);
-        Search::new(self.budget(), Standard::new(&evaluation), false)
+        Search::new(self.budget(), Standard::new(&evaluation))
             .choose_intended(battle, intents)
             .map(|choice| choice.map(GeneratedBattleAction::into_action))
     }
@@ -177,66 +166,6 @@ pub(crate) fn diagnostic_action(action: &BattleAction) -> serde_json::Value {
     }
 }
 
-pub(crate) use dictator::plan as dictator_plan;
-
-trait Policy: Copy {
-    fn evaluate(self, battle: &Battle) -> i32;
-    fn uses_classic_quiescence(self) -> bool {
-        true
-    }
-    fn pass_if_empty(self) -> bool {
-        false
-    }
-    fn stop_after_depth(self, score: i32) -> bool {
-        score >= WIN - 100
-    }
-    fn rank_root(
-        self,
-        _actions: &[GeneratedBattleAction<'_>],
-    ) -> Result<Option<Vec<ActionRank>>, Error> {
-        Ok(None)
-    }
-    fn tactical_value(self, battle: &Battle, action: &BattleAction) -> i32 {
-        evaluation::tactical_value(battle, action, false, |_| 10_000)
-    }
-    fn ordering_score(self, battle: &Battle, action: &BattleAction) -> i32 {
-        let priority = match action {
-            BattleAction::Move(movement) => movement
-                .steps()
-                .last()
-                .is_some_and(|step| step.transition.is_some()),
-            BattleAction::Ability(ability) => {
-                ability.copied_kind.is_some() || ability.id.is_native_boss_ability()
-            }
-        };
-        self.tactical_value(battle, action) + i32::from(priority) * 50
-    }
-    fn can_pass(self, _battle: &Battle) -> bool {
-        false
-    }
-    fn stand_pat(self, battle: &Battle) -> Result<i32, Error> {
-        Ok(self.evaluate(battle))
-    }
-    fn legal(self, battle: &Battle) -> Result<Vec<GeneratedBattleAction<'_>>, Error> {
-        legal(battle)
-    }
-    fn fallback<'a>(
-        self,
-        _battle: &Battle,
-        ordered: Vec<GeneratedBattleAction<'a>>,
-        _legacy: bool,
-    ) -> Result<Option<GeneratedBattleAction<'a>>, Error> {
-        Ok(ordered.into_iter().next())
-    }
-    /// Score each branch from the acting side. Chance branches require an exact search window.
-    fn score_outcomes(
-        self,
-        candidate: &GeneratedBattleAction,
-        legacy: bool,
-        score: impl FnMut(&Battle, bool) -> Result<Option<i32>, Error>,
-    ) -> Result<Option<i32>, Error>;
-}
-
 pub(crate) fn legal(battle: &Battle) -> Result<Vec<GeneratedBattleAction<'_>>, Error> {
     let mut all = Vec::new();
     for (i, piece) in battle.board.cells().iter().enumerate() {
@@ -248,14 +177,4 @@ pub(crate) fn legal(battle: &Battle) -> Result<Vec<GeneratedBattleAction<'_>>, E
     Ok(all)
 }
 
-fn candidates(
-    policy: impl Policy,
-    battle: &Battle,
-    legacy: bool,
-) -> Result<Vec<GeneratedBattleAction<'_>>, Error> {
-    let mut actions = policy.legal(battle)?;
-    if legacy {
-        actions.retain(|candidate| candidate.action().legacy_action().is_some());
-    }
-    Ok(actions)
-}
+pub(crate) mod state;

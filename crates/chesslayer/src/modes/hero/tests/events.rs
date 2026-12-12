@@ -36,7 +36,7 @@ fn action(game: &Game, action: Value) -> Command {
 fn leave(game: &mut Game) {
     let event = game.snapshot().event.unwrap();
     let exit = Command::EventChoice {
-        instance_id: Some(event.instance_id),
+        instance_id: event.instance_id,
         choice: event.choices[0].id.clone(),
     };
     game.dispatch(exit.clone()).unwrap();
@@ -306,7 +306,7 @@ fn ambush_uses_real_actions_and_restores_only_the_confirmed_loss() {
             game.dispatch(movement(52, 4)).unwrap();
         } else {
             game.dispatch(Command::EndTurn).unwrap();
-            game.dispatch_for_history(Command::EnemyStep).unwrap();
+            game.dispatch(Command::EnemyStep).unwrap();
             original[0].position = None;
         }
         assert_eq!(game.phase, RunPhase::Event);

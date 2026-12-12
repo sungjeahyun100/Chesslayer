@@ -22,7 +22,6 @@ pub enum CardKind {
     MinorOrder,
     MajorOrder,
     Castling,
-    EnPassant,
     MindControl,
     Exile,
     Revolution,
@@ -42,7 +41,6 @@ pub enum CardKind {
     WealthOffering,
     Bounty,
     TacticalMove,
-    Rename,
     AvengerLimiter,
     Divinity,
     Scp500,
@@ -91,7 +89,6 @@ pub struct CardSelection {
     pub target: Option<PieceId>,
     pub targets: Vec<PieceId>,
     pub upgrades: Vec<(PieceId, PieceType)>,
-    pub name: Option<String>,
 }
 impl CardSelection {
     pub fn single(target: Option<PieceId>) -> Self {
@@ -116,12 +113,8 @@ pub struct CardDefinition {
     pub retain: bool,
     pub innate: bool,
     pub ethereal: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub requires_name: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expedition_only: Option<&'static str>,
-    #[serde(skip)]
-    pub(crate) legacy_cost: Option<u32>,
     #[serde(skip)]
     pub(crate) ends_turn: bool,
     #[serde(skip)]
@@ -156,9 +149,7 @@ impl CardDefinition {
             retain: false,
             innate: false,
             ethereal: false,
-            requires_name: false,
             expedition_only: None,
-            legacy_cost: None,
             ends_turn: false,
             once_per_turn: false,
             requirement: |_, _| Ok(()),

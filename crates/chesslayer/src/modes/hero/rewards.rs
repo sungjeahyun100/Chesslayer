@@ -15,8 +15,7 @@ const RECRUIT_REWARD: &str = "hero_recruit";
 
 pub(super) const RULES: RewardRules = RewardRules {
     victory_gold: |game| {
-        let floor = if game.legacy_hero_economy { 1 } else { game.floor };
-        game.node_kind().map_or(0, |kind| get_battle_gold(kind, floor))
+        game.node_kind().map_or(0, |kind| get_battle_gold(kind, game.floor))
     },
     offers,
     can_claim: |game, offer| match &offer.reward {
@@ -138,7 +137,7 @@ pub(super) fn recruit(
     cell: usize,
     replace_id: Option<PieceId>,
 ) -> Result<(), String> {
-    game.claim_reward_offer_with(offer_id, false, |game, offer| {
+    game.claim_reward_offer_with(offer_id, |game, offer| {
         let Reward::Custom(reward) = &offer.reward else {
             return Err("영입 보상이 아닙니다.".into());
         };
@@ -150,5 +149,48 @@ pub(super) fn recruit(
         super::services::place_recruit(game, kind, cell, replace_id)?;
         game.log(format!("포획 영입 · {}", reward.name));
         Ok(())
+    })
+}
+
+pub(crate) fn export_reward(reward: &CustomReward) -> Option<crate::save::HeroRewardSave> {
+    use crate::save::{piece_key, HeroRewardSave, ItemKey, ItemStack};
+    match reward.kind {
+        ITEM_REWARD => Some(HeroRewardSave::GrowthItem(ItemStack {
+            id: ItemKey(reward.data["item_id"].as_str().expect("hero item ID").into()),
+            quantity: 1,
+        })),
+        RECRUIT_REWARD => Some(HeroRewardSave::Recruit(piece_key(
+            serde_json::from_value(reward.data["piece_kind"].clone()).expect("hero recruit kind"),
+        ))),
+        _ => None,
+    }
+}
+
+pub(crate) fn restore_reward(
+    reward: crate::save::HeroRewardSave, ctx: &crate::save::RestoreContext,
+) -> Result<CustomReward, crate::save::SaveError> {
+    use crate::save::HeroRewardSave;
+
+    if ctx.mode.character.id != super::DEFINITION.character.id {
+        return Err(ctx.invalid("hero reward belongs to a different mode"));
+    }
+    Ok(match reward {
+        HeroRewardSave::GrowthItem(stack) => {
+            let item = ctx.field("id").item(&stack.id)?;
+            if stack.quantity != 1 {
+                return Err(ctx.field("quantity").invalid("hero item reward must contain one item"));
+            }
+            CustomReward {
+                kind: ITEM_REWARD, name: item.name, description: item.description, image: Some(item.image),
+                data: json!({ "item_id": item.id, "quantity": stack.quantity }),
+            }
+        }
+        HeroRewardSave::Recruit(key) => {
+            let piece = ctx.definition(&key)?;
+            CustomReward {
+                kind: RECRUIT_REWARD, name: piece.name, description: piece.description, image: Some(piece.key),
+                data: json!({ "piece_kind": piece.kind }),
+            }
+        }
     })
 }

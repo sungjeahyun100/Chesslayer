@@ -1,6 +1,7 @@
 //! v0.3 battle rules. Movement programs remain independently defined by each piece.
-mod choices;
+pub(crate) mod choices;
 mod combat;
+pub(in crate::battle) use choices::state::ChoicePrompt;
 mod piece_rules;
 mod relics;
 use relics::RelicEvent;
@@ -29,6 +30,7 @@ pub(in crate::battle) enum ChoiceEffect {
         actor: Piece,
         source: Piece,
         ability: &'static AbilityDefinition,
+        source_layer: LayerId,
     },
     Formation,
     Relocate(PieceId),
@@ -40,6 +42,7 @@ pub(in crate::battle) enum ChoiceEffect {
 }
 #[derive(Clone)]
 struct PendingChoice {
+    prompt: ChoicePrompt,
     view: EffectChoice,
     effect: ChoiceEffect,
 }
@@ -487,7 +490,7 @@ impl Battle {
             .map_or_else(Vec::new, |piece| {
                 self.raw_special_actions(piece, from)
                     .into_iter()
-                    .filter_map(|action| action.legacy_action())
+                    .filter_map(|action| action.indexed_action())
                     .collect()
             })
     }
@@ -538,8 +541,8 @@ mod smoke {
             Relic::CarnivalFlare,
             Relic::TornMenu,
         ];
-        battle.configure_v030(&relics);
-        battle.configure_v030(&relics);
+        battle.configure_relics(&relics);
+        battle.configure_relics(&relics);
         assert_eq!(battle.status(101).hunger, 1);
 
         battle.eat_corpse(1).unwrap();
@@ -876,8 +879,6 @@ mod smoke {
             rng: &mut Rng::new(0),
             gold: None,
             ammo: None,
-            legacy_content: false,
-            legacy_expansion_content: false,
         };
         resolve_selection(
             &mut b,
@@ -1018,11 +1019,11 @@ mod smoke {
     #[test]
     fn repeated_piece_setup_preserves_consumed_starting_bonuses() {
         let mut battle = fixture(pieces::SHADOW_COMMANDER);
-        battle.configure_v030(&[]);
+        battle.configure_relics(&[]);
         let actions = battle.actions_left;
         assert_eq!(battle.status(1).agility, 1);
         assert!(battle.wards.remove(&1));
-        battle.configure_v030(&[]);
+        battle.configure_relics(&[]);
         assert_eq!(battle.actions_left, actions);
         assert_eq!(battle.status(1).agility, 1);
         assert!(!battle.wards.contains(&1));
@@ -1059,7 +1060,7 @@ mod smoke {
                 }),
             )
             .unwrap();
-        b.configure_v030(&[]);
+        b.configure_relics(&[]);
         assert!(b.status(1).ingredient);
         assert!(b.status(101).ingredient);
         assert!(!b.status(1).blessing);
@@ -1922,3 +1923,5 @@ mod ordnance_tests {
         }));
     }
 }
+
+pub(crate) mod state;

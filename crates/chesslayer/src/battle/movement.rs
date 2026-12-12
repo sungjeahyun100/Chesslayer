@@ -171,26 +171,7 @@ impl Battle {
             }
         }
         let moves: Vec<_> = sources.into_iter().zip(targets.iter().copied()).collect();
-        if self.legacy_cell_effects {
-            self.relocate_pieces_atomically(&moves)?;
-            for (index, &(from, to)) in moves.iter().enumerate() {
-                // Reproduce the first matching square in historical replay. The
-                // old write order left the original slot occupied until its turn.
-                let first = if self.board.index(from) < self.board.index(to)
-                    && moves[index + 1..]
-                        .iter()
-                        .any(|&(_, position)| position == from)
-                {
-                    from
-                } else {
-                    to
-                };
-                let piece = self.board.piece_at(to)?.ok_or(Error::IllegalAction)?;
-                self.resolve_legacy_cell_entry(piece, first)?;
-            }
-        } else {
-            self.relocate_pieces_with_cell_effects(&moves)?;
-        }
+        self.relocate_pieces_with_cell_effects(&moves)?;
         self.events.push(format!(
             "{}: 적 기물 {}기의 위치를 바꾸었습니다.",
             self.piece_name(actor.kind),
@@ -572,7 +553,7 @@ impl Battle {
         Ok(self
             .battle_actions_from(from, enforce_turn)?
             .into_iter()
-            .filter_map(|action| action.legacy_action())
+            .filter_map(|action| action.indexed_action())
             .collect())
     }
     pub(in crate::battle) fn piece_actions(
@@ -756,12 +737,7 @@ impl Battle {
             self.temporary_upgrades
                 .entry(piece.id)
                 .or_insert(previous_kind);
-            if self.legacy_divinity.is_some() {
-                // The old card rolled once here, then applied roster passives and rolled again.
-                self.roll_gambler_die(piece);
-            } else {
-                self.refresh_upgrade_effects(piece.id, Some(piece), true);
-            }
+            self.refresh_upgrade_effects(piece.id, Some(piece), true);
         }
         Ok(())
     }
@@ -825,14 +801,6 @@ mod tests {
             })
             .unwrap();
 
-        let mut historical = battle.clone();
-        historical.legacy_cell_effects = true;
-        historical
-            .reposition_enemies(king, &[other, plague])
-            .unwrap();
-        assert_eq!(historical.status(2).pest, 3);
-        assert_eq!(historical.status(3).pest, 3);
-
         battle.reposition_enemies(king, &[other, plague]).unwrap();
 
         assert!(matches!(
@@ -851,7 +819,7 @@ mod tests {
     }
 
     #[test]
-    fn en_passant_card_triggers_entry_only_when_the_pawn_lands() {
+    fn en_passant_triggers_entry_only_when_the_pawn_lands() {
         let mut battle = Battle::sandbox().unwrap();
         let from = Position::new(3, 3);
         let victim = Position::new(4, 3);
@@ -859,6 +827,9 @@ mod tests {
         battle.sandbox_place(1, PAWN, PLAYER, from).unwrap();
         battle.sandbox_place(2, PAWN, ENEMY, victim).unwrap();
         battle.en_passant = Some((2, to));
+        battle.enable_card_movement();
+        battle.grant_move_rights(1, 1).unwrap();
+        let action = BattleAction::Move(battle.en_passant_action(1).unwrap());
         battle
             .execute_effect(EffectCommand::ApplyCellEffect {
                 at: to,
@@ -869,18 +840,12 @@ mod tests {
 
         let mut warded = battle.clone();
         warded.grant_ward(2).unwrap();
-        warded.en_passant(1).unwrap();
+        warded.apply_battle_action(&action).unwrap();
         assert_eq!(warded.piece_position(1).unwrap().0, from);
         assert_eq!(warded.status(1).pest, 0);
         assert!(!warded.has_ward(2));
 
-        let mut historical = battle.clone();
-        historical.legacy_cell_effects = true;
-        historical.en_passant(1).unwrap();
-        assert_eq!(historical.piece_position(1).unwrap().0, to);
-        assert_eq!(historical.status(1).pest, 0);
-
-        battle.en_passant(1).unwrap();
+        battle.apply_battle_action(&action).unwrap();
         assert_eq!(battle.piece_position(1).unwrap().0, to);
         assert_eq!(battle.status(1).pest, 3);
         assert!(battle.piece_position(2).is_none());
@@ -902,18 +867,11 @@ mod tests {
         let actions_left = battle.actions_left;
         let target = 10000 + battle.board.index(to).unwrap() as u32;
         battle.enqueue(
-            "추가 이동",
+            super::mechanics::ChoicePrompt::ExtraMoveDestination,
             vec![target],
             super::mechanics::ChoiceEffect::ExtraMoveDestination(1),
             false,
         );
-        let mut historical = battle.clone();
-        historical.legacy_cell_effects = true;
-        historical.resolve_choice(target).unwrap();
-        assert_eq!(historical.piece_position(1).unwrap().0, to);
-        assert_eq!(historical.status(1).pest, 0);
-        assert_eq!(historical.actions_left, actions_left);
-
         battle.resolve_choice(target).unwrap();
 
         assert_eq!(battle.piece_position(1).unwrap().0, to);

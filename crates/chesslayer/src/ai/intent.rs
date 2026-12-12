@@ -1,5 +1,4 @@
 //! Action tables are read once per round; concrete actions are chosen on the live enemy turn.
-mod legacy;
 
 use super::legal;
 use crate::{
@@ -223,3 +222,5 @@ fn enemy_opening(battle: &Battle) -> Result<Option<Battle>, Error> {
     }
     Ok((projected.phase == Phase::Active && projected.turn == ENEMY).then_some(projected))
 }
+
+pub(crate) mod state;

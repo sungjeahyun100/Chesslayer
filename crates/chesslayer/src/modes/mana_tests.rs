@@ -18,11 +18,10 @@ pub(super) static MANA: ModeDefinition = ModeDefinition {
         id: "mana_test",
         ..CARDLESS.character
     },
-    save_revision: None,
     starting_roster: CARDLESS.starting_roster,
     encounters: CARDLESS.encounters,
     campaign_encounter_visible: None,
-    legacy_setup_encounter: None,
+    setup_encounter: None,
     archived_simulator_encounter: None,
     deploy: None,
     tech_tree: &[],

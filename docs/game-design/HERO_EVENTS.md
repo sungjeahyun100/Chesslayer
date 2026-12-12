@@ -26,9 +26,9 @@
 
 ## 상태와 명령
 
-WASM의 `game.dispatch(JSON.stringify(command))`는 성공 시 새 **전체 Snapshot의 JSON 문자열**을 반환한다. 거절하면 오류가 발생하며 부대, 재화, RNG, 방문 진행과 명령 기록은 유지된다. React의 `send(command)`는 수락 여부를 반환한다. 이후 전달되는 최신 스냅샷에서 결과를 읽는다. 조회는 `JSON.parse(game.snapshot())`을 사용한다.
+WASM의 `game.dispatch(JSON.stringify(command))`는 성공 시 새 **전체 Snapshot의 JSON 문자열**을 반환한다. 거절하면 오류가 발생하며 부대, 재화, RNG, 방문 진행은 유지된다. React의 `send(command)`는 수락 여부를 반환한다. 이후 전달되는 최신 스냅샷에서 결과를 읽는다. 조회는 `JSON.parse(game.snapshot())`을 사용한다.
 
-`event.instance_id`는 방문 순번이다. 전용 명령에는 방문 순번과 `event.hero.revision`이 모두 필요하다. `revision`은 0에서 시작해 이 방문의 전용 행동이 수락될 때마다 증가한다. 확률 강화 실패도 유효한 시도다. 같은 입력을 재전송하면 이전 번호가 거절된다. 저장 형식의 `mode_revision`과 구별한다.
+`event.instance_id`는 방문 순번이다. 전용 명령에는 방문 순번과 `event.hero.revision`이 모두 필요하다. `revision`은 0에서 시작해 이 방문의 전용 행동이 수락될 때마다 증가한다. 확률 강화 실패도 유효한 시도다. 같은 입력을 재전송하면 이전 번호가 거절된다.
 
 ```ts
 // web/src/hero/heroView.ts
@@ -118,7 +118,7 @@ type HeroData = { category: "positive" | "neutral" | "negative", revision: numbe
 
 - 원정 디버거에서 영웅 부대를 선택하고 원정 경로 빌더에서 지점을 이벤트로 바꾼다. 무작위 또는 8종 중 하나를 선택한다. `expedition_debug_mode_catalog("hero")`의 `events`와 `nodes`가 목록의 원본이다. 기도의 방은 사망 아군을, 앰부쉬와 지뢰밭은 생존 비로얄을 준비한다. 지정 진입도 대상 유효성을 검사한다.
 - 커스텀 노드에 `"kind":"event","spec":{"type":"event","kind":"hero_prayer"}`를 설정한다. 지도에서 즉시 진입하려면 `game.debug_dispatch(JSON.stringify({type:"enter_node",kind:"event",spec:{type:"event",kind:"hero_prayer"}}))`를 호출한다. 결과는 일반 진입과 같은 스냅샷 문자열이다. `spec`을 생략하면 무작위다. `{type:"restart_node"}`는 진입 **직후** 체크포인트로 돌아가며 이후의 선택은 되돌린다.
-- `game.save()`와 `WebGame.restore(saved)`로 시드와 수락된 명령을 재생한다. v32의 영웅 `mode_revision`은 3이다. 리비전 1·2 기록은 `legacy_hero_event_steps` 구간만 당시의 이벤트 자동 통과를 재현한다. 이후 방문부터 새 규칙을 사용한다.
+- `game.export_state()`로 현재 방문과 대기 중인 선택을 포함한 `GameSave` JSON을 내보낸다. `WebGame.restore_state(saved)`로 상태를 복원하거나 `WebGame.restore_slot(saved, "debugger")`로 디버거 슬롯도 함께 확인한다.
 - 재진입 시 스냅샷만 읽는다. 복원한 결과를 다시 연출할지는 화면에서 결정할 수 있다. 연출 중복을 막으려면 저장 슬롯·방문 순번·단계로 구분한다. 화면 로딩, 새로고침, 뒤로 가기, 애니메이션 콜백에서 진입, 추첨, 지급, 제거, 강제 승패를 호출하지 않는다.
 - UI는 로얄 여부, 부활 가능성, 배치 가능 칸, 비용과 강화 확률, 보상 수량, 전투 종료를 독자적으로 판정하지 않는다. 기물 이름이나 로그로 규칙을 추론하지 않는다. 부대 편집과 디버거 강제 승패는 일반 플레이 명령으로 사용하지 않는다.
 
@@ -126,4 +126,4 @@ type HeroData = { category: "positive" | "neutral" | "negative", revision: numbe
 
 - [앰부쉬 설정](../../crates/chesslayer/src/modes/hero/events/ambush.rs)의 적 종류는 **룩**, 아군 시작 칸은 **e2**로 임시 지정했다. 적 위치 e8은 고정이다. 전투 중 탄약과 임시 상태는 이월하지 않고 사망 결과만 반영한다.
 - [이벤트 정의](../../crates/chesslayer/src/modes/hero/events/mod.rs)에서 기도의 방은 1회·0골드, 제물방은 영구 제거, 지뢰밭은 부활 가능한 사망으로 정했다. 구조와 기도의 방도 사용하지 않고 나갈 수 있다. 후보가 없는 제물방은 그냥 나갈 수 있다.
-- 초기 선택 풀 순서와 임시 전투 설정은 재생 결과에 영향을 준다. 이미 저장된 기록의 재생 경계를 검토한 뒤 변경한다.
+- 저장된 방문의 선택지와 임시 전투는 확정된 상태에서 이어진다.

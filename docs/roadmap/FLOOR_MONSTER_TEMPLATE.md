@@ -9,14 +9,14 @@
 | --- | --- | --- |
 | 정규 1층 | 현행 편성과 진행을 유지한다. 보스는 선봉대다. [현행 편성](../game-design/encounters.md#현행-원정과-무한-모드) | 구현됨 (현행 유지) |
 | 정규 2층 | 표준·변형 체스 진형의 플레인형 층이다. 일반 5종, 엘리트 10종, 보스 최종진화체가 등장한다. 양측 아비터(`StartRule::Arbiter`)와 고정 진형(`StartRule::AuthoredFormation`)이 적용된다. [2층 상세 명세](FLOOR_TWO_MONSTER_CONTRACT.md) · [플레인형 정의](../../crates/chesslayer/src/modes/avenger/content/encounters/plain.rs) | 구현됨 |
-| 정규 3층 | 1층 리워크 베타의 모노피스형 몬스터를 재사용한다. 일반 5종, 엘리트 4종, 보스 신성 불사조로 구성한다. [1층 리워크 베타 계약](FLOOR_ONE_BETA_CONTRACT.md) · [모노피스형 정의](../../crates/chesslayer/src/modes/avenger/content/encounters/monopiece.rs) | 구현됨 |
+| 정규 3층 | 1층 리워크 베타의 모노피스형 몬스터를 재사용한다. 일반 5종, 엘리트 4종, 보스 신성 불사조로 구성한다. [모노피스형 몬스터 화면 계약](FLOOR_ONE_BETA_CONTRACT.md) · [모노피스형 정의](../../crates/chesslayer/src/modes/avenger/content/encounters/monopiece.rs) | 구현됨 |
 | 최종 결전 | 정규 지도는 3층까지다. 3층 보스 보상과 정산을 마치면 부족의 독재자와의 최종 결전으로 이어진다. [현행 최종 결전 규칙](../game-design/final-boss.md) · [복수귀 층 경로](../../crates/chesslayer/src/modes/avenger/floors.rs) | 구현됨 |
 
-정규 2·3층과 3층 보상 이후 최종 결전 진입은 현재 브랜치에 구현되어 `FloorPool::for_floor`로 자동 구성된다. 별도 베타 원정 모드(`floor_one_beta`)는 종료되어 기존 베타 저장 복원 시 `floor_one_beta_retired`를 반환하며, 구형 4층 캠페인(`legacy`)과 3층 고정 풀(`three_floors`) 저장의 재생 호환은 유지된다. 2·3층의 단계별 출현 배분이나 비균등 가중치는 미정·보류 상태이며 현재는 등급별 균등 추첨을 사용한다. [2층 등록 검증 항목](FLOOR_TWO_MONSTER_CONTRACT.md#구현-시-검증) · [현행 층 진행](../game-design/ACT_MAP.md#현행-층-전환)
+정규 2·3층과 3층 보상 이후 최종 결전 진입은 현재 브랜치에 구현되어 `FloorPool::for_floor`로 자동 구성된다. 2·3층의 단계별 출현 배분이나 비균등 가중치는 미정·보류 상태이며 현재는 등급별 균등 추첨을 사용한다. [2층 등록 검증 항목](FLOOR_TWO_MONSTER_CONTRACT.md#구현-시-검증) · [현행 층 진행](../game-design/ACT_MAP.md#현행-층-전환)
 
 ## 1층 리워크 베타 기획 이력
 
-아래는 모노피스형 몬스터를 설계할 때 사용한 초기 초안이다. `1F-*`는 당시의 문서용 편성 표기다. 실제 베타 조우 ID, 능력과 진행 규칙은 [1층 리워크 베타 계약](FLOOR_ONE_BETA_CONTRACT.md)에서 확인한다.
+아래는 모노피스형 몬스터를 설계할 때 사용한 초기 초안이다. `1F-*`는 당시의 문서용 편성 표기다. 조우와 능력의 화면 연동 예시는 [모노피스형 몬스터 화면 계약](FLOOR_ONE_BETA_CONTRACT.md)에서 확인한다.
 
 > **표기 규칙**
 > - **편성 ID**: `[층]-[등급][번호]` — 예: `1F-N01`(일반), `1F-E01`(엘리트), `1F-B01`(보스), `1F-V01`(이벤트 전투), `FINAL-B01`(최종 결전)

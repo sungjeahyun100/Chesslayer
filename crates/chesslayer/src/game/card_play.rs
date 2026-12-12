@@ -25,8 +25,6 @@ impl Game {
                 rng: &mut next.rng,
                 gold: Some(&mut next.gold),
                 ammo: next.ammo.as_mut(),
-                legacy_content: next.legacy_content,
-                legacy_expansion_content: next.legacy_expansion_content,
             },
             id,
             &selection,

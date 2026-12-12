@@ -41,7 +41,7 @@ impl FogOfWar {
 }
 
 impl Battle {
-    /// A piece's capacity for stealth also identifies its position-free replay command.
+    /// A piece's capacity for stealth also identifies its position-free enemy command.
     pub(crate) fn is_stealth_enemy(&self, piece: Piece) -> bool {
         is_stealth_enemy(self.piece_catalog, piece)
     }

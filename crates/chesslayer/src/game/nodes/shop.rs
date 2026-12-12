@@ -32,7 +32,7 @@ impl NodeDefinition for ShopNode {
         view.shop_roster = game.shop_roster_view();
         view.shop_reroll_cost = game.shop_reroll_cost();
         if game.card_state().is_some() {
-            let (offers, bought) = state.legacy_cards();
+            let (offers, bought) = state.card_stock_view();
             view.shop_offers = offers.into_iter().map(CardKind::definition).collect();
             view.shop_bought = bought;
             if let Some(cards) = view

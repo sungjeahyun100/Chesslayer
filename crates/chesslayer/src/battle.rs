@@ -19,9 +19,9 @@ pub use active_abilities::{
     AbilityAction, AbilityCandidate, ActiveAbilityDefinition, ActiveAbilityId, BattleAction,
     CustomActiveAbility, CustomActiveAbilityId,
 };
-mod cell_effects;
-mod capture;
-mod combat_state;
+pub(crate) mod cell_effects;
+pub(crate) mod capture;
+pub(crate) mod combat_state;
 mod effect_command;
 pub(crate) use cell_effects::{
     CellEffectDefinition, CellEffectDuration, CellEffectStacking, CellEffectTrigger,
@@ -35,7 +35,7 @@ mod effects;
 mod fog;
 mod layers;
 mod mana;
-mod mechanics;
+pub(crate) mod mechanics;
 mod movement;
 mod presentation;
 use presentation::{ActionImpact, MoveResolution};
@@ -44,13 +44,13 @@ pub use presentation::{
     PieceRemoval, ShotgunHit, ShotgunRay, ShotgunResult,
 };
 pub(crate) mod shooting_profile;
-mod specials;
+pub(crate) mod specials;
 pub use specials::BossState;
 pub use crate::content::statuses::StatusId;
 pub(crate) use mechanics::StatusChange;
 pub use mechanics::{EffectChoice, PieceStatus, VisibleStatus, VisibleStatusId};
 pub use shooting_profile::{BlastShape, ShotImpact, ShotObstacles, ShotPath, ShotProfile};
-mod timed_effects;
+pub(crate) mod timed_effects;
 pub use timed_effects::{battle_cell, battle_position, SubspaceView, TimeStopView, SUBSPACE_CELLS};
 use timed_effects::TimedEffects;
 pub const PLAYER: PlayerId = 0;
@@ -115,7 +115,7 @@ pub struct BattleRules {
     pub ability_mana_cost: Option<fn(&Battle, Piece, ActiveAbilityId) -> u32>,
 }
 
-enum BattleSetup {
+pub(crate) enum BattleSetup {
     Combat,
     Roster,
     Sandbox,
@@ -168,7 +168,8 @@ pub struct BattleStart {
     pub players: Vec<PlayerPiece>,
     pub encounter: Encounter,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
 pub enum Phase {
     Active,
     Finished,
@@ -246,26 +247,23 @@ impl From<ActionError> for Error {
         Self::Effect(e)
     }
 }
+type CompiledMovement = (BTreeMap<(PieceType, Option<LayerId>), Program>, Program);
+type InvalidMovement = (Option<PieceType>, Option<LayerId>, DslError);
+
 #[derive(Clone)]
 pub struct Battle {
     pub board: Board,
     piece_catalog: &'static PieceCatalog,
     upgrade_tree: UpgradeTree,
     rules: BattleRules,
+    save_rules: Option<(&'static str, state::BattleRulesSave)>,
     mana: u32,
     combat_stats: BTreeMap<PieceId, CombatStats>,
     /// Only stores forms that differ from the active kind's initial layer.
     active_layers: BTreeMap<PieceId, (PieceType, LayerId)>,
     timed_effects: TimedEffects,
-    pub(crate) legacy_subspace: bool,
     movement_god_this_turn: bool,
     limited_cards_played_this_turn: BTreeSet<CardKind>,
-    /// Enabled only while replaying card plays recorded before save version 26.
-    pub legacy_card_balance: bool,
-    /// Enabled only while replaying actions recorded before save version 28.
-    pub legacy_cell_effects: bool,
-    /// Enabled only while replaying card plays recorded before save version 29.
-    pub legacy_gun_barrage: bool,
     ppongtta_piece: Option<PieceId>,
     en_passant: Option<(PieceId, Position)>,
     pub enemy_racing_goal: Option<i32>,
@@ -281,7 +279,6 @@ pub struct Battle {
     limiter_turn: bool,
     forced_turn_end: bool,
     arbiter: bool,
-    pub(crate) legacy_enemy_only_arbiter: bool,
     pub events: Vec<String>,
     pub combat_events: Vec<CombatEvent>,
     capture_records: Vec<CaptureRecord>,
@@ -294,10 +291,6 @@ pub struct Battle {
     gambler_dice: HashMap<PieceId, u8>,
     /// First board kind before a battle-only upgrade, including for allies without a roster slot.
     temporary_upgrades: BTreeMap<PieceId, PieceType>,
-    /// Undo only Divinity's roster writes after replaying pre-v27 commands.
-    pub(crate) legacy_divinity: Option<BTreeMap<PieceId, LegacyDivinityUpgrade>>,
-    /// Historical card summons keyed by ID, with `true` for the current battle.
-    pub(crate) legacy_summons: Option<BTreeMap<PieceId, bool>>,
     limiter: HashMap<PieceId, LimiterState>,
     self_defense_target: Option<PieceId>,
     initiative_turns_left: u8,
@@ -311,12 +304,6 @@ pub struct Battle {
     moved_ids: HashSet<PieceId>,
     mechanics: mechanics::Mechanics,
     sandbox: bool,
-}
-#[derive(Clone, Copy)]
-pub(crate) struct LegacyDivinityUpgrade {
-    kind: PieceType,
-    path_len: usize,
-    in_current_battle: bool,
 }
 #[derive(Clone, Copy)]
 struct LimiterState {
@@ -405,7 +392,6 @@ impl Battle {
             }
         }
         self.timed_effects.hash(&mut h);
-        self.legacy_subspace.hash(&mut h);
         self.combat_stats.hash(&mut h);
         self.uses_move_rights().hash(&mut h);
         if self.uses_mana_movement()
@@ -415,7 +401,6 @@ impl Battle {
             self.rules.mana.hash(&mut h);
             self.mana.hash(&mut h);
         }
-        self.legacy_cell_effects.hash(&mut h);
         self.movement_god_this_turn.hash(&mut h);
         self.ppongtta_piece.hash(&mut h);
         self.en_passant.hash(&mut h);
@@ -433,7 +418,6 @@ impl Battle {
         self.limiter_turn.hash(&mut h);
         self.forced_turn_end.hash(&mut h);
         self.arbiter.hash(&mut h);
-        self.legacy_enemy_only_arbiter.hash(&mut h);
         self.initiative_turns_left.hash(&mut h);
         self.enemy_initiative_turns_left.hash(&mut h);
         self.self_defense_target.hash(&mut h);
@@ -494,13 +478,10 @@ impl Battle {
         options: BattleOptions,
         rng: &mut Rng,
     ) -> Result<Self, Error> {
-        Self::with_mode(
-            start,
-            options,
-            rng,
-            pieces::registry(),
-            AVENGER.upgrades(),
-            BattleRules::default(),
+        Self::with_registered_rules(
+            start, options, rng, &AVENGER,
+            state::BattleRulesSave { profile: state::RulesProfile::Standalone, mana: state::ManaProfile::None },
+            BattleSetup::Combat,
         )
     }
     pub fn with_mode(
@@ -516,20 +497,17 @@ impl Battle {
 
     pub(crate) fn for_roster(
         players: Vec<PlayerPiece>,
-        piece_catalog: &'static PieceCatalog,
-        upgrade_tree: UpgradeTree,
-        rules: BattleRules,
+        mode: &'static crate::modes::ModeDefinition,
     ) -> Result<Self, Error> {
-        Self::build(
+        Self::with_registered_rules(
             BattleStart {
                 players,
                 encounter: Encounter { enemies: vec![], royal_id: 0, additional_royal_ids: vec![] },
             },
             BattleOptions::default(),
             &mut Rng::new(0),
-            piece_catalog,
-            upgrade_tree,
-            rules,
+            mode,
+            state::BattleRulesSave::for_mode(mode, state::RulesProfile::Mode, false),
             BattleSetup::Roster,
         )
     }
@@ -545,6 +523,36 @@ impl Battle {
     pub fn piece_name(&self, kind: PieceType) -> &'static str {
         self.piece_catalog.piece_name(kind)
     }
+    fn empty_board(piece_catalog: &PieceCatalog) -> Result<Board, BoardError> {
+        let mut board = Board::new(8, 8)?;
+        board.set_catalog(
+            piece_catalog.catalog(),
+            vec!["player".into(), "enemy".into(), "corpse".into()],
+            vec![1, -1, 1],
+        )?;
+        Ok(board)
+    }
+
+    fn compile_programs(piece_catalog: &PieceCatalog) -> Result<CompiledMovement, InvalidMovement> {
+        let mut programs = BTreeMap::new();
+        for definition in piece_catalog.battle_definitions() {
+            programs.insert(
+                (definition.kind, None),
+                Program::parse(&(definition.movement)()).map_err(|err| (Some(definition.kind), None, err))?,
+            );
+            for layer in definition.layers {
+                if let Some(LayerMovement::Program(source)) = layer.movement {
+                    programs.insert(
+                        (definition.kind, Some(layer.id)),
+                        Program::parse(&source()).map_err(|err| (Some(definition.kind), Some(layer.id), err))?,
+                    );
+                }
+            }
+        }
+        let initial_double_step = Program::parse(pieces::movement::INITIAL_DOUBLE_STEP).map_err(|err| (None, None, err))?;
+        Ok((programs, initial_double_step))
+    }
+
     fn build(
         start: BattleStart,
         options: BattleOptions,
@@ -561,12 +569,7 @@ impl Battle {
             return Err(Error::InvalidSetup);
         }
         let mut events = vec![];
-        let mut board = Board::new(8, 8)?;
-        board.set_catalog(
-            piece_catalog.catalog(),
-            vec!["player".into(), "enemy".into(), "corpse".into()],
-            vec![1, -1, 1],
-        )?;
+        let mut board = Self::empty_board(piece_catalog)?;
         let mut ids = HashSet::new();
         let mut origins = HashSet::new();
         if options.capture_duel && (start.players.len() != 1 || start.encounter.enemies.len() != 1
@@ -669,34 +672,20 @@ impl Battle {
         if matches!(setup, BattleSetup::Combat) && found_royals.len() != required_royals.len() {
             return Err(Error::InvalidSetup);
         }
-        let mut programs = BTreeMap::new();
-        for definition in piece_catalog.battle_definitions() {
-            programs.insert(
-                (definition.kind, None),
-                Program::parse(&(definition.movement)())?,
-            );
-            for layer in definition.layers {
-                if let Some(LayerMovement::Program(source)) = layer.movement {
-                    programs.insert(
-                        (definition.kind, Some(layer.id)),
-                        Program::parse(&source())?,
-                    );
-                }
-            }
-        }
-        let initial_double_step = Program::parse(pieces::movement::INITIAL_DOUBLE_STEP)?;
+        let (programs, initial_double_step) = Self::compile_programs(piece_catalog)
+            .map_err(|(_, _, err)| err)?;
         let moved_ids = players.iter().filter(|p| p.moved).map(|p| p.id).collect();
         let mut battle = Self {
             piece_catalog,
             upgrade_tree,
             rules,
+            save_rules: None,
             mana: if matches!(setup, BattleSetup::Roster) {
                 0
             } else {
                 rules.mana.map_or(0, |policy| policy.initial)
             },
             timed_effects: TimedEffects::default(),
-            legacy_subspace: false,
             combat_stats: board
                 .cells()
                 .iter()
@@ -717,9 +706,6 @@ impl Battle {
             active_layers: BTreeMap::new(),
             movement_god_this_turn: false,
             limited_cards_played_this_turn: BTreeSet::new(),
-            legacy_card_balance: false,
-            legacy_cell_effects: false,
-            legacy_gun_barrage: false,
             ppongtta_piece: None,
             en_passant: None,
             enemy_racing_goal: options.enemy_racing_goal,
@@ -733,8 +719,6 @@ impl Battle {
             kind_passives: HashMap::new(),
             gambler_dice: HashMap::new(),
             temporary_upgrades: BTreeMap::new(),
-            legacy_divinity: None,
-            legacy_summons: None,
             limiter: HashMap::new(),
             self_defense_target: None,
             initiative_turns_left: if options.initiative && !options.enemy_initiative {
@@ -761,7 +745,6 @@ impl Battle {
             limiter_turn: false,
             forced_turn_end: false,
             arbiter: options.arbiter,
-            legacy_enemy_only_arbiter: false,
             actions_per_turn: options.actions_per_turn,
             board,
             turn: PLAYER,
@@ -946,7 +929,7 @@ impl Battle {
         Ok(self
             .sandbox_battle_actions(from)?
             .into_iter()
-            .filter_map(|action| action.legacy_action())
+            .filter_map(|action| action.indexed_action())
             .collect())
     }
     pub fn sandbox_battle_actions(&self, from: Position) -> Result<Vec<BattleAction>, Error> {
@@ -985,7 +968,7 @@ impl Battle {
         let action = self
             .sandbox_battle_actions(action.first.from)?
             .into_iter()
-            .find(|candidate| candidate.legacy_action().as_ref() == Some(action))
+            .find(|candidate| candidate.indexed_action().as_ref() == Some(action))
             .ok_or(Error::IllegalAction)?;
         self.sandbox_apply_battle_action(&action)
     }
@@ -1114,16 +1097,6 @@ impl Battle {
         }
         self.replace_roster_at_rest(roster)?;
         self.mana = 0;
-        if let Some(upgrades) = &mut self.legacy_divinity {
-            for upgrade in upgrades.values_mut() {
-                upgrade.in_current_battle = false;
-            }
-        }
-        if let Some(summons) = &mut self.legacy_summons {
-            for in_current_battle in summons.values_mut() {
-                *in_current_battle = false;
-            }
-        }
         Ok(())
     }
     pub(crate) fn replace_roster_at_rest(&mut self, roster: Vec<PlayerPiece>) -> Result<(), Error> {
@@ -1211,9 +1184,6 @@ impl Battle {
         player.kind = kind;
         player.upgrades = upgrades;
         self.temporary_upgrades.remove(&id);
-        if let Some(originals) = &mut self.legacy_divinity {
-            originals.remove(&id);
-        }
         self.refresh_upgrade_effects(id, board_piece, in_combat);
         Ok(())
     }
@@ -1353,7 +1323,7 @@ impl Battle {
         let action = self
             .battle_actions_from(action.first.from, true)?
             .into_iter()
-            .find(|candidate| candidate.legacy_action().as_ref() == Some(action))
+            .find(|candidate| candidate.indexed_action().as_ref() == Some(action))
             .ok_or(Error::IllegalAction)?;
         self.transact(|battle| battle.apply_battle_action_unchecked(&action))
     }
@@ -1378,7 +1348,7 @@ impl Battle {
         let action = self
             .battle_actions_from(action.first.from, false)?
             .into_iter()
-            .find(|candidate| candidate.legacy_action().as_ref() == Some(action))
+            .find(|candidate| candidate.indexed_action().as_ref() == Some(action))
             .unwrap_or_else(|| BattleAction::Move(action.clone()));
         self.transact(|battle| battle.apply_battle_action_unchecked(&action))
     }
@@ -1452,8 +1422,7 @@ impl Battle {
             )?;
             movement
         };
-        let move_succeeded = victim.is_none()
-            && (movement.last_landing.is_some() || self.legacy_enemy_only_arbiter);
+        let move_succeeded = victim.is_none() && movement.last_landing.is_some();
         movement.record(self, action, piece);
         if piece.owner == ENEMY {
             self.en_passant = if action.first.effect != crate::Effect::Shift
@@ -1926,3 +1895,5 @@ mod dedupe_tests {
         assert_eq!(result.len(), 17);
     }
 }
+
+pub(crate) mod state;

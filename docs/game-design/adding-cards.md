@@ -4,9 +4,9 @@
 
 ## 정의와 등록
 
-1. `content/cards/mod.rs`의 `CardKind`에 새 종류를 추가한다. JSON은 `snake_case` 키를 사용한다. 예를 들어 `SteadyWard`의 키는 `steady_ward`다. 출시된 키는 저장과 명령 기록에서 참조한다.
+1. `content/cards/mod.rs`의 `CardKind`에 새 종류를 추가한다. JSON은 `snake_case` 키를 사용한다. 예를 들어 `SteadyWard`의 키는 `steady_ward`다. 저장 상태와 입력 명령은 출시된 키를 참조한다.
 2. 복수귀의 `ALL`에 포함하고 `definition(kind)`의 기존 `card(...)` 생성 방식으로 이름, 비용, 설명, 희귀도, 효과 함수를 등록한다. `CardKind::definition()`이 현재 복수귀 정의를 사용한다.
-3. 실제로 획득하게 하려면 복수귀가 등록한 `REWARD_POOL` 또는 `STARTING_DECK`을 수정한다. 시작 덱 순서는 인스턴스 ID 부여 순서를 결정한다. 후보 순서를 바꾸거나 신규 항목을 넣으면 동일 시드의 선택이 달라질 수 있으므로 이전 카드 풀을 사용하는 저장 재생 문맥을 함께 확인한다.
+3. 실제로 획득하게 하려면 복수귀가 등록한 `REWARD_POOL` 또는 `STARTING_DECK`을 수정한다. 시작 덱 순서는 인스턴스 ID 부여 순서를 결정한다. 후보 순서나 항목이 바뀌면 같은 시드에서도 이후 추첨이 달라질 수 있다. 저장에 쓰이는 카드 키는 유지한다.
 
 ## 선택과 검증
 

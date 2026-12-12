@@ -3,7 +3,7 @@ use super::*;
 use nodes::{choice, continue_choice, EventState};
 use crate::content::cards::Rarity;
 use crate::modes::avenger::content::encounters;
-use crate::modes::avenger::{expansion_upgrade_allowed, floors, AMBUSH_CARD_OFFERS, AMBUSH_CARD_RARITY, AMBUSH_GOLD};
+use crate::modes::avenger::{floors, AMBUSH_CARD_OFFERS, AMBUSH_CARD_RARITY, AMBUSH_GOLD};
 
 mod view;
 pub use view::*;
@@ -49,8 +49,7 @@ impl Game {
             .filter_map(|p| {
                 let options: Vec<_> = tree.edges_from(p.kind)
                     .filter(|edge| {
-                        expansion_upgrade_allowed(edge.to, self.legacy_expansion_content)
-                            && tree.has_requirements(catalog, roster, edge)
+                        tree.has_requirements(catalog, roster, edge)
                     })
                     .map(|edge| edge.to)
                     .collect();
@@ -87,9 +86,7 @@ impl Game {
         }
         if !self.deck().is_empty() {
             pool.push(Disposal);
-            if !self.legacy_content {
-                pool.extend([RandomBurn, DoubleBurn]);
-            }
+            pool.extend([RandomBurn, DoubleBurn]);
         }
         if !self.nodes.event.ambushed
             && self
@@ -146,7 +143,7 @@ impl Game {
                     encounters::VANGUARD_BOSS
                 };
                 // Reserve the selected encounter immediately. Commit the RNG advance
-                // only on fight, at the same point as in existing command histories.
+                // only when the player commits to the fight.
                 self.nodes.event.ambush_rng_after_draw = Some(rng);
                 battle = self.definition.encounter(index).map(EventBattleView::from);
                 (
@@ -167,16 +164,11 @@ impl Game {
             ),
             LuckyDay => {
                 let mut candidates = self.card_pool().to_vec();
-                let kinds: Vec<_> = if self.legacy_content {
-                    (0..15).map(|_| candidates[self.rng.index(candidates.len())]).collect()
-                } else {
-                    candidates.sort_unstable();
-                    candidates.dedup();
-                    let mut shuffled = candidates.clone();
-                    self.rng.shuffle(&mut shuffled);
-                    shuffled.into_iter().take(15).collect()
-                };
-                let selected: Vec<_> = kinds.into_iter().map(CardKind::definition).collect();
+                candidates.sort_unstable();
+                candidates.dedup();
+                let mut shuffled = candidates.clone();
+                self.rng.shuffle(&mut shuffled);
+                let selected: Vec<_> = shuffled.into_iter().take(15).map(CardKind::definition).collect();
                 let choices = selected.iter().enumerate().map(|(i, card)| EventChoiceView {
                     card: Some(card.clone()),
                     ..choice(i, card.name, true)
@@ -225,12 +217,7 @@ impl Game {
                 let selected = outcomes[self.rng.index(outcomes.len())];
                 subtype = Some(selected);
                 entry_draw = Some(EventEntryDraw::HiddenSubtype { candidates: outcomes, selected });
-                let (title, desc, label) = match selected {
-                    HiddenWarehouse => ("히든 · 숨겨진 창고","봉인된 창고에서 유물을 발견했습니다.","무작위 유물 획득"),
-                    SuspiciousContract => ("히든 · 수상한 계약","위험: 무작위 아군 비로얄 하나를 제거합니다. 휴식이나 보스 격파로 부활할 수 있습니다. 영웅 이상 유물 하나를 얻습니다.","희생을 받아들인다"),
-                    SecretWeapon => ("히든 · 비밀 병기","무작위 아군 하나를 한 단계 영구 강화합니다.","강화한다"),
-                    TwistOfFate => ("히든 · 운명의 반전","위험: 골드·덱·부대 중 하나가 무작위로 바뀝니다. 골드 25 손실, 카드 영구 제거, 비로얄 기물 제거가 발생할 수 있습니다. 제거된 기물은 부활할 수 있습니다.","운명을 바꾼다"),
-                };
+                let (title, desc, label) = hidden_metadata(selected);
                 (
                     title,
                     desc,
@@ -515,7 +502,7 @@ impl Game {
     pub(crate) fn resolve_event_choice(
         &mut self,
         id: &str,
-        instance_id: Option<u32>,
+        instance_id: u32,
     ) -> Result<bool, String> {
         if self.phase != RunPhase::Event {
             return Err("이벤트 중이 아닙니다.".into());
@@ -525,7 +512,7 @@ impl Game {
             .active
             .as_ref()
             .ok_or("이벤트가 없습니다.")?;
-        if instance_id.is_some_and(|id| event.instance_id != id) {
+        if event.instance_id != instance_id {
             return Err("현재 이벤트의 선택지가 아닙니다.".into());
         }
         let selection = event
@@ -744,5 +731,17 @@ mod tests {
                 .position,
             Some(before.origin)
         );
+    }
+}
+
+pub(crate) mod state;
+
+fn hidden_metadata(subtype: HiddenSubtype) -> (&'static str, &'static str, &'static str) {
+    use HiddenSubtype::*;
+    match subtype {
+                    HiddenWarehouse => ("히든 · 숨겨진 창고","봉인된 창고에서 유물을 발견했습니다.","무작위 유물 획득"),
+                    SuspiciousContract => ("히든 · 수상한 계약","위험: 무작위 아군 비로얄 하나를 제거합니다. 휴식이나 보스 격파로 부활할 수 있습니다. 영웅 이상 유물 하나를 얻습니다.","희생을 받아들인다"),
+                    SecretWeapon => ("히든 · 비밀 병기","무작위 아군 하나를 한 단계 영구 강화합니다.","강화한다"),
+                    TwistOfFate => ("히든 · 운명의 반전","위험: 골드·덱·부대 중 하나가 무작위로 바뀝니다. 골드 25 손실, 카드 영구 제거, 비로얄 기물 제거가 발생할 수 있습니다. 제거된 기물은 부활할 수 있습니다.","운명을 바꾼다"),
     }
 }

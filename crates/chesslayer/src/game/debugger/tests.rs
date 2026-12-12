@@ -124,7 +124,7 @@ fn custom_node_specs_use_registered_nodes_and_keep_the_map_after_boss() {
         for choice in ["eat", "continue"] {
             game.dispatch(Command::EventChoice {
                 choice: choice.into(),
-                instance_id: Some(event.instance_id),
+                instance_id: event.instance_id,
             })
             .unwrap();
         }

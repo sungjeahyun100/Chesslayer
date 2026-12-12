@@ -183,10 +183,10 @@ fn compendium_reads_registered_squad_content() {
         }
     }
     let phoenix = pieces::definition(pieces::NOVA_PHOENIX).unwrap();
-    let legacy_egg = pieces::definition(pieces::DIVINE_EGG).unwrap();
+    let standalone_egg = pieces::definition(pieces::DIVINE_EGG).unwrap();
     assert_eq!(
         phoenix.presentation_view(pieces::NOVA_PHOENIX_EGG_LAYER),
-        legacy_egg.presentation_view(legacy_egg.initial_layer)
+        standalone_egg.presentation_view(standalone_egg.initial_layer)
     );
 }
 

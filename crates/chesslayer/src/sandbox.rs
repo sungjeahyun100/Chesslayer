@@ -341,8 +341,6 @@ impl Sandbox {
                 rng: &mut next.rng,
                 gold: None,
                 ammo: Some(&mut next.ammo),
-                legacy_content: false,
-                legacy_expansion_content: false,
             },
             id,
             &selection,
@@ -514,7 +512,7 @@ impl Sandbox {
             .hand
             .iter()
             .map(|card| {
-                let definition = self.cards.effective_definition(card, false);
+                let definition = self.cards.effective_definition(card);
                 let (targets, disabled_reason) = if self.battle.pending_choice().is_some() {
                     (vec![], Some("발동 효과의 대상을 먼저 선택하세요."))
                 } else if self.battle.turn != PLAYER {

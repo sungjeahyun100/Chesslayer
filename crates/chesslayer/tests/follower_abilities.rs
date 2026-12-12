@@ -277,7 +277,7 @@ fn corpse_rewards_share_a_trigger_but_keep_their_own_limits_and_budgets() {
             (103, CORPSE, at(2, 2)),
         ],
     );
-    battle.configure_v030(&[
+    battle.configure_relics(&[
         Relic::EternalFeastBell,
         Relic::EmptyGoblet,
         Relic::SilverCutlery,

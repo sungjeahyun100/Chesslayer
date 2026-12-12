@@ -239,24 +239,6 @@ impl Battle {
         event: BattleEvent,
         eligible: Option<&[CellEffectId]>,
     ) -> Result<(), Error> {
-        self.apply_cell_event(event, eligible, true)
-    }
-
-    /// An old reposition replay can report a piece's original cell as its entry.
-    pub(super) fn resolve_legacy_cell_entry(
-        &mut self,
-        piece: Piece,
-        at: Position,
-    ) -> Result<(), Error> {
-        self.apply_cell_event(BattleEvent::CellEntered { piece, at }, None, false)
-    }
-
-    fn apply_cell_event(
-        &mut self,
-        event: BattleEvent,
-        eligible: Option<&[CellEffectId]>,
-        verify_arrival: bool,
-    ) -> Result<(), Error> {
         let (at, piece, trigger) = match event {
             BattleEvent::CellEntered { at, piece } => (at, piece, CellEffectTrigger::Enter),
             BattleEvent::CellExited { at, piece } => (at, piece, CellEffectTrigger::Exit),
@@ -278,7 +260,7 @@ impl Battle {
             if !definition.observes(trigger) {
                 continue;
             }
-            let piece = if trigger == CellEffectTrigger::Enter && verify_arrival {
+            let piece = if trigger == CellEffectTrigger::Enter {
                 let Some(current) = self.board.piece_at(at)?.filter(|p| p.id == piece.id) else {
                     break;
                 };
@@ -360,3 +342,5 @@ mod tests {
         assert_eq!(effects(&battle), [(PLAGUE, second, 2)]);
     }
 }
+
+pub(crate) mod state;

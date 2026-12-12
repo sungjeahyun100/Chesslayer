@@ -166,8 +166,6 @@ const fn plain(
     }
 }
 
-pub(super) const NORMALS: &[usize] = &[37, 38, 39, 40, 41];
-pub(super) const ELITES: &[usize] = &[42, 43, 44, 45, 46, 47, 48, 49, 50, 51];
 pub(super) const BOSS: usize = 52;
 
 use EncounterTier::{Boss, Elite, Normal};

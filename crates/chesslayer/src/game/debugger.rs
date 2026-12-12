@@ -509,26 +509,6 @@ impl Game {
             .ok_or("재시작할 노드 진입 기록이 없습니다.")?;
         let mut restored = (*entry).clone();
         restored.debug.checkpoint = Some(entry);
-        // The checkpoint can precede a history-format boundary. The adapter's
-        // current replay policy still governs commands after a restart.
-        if restored.legacy_content && !self.legacy_content {
-            restored.remove_retired_cards();
-        }
-        restored.legacy_hero_events = self.legacy_hero_events;
-        restored.legacy_hero_economy = self.legacy_hero_economy;
-        restored.legacy_content = self.legacy_content;
-        restored.legacy_expansion_content = self.legacy_expansion_content;
-        restored.battle.legacy_card_balance = self.battle.legacy_card_balance;
-        restored.battle.legacy_cell_effects = self.battle.legacy_cell_effects;
-        restored.battle.legacy_gun_barrage = self.battle.legacy_gun_barrage;
-        restored.battle.set_legacy_subspace_replay(self.battle.legacy_subspace);
-        restored.set_legacy_divinity_replay(self.battle.legacy_divinity.is_some())?;
-        restored.set_legacy_summon_replay(self.battle.legacy_summons.is_some())?;
-        restored.set_legacy_arbiter_replay(self.battle.legacy_enemy_only_arbiter)?;
-        if restored.legacy_enemy_intent && !self.legacy_enemy_intent {
-            restored.finish_legacy_enemy_intent_replay();
-        }
-        restored.replay_search_intents = self.replay_search_intents;
         *self = restored;
         Ok(())
     }
@@ -741,7 +721,7 @@ impl Game {
     pub fn debug_inspect(&self) -> serde_json::Value {
         let card_state = self.card_state();
         let cards = card_state.map(|state| &state.combat);
-        let (shop_offers, shop_bought) = self.legacy_card_shop();
+        let (shop_offers, shop_bought) = self.card_shop_view();
         let ice_cream = serde_json::json!({
             "carried_health": self.carried_health,
             "carried_attack": self.carried_attack,
@@ -763,7 +743,7 @@ impl Game {
                 "ambushed": self.nodes.event.ambushed,
                 "ambush_combat": self.nodes.event.ambush_combat,
                 "next_battle_penalty": self.nodes.event.next_battle_penalty},
-            "reward_choice": self.nodes.reward.legacy_choice(),
+            "reward_choice": self.nodes.reward.claimed_card_or_relic_index(),
             "upgrade_claimed": self.reward_upgrades_claimed() > 0,
             "shop_offers": card_state.map(|_| shop_offers), "shop_bought": card_state.map(|_| shop_bought),
             "next_card_id": card_state.map(|state| state.next_card_id), "enemy_intent_step": self.enemy_intent_step,
@@ -794,3 +774,5 @@ impl Game {
         view
     }
 }
+
+pub(crate) mod state;

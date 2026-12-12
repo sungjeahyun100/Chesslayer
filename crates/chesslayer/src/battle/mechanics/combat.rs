@@ -215,7 +215,7 @@ impl Battle {
                 self.mechanics.relief_ready = false;
                 let cells = self.friendly_empty_cells(false);
                 self.enqueue(
-                    "교대 병력: 예비 폰을 배치할 칸 선택",
+                    ChoicePrompt::ReservePawn,
                     cells,
                     ChoiceEffect::ReservePawn,
                     false,
@@ -225,7 +225,7 @@ impl Battle {
                 self.mechanics.revenge_ready = false;
                 let targets = self.counterattack_candidates(captor.id, false);
                 self.enqueue(
-                    "전우의 복수: 반격할 아군 선택",
+                    ChoicePrompt::Revenge,
                     targets,
                     ChoiceEffect::Revenge(captor.id),
                     false,
@@ -235,7 +235,7 @@ impl Battle {
                 self.mechanics.last_defense_ready = false;
                 let targets = self.counterattack_candidates(captor.id, true);
                 self.enqueue(
-                    "최후의 방어선: 반격할 사수 선택",
+                    ChoicePrompt::LastDefense,
                     targets,
                     ChoiceEffect::LastDefense(captor.id),
                     false,
@@ -260,7 +260,7 @@ impl Battle {
                 .map(|(_, p)| p.id)
                 .collect();
             self.enqueue(
-                "인해전술: 추가 이동할 아군 선택",
+                ChoicePrompt::ExtraMove,
                 targets,
                 ChoiceEffect::ExtraMove,
                 false,

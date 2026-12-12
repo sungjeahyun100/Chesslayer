@@ -109,7 +109,7 @@ impl ActMap {
     }
 
     pub fn generate_for_floor(seed: u32, floor: u8) -> Self {
-        floors::legacy(seed, floor)
+        floors::original_map(seed, floor)
     }
 
     pub(crate) fn generate_floor(
@@ -240,3 +240,5 @@ pub struct NodeView {
     pub unclaimed_reward: bool,
     pub skipped: bool,
 }
+
+pub(crate) mod state;

@@ -10,7 +10,8 @@ pub struct Card {
     pub id: u32,
     pub kind: CardKind,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
 pub enum CardTurnRule {
     #[default]
     Standard,
@@ -27,12 +28,10 @@ pub struct CardCombat {
     pub turn_rule: CardTurnRule,
 }
 impl CardCombat {
-    pub fn effective_definition(&self, card: &Card, legacy_content: bool) -> CardDefinition {
+    pub fn effective_definition(&self, card: &Card) -> CardDefinition {
         let mut d = card.kind.definition();
         if let Some(&cost) = self.cost_overrides.get(&card.id) {
             d.cost = cost;
-        } else if legacy_content {
-            d.cost = d.legacy_cost.unwrap_or(d.cost);
         }
         d
     }
@@ -108,8 +107,6 @@ pub(crate) struct CardResources<'a> {
     pub rng: &'a mut Rng,
     pub gold: Option<&'a mut u32>,
     pub ammo: Option<&'a mut u32>,
-    pub legacy_content: bool,
-    pub legacy_expansion_content: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -121,7 +118,6 @@ pub struct CardResourceView {
 
 pub struct CardEffectContext<'a> {
     pub rng: &'a mut Rng,
-    pub legacy_expansion_content: bool,
     pub resources: CardResourceView,
     pub effects: Vec<CardResourceEffect>,
 }
@@ -162,7 +158,7 @@ impl CardResources<'_> {
             }
             CardResourceEffect::ReduceHandCosts(amount) => {
                 for card in &cards.hand {
-                    let cost = cards.effective_definition(card, self.legacy_content).cost;
+                    let cost = cards.effective_definition(card).cost;
                     cards
                         .cost_overrides
                         .insert(card.id, cost.saturating_sub(amount));
@@ -264,7 +260,7 @@ pub(crate) fn resolve_selection(
         .position(|card| card.id == id)
         .ok_or("손패에 없는 카드입니다.")?;
     let side = battle.turn;
-    let d = cards.effective_definition(&cards.hand[index], resources.legacy_content);
+    let d = cards.effective_definition(&cards.hand[index]);
     let resource_view = resources.view();
     check_requirement(battle, resource_view, &d)?;
     validate_selection(battle, selection, &d)?;
@@ -282,7 +278,6 @@ pub(crate) fn resolve_selection(
     }
     let mut context = CardEffectContext {
         rng: resources.rng,
-        legacy_expansion_content: resources.legacy_expansion_content,
         resources: resource_view,
         effects: vec![],
     };
@@ -336,11 +331,6 @@ fn validate_selection(
         }
         _ => {}
     }
-    match (d.requires_name, selection.name.as_ref()) {
-        (true, None) => return Err("기물 이름을 선택하세요.".into()),
-        (false, Some(_)) => return Err("이 카드는 기물 이름을 선택하지 않습니다.".into()),
-        _ => {}
-    }
     if d.targeted {
         let targets = (d.target_candidates)(battle);
         let valid = match d.selection_mode {
@@ -360,3 +350,5 @@ fn validate_selection(
     }
     Ok(())
 }
+
+pub(crate) mod state;

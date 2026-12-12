@@ -382,37 +382,6 @@ fn blood_offering_plays_with_zero_mana() {
 }
 
 #[test]
-fn legacy_blood_offering_cost_is_preserved_during_save_replay() {
-    let mut game = expansion_battle();
-    game.legacy_content = true;
-    game.card_state_mut().unwrap().combat.hand = vec![
-        Card {
-            id: 998,
-            kind: CardKind::Optimize,
-        },
-        Card {
-            id: 999,
-            kind: CardKind::BloodOffering,
-        },
-    ];
-    game.battle.set_mana(3).unwrap();
-    game.dispatch(Command::PlayCard {
-        id: 998,
-        target: None,
-    })
-    .unwrap();
-    assert_eq!(game.card_state().unwrap().combat.cost_overrides.get(&999), Some(&1));
-    let target = (CardKind::BloodOffering.definition().target_candidates)(&game.battle)[0];
-    let score = game.battle.piece_score(target) as u32;
-    game.dispatch(Command::PlayCard {
-        id: 999,
-        target: Some(target),
-    })
-    .unwrap();
-    assert_eq!(game.battle.mana().unwrap(), 1 + score);
-}
-
-#[test]
 fn upgrade_lineage_matches_only_traversed_branches_and_gun_formation() {
     use content::pieces::*;
     let mut roster = Battle::standard_roster();
@@ -470,7 +439,7 @@ fn rewards_and_shops_offer_distinct_registered_cards() {
             kinds.len()
         );
         game.generate_shop_offers();
-        let (offers, _) = game.legacy_card_shop();
+        let (offers, _) = game.card_shop_view();
         assert!(!offers.is_empty());
         assert!(offers
             .iter()
@@ -659,17 +628,11 @@ fn event_losses_are_persistent_and_next_battle_penalty_is_once() {
 }
 #[test]
 fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
-    for (floor, route) in [
-        (1, CampaignRoute::ThreeFloors),
-        (2, CampaignRoute::ThreeFloors),
-        (3, CampaignRoute::ThreeFloors),
-        (3, CampaignRoute::Legacy),
-    ] {
+    for floor in 1..=3 {
         let mut g = (0..200)
             .find_map(|seed| {
                 let mut candidate = event_game(seed);
                 candidate.floor = floor;
-                candidate.campaign_route = route;
                 candidate.enter_random_event();
                 (candidate.nodes.event.active.as_ref().unwrap().kind == EventKind::Ambush)
                     .then_some(candidate)
@@ -704,11 +667,13 @@ fn ambush_does_not_advance_floor_or_unlock_boss_and_rewards_epic_plus() {
         let index = g.map.nodes[0].encounter.unwrap();
         assert_eq!(index, battle.index);
         assert_eq!(g.snapshot().event.unwrap().stage, EventStage::Resolved);
-        match content::encounters::revised_floor(floor)
-            .filter(|_| route == CampaignRoute::ThreeFloors)
-        {
-            Some(pool) => assert!(pool.elites.contains(&index)),
-            None => assert_eq!(index, content::encounters::VANGUARD_BOSS),
+        if floor == 1 {
+            assert_eq!(index, content::encounters::VANGUARD_BOSS);
+        } else {
+            let definition = g.definition.campaign_encounters()
+                .find(|definition| definition.index == index).unwrap();
+            assert_eq!(u32::from(definition.floor), floor);
+            assert_eq!(definition.tier, content::encounters::EncounterTier::Elite);
         }
         let enemies: Vec<_> = g
             .battle
@@ -832,6 +797,7 @@ fn omnipotence_is_active_before_entry_death_thresholds() {
 
 impl Game {
     fn test_choose_event(&mut self, choice: &str, instance_id: Option<u32>) -> Result<(), String> {
+        let instance_id = instance_id.unwrap_or(self.nodes.event.instance_id);
         self.dispatch(Command::EventChoice { choice: choice.into(), instance_id })
     }
 }

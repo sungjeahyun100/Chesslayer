@@ -1,41 +1,113 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { ENDLESS_BEST_KEY } from "../src/endless";
+import { PROGRESS_KEY } from "../src/progress";
 
-for (const [reason, version, character] of [
-  ["제거된 부대", 24, "guardian"],
-  ["지원 이전 버전", 22, "avenger"],
+const campaignKey = "chesslayer.run.v1";
+const endlessKey = "chesslayer.endless.run.v1";
+const account = {
+  [PROGRESS_KEY]: JSON.stringify({ highest_floor: 4, unlocked_squads: ["guardian", "avenger"],
+    final_unlocked: true, final_defeated: true, extraField: "keep" }),
+  [ENDLESS_BEST_KEY]: JSON.stringify({ reachedStage: 48, clearedStages: 47, highestFloor: 4, runSeed: 18,
+    squad: "복수귀 부대", achievedAt: "2026-01-01T00:00:00.000Z", bossesDefeated: 3 }),
+};
+
+async function writeStorage(page: Page, values: Record<string, string>) {
+  await page.evaluate((entries) => {
+    for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+  }, values);
+}
+
+async function expectStorage(page: Page, values: Record<string, string>) {
+  expect(await page.evaluate((keys) =>
+    Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)])), Object.keys(values))).toEqual(values);
+}
+
+async function stateFor(page: Page, format: "campaign" | "endless") {
+  return page.evaluate(async (mode) => {
+    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const game = WebGame.start_game_mode("avenger", 19, 1, "{}", mode);
+    try { return JSON.parse(game.export_state()); }
+    finally { game.free(); }
+  }, format);
+}
+
+async function startRun(page: Page, mode: "campaign" | "endless") {
+  await page.getByRole("button", { name: mode === "campaign" ? "새 게임 시작" : "무한 원정 시작" }).click();
+  await page.locator('button.character[data-squad-id="avenger"]').click();
+  await page.getByRole("button", { name: "런 시작" }).click();
+  await expect(page.locator(".act-map-screen")).toBeVisible();
+}
+
+test("스키마 및 규칙 불일치는 각 슬롯에서 안내하고 새 원정으로 교체할 수 있다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const campaign = await stateFor(page, "campaign");
+  const endless = await stateFor(page, "endless");
+  campaign.header.schema_version += 1;
+  endless.header.ruleset_id = "other-rules";
+  const values = { ...account, [campaignKey]: JSON.stringify({ run: JSON.stringify(campaign), developerRun: false }),
+    [endlessKey]: JSON.stringify({ run: JSON.stringify(endless), developerRun: false }) };
+  await writeStorage(page, values);
+  await page.reload();
+  const status = page.locator(".save-notice");
+  await expect(status).toContainText("일반 원정 · 저장 형식 버전이 현재 게임과 호환되지 않습니다");
+  await expect(status).toContainText("무한 원정 · 저장된 원정의 규칙이 현재 게임과 호환되지 않습니다");
+  await expect(page.getByRole("button", { name: /원정 이어하기/ })).toHaveCount(0);
+  await expectStorage(page, values);
+
+  await startRun(page, "campaign");
+  await page.locator('.map-node:enabled[data-kind="combat"]').first().click();
+  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+  await expectStorage(page, { ...account, [endlessKey]: values[endlessKey] });
+  await page.reload();
+  await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
+  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+  await expectStorage(page, { ...account, [endlessKey]: values[endlessKey] });
+});
+
+for (const [mode, key, otherKey] of [
+  ["campaign", campaignKey, endlessKey],
+  ["endless", endlessKey, campaignKey],
 ] as const) {
-  test(`${reason} 저장을 보존하고 새 부대를 선택할 수 있다`, async ({ page }) => {
-    const saved = JSON.stringify({ version, character, seed: 7, floor: 1, commands: [] });
-    await page.addInitScript(value => localStorage.setItem("chesslayer.run.v1", value), saved);
+  test(`${mode} 저장 초기화의 쓰기가 실패해도 이전 저장·계정 진행도·최고 기록을 보존한다`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    await expect(page.getByRole("status")).toContainText("저장 데이터는 보존");
-    await expect(page.getByRole("button", { name: "저장된 원정 이어하기" })).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem("chesslayer.run.v1"))).toBe(saved);
-    await page.getByRole("button", { name: "새 게임 시작" }).click();
-    await expect(page.locator('button.character[data-squad-id="avenger"]')).toBeEnabled();
+    const state = await stateFor(page, mode);
+    const other = await stateFor(page, mode === "campaign" ? "endless" : "campaign");
+    const values = { ...account, [key]: JSON.stringify({ run: JSON.stringify(state), developerRun: false }),
+      [otherKey]: JSON.stringify({ run: JSON.stringify(other), developerRun: false }) };
+    await writeStorage(page, values);
+    await page.reload();
+    const resumeLabel = mode === "campaign" ? "저장된 원정 이어하기" : "무한 원정 이어하기";
+    await expect(page.getByRole("button", { name: resumeLabel })).toBeVisible();
+    await page.evaluate((slotKey) => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === slotKey) throw new DOMException("Test write failure", "QuotaExceededError");
+        set.call(this, name, value);
+      };
+    }, key);
+
+    await startRun(page, mode);
+    const status = page.locator(".save-notice");
+    await expect(status).toContainText("진행 상태를 저장하지 못했습니다");
+    await page.locator('.map-node:enabled[data-kind="combat"]').first().click();
+    await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+    await expectStorage(page, values);
   });
 }
 
-test("영웅 초안은 새 원정을 안내하고 이전 슬롯을 보존한다", async ({ page }) => {
-  const saved = JSON.stringify({ version: 32, character: "hero", game_mode: "hero",
-    seed: 7, floor: 1, progress: {}, commands: [] });
-  await page.addInitScript(value => localStorage.setItem("chesslayer.run.v1", value), saved);
+test("메뉴 확인 뒤 손상된 저장도 이어하기에서 다시 검사한다", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("status")).toContainText("영웅 부대의 규칙이 변경되어 새 원정을 시작해야 합니다.");
-  await expect(page.getByRole("button", { name: "저장된 원정 이어하기" })).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem("chesslayer.run.v1"))).toBe(saved);
-  await page.getByRole("button", { name: "새 게임 시작" }).click();
-  await expect(page.locator('button.character[data-squad-id="hero"]')).toBeEnabled();
-});
-
-test("지원하는 이전 복수귀 저장은 이어하기에서 전투로 복원된다", async ({ page }) => {
-  const saved = JSON.stringify({ version: 23, character: "avenger", seed: 19, floor: 1,
-    progress: {}, commands: [{ type: "select_node", id: 0 }] });
-  await page.addInitScript(value => localStorage.setItem("chesslayer.run.v1", value), saved);
-  await page.goto("/");
-  await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
-  await expect(page.locator('main[data-phase="combat"][data-game-mode="avenger"]')).toBeVisible();
-  await expect(page.locator(".hand [data-card-id]").first()).toBeVisible();
-  const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("chesslayer.run.v1")!));
-  expect(migrated).toMatchObject({ game_mode: "avenger", mode: "campaign" });
+  await writeStorage(page, { ...account, [campaignKey]: JSON.stringify(await stateFor(page, "campaign")) });
+  await page.reload();
+  const resume = page.getByRole("button", { name: "저장된 원정 이어하기" });
+  await expect(resume).toBeVisible();
+  const values = { ...account, [campaignKey]: "{broken" };
+  await writeStorage(page, values);
+  await resume.click();
+  await expect(page.locator(".save-notice")).toContainText("저장 데이터가 손상되었을 수 있습니다");
+  await expect(resume).toHaveCount(0);
+  await expectStorage(page, values);
 });

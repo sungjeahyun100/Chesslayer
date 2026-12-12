@@ -15,6 +15,7 @@ import type { CompendiumSquad } from "../Compendium";
 import type { EncounterEntry } from "../encounters";
 import { emptyEndlessRecord } from "../endless";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
+import { localRunSaves } from "../game/runSaveAdapter";
 import { useEnemyTurn } from "../game/useEnemyTurn";
 import { useGamePresentation } from "../game/useGamePresentation";
 import { floorLabel } from "../progress";
@@ -36,11 +37,8 @@ import { PieceConfigPopover } from "./PieceConfigPopover";
 import { PiecePalette } from "./PiecePalette";
 import { PresetDrawer } from "./PresetDrawer";
 import {
-  clearSavedRun,
   loadDraft,
   loadPresets,
-  loadSavedRun,
-  saveActiveRun,
   saveDraft,
   savePresets,
 } from "./presets";
@@ -75,7 +73,8 @@ export function ExpeditionDebugger() {
 
   const [scenario, setScenario] = useState<ScenarioState | null>(null);
   const [presets, setPresets] = useState<ScenarioPreset[]>(() => loadPresets());
-  const [hasSavedRun, setHasSavedRun] = useState(() => Boolean(loadSavedRun()));
+  const [hasSavedRun, setHasSavedRun] = useState(false);
+  const [saveNotice, setSaveNotice] = useState("");
 
   const [selectedPieceId, setSelectedPieceId] = useState<number | null>(null);
   const [brushKind, setBrushKind] = useState<number | null>(null);
@@ -86,7 +85,6 @@ export function ExpeditionDebugger() {
   const [hasEnteredNode, setHasEnteredNode] = useState(false);
   const [statusEditMode, setStatusEditMode] = useState(false);
   const [liveStatusTarget, setLiveStatusTarget] = useState<{ pieceId: number; anchorRect: DOMRect | null } | null>(null);
-  const [localDiesNextTurn, setLocalDiesNextTurn] = useState<Record<number, boolean>>({});
 
   const enterRun = useCallback(() => setScreen("run"), []);
   const presentation = useGamePresentation(enterRun);
@@ -103,7 +101,7 @@ export function ExpeditionDebugger() {
   useEffect(() => {
     let active = true;
     init()
-      .then(() => {
+      .then(async () => {
         if (!active) return;
         const chars = JSON.parse(catalog()) as Character[];
         const simCatalog = JSON.parse(simulator_catalog()) as { squads: StarterSquad[] };
@@ -142,7 +140,16 @@ export function ExpeditionDebugger() {
         } else {
           setScenario(createDefaultScenario(initialSquad, pieces, initialCatalog));
         }
-        setReady(true);
+        try {
+          const saved = await localRunSaves.load("debugger");
+          if (!active) return;
+          const problem = saved && WebGame.resume_problem(saved.state, "debugger");
+          setHasSavedRun(Boolean(saved && !problem));
+          if (problem) setSaveNotice(`${problem} 저장 데이터는 보존됩니다.`);
+        } catch {
+          if (active) setSaveNotice("브라우저 저장소를 사용할 수 없어 디버거 원정을 저장할 수 없습니다.");
+        }
+        if (active) setReady(true);
       })
       .catch((cause) => setError(`엔진을 불러오지 못했습니다: ${String(cause)}`));
     return () => {
@@ -165,7 +172,6 @@ export function ExpeditionDebugger() {
     if (snapshot?.phase !== "combat") {
       setStatusEditMode(false);
       setLiveStatusTarget(null);
-      setLocalDiesNextTurn({});
     }
   }, [snapshot?.phase]);
 
@@ -190,6 +196,13 @@ export function ExpeditionDebugger() {
     [scenario],
   );
 
+  const persist = useCallback((game: WebGame) => {
+    void localRunSaves.save("debugger", { state: game.export_state(), developerRun: true }).then(() => {
+      setHasSavedRun(true);
+      setSaveNotice("");
+    }, () => setSaveNotice("디버거 원정을 브라우저에 저장하지 못했습니다."));
+  }, []);
+
   function installGame(game: WebGame, source: "start" | "resume") {
     engine.current?.free();
     engine.current = game;
@@ -199,14 +212,11 @@ export function ExpeditionDebugger() {
     setHasEnteredNode(currentSnapshot.phase !== "map" || currentSnapshot.map.current !== null);
     setStatusEditMode(false);
     setLiveStatusTarget(null);
-    setLocalDiesNextTurn({});
     setRevision((n) => n + 1);
     present(currentSnapshot, null, source);
     setScreen("run");
     setError("");
-    const saved = game.save();
-    saveActiveRun(saved);
-    setHasSavedRun(true);
+    if (source === "start") persist(game);
   }
 
   const send = useCallback(
@@ -216,17 +226,13 @@ export function ExpeditionDebugger() {
       const before = JSON.parse(game.snapshot()) as Snapshot;
       try {
         const next = JSON.parse(game.dispatch(JSON.stringify(command))) as Snapshot;
-        if (next.turn === 0 && before.turn === 1) {
-          setLocalDiesNextTurn({});
-        }
         setSnapshot(next);
         setCardMovement({ sequence: ++sequence.current, before, next });
         present(next, before, command, directDrag);
         if (next.phase !== "map" || next.map.current !== null) {
           setHasEnteredNode(true);
         }
-        saveActiveRun(game.save());
-        setHasSavedRun(true);
+        persist(game);
         setError("");
         return true;
       } catch (cause) {
@@ -234,7 +240,7 @@ export function ExpeditionDebugger() {
         return false;
       }
     },
-    [present],
+    [persist, present],
   );
 
   const debugDispatch = useCallback(
@@ -244,17 +250,13 @@ export function ExpeditionDebugger() {
       const before = JSON.parse(game.snapshot()) as Snapshot;
       try {
         const next = JSON.parse(game.debug_dispatch(JSON.stringify(op))) as Snapshot;
-        if (op.type === "restart_node" || op.type === "enter_node") {
-          setLocalDiesNextTurn({});
-        }
         setSnapshot(next);
         setCardMovement({ sequence: ++sequence.current, before, next });
         present(next, before, "resume");
         if (next.phase !== "map" || next.map.current !== null) {
           setHasEnteredNode(true);
         }
-        saveActiveRun(game.save());
-        setHasSavedRun(true);
+        persist(game);
         setError("");
         return true;
       } catch (cause) {
@@ -262,7 +264,7 @@ export function ExpeditionDebugger() {
         return false;
       }
     },
-    [present],
+    [persist, present],
   );
 
   useEnemyTurn(
@@ -295,24 +297,30 @@ export function ExpeditionDebugger() {
     }
   }
 
-  function resumeSavedRun() {
-    const saved = loadSavedRun();
-    if (!saved) {
-      setHasSavedRun(false);
-      setError("이어할 수 있는 진행 중 원정이 없습니다.");
-      return;
-    }
+  async function resumeSavedRun() {
     try {
-      const game = WebGame.restore(saved);
+      const saved = await localRunSaves.load("debugger");
+      if (!saved) {
+        setHasSavedRun(false);
+        setSaveNotice("이어할 수 있는 진행 중 원정이 없습니다.");
+        return;
+      }
+      let game: WebGame;
+      try {
+        game = WebGame.restore_slot(saved.state, "debugger");
+      } catch (cause) {
+        setHasSavedRun(false);
+        setSaveNotice(`${String(cause)} 저장 데이터는 보존됩니다.`);
+        return;
+      }
       const snap = JSON.parse(game.snapshot()) as Snapshot;
       if (!modeCatalogs[snap.game_mode]) {
         ensureModeData(snap.game_mode);
       }
+      setSaveNotice("");
       installGame(game, "resume");
     } catch (cause) {
-      clearSavedRun();
-      setHasSavedRun(false);
-      setError(`저장된 원정을 불러오지 못했습니다: ${String(cause)}`);
+      setError(`저장된 원정을 불러오지 못했습니다. ${String(cause)}`);
     }
   }
 
@@ -373,6 +381,7 @@ export function ExpeditionDebugger() {
 
     return (
       <section className="ed-run" aria-label="실제 게임 화면" data-stage={isDarkPhase ? "dark" : "light"}>
+        {saveNotice && <p className="save-notice" role="status">{saveNotice}</p>}
         <FloorOverlay
           floorTransition={presentation.floorTransition}
           skipFloorTransition={presentation.skipFloorTransition}
@@ -405,8 +414,6 @@ export function ExpeditionDebugger() {
             setScreen("setup");
           }}
           developerMode
-          upgradeHistory={[]}
-          rewardUpgradeHistory={[]}
           presentationBusy={presentation.presentationBusy}
           lastEnemyMove={presentation.lastEnemyMove}
           boardRevision={presentation.boardRevision}
@@ -455,18 +462,14 @@ export function ExpeditionDebugger() {
             snapshot={snapshot}
             anchorRect={liveStatusTarget?.anchorRect ?? null}
             statusCatalog={statusCatalog}
-            localDiesNextTurn={Boolean(localDiesNextTurn[livePickedPiece.id])}
             onSetStatus={(pieceId, statusId, stacks, ignoreCap) => {
-              const accepted = debugDispatch({
+              debugDispatch({
                 type: "set_status",
                 id: pieceId,
                 status: statusId,
                 stacks,
                 ignore_cap: ignoreCap,
               });
-              if (accepted && statusId === "dies_next_turn") {
-                setLocalDiesNextTurn((current) => ({ ...current, [pieceId]: stacks > 0 }));
-              }
             }}
             onClose={() => setLiveStatusTarget(null)}
           />
@@ -482,6 +485,7 @@ export function ExpeditionDebugger() {
           <p className="eyebrow">CHESSLAYER · SANDBOX EXPEDITION</p>
           <h1>커스텀 원정 편성실</h1>
         </div>
+        {saveNotice && <p className="save-notice" role="status">{saveNotice}</p>}
         <div className="ed-lobby-actions">
           <a className="ed-btn-soft" href="./index.html">일반 게임</a>
           <a className="ed-btn-soft" href="./battle-simulator.html">전투 시뮬레이터</a>

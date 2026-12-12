@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(battle.piece_position(1).unwrap().0, to);
         battle.end_turn().unwrap();
         let selected = crate::ai::StandardTier::Elite
-            .choose(&battle, false, false)
+            .choose(&battle)
             .unwrap()
             .unwrap();
         assert_eq!(

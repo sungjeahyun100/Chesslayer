@@ -22,12 +22,7 @@ const ALL_STONE_IDS: &[&str] = &[
 ];
 
 fn stone_phase_active(game: &Game) -> bool {
-    let required = if game.legacy_hero_economy {
-        RunPhase::Map
-    } else {
-        RunPhase::Rest
-    };
-    (game.phase == required || super::events::can_enhance(game)) && game.battle.phase == Phase::Finished
+    (game.phase == RunPhase::Rest || super::events::can_enhance(game)) && game.battle.phase == Phase::Finished
 }
 
 pub(super) fn total_stone_count(game: &Game) -> u32 {

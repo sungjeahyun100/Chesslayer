@@ -55,27 +55,7 @@ pub(crate) struct ShopState {
 }
 
 impl ShopState {
-    pub(super) fn retain_offers(&mut self, keep: impl Fn(&ShopOffer) -> bool) {
-        let mut next_index = 0;
-        let index_map: Vec<_> = self
-            .offers
-            .iter()
-            .map(|offer| {
-                keep(offer).then(|| {
-                    let index = next_index;
-                    next_index += 1;
-                    index
-                })
-            })
-            .collect();
-        self.offers.retain(keep);
-        self.bought = self
-            .bought
-            .iter()
-            .filter_map(|&index| index_map.get(index).copied().flatten())
-            .collect();
-    }
-    pub(super) fn legacy_cards(&self) -> (Vec<CardKind>, Vec<usize>) {
+    pub(super) fn card_stock_view(&self) -> (Vec<CardKind>, Vec<usize>) {
         let cards: Option<Vec<_>> = self
             .offers
             .iter()
@@ -99,13 +79,11 @@ impl Game {
         };
     }
 
-    /// Draw card stock in the same order as the historical Avenger shop.
+    /// Draw unique card stock for the Avenger shop.
     pub(crate) fn card_shop_stock(&mut self, count: usize, price: u32) -> Vec<ShopOffer> {
         let mut cards = self.card_pool().to_vec();
-        if !self.legacy_content {
-            cards.sort_unstable();
-            cards.dedup();
-        }
+        cards.sort_unstable();
+        cards.dedup();
         self.rng.shuffle(&mut cards);
         cards.truncate(count);
         cards
@@ -246,7 +224,7 @@ impl Game {
         Ok(())
     }
 
-    pub(super) fn legacy_card_shop(&self) -> (Vec<CardKind>, Vec<usize>) { self.nodes.shop.legacy_cards() }
+    pub(super) fn card_shop_view(&self) -> (Vec<CardKind>, Vec<usize>) { self.nodes.shop.card_stock_view() }
 
     pub(super) fn buy_shop_offer(&mut self, index: usize) -> Result<(), String> {
         if self.phase != RunPhase::Shop || self.nodes.shop.bought.contains(&index) {
@@ -356,18 +334,11 @@ mod tests {
     use serde_json::to_value;
 
     #[test]
-    fn cardless_shop_purchases_are_atomic_and_replayable() {
+    fn cardless_shop_purchases_are_atomic() {
         let new_game = || Game::new_run("inventory_test", 17, 1, Progress::default()).unwrap();
         let mut game = new_game();
-        let mut history = vec![];
-        let mut execute = |game: &mut Game, command| {
-            history.push(game.dispatch_for_history(command)?);
-            Ok::<_, String>(())
-        };
-        execute(&mut game, Command::SelectNode { id: 0 }).unwrap();
-        execute(
-            &mut game,
-            Command::Move {
+        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+        game.dispatch(Command::Move {
                 from: 60,
                 to: 52,
                 promotion: None,
@@ -376,10 +347,10 @@ mod tests {
         .unwrap();
         let rewards: Vec<_> = game.reward_offers().iter().map(|offer| offer.id).collect();
         for id in rewards {
-            execute(&mut game, Command::ClaimRewardOffer { id }).unwrap();
+            game.dispatch(Command::ClaimRewardOffer { id }).unwrap();
         }
-        execute(&mut game, Command::ContinueReward).unwrap();
-        execute(&mut game, Command::SelectNode { id: 2 }).unwrap();
+        game.dispatch(Command::ContinueReward).unwrap();
+        game.dispatch(Command::SelectNode { id: 2 }).unwrap();
         assert_eq!(game.phase, RunPhase::Shop);
         let in_shop = game.snapshot();
         assert_eq!(in_shop.shop_products.len(), 3);
@@ -387,27 +358,21 @@ mod tests {
         assert!(game.card_state().is_none());
 
         let unchanged = to_value(&in_shop).unwrap();
-        assert!(execute(&mut game, Command::ShopBuy { index: 2 }).is_err());
-        assert!(execute(&mut game, Command::ShopBurn { id: 1 }).is_err());
+        assert!(game.dispatch(Command::ShopBuy { index: 2 }).is_err());
+        assert!(game.dispatch(Command::ShopBurn { id: 1 }).is_err());
         assert_eq!(to_value(game.snapshot()).unwrap(), unchanged);
 
-        execute(&mut game, Command::ShopBuy { index: 0 }).unwrap();
-        execute(&mut game, Command::ShopBuy { index: 1 }).unwrap();
+        game.dispatch(Command::ShopBuy { index: 0 }).unwrap();
+        game.dispatch(Command::ShopBuy { index: 1 }).unwrap();
         assert_eq!(game.inventory().quantity(TEST_ITEM.id), 5);
         assert_eq!(game.relics, [Relic::Haste]);
         assert_eq!(game.gold, 1);
         assert!(game.snapshot().shop_products[0].purchased);
-        assert!(execute(&mut game, Command::ShopBuy { index: 0 }).is_err());
-        assert!(execute(&mut game, Command::ShopBuy { index: 2 }).is_err());
-        execute(&mut game, Command::ShopLeave).unwrap();
+        assert!(game.dispatch(Command::ShopBuy { index: 0 }).is_err());
+        assert!(game.dispatch(Command::ShopBuy { index: 2 }).is_err());
+        game.dispatch(Command::ShopLeave).unwrap();
 
-        let mut restored = new_game();
-        for command in history {
-            restored.replay_command(command).unwrap();
-        }
-        assert_eq!(
-            to_value(restored.snapshot()).unwrap(),
-            to_value(game.snapshot()).unwrap()
-        );
     }
 }
+
+pub(crate) mod state;

@@ -58,10 +58,8 @@
 .square.pierce-path { box-shadow: inset 0 0 0 3px #49bdff; }
 .square.pierce-path.path-1 { box-shadow: inset 0 0 0 3px #e69bff; }
 .square.pierce-path.path-2 { box-shadow: inset 0 0 0 3px #ffe06b; }
-.square.boss-risk { outline: 3px solid #cd5c35; outline-offset: -4px; }
-.square.boss-target { background-image: linear-gradient(135deg, #e77c534d, transparent 65%); }
 .square.boss-hook-target { outline: 4px solid #d59b22; outline-offset: -5px; }
-.boss-target-mark, .boss-hook-mark { position: absolute; z-index: 6; top: 2px; right: 3px; padding: 1px 4px; border-radius: 3px; background: #9d3526; color: white; font-size: 12px; font-weight: 900; pointer-events: none; }
+.boss-hook-mark { position: absolute; z-index: 6; top: 2px; right: 3px; padding: 1px 4px; border-radius: 3px; background: #9d3526; color: white; font-size: 12px; font-weight: 900; pointer-events: none; }
 .boss-hook-mark { background: #b17b20; }
 .boss-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; margin-top: 5px; color: #52674d; font-size: 12px; line-height: 1.4; }
 .boss-status small { font-size: 11px; }

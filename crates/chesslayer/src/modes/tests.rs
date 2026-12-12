@@ -33,11 +33,10 @@ pub(super) static INVENTORY: ModeDefinition = ModeDefinition {
         id: "inventory_test",
         ..CARDLESS.character
     },
-    save_revision: None,
     starting_roster: CARDLESS.starting_roster,
     encounters: ENCOUNTERS,
     campaign_encounter_visible: None,
-    legacy_setup_encounter: None,
+    setup_encounter: None,
     archived_simulator_encounter: None,
     deploy: None,
     tech_tree: &[],
@@ -102,7 +101,7 @@ pub(super) static INVENTORY: ModeDefinition = ModeDefinition {
         ..RewardRules::NONE
     },
     route: RouteRules {
-        campaign: Some(|_, _, _, _| {
+        campaign: Some(|_, _, _| {
             let mut map = CARDLESS.campaign_map(CARDLESS.current_campaign_route(), 0, 1)?;
             let next = crate::map::MapNode {
                 id: 1,
@@ -154,7 +153,6 @@ pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
         relic: None,
         unlock_floor: 0,
     },
-    save_revision: None,
     starting_roster: || {
         Battle::standard_roster()
             .into_iter()
@@ -163,7 +161,7 @@ pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
     },
     encounters: ENCOUNTERS,
     campaign_encounter_visible: None,
-    legacy_setup_encounter: None,
+    setup_encounter: None,
     archived_simulator_encounter: None,
     deploy: None,
     tech_tree: &[UpgradeEdge {
@@ -195,7 +193,7 @@ pub(super) static CARDLESS: ModeDefinition = ModeDefinition {
         ..RewardRules::NONE
     },
     route: RouteRules {
-        campaign: Some(|_, _, _, _| {
+        campaign: Some(|_, _, _| {
             let mut map = ActMap::single_boss(1);
             map.nodes[0].kind = NodeKind::Combat;
             Ok(map)
@@ -219,11 +217,10 @@ fn automatic_mode_routes_by_floor_tier_and_stable_encounter_id() {
     ];
     let mode = ModeDefinition {
         character: CARDLESS.character,
-        save_revision: None,
         starting_roster: CARDLESS.starting_roster,
         encounters: DEFINITIONS,
         campaign_encounter_visible: None,
-        legacy_setup_encounter: None,
+        setup_encounter: None,
         archived_simulator_encounter: None,
         deploy: None,
         tech_tree: &[],
@@ -377,7 +374,7 @@ fn registered_cardless_mode_uses_the_global_catalog_and_its_own_expedition_rules
 }
 
 #[test]
-fn mode_state_and_recruited_roster_are_rebuilt_from_serialized_commands() {
+fn mode_state_tracks_recruited_roster_and_rejects_invalid_changes() {
     let mode = INVENTORY.character.id;
     let mut game = Game::new_run(mode, 19, 1, Progress::default()).unwrap();
     let initial_royal = game.battle.king_id;
@@ -402,13 +399,13 @@ fn mode_state_and_recruited_roster_are_rebuilt_from_serialized_commands() {
         assert_eq!(snapshot(&game), before);
     }
 
-    let first = game.dispatch_for_history(recruit(56, None)).unwrap();
+    game.dispatch(recruit(56, None)).unwrap();
     let first_id = game.battle.player_pieces().last().unwrap().id;
     let after_first = snapshot(&game);
     assert!(game.dispatch(recruit(56, None)).is_err());
     assert_eq!(snapshot(&game), after_first);
-    let replacement = game
-        .dispatch_for_history(recruit(56, Some(first_id)))
+    game
+        .dispatch(recruit(56, Some(first_id)))
         .unwrap();
     let replacement_id = game.battle.player_pieces().last().unwrap().id;
     assert_ne!(first_id, replacement_id);
@@ -419,7 +416,7 @@ fn mode_state_and_recruited_roster_are_rebuilt_from_serialized_commands() {
         serde_json::json!([first_id, replacement_id]),
     );
 
-    let combat = game.dispatch_for_history(Command::SelectNode { id: 0 }).unwrap();
+    game.dispatch(Command::SelectNode { id: 0 }).unwrap();
     assert_eq!(game.battle.king_id, initial_royal);
     assert!(!game.battle.is_royal_piece(replacement_id));
     assert_eq!(
@@ -427,11 +424,4 @@ fn mode_state_and_recruited_roster_are_rebuilt_from_serialized_commands() {
         Position::new(0, 7),
     );
     assert!(game.dispatch(recruit(57, None)).is_err());
-
-    let saved = serde_json::to_string(&[first, replacement, combat]).unwrap();
-    let mut restored = Game::new_run(mode, 19, 1, Progress::default()).unwrap();
-    for command in serde_json::from_str::<Vec<Command>>(&saved).unwrap() {
-        restored.replay_command(command).unwrap();
-    }
-    assert_eq!(snapshot(&restored), snapshot(&game));
 }

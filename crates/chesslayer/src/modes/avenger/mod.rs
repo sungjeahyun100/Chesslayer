@@ -1,26 +1,22 @@
-//! The existing card-driven expedition and its historical replay rules.
+//! The Avenger expedition and its card-driven rules.
 pub(crate) mod content;
 pub(crate) mod floors;
 mod tech_tree;
 
 use super::{CardRules, Finale, ModeDefinition, ModeInfo, RewardRules, RouteRules, ShopRules};
 use crate::cards::CardTurnRule;
-use crate::content::cards::avenger::{Rarity, LEGACY_REWARD_POOL, REWARD_POOL};
+use crate::content::cards::avenger::Rarity;
 use crate::content::encounters::{EncounterDefinition, StartRule};
 use crate::content::endless::Scaling;
-use crate::content::pieces::{ELASTIC_BODY, TYPHOON_PAWN, WAREHOUSE};
+use crate::content::pieces::WAREHOUSE;
 use crate::game::{CardUpgradeChoice, Command, Game, Reward, RunMode};
 use crate::map::NodeKind;
-use crate::{Battle, BattleRules, PieceType, PlayerMovement};
+use crate::{Battle, BattleRules, PlayerMovement};
 use serde::Deserialize;
 
 pub(crate) const AMBUSH_GOLD: u32 = 45;
 pub(crate) const AMBUSH_CARD_RARITY: Rarity = Rarity::Epic;
 pub(crate) const AMBUSH_CARD_OFFERS: usize = 3;
-
-pub(crate) fn expansion_upgrade_allowed(target: PieceType, legacy_expansion: bool) -> bool {
-    !legacy_expansion || !matches!(target, TYPHOON_PAWN | ELASTIC_BODY)
-}
 
 pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     character: ModeInfo {
@@ -31,12 +27,10 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         relic: Some(crate::content::Relic::SelfDefense),
         unlock_floor: 0,
     },
-    save_revision: None,
     starting_roster: Battle::standard_roster,
     encounters: content::encounters::ENCOUNTERS,
     campaign_encounter_visible: Some(content::encounters::is_campaign_encounter),
-    // Earlier histories start from this staging board.
-    legacy_setup_encounter: Some(0),
+    setup_encounter: Some(0),
     archived_simulator_encounter: Some(content::encounters::archived_simulator_definition),
     deploy: Some(EncounterDefinition::deploy),
     tech_tree: tech_tree::TECH_TREE,
@@ -61,15 +55,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     snapshot_view: None,
     cards: Some(CardRules {
         starting_deck: content::STARTING_DECK,
-        pool: |legacy_content, legacy_expansion| {
-            if legacy_content {
-                &LEGACY_REWARD_POOL[..LEGACY_REWARD_POOL.len() - 2]
-            } else if legacy_expansion {
-                LEGACY_REWARD_POOL
-            } else {
-                REWARD_POOL
-            }
-        },
+        pool: content::cards::REWARD_POOL,
         turn: CardTurnRule::FreshFive,
     }),
     nodes: crate::game::NodeDefinitions::STANDARD,
@@ -88,13 +74,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
             * 200
     }),
     rewards: RewardRules {
-        relics: |legacy| {
-            if legacy {
-                content::LEGACY_RELIC_POOL
-            } else {
-                content::RELIC_POOL
-            }
-        },
+        relics: content::RELIC_POOL,
         victory_gold: |game| {
             if game.is_ambush() {
                 AMBUSH_GOLD
@@ -153,7 +133,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     },
     route: RouteRules {
         campaign: Some(floors::campaign),
-        last_floor: floors::last_floor,
+        last_floor: |_| 3,
         endless: Some(floors::endless),
         endless_scaling: Some(Scaling::for_node),
         finale: Some(Finale {
@@ -176,11 +156,6 @@ enum AvengerCommand {
         id: u32,
         target: Option<u32>,
     },
-    PlayNamedCard {
-        id: u32,
-        target: u32,
-        name: String,
-    },
     PlayCardSelection {
         id: u32,
         #[serde(default)]
@@ -194,9 +169,6 @@ fn dispatch(game: &mut Game, command: serde_json::Value) -> Result<(), String> {
     let command = serde_json::from_value(command).map_err(|err| err.to_string())?;
     game.dispatch_command(match command {
         AvengerCommand::PlayCard { id, target } => Command::PlayCard { id, target },
-        AvengerCommand::PlayNamedCard { id, target, name } => {
-            Command::PlayNamedCard { id, target, name }
-        }
         AvengerCommand::PlayCardSelection {
             id,
             targets,
@@ -207,4 +179,18 @@ fn dispatch(game: &mut Game, command: serde_json::Value) -> Result<(), String> {
             upgrades,
         },
     })
+}
+
+pub(super) fn export_state(state: Option<serde_json::Value>) -> crate::save::ModeSave {
+    crate::save::ModeSave::Avenger(state.into())
+}
+
+pub(super) fn restore_state(
+    state: crate::save::ModeSave,
+    ctx: &crate::save::RestoreContext,
+) -> Result<Option<serde_json::Value>, crate::save::SaveError> {
+    let crate::save::ModeSave::Avenger(state) = state else {
+        return Err(ctx.invalid("mode state disagrees with the header's mode"));
+    };
+    Ok(state.into())
 }

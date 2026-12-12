@@ -1,10 +1,8 @@
 # 상태 기반 저장의 Rust 타입과 복원 계약
 
-**설계 확정, 미구현** · [Goal 01 조사](SAVE_STATE_AUDIT.md) 기준 커밋 `1add71a`
-
 신규 원정의 **다음 입력을 받을 수 있는 현재 상태**를 Rust가 직접 내보내고 복원한다. 동일한 규칙에서 같은 다음 명령을 주면 성공·거부, 상태 전이, 난수 소비, 효과 순서와 다음 선택지가 같아야 한다. 시작 직후, 복원 직후, 성공한 명령·디버거 조작의 확정 직후가 저장 경계다. 후속 입력을 기다리는 시점도 포함한다.
 
-이 문서는 새 형식만 규정한다. v32를 포함한 과거 명령 봉투의 읽기·변환·재생·병행 지원은 설계 범위에서 제외한다. 현재 [WASM 저장 어댑터](../../crates/chesslayer-web/src/lib.rs)와 기존 슬롯은 그대로 동작한다. 독립 리플레이도 이 계약 밖이다.
+WASM 저장 어댑터는 헤더와 저장 슬롯을 검사한다. 브라우저는 복원에 실패한 원본을 보존한다. [WASM 저장 어댑터](../../crates/chesslayer-web/src/lib.rs)
 
 | 타입 | 생산자 → 소비자 | 책임과 수명 |
 | --- | --- | --- |
@@ -26,6 +24,7 @@ Battle::export_state(&self) -> BattleSave
 Battle::restore_state(state: BattleSave) -> Result<Self, SaveError>
 ```
 
+- JSON 입력은 `GameSave::from_json`과 `BattleSave::from_json`에서 헤더를 먼저 확인한다. 반환된 타입은 각 소유자의 `restore_state`에 넘긴다. [엔진 왕복 테스트](../../crates/chesslayer/tests/save_state.rs)에서 저장 값, 스냅샷과 다음 명령의 결과를 비교한다.
 - `export_state`는 읽기 전용이다. 등록된 제품 세션에서는 항상 내보낼 수 있도록 생성·발동 시점에 정책과 정의의 키를 확보한다. 내보낼 때 함수 주소를 비교하거나 현재 판으로 출처를 추정하지 않는다.
 - 각 소유자는 자기 타입의 `export_state(&self) -> XxxSave`와 `restore_state(state: XxxSave, ctx: &RestoreContext) -> Result<Self, SaveError>`를 구현한다. `ctx`는 검증한 모드·현재 등록부와 오류 경로만 빌린다. 무작위 추첨이나 실행 중인 `Game` 변경 권한이 없다. 문맥이 필요 없는 값 타입은 이를 생략한다.
 - 루트는 하위 변환을 조합하고 경계 간 일관성을 검사한다. `chesslayer-web`은 JSON 입출력, 슬롯 종류 확인과 오류 전달을 맡는다. `web`은 저장 내부 필드를 읽거나 규칙을 복제하지 않는다. `chessembly`의 보드 API는 그대로 쓴다.
@@ -92,11 +91,19 @@ struct UpgradeKey(String);
 
 ### 형식과 호환성 판정
 
-1. 신규 상태 형식은 `schema_version = 1`, 최초 규칙 식별자는 `ruleset_id = "chesslayer-r1"`로 시작한다. 두 값이 각각 엔진 상수와 정확히 같을 때만 호환된다. 먼저 스키마, 다음으로 규칙을 검사한다. JSON 경계에서는 본문 해석 전에 헤더를 읽고, 타입을 직접 받는 두 복원 API도 같은 검사를 한다. 헤더 없는 입력은 `Decode`다.
-2. 필드·태그·인코딩 계약 변경은 스키마를, 같은 데이터에서 결과가 달라지는 규칙·정의·ID 의미·추첨 순서·RNG 변경은 규칙 식별자를 갱신한다. 양쪽이 바뀌면 둘 다 갱신한다. `game_version`은 저장한 게임의 배포 버전으로 진단에만 쓴다. 버전 문자열 비교나 별도 모드 리비전 판정은 없다.
+1. 현재 상태 형식은 `schema_version = 1`, 규칙 식별자는 `ruleset_id = "chesslayer-r1"`이다. 두 값이 각각 엔진 상수와 정확히 같을 때만 호환된다. 먼저 스키마, 다음으로 규칙을 검사한다. JSON 경계에서는 본문 해석 전에 헤더를 읽고, 타입을 직접 받는 두 복원 API도 같은 검사를 한다. 헤더 없는 입력은 `Decode`다.
+2. 필수 필드의 추가·삭제, 태그 구조, 값의 인코딩 등 직렬화 형식 계약을 바꾸면 `SCHEMA_VERSION`을 올린다. 현재 디코더는 알 수 없는 필드도 거부하므로 `Option` 필드를 새로 추가하는 경우에도 적용한다. 같은 형식으로 기존 상태를 해석·복원하는 방식이나 이후 명령 결과를 바꾸는 규칙·정의·ID 의미·후보 순서·RNG 변경은 `RULESET_ID`를 새 값으로 갱신한다. 예를 들어 조우를 기존 추첨 풀에 추가해 다음 층의 추첨 결과가 달라지면 규칙 변경이다. 두 계약이 모두 바뀌면 두 상수를 함께 갱신한다. 현재 저장의 해석과 전이에 영향이 없는 독립 콘텐츠 등록, 표시 변경, 배포 버전 변경은 두 상수의 값을 유지한다. `game_version`은 진단용 배포 버전이다. [엔진 상수와 헤더 검사](../../crates/chesslayer/src/save.rs)
 3. `game_mode`는 부대 ID(`avenger`, `hero`)다. 등록 여부와 본문·중첩 전투의 소유자 일치는 데이터 검증에 속한다. 미등록 모드는 `MissingDefinition`, 등록된 다른 부대의 본문이나 잘못된 슬롯 종류는 `InvalidState`다. `RunMode`와 세션 종류는 별도 값이다.
 4. 각 저장 타입은 값을 소유하고 `Serialize + Deserialize`를 구현한다. JSON은 필드명과 명시적으로 고정한 snake_case 태그를 쓴다. enum은 `type`으로 구분하고 내용이 있을 때만 `data`를 둔다. 키 타입은 문자열 하나로 표현한다. 모든 구조체 필드는 필수이며 `Option`의 없음은 명시적 `null`이다. 알 수 없는 필드·태그, 중복 키, 필수 필드 누락, 범위를 벗어난 정수를 묵인하지 않는다.
 5. `Vec`은 실행 순서·중복을 그대로 둔다. `Map`은 키순 `[[key,value],…]`, `Set`은 정렬된 고유 원소 배열이다. 중복은 컬렉션으로 변환하기 전에 검사한다. 키 정렬은 ID 값 기준이다. 크기·카운터는 고정 폭으로 쓰고 `usize` 변환은 범위를 검사한다. 일반 `u64/i64`는 부호 규칙에 맞는 10진 문자열, [RNG](#rng)는 16진 문자열이다. JS 수치 변환을 거치지 않는다.
+
+### 개발 책임과 별도 설계
+
+현재 엔진의 복원 책임은 현재 스키마와 규칙으로 기록된 확정 상태다. 폐기된 과거 규칙의 재현과 과거 명령 재생 호환성은 신규 콘텐츠의 요구사항에서 제외한다. 호환 불가 또는 손상으로 복원에 실패하면 호스트는 원본 슬롯을 보존하고 이유를 안내한다. 사용자가 새 원정을 시작해 쓰기에 성공하면 해당 슬롯을 교체한다. 계정 진행도와 무한 원정 최고 기록은 각자의 저장 키와 갱신 정책을 따른다.
+
+콘텐츠가 기존 저장 타입으로 표현되면 등록된 정의를 사용한다. 새로 지속할 값은 소유 모듈에서 저장 타입, 내보내기, 복원, 검증을 함께 관리한다. 공용 저장 계층의 변경은 공통 형식이나 실제 소유 경계가 달라질 때 검토한다.
+
+리플레이의 명령 기록과 실행 환경, 클라우드 저장의 동기화와 충돌 처리, 버전 아카이브의 보존과 실행 환경은 각각 독립 계약으로 설계한다. 원정 재개에는 현재 `GameSave`와 해당 규칙의 등록부를 사용한다.
 
 ### 정의를 찾는 규칙
 
@@ -548,8 +555,7 @@ enum IntentSave { Move, Ability { ability: ActiveKey }, Wait }
 
 struct BattleSearchRequest {
     ticket: SearchTicket,
-    header: SaveHeader,
-    battle: BattleStateSave,
+    battle: BattleSave,
     tier: Tier,
     remaining_intents: Vec<IntentSlotSave>,
     victory_revives_roster: bool,
@@ -563,9 +569,9 @@ struct SearchTicket { session_id: u64, revision: u64, request_id: u64 }
 
 **한 번의 추천.** [추천 경로](../../crates/chesslayer/src/game/enemy_turn.rs)와 [Worker](../../web/src/game/useEnemyTurn.ts)의 계약은 다음과 같다.
 
-1. 발신 Rust가 원정 전투 단계, 활성 판, 적 턴, 일반 선택 대기 없음과 커서를 검사한 뒤 요청을 만든다. `BattleSave`에서 헤더와 실행 데이터만 취한다. 확정 `enemy_policy.tier()`, **남은 전체 슬라이스** `enemy_intents[step..]`, `!simulator && current_node.kind == Boss`의 계산 결과를 보낸다. 노드가 없으면 부활은 거짓이다. 독재자의 티어는 Boss다. 티어로 부활 여부를 추론하지 않는다.
-2. Worker는 헤더·판·슬롯을 검증하고 `Battle::restore_state(BattleSave { header, state: battle, events: vec![] })`로 독립 사본을 만든다. 기존 `choose_intended`와 공용 합법 행동·적용·평가 경로로 한 번 추천한다. 원정·덱·상점·이벤트·로그·원정 RNG·다음 예고 생성기와 전체 이력을 보내지 않는다. 원본 전투 RNG도 전진하지 않는다.
-3. 응답은 같은 `ticket`과 추천 하나 또는 추천 없음·오류다. 호스트는 게임 설치·재개마다 새 `session_id`, 명령·디버거 조작·재시작 확정마다 증가하는 `revision`, 요청마다 새 `request_id`를 부여한다. 세 값과 현재 Worker가 일치하는 미처리 요청만 한 번 수락한다. 취소·교체된 응답과 오류는 폐기한다. 이 값은 저장하지 않는다.
+1. 발신 Rust가 원정 전투 단계, 활성 판, 적 턴, 일반 선택 대기 없음과 커서를 검사한 뒤 요청을 만든다. `BattleSave`의 `events`는 비워서 보낸다. 확정 `enemy_policy.tier()`, **남은 전체 슬라이스** `enemy_intents[step..]`, `!simulator && current_node.kind == Boss`의 계산 결과를 함께 보낸다. 노드가 없으면 부활은 거짓이다. 독재자의 티어는 Boss다. 티어로 부활 여부를 추론하지 않는다.
+2. Worker는 헤더·전투·슬롯을 검증해 `BattleSave`를 독립 전투로 복원한다. 기존 `choose_intended`와 공용 합법 행동·적용·평가 경로로 한 번 추천한다. 부대 규칙, 유물, 전투에 적용된 효과와 전투 난수는 복원된 전투에서 읽는다. 원본 전투 RNG는 그대로 유지된다.
+3. 추천 응답은 같은 `ticket`과 명령 또는 `null`을 담는다. 호스트는 게임 설치·재개마다 새 `session_id`, 명령·디버거 조작·재시작 확정마다 증가하는 `revision`, 요청마다 새 `request_id`를 부여한다. 세 값과 현재 Worker가 일치하는 미처리 요청만 한 번 수락한다. 오류는 해당 Worker와 요청 당시 세션·리비전이 여전히 유효할 때 표시한다. 식별값은 세션 실행 중에만 사용한다.
 4. 실제 원정에서 해당 턴과 대기 상태, 현 슬롯, 대상과 합법성을 다시 검사해 기존 적 명령으로 확정한다. 추천 없음도 빈 선택의 적법성을 확인한다. 오류를 빈 선택으로 바꾸지 않는다. 현행 이동 명령의 후보 순번은 이 요청 시점에만 해석하며 영속 정의 키로 쓰지 않는다.
 
 <a id="debug"></a>
@@ -616,7 +622,7 @@ enum RngSave { Xorshift64V1(NonZeroU64) }
 
 현재의 64비트 XOR 시프트(왼쪽 13, 오른쪽 7, 왼쪽 17), 거부 추출과 셔플 순서를 고정한다. 위 초기값에서 `index(10)` 두 번의 결과는 차례로 9와 4, 호출 뒤 상태는 각각 `dc1b77ae0bf34dad`와 `64f0eeb9026e6076`이다. 첫 호출 뒤 저장했다면 복원 후 첫 결과는 4여야 한다.
 
-| [조사한 인스턴스](SAVE_STATE_AUDIT.md#rng) | 저장 위치 또는 수명 종료 |
+| 난수 인스턴스 | 저장 위치 또는 수명 종료 |
 | --- | --- |
 | `Game.rng` | `GameStateSave.rng`. 원정·카드·로얄 추첨·호신용품 대상·일부 초기화가 공유한다. 카드 자원 문맥은 빌리기만 한다. |
 | `Battle.mechanics.rng` | 각 `BattleSave.state.mechanics.rng`. 전투 생성 시점에 복제된 뒤 독립적으로 전진한다. 전투 주사위·무작위 효과·전투 RNG를 빌리는 카드가 포함된다. |
@@ -634,7 +640,7 @@ enum RngSave { Xorshift64V1(NonZeroU64) }
 3. **경계 검사.** 정의가 없으면 `MissingDefinition`, 인스턴스·노드의 필수 참조가 없으면 `InvalidReference`, 중복이면 `DuplicateId`, 범위·단계·조합 위반은 `InvalidState`다. 예를 들어 `current.battle.state.mechanics.choices[0].effect.ability`처럼 소유 경계를 포함한 위치를 반환한다. 실패한 하위 상태를 기본값으로 바꾸지 않는다.
 4. **확정.** 모두 성공한 경우에만 새 `Self`를 반환한다. 호스트는 그때 활성 세션을 교체하고 새 스냅샷을 조회한다. 실패 시 기존 세션, RNG, 입력 원문과 저장 슬롯을 그대로 둔다. 복원 자체는 쓰기·삭제·계정 병합을 하지 않는다.
 
-복원 경로에서는 `Game::new_run*`, `Battle::build`, 노드 진입, 전투 시작 설정, 상태 부여, `sync_players`, 턴 진행, 보상 생성, AI 재계획, 과거 명령 디스패치를 호출하지 않는다. 처리 중에만 유효한 상태는 아래 초기값으로 둔다.
+복원 경로에서는 `Game::new_run*`, `Battle::build`, 노드 진입, 전투 시작 설정, 상태 부여, `sync_players`, 턴 진행, 보상 생성, AI 재계획을 호출하지 않는다. 처리 중에만 유효한 상태는 아래 초기값으로 둔다.
 
 | 경계 | 검증 기준과 허용할 예외 |
 | --- | --- |
@@ -645,17 +651,7 @@ enum RngSave { Xorshift64V1(NonZeroU64) }
 
 <a id="checklist"></a>
 
-## 9. Goal 01 대조 체크리스트
-
-기준 커밋에서 조사한 Rust 구조체 50개의 필드 377개를 대조했다. 하위 타입을 포함해 같은 이름으로 담은 313개 외에 다음 64개는 별도 대응을 확인했다. 분기 구성을 유지한 enum 26종은 122개 변형이 모두 대응한다. 아래 체크는 **명세에 소유자와 처리 방침을 배정했다**는 뜻이다. 실제 저장과 복원의 동등성은 구현 후 검증한다.
-
-| 원본 | 같은 이름의 저장 필드가 없는 경우 |
-| --- | --- |
-| `Game` 15개 | `simulator/expedition_debugger/debug` → `session`, `definition` → 헤더의 부대 ID. 나머지 11개는 과거 재생 전용이다. |
-| 이벤트 관련 15개 | `hero/result` → 방문 본문과 단계, `EventPiece.definition` → 종류 키, `EventBattleView.id/index` → 조우 키 하나. 카테고리·제목·설명·등급·선택 라벨과 현재 제안·조우 메타데이터는 재구성한다. |
-| `Battle`과 `BattleRules` 18개 | 카탈로그·테크트리·프로그램 4개와 행마·능동 비용 함수 2개는 재연결한다. 연출·호출·테스트장 5개는 초기화하고 구형 재생 7개는 제외한다. |
-| `Mechanics`와 대기·시간 효과 9개 | 재진입 가드와 탐색 전용 5개는 초기화한다. `PendingChoice.view`와 `Subspace.view`는 소유 값으로 풀고 `EffectChoice.name`은 안내 키로 대체한다. |
-| `Board` 7개 | 크기 2개, 마스크, 외곽 좌표, 기물·진영 이름과 방향은 고정 규격·시간 효과·등록부로 구성한다. |
+## 9. 저장 범위와 검증 기준
 
 ### 저장
 
@@ -668,13 +664,13 @@ enum RngSave { Xorshift64V1(NonZeroU64) }
 ### 비저장과 재구성
 
 - [x] **등록부에서 재연결** — `definition`, `piece_catalog`, `upgrade_tree`, `rules`의 함수, `programs`, `initial_double_step`, 정적 편성·배치·카드·유물·정책표·효과, 노드 트레이트 객체와 콜백. 결투 복귀·대기 능력은 저장한 태그와 출처로 연결한다.
-- [x] **조회 시 재계산** — 안개·표시 카탈로그·행동 후보·비용·미리보기·표시 스택, 모드 뷰·영입 배치·보상 가능 여부·뽕따 선택 필요 여부, 구형 이름의 화면용 투영, 탐색 해시·전이표·평가 캐시.
+- [x] **조회 시 재계산** — 안개·표시 카탈로그·행동 후보·비용·미리보기·표시 스택, 모드 뷰·영입 배치·보상 가능 여부·뽕따 선택 필요 여부, 카드 재고와 카드·유물 보상의 화면용 투영, 탐색 해시·전이표·평가 캐시.
 - [x] **호출 종료 시 폐기** — `capture_origin`, `copied_piece_kind`는 `None`, `record_action_events`는 `true`, `combat_events`와 `reacting`은 비움, `search_shot_outcome`, `search_boss_shots`, `search_boss_shot_chance`, `search_random_index`, `search_random_arity`는 `None`이다. 빌린 노드·효과 문맥, 지역 RNG와 Worker 요청도 폐기한다. 제품 전투의 `sandbox`는 `false`다.
-- [x] **과거 재생 전용** — `SavedRun`, `commands`, `debug_ops`, 구간 길이, `enemy_intent_history`, `replaying_command`, `replay_search_intents`, `boss_plans`, `boss_sequence_step`, [구형 재생 플래그·이행 사본](SAVE_STATE_AUDIT.md#prefixes)은 새 형식에 없다. 신규 세션의 비활성값만 사용한다. [현행 공용 동작](SAVE_STATE_AUDIT.md#shared)은 유지한다.
-- [x] **호스트에 유지** — [계정 진행도·무한 최고 기록·시작 시 비교값·슬롯별 개발자 표시·개발자 설정·도구 설정과 초안](SAVE_STATE_AUDIT.md#storage), 제출 전 카드·승격·드래그·휴식 입력, 애니메이션과 Worker 수명은 Rust 저장 밖이다.
+- [x] **호스트에 유지** — 계정 진행도·무한 최고 기록·시작 시 비교값·슬롯별 개발자 표시·개발자 설정·도구 설정과 초안, 제출 전 카드·승격·드래그·휴식 입력, 애니메이션과 Worker 수명은 Rust 저장 밖이다.
 
-### 구현 후 판정 기준
+### 왕복 검증
 
+- 저장 필드·태그·상태를 추가하거나 바꾸는 변경에는 영향받는 상태를 재현하는 왕복 사례를 추가한다. 기존 테스트에 사례를 보강할 수 있다. 버전 상수를 변경하면 해당 헤더 불일치의 거부와 원본 보존도 확인한다. [테스트 정책](../development/TESTING.md#저장-변경의-왕복-검증)
 - 왕복 직후에는 원래의 소유 값과 재수출한 값을 비교한다. 배포 버전 변경과 직전 연출 초기화만 구분한다. 두 사본에 같은 다음 명령을 적용해 성공과 거부, 각 RNG 비트, 후속 큐·예고·효과·보상 순서까지 비교한다.
 - 우선 사례는 두 큐와 외곽 기물이 있는 판, 보스의 다음 슬롯, 기습 양쪽 분기, 첫 소각 선택 직후, 영웅 결투 종료·서비스 재입력, 상점 재추첨, 보상 재방문·영입·층 전환, 디버거 재시작이다. 동일 전투의 일반 보스와 시뮬레이터 추천은 각자의 부활 문맥으로 비교한다.
 - 배포 버전만 다르면 복원에 성공해야 한다. 스키마·규칙 불일치, 중첩 사본의 누락된 정의, 중복 ID·잘못된 참조, 손상된 RNG와 오래된 Worker 응답은 거부한다. 실패 후 원본 불변과 강화 이력 중복 방지도 확인한다.

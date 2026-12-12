@@ -344,6 +344,7 @@ pub struct AbilityDefinition {
 struct Reaction {
     source: Piece,
     source_at: Position,
+    source_layer: LayerId,
     actor: Piece,
     at: Position,
     other: Option<PieceId>,
@@ -484,6 +485,7 @@ impl Battle {
                         Reaction {
                             source: piece,
                             source_at: at,
+                            source_layer: layer,
                             actor: piece,
                             at,
                             other: source,
@@ -516,6 +518,7 @@ impl Battle {
             Reaction {
                 source: actor,
                 source_at,
+                source_layer: self.active_layer(actor),
                 actor,
                 at,
                 other,
@@ -551,6 +554,7 @@ impl Battle {
             Reaction {
                 source,
                 source_at,
+                source_layer: self.active_layer(source),
                 actor,
                 at,
                 other: None,
@@ -614,6 +618,7 @@ impl Battle {
             actor,
             at,
             other,
+            source_layer,
             ..
         } = context;
         let target = match ability.target {
@@ -631,15 +636,16 @@ impl Battle {
                 }
                 candidates[self.mechanics.rng.index(candidates.len())].1.id
             }
-            AbilityTargeting::Ally { player_prompt } => {
+            AbilityTargeting::Ally { .. } => {
                 let candidates = self.living(actor.owner);
                 if actor.owner == PLAYER {
                     self.enqueue(
-                        player_prompt,
+                        mechanics::ChoicePrompt::Ability,
                         candidates.into_iter().map(|(_, p)| p.id).collect(),
                         mechanics::ChoiceEffect::Ability {
                             actor,
                             source,
+                            source_layer,
                             ability,
                         },
                         false,
@@ -653,7 +659,6 @@ impl Battle {
             }
             AbilityTargeting::EnemyNonroyal {
                 range,
-                player_prompt,
                 enemy_order,
                 ..
             } => {
@@ -667,11 +672,12 @@ impl Battle {
                 if actor.owner == PLAYER {
                     let targets = candidates.map(|(_, piece)| piece.id).collect();
                     self.enqueue(
-                        player_prompt,
+                        mechanics::ChoicePrompt::Ability,
                         targets,
                         mechanics::ChoiceEffect::Ability {
                             actor,
                             source,
+                            source_layer,
                             ability,
                         },
                         false,

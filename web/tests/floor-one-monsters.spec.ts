@@ -542,6 +542,11 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
     WebGame.start_simulator = () => {
       let step = 0;
       return {
+        session_id: 1n,
+        get state_revision() { return BigInt(step); },
+        battle_search_request: (id: bigint) => JSON.stringify({
+          ticket: { session_id: "1", revision: String(step), request_id: String(id) },
+        }),
         snapshot: () => JSON.stringify(timeline[step]),
         dispatch: () => {
           step = Math.min(step + 1, timeline.length - 1);
@@ -562,7 +567,7 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
             effects: [],
           });
         },
-        save: () => JSON.stringify({ version: 30, character: "avenger", seed: 1, floor: 1, progress: {}, commands: [] }),
+        export_state: () => JSON.stringify(timeline[step]),
         free: () => {},
         set_developer_mode: () => {},
       } as unknown as WebGame;
@@ -571,9 +576,11 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
     class StubWorker {
       onmessage: ((event: MessageEvent) => void) | null = null;
       onerror: ((event: ErrorEvent) => void) | null = null;
-      postMessage() {
+      postMessage(request: string) {
         queueMicrotask(() => {
-          this.onmessage?.({ data: { choice: { type: "enemy_piece_step_selected", piece_id: 100, index: 0 } } } as MessageEvent);
+          const { ticket } = JSON.parse(request);
+          const recommendation = { type: "enemy_piece_step_selected", piece_id: 100, index: 0 };
+          this.onmessage?.({ data: { ticket, recommendation } } as MessageEvent);
         });
       }
       terminate() {}
@@ -656,7 +663,7 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
     const real = WebGame.start_run_with_mode("avenger", 1, 1, "{}", "campaign");
-    const saved = real.save();
+    const saved = real.export_state();
     real.free();
     return saved;
   });
@@ -705,9 +712,9 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
         enemy_intents: [{ type: "move" }],
       };
 
-      WebGame.restore = () => ({
+      WebGame.restore_slot = () => ({
         snapshot: () => JSON.stringify(restoredSnapshot),
-        save: () => saved,
+        export_state: () => saved,
         free: () => {},
         set_developer_mode: () => {},
         dispatch: () => JSON.stringify(restoredSnapshot),
@@ -741,11 +748,7 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
     await init();
 
     // 3층 첫 전투를 끝내고 연결된 4차원 게릴라 노드에 진입한다.
-    const campaign = WebGame.restore(JSON.stringify({
-      version: 32, character: "avenger", game_mode: "avenger", seed: 7, floor: 3,
-      campaign_route: "three_floors", progress: {}, commands: [], legacy_arbiter_steps: 0,
-      enemy_intent_history: "patterns",
-    }));
+    const campaign = WebGame.start_run("avenger", 7, 3, "{}");
     campaign.set_developer_mode(true);
     const send = (cmd: object) => JSON.parse(campaign.dispatch(JSON.stringify(cmd)));
     const moveEnemy = (from: number, to: number) => {
@@ -768,14 +771,14 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
     moveEnemy(4, 3);
     send({ type: "end_turn" });
     moveEnemy(3, 4);
-    const subspaceClosedSave = campaign.save();
+    const subspaceClosedSave = campaign.export_state();
     send({ type: "end_turn" });
     const afterOpen = send({ type: "enemy_ability_selected", from: 4, ability: "space_expansion", targets: [] });
-    const subspaceOpenSave = campaign.save();
+    const subspaceOpenSave = campaign.export_state();
 
     send({ type: "end_turn" });
     const afterMove = moveEnemy(4, 67);
-    const insideSave = campaign.save();
+    const insideSave = campaign.export_state();
     send({ type: "end_turn" });
     const afterCollapse = moveEnemy(67, 68);
     campaign.free();
@@ -790,7 +793,7 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
         if (snap.concealed_enemies?.some((e: { key: string }) => e.key === "stealth_bishop")) {
           game.dispatch(JSON.stringify({ type: "end_turn" }));
           game.dispatch(JSON.stringify({ type: "enemy_piece_step_selected", piece_id: 100, index: 0 }));
-          stealthSave = game.save();
+          stealthSave = game.export_state();
           game.free();
           break;
         }
@@ -892,7 +895,7 @@ test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우�
     const send = (cmd: object) => JSON.parse(game.dispatch(JSON.stringify(cmd)));
     send({ type: "end_turn" });
     const afterStop = send({ type: "enemy_ability_selected", from: 4, ability: "time_stop", targets: [] });
-    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.save());
+    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.export_state());
     game.free();
     return afterStop;
   });

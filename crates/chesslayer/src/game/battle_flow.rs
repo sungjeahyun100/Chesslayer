@@ -2,13 +2,6 @@
 use super::*;
 
 impl Game {
-    /// Preserve the original action sequence until the recorded prefix has replayed.
-    pub fn set_legacy_arbiter_replay(&mut self, enabled: bool) -> Result<(), String> {
-        self.battle
-            .set_legacy_arbiter_replay(enabled)
-            .map_err(engine_error)
-    }
-
     pub(super) fn starting_roster(&self) -> Result<Vec<PlayerPiece>, String> {
         let mut roster = self.battle.outcome();
         if self.uses_debug_roster() {
@@ -111,26 +104,18 @@ impl Game {
     ) -> Result<(), String> {
         self.enemy_policy =
             EnemyPolicy::for_encounter(&encounter, policy_kind, self.endless_scaling.as_ref(), self.definition.piece_catalog());
-        self.enemy_intent_policy = encounter
+        let intent_source = encounter
             .enemies
             .iter()
             .find(|piece| piece.id == encounter.royal_id)
             .and_then(|piece| self.definition.piece_catalog().definition(piece.kind))
-            .and_then(|definition| definition.enemy_intents);
-        let mut battle_rules = self.definition.battle_rules;
-        battle_rules.mana = self.configured_mana_policy();
-        let mut battle =
-            Battle::with_mode(
-                BattleStart { players, encounter }, options, &mut self.rng,
-                self.definition.piece_catalog(), self.definition.upgrades(), battle_rules,
-            ).map_err(engine_error)?;
-        battle
-            .set_legacy_arbiter_replay(self.battle.legacy_enemy_only_arbiter)
-            .map_err(engine_error)?;
-        battle.legacy_divinity = self.battle.legacy_divinity.take();
-        battle.legacy_summons = self.battle.legacy_summons.take();
-        battle.legacy_cell_effects = self.battle.legacy_cell_effects;
-        battle.set_legacy_subspace_replay(self.battle.legacy_subspace);
+            .and_then(|definition| definition.enemy_intents.map(|policy| (definition.kind, policy)));
+        (self.enemy_intent_source, self.enemy_intent_policy) = intent_source.unzip();
+        let profile = self.battle_rules_profile();
+        let battle = Battle::with_registered_rules(
+            BattleStart { players, encounter }, options, &mut self.rng, self.definition,
+            profile, crate::battle::BattleSetup::Combat,
+        ).map_err(engine_error)?;
         self.battle = battle;
         if options.initiative && options.enemy_initiative {
             self.log("선공권: 양측 효과가 서로 상쇄되었습니다.");
@@ -155,7 +140,7 @@ impl Game {
                 }
             }
         }
-        self.battle.configure_v030(&self.relics);
+        self.battle.configure_relics(&self.relics);
         self.debug_event("relic_setup", None, None, "보유 유물의 전투 설정 적용");
         self.configure_expansion(&opening)?;
         self.debug_event("expansion_setup", None, None, "부대별 전투 시작 효과 적용");
@@ -180,7 +165,7 @@ impl Game {
         &mut self,
         participant: PlayerPiece,
         enemy: EnemyPiece,
-        finish: fn(&mut Game, bool) -> Result<(), String>,
+        finish: crate::save::DuelFinish,
     ) -> Result<(), String> {
         if self.phase != RunPhase::Event || self.battle.phase != Phase::Finished || self.nodes.duel.is_some() {
             return Err("지금은 이벤트 전투를 시작할 수 없습니다.".into());
@@ -305,9 +290,7 @@ impl Game {
         }
         let side = self.battle.turn;
         self.battle.resolve_choice(target)?;
-        self.finish_legacy_enemy_slot(side)?;
         self.finish_action(side)?;
-        self.resume_plan_after_legacy_choice();
         if side == ENEMY {
             self.finish_enemy_intent_turn()?;
         }
@@ -334,11 +317,15 @@ impl Game {
     }
 
     pub(super) fn configured_mana_policy(&self) -> Option<ManaPolicy> {
-        let mut policy = self.definition.battle_rules.mana?;
-        if relics_enable(&self.relics, RunRule::CarryMana) {
-            policy.turn_start = ManaRecovery::Add(BASE_MANA);
-        }
-        Some(policy)
+        self.battle_rules_profile().rules(self.definition).mana
+    }
+
+    fn battle_rules_profile(&self) -> crate::save::BattleRulesSave {
+        crate::save::BattleRulesSave::for_mode(
+            self.definition,
+            crate::save::RulesProfile::Mode,
+            relics_enable(&self.relics, RunRule::CarryMana),
+        )
     }
 }
 

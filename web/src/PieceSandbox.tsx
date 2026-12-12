@@ -16,8 +16,8 @@ type BoardSnapshot = {
   events: string[]; relics: string[]; mana: number; ammo: number;
   hand: Card[]; deck: PileCard[]; draw_count: number; discard_count: number; exhausted_count: number;
 };
-type CardSelection = { target?: number; targets?: number[]; upgrades?: [number, number][]; name?: string };
-type CardChoice = { id: number; targets: number[]; upgrades: [number, number][]; upgradeFocus: number | null; name: string };
+type CardSelection = { target?: number; targets?: number[]; upgrades?: [number, number][] };
+type CardChoice = { id: number; targets: number[]; upgrades: [number, number][]; upgradeFocus: number | null };
 
 function rootFor(squad: CompendiumSquad, kind: number) {
   for (const root of squad.pieces.filter((piece) => piece.starting)) {
@@ -131,7 +131,7 @@ function SandboxBoard({ engine, squad }: { engine: WebSandbox; squad: Compendium
   function chooseCard(card: Card) {
     if (card.disabled_reason) return;
     if (!card.definition.targeted) { useCard(card.id); return; }
-    setCardChoice(card.id === cardChoice?.id ? null : { id: card.id, targets: [], upgrades: [], upgradeFocus: null, name: "폰" });
+    setCardChoice(card.id === cardChoice?.id ? null : { id: card.id, targets: [], upgrades: [], upgradeFocus: null });
     setSelected(null); setPlacing(false); setAbilityChoice(null); setError("");
   }
   function selectCardTarget(card: Card, choice: CardChoice, target: number) {
@@ -141,14 +141,11 @@ function SandboxBoard({ engine, squad }: { engine: WebSandbox; squad: Compendium
       setCardChoice({ ...choice, upgradeFocus: target });
     } else if (card.definition.selection_mode === "multiple") {
       setCardChoice({ ...choice, targets: choice.targets.includes(target) ? choice.targets.filter((id) => id !== target) : [...choice.targets, target] });
-    } else if (card.definition.requires_name) {
-      setCardChoice({ ...choice, targets: [target] });
     } else useCard(card.id, { target });
   }
   function confirmCard(card: Card, choice: CardChoice) {
     if (card.definition.selection_mode === "upgrade") useCard(card.id, { upgrades: choice.upgrades });
     else if (card.definition.selection_mode === "multiple") useCard(card.id, { targets: choice.targets });
-    else useCard(card.id, { target: choice.targets[0], name: choice.name });
   }
   function useAbility(from: number, ability: Ability, targets: number[]) {
     run(() => engine.use_ability(from, ability.id, JSON.stringify(targets)));
@@ -241,7 +238,6 @@ function SandboxBoard({ engine, squad }: { engine: WebSandbox; squad: Compendium
         <div className="sandbox-v2-selection">
           {snapshot.choice ? <><strong>{snapshot.choice.name}</strong>{snapshot.choice.can_finish && <button onClick={() => run(() => engine.resolve_choice(0))}>능력 완료</button>}</> :
             targetCard && cardChoice ? <><strong>{targetCard.definition.name}</strong><span>강조된 카드 대상을 선택하세요.</span>
-              {targetCard.definition.requires_name && <label>이번 턴 이름 <input value={cardChoice.name} onChange={(event) => setCardChoice({ ...cardChoice, name: event.target.value })} /></label>}
               {targetCard.upgrade_options.filter(({ id }) => id === cardChoice.upgradeFocus).map(({ id, target }) => <button key={target} type="button" onClick={() => setCardChoice({ ...cardChoice, upgradeFocus: null, upgrades: [...cardChoice.upgrades.filter(([other]) => id !== other), [id, target]] })}>{starters.find((piece) => piece.kind === target)?.name ?? target}</button>)}
               {(cardChoice.targets.length > 0 || cardChoice.upgrades.length > 0) && <button type="button" onClick={() => confirmCard(targetCard, cardChoice)}>확인</button>}
               <button type="button" onClick={() => { setCardChoice(null); setError(""); }}>카드 선택 취소</button></> :

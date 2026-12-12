@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { SIMULATOR_SETTINGS_KEY as settingsKey } from "../src/simulator/settings";
+import { SIMULATOR_BATTLE_KEY as battleKey, SIMULATOR_SETTINGS_KEY as settingsKey } from "../src/simulator/settings";
+import { startSimulator } from "./helpers/uiRuns";
 
-test("battle setup survives return, replay, reload, and sanitizes stale content", async ({ page }) => {
+test("battle setup survives return, restart, reload, and sanitizes stale content", async ({ page }) => {
   await page.goto("/battle-simulator.html");
   await page.evaluate(() => localStorage.setItem("chesslayer.run.v1", "existing-expedition"));
   await expect(page.getByLabel("플레이어 부대")).toHaveValue("avenger");
@@ -47,4 +48,46 @@ test("battle setup survives return, replay, reload, and sanitizes stale content"
   expect(cleaned.upgrades).toEqual({});
   expect(cleaned.squad).toBe(before.squad);
   expect(cleaned.encounter).toBe(before.encounter);
+});
+
+test("시뮬레이터가 현재 전투를 이어하고 초기 상태로 재시작한다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await startSimulator(page, { encounter: 0, deck: ["pawn_order"], relics: [] });
+  const savedBattle = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), battleKey);
+  const opening = await savedBattle();
+  expect(opening.current).toBe(opening.initial);
+  const initial = JSON.parse(opening.initial);
+  expect(initial.current.session.type).toBe("simulator");
+
+  const order = page.locator(".hand [data-card-id]");
+  const pawn = page.locator('.board [data-square="a2"]');
+  const destination = page.locator('.board [data-square="a3"]');
+  await order.click();
+  await pawn.click();
+  await pawn.click();
+  await destination.click();
+  await expect(destination).toHaveAccessibleName(/백 폰/);
+  const moved = await savedBattle();
+  expect(moved.initial).toBe(opening.initial);
+  expect(moved.current).not.toBe(opening.initial);
+
+  await page.reload();
+  await page.getByRole("button", { name: "저장된 전투 이어하기" }).click();
+  await expect(destination).toHaveAccessibleName(/백 폰/);
+  await expect(order).toHaveCount(0);
+  expect(await savedBattle()).toEqual(moved);
+  await page.getByRole("button", { name: "전투 재시작" }).click();
+  await expect(pawn).toHaveAccessibleName(/백 폰/);
+  await expect(order).toHaveCount(1);
+  expect(await savedBattle()).toEqual(opening);
+
+  const wrongSlot = { ...opening, current: JSON.stringify({
+    ...initial, current: { ...initial.current, session: { type: "run" } },
+  }) };
+  await page.evaluate(({ key, battle }) => localStorage.setItem(key, JSON.stringify(battle)), { key: battleKey, battle: wrongSlot });
+  await page.reload();
+  await expect(page.getByRole("status").filter({ hasText: "저장 슬롯과 일치하지 않습니다" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "저장된 전투 이어하기" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "전투 시작" })).toBeEnabled();
+  expect(await savedBattle()).toEqual(wrongSlot);
 });

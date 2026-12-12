@@ -1,8 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("sandbox keeps all pieces and their upgrade paths available", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "기물 테스트장" }).click();
+  await page.goto("/tests/fixtures/piece-sandbox.html");
   const board = page.locator(".sandbox-v2-board");
   const pieces = page.locator(".sandbox-v2-starters button");
   await expect(pieces.filter({ hasText: "드론" }).first()).toBeVisible();
@@ -20,8 +19,7 @@ test("sandbox keeps all pieces and their upgrade paths available", async ({ page
 });
 
 test("승격 선택을 취소한 뒤 원하는 기물로 확정할 수 있다", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "기물 테스트장" }).click();
+  await page.goto("/tests/fixtures/piece-sandbox.html");
   const board = page.locator(".sandbox-v2-board");
   await page.locator(".sandbox-v2-starters button").filter({ hasText: /^폰$/ }).click();
   const from = board.locator('[data-square="a7"]');
@@ -37,8 +35,7 @@ test("승격 선택을 취소한 뒤 원하는 기물로 확정할 수 있다", 
 });
 
 test("드론의 자폭 범위는 확정 전에 표시되고 확정 후 낙진으로 바뀐다", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "기물 테스트장" }).click();
+  await page.goto("/tests/fixtures/piece-sandbox.html");
   await page.locator(".sandbox-v2-starters button").filter({ hasText: "수류탄 드론" }).click();
   const center = page.locator('.sandbox-v2-board [data-square="d4"]');
   await center.click();
@@ -52,8 +49,7 @@ test("드론의 자폭 범위는 확정 전에 표시되고 확정 후 낙진으
 });
 
 test("기관총 드론의 행마, 사격과 자폭은 각자의 대상을 표시한다", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "기물 테스트장" }).click();
+  await page.goto("/tests/fixtures/piece-sandbox.html");
   const board = page.locator(".sandbox-v2-board");
   const drone = board.locator('[data-square="d4"]');
   const target = board.locator('[data-square="d6"]');
@@ -80,8 +76,7 @@ test("기관총 드론의 행마, 사격과 자폭은 각자의 대상을 표시
 });
 
 test("카드 대상으로 표시된 칸에 실제 전투 효과를 적용하고 원정 전용 카드를 표시한다", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "기물 테스트장" }).click();
+  await page.goto("/tests/fixtures/piece-sandbox.html");
   const square = page.locator('.sandbox-v2-board [data-square="d4"]');
   const query = page.getByRole("searchbox", { name: "카드 검색" });
   await page.locator(".sandbox-v2-starters button").filter({ hasText: /^폰$/ }).click();

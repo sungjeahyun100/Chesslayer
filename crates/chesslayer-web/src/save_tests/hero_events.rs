@@ -3,13 +3,15 @@ use chesslayer::game::{EventStage, RunPhase};
 use serde_json::{json, Value};
 
 fn roundtrip(game: &mut WebGame) {
-    let snapshot = game.snapshot();
-    *game = WebGame::restore(&game.save()).unwrap();
-    assert_eq!(snapshot, game.snapshot());
+    let mut snapshot: Value = serde_json::from_str(&game.snapshot()).unwrap();
+    snapshot["combat_events"] = json!([]);
+    let state = game.export_state();
+    *game = WebGame::restore_state(&state).unwrap();
+    assert_eq!(snapshot, serde_json::from_str::<Value>(&game.snapshot()).unwrap());
 }
 
 #[test]
-fn debugger_catalog_events_replay_during_selection_combat_shop_and_after_completion() {
+fn debugger_catalog_events_restore_during_selection_combat_shop_and_after_completion() {
     let catalog: Value =
         serde_json::from_str(&expedition_debug_mode_catalog("hero").unwrap()).unwrap();
     for entry in catalog["events"].as_array().unwrap() {
@@ -56,7 +58,7 @@ fn debugger_catalog_events_replay_during_selection_combat_shop_and_after_complet
                 None
             }
             "hero_minefield" | "hero_blacksmith" => None,
-            _ => panic!("missing replay case {kind}"),
+            _ => panic!("missing restore case {kind}"),
         };
         if let Some(action) = action {
             game.dispatch(&json!({"type":"mode","game_mode":"hero","command":{
@@ -80,22 +82,5 @@ fn debugger_catalog_events_replay_during_selection_combat_shop_and_after_complet
         );
         assert_eq!(game.game.available_nodes(), vec![1]);
         roundtrip(&mut game);
-    }
-}
-
-#[test]
-fn pre_event_history_skips_the_old_node_and_only_draws_for_new_visits() {
-    let mut old =
-        WebGame::start_expedition_debugger(r#"{"squad":"hero","floor":1,"seed":23}"#).unwrap();
-    old.debug_enter_node("event", None).unwrap();
-    let mut save: Value = serde_json::from_str(&old.save()).unwrap();
-    for revision in [1, 2] {
-        save["mode_revision"] = json!(revision);
-        let mut migrated = WebGame::restore(&save.to_string()).unwrap();
-        assert_eq!(migrated.game.phase, RunPhase::Map);
-        assert!(migrated.game.snapshot().event.is_none());
-        migrated.debug_enter_node("event", None).unwrap();
-        assert_eq!(migrated.game.snapshot().event.unwrap().instance_id, 1);
-        roundtrip(&mut migrated);
     }
 }

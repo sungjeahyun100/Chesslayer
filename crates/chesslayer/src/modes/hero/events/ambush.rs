@@ -35,7 +35,9 @@ pub(super) fn start(
         .ok_or("유효한 앰부쉬 참가자가 없습니다.")?;
     participant.position = battle_position(cell);
     participant.moved = false;
-    game.active_event_mut().choices.clear();
+    let event = game.active_event_mut();
+    event.choices.clear();
+    let instance_id = event.instance_id;
     game.start_event_duel(
         participant,
         EnemyPiece {
@@ -46,11 +48,11 @@ pub(super) fn start(
                 .and_then(battle_position)
                 .ok_or("앰부쉬 적 위치가 올바르지 않습니다.")?,
         },
-        resolve,
+        crate::save::DuelFinish::HeroAmbush { instance_id },
     )
 }
 
-fn resolve(game: &mut Game, victory: bool) -> Result<(), String> {
+pub(crate) fn resolve(game: &mut Game, victory: bool) -> Result<(), String> {
     let Some(HeroService::Duel {
         participant, won, ..
     }) = game

@@ -8,7 +8,7 @@
 4. 성공한 행동의 실제 접촉·이동·피해를 기록하고 비용과 후속 선택을 처리한다. 한 번의 명령이 연이어 여러 구조화된 이벤트를 만들 수 있다. `Battle::complete_action`은 행마권, 마나 기반 행마, 공통 행동 예산 및 보스 슬롯을 구분한다.
 5. `Game::perform_action`과 카드 처리기가 전투 결과, 다음 플레이어 턴의 카드 준비 및 원정 전이를 연결한다. 효과가 뒷순서의 선택을 요구하면 [`battle/mechanics/choices.rs`](../../crates/chesslayer/src/battle/mechanics/choices.rs)의 큐 순서로 처리한다.
 
-플레이어와 적의 후보는 현재 엔진 상태에서 검증한다. 적이 옛 후보 인덱스를 사용한 저장 기록에는 호환 경로가 있다. 독재자의 예고는 현재 보드에서 검증하며, 불가능해진 슬롯에는 [별도 실패 처리](../../crates/chesslayer/src/game/dictator_turn.rs)가 적용된다. [AI 정책과 탐색](AI_SEARCH.md)
+플레이어와 적의 후보는 현재 엔진 상태에서 검증한다. 적 이동 명령의 인덱스도 현재 후보에서 해석한다. 독재자가 예고한 행동을 실행할 수 없으면 해당 슬롯을 소모한다. [적 턴 처리](../../crates/chesslayer/src/game/enemy_turn.rs) [AI 정책과 탐색](AI_SEARCH.md)
 
 마나의 원본은 [`Battle`](../../crates/chesslayer/src/battle/mana.rs)에 있다. 카드 비용과 마나 가감 효과, 마나 기반 행마(`PlayerMovement::Mana`), 아군 능동 능력의 추가 마나 비용(`BattleRules.ability_mana_cost`) 조회·실행이 이 상태를 사용한다. 마나 기반 행마나 마나 비용이 붙은 능동 능력은 비용이 부족하면 합법 후보에서 제외되고 성공한 실행에서 한 번 차감된다. 마나 소진 후에도 수동으로 턴을 마칠 수 있으며 강제 종료 효과는 기존 순서에 적용된다. [부대별 자원 등록](../game-design/adding-characters.md#마나-기반-행마)
 
@@ -29,7 +29,7 @@
 
 | 격리 모듈 | 담당 기믹 |
 | --- | --- |
-| [`battle/specials/avenger.rs`](../../crates/chesslayer/src/battle/specials/avenger.rs) | 복수귀 카드의 일시 강화·임시 소환·리플레이 호환 등 부대 고유 전투 처리 |
+| [`battle/specials/avenger.rs`](../../crates/chesslayer/src/battle/specials/avenger.rs) | 복수귀 카드의 일시 강화·임시 소환 등 부대 고유 전투 처리 |
 | [`battle/specials/boss.rs`](../../crates/chesslayer/src/battle/specials/boss.rs) | 부족의 독재자(`BossState`) HP·탄창·샷건·갈고리·능력 습득·이동/특수 슬롯 |
 | [`battle/specials/phoenix.rs`](../../crates/chesslayer/src/battle/specials/phoenix.rs) | 신성 불사조의 알 전환, 부화 카운트다운과 부화 폭발 반응 |
 | [`battle/specials/monopiece.rs`](../../crates/chesslayer/src/battle/specials/monopiece.rs) | 모노피스형 몬스터의 위치 교환·소용돌이·공간 팽창·시간정지·소멸 등 전용 능동 효과 |
@@ -41,8 +41,6 @@
 [공간 팽창](../../crates/chesslayer/src/battle/timed_effects.rs)은 한 행동을 쓰고 8×8 보드의 외곽 36칸을 연다. 기존 칸 ID 0–63은 유지하고 좌표 −1부터 8까지의 외곽을 행 우선으로 64–99에 대응시킨다. 시전자만 확장된 보드에서 킹과 나이트의 행마를 사용한다. 상대의 행마·포획·카드·능력은 외곽에 닿지 않는다.
 
 시전 턴을 제외하고 시전자 진영의 턴이 끝날 때마다 남은 수가 2에서 1, 0으로 줄어든다. 첫 수에 진입하면 상대 턴을 아공간에서 보낸 뒤 둘째 수에 외곽에서 움직이거나 일반 칸으로 돌아올 수 있다. 붕괴 시 외곽에 남아 있으면 킹 거리 기준으로 가장 가까운 빈 칸으로 돌아오며 동률이면 칸 ID가 작은 쪽을 택한다. 유효한 빈 칸이 없으면 기물을 유지하고 다음 턴 종료에 다시 확인한다. [전투 회귀 테스트](../../crates/chesslayer/tests/timed_monsters.rs)
-
-기존 저장은 [저장 어댑터](../../crates/chesslayer-web/src/lib.rs)가 `legacy_subspace_steps`까지 양측 턴 종료마다 차감하던 규칙으로 재생한다. 첫 진입 직전에 재개하면 상대 턴에서 차감했던 한 수를 복구한다. 이미 끝난 붕괴와 복귀 위치는 보존한다.
 
 ## 기물 레이어와 확정 포획
 

@@ -98,6 +98,7 @@ impl NodeDefinition for RestNode {
                     return Err("이 부대는 쉼터에서 강화할 수 없습니다.".into());
                 }
                 game.upgrade_piece(id, target, "휴식")?;
+                game.record_upgrade(crate::save::UpgradeSource::Rest, id, target);
                 Ok(NodeTransition::Complete)
             }
             Command::RestRevive { id } => {

@@ -77,7 +77,7 @@ impl Battle {
                     })
             })
             .collect();
-        // Legacy reactions resolve in registration order (not acquisition order).
+        // Resolve reactions in registration order.
         // In particular the tray's ally choice precedes the mask's enemy choice.
         reactions.sort_by_key(|(relic, _)| *relic);
         for (relic, ability) in reactions {
@@ -91,11 +91,10 @@ impl Battle {
                 RelicReward::ChooseAllyAgility {
                     range,
                     amount,
-                    prompt,
                 } => {
                     let actor = event.target();
                     let at = event.at(self).ok_or(Error::InvalidSetup)?;
-                    self.choose_ally(at, PLAYER, actor, range, amount, prompt);
+                    self.choose_ally(at, PLAYER, actor, range, amount);
                 }
                 RelicReward::ChooseEnemyHunger { range } => {
                     let at = event.at(self).ok_or(Error::InvalidSetup)?;
@@ -115,7 +114,7 @@ impl Battle {
                 let RelicEffect::ShotAccuracy(condition, amount) = e else {
                     return None;
                 };
-                // Stationary historically applies to either side. Shot counts only advance for allies.
+                // Stationary applies to either side. Shot counts advance for allies.
                 let applies = match condition {
                     AccuracyCondition::Allied => shooter.owner == PLAYER,
                     AccuracyCondition::HasFired => {
@@ -176,7 +175,7 @@ impl Battle {
         }
     }
 
-    pub fn configure_v030(&mut self, relics: &[Relic]) {
+    pub fn configure_relics(&mut self, relics: &[Relic]) {
         let previous = std::mem::take(&mut self.mechanics.relics);
         let mut added = vec![];
         for &relic in relics {
@@ -232,7 +231,6 @@ impl Battle {
                 "정규 아군 포획 누적 {}회",
                 self.mechanics.regular_losses
             )),
-            Relic::PopulationMobilization => Some("첫 부활 대기 중".into()),
             Relic::BallisticComputer => Some(format!(
                 "사격한 기물 {}기",
                 self.mechanics.shot_counts.len()

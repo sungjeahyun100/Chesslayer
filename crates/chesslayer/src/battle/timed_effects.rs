@@ -84,19 +84,6 @@ impl Battle {
         self.timed_effects.subspace.map(|state| state.view)
     }
 
-    /// Old histories counted both sides. If replay ends just before the first
-    /// move, restore the turn that the opponent's pass used to consume.
-    pub fn set_legacy_subspace_replay(&mut self, enabled: bool) {
-        if self.legacy_subspace && !enabled {
-            if let Some(space) = &mut self.timed_effects.subspace {
-                if self.turn == space.owner && space.view.remaining == 1 {
-                    space.view.remaining = SUBSPACE_DURATION;
-                }
-            }
-        }
-        self.legacy_subspace = enabled;
-    }
-
     pub fn time_stop(&self) -> Option<TimeStopView> {
         self.timed_effects.time_stop
     }
@@ -177,7 +164,7 @@ impl Battle {
         // Casting consumes the action. Leave two subsequent turns for entry
         // and movement/return, with a full opposing turn between them.
         if std::mem::take(&mut space.casting_turn)
-            || (!self.legacy_subspace && self.turn != space.owner && space.view.remaining > 0)
+            || (self.turn != space.owner && space.view.remaining > 0)
         {
             return Ok(());
         }
@@ -223,3 +210,5 @@ impl Battle {
         Ok(())
     }
 }
+
+pub(crate) mod state;

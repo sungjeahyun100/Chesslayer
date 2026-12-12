@@ -36,10 +36,11 @@ test("카드 없는 마나 모드에서 행마 비용·소모품·보상을 공�
       }],
     };
     const commands: Command[] = [];
+    Reflect.set(window, "submittedCommands", commands);
     WebGame.start_game_mode = () => ({
       set_developer_mode() {},
       free() {},
-      save: () => JSON.stringify({ commands }),
+      export_state: () => JSON.stringify(state),
       snapshot: () => JSON.stringify(state),
       dispatch(payload: string) {
         const command: Command = JSON.parse(payload);
@@ -102,7 +103,7 @@ test("카드 없는 마나 모드에서 행마 비용·소모품·보상을 공�
   await expect(offer).toContainText("획득 완료");
   await expect(continueButton).toBeEnabled();
 
-  const commands = await page.evaluate(() => JSON.parse(localStorage.getItem("chesslayer.run.v1")!).commands);
+  const commands = await page.evaluate(() => Reflect.get(window, "submittedCommands"));
   expect(commands).toEqual([
     { type: "use_item", id: "healing_tonic", target: { type: "piece", id: 5 } },
     { type: "end_turn" },

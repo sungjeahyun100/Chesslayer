@@ -12,12 +12,6 @@ pub use crate::modes::avenger::content::encounters::*;
 
 pub(crate) const FIRST_ENCOUNTER_PIECE_ID: crate::PieceId = 100;
 
-pub(crate) struct FloorEncounters {
-    pub normals: &'static [usize],
-    pub elites: &'static [usize],
-    pub boss: usize,
-}
-
 /// Encounter IDs in catalog order. A separately routed finale is excluded from floor pools.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct FloorPool {

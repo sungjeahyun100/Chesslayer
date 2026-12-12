@@ -13,7 +13,8 @@ web/src/
     FloorOverlay.tsx          기존 층 전환 오버레이
   game/
     useGameSession.ts         WASM 초기화·시작·복원·명령·적 조회
-    useRunStorage.ts          저장·해금·개발자 설정·강화 이력
+    useRunStorage.ts          원정 저장과 계정 진행도·최고 기록·개발자 설정
+    runSaveAdapter.ts         원정 저장 위치와 슬롯 메타데이터
     useEnemyTurn.ts           적 워커 실행과 오래된 결과 차단
     useGamePresentation.ts    확정 상태를 표시 상태로 넘기는 지점
     inputState.ts             입력 모드, reducer, 공통 입력 정책
@@ -70,13 +71,15 @@ web/src/
 
 복수귀의 카드 상태는 `Snapshot.mode_state.cards`에 들어간다. `Snapshot.mode_state.custom`은 부대 전용 영구 상태 또는 모드 정의의 `snapshot_view`가 계산한 조회값을 담는다. 전용 조회 상태가 없는 모드는 `mode_state`를 생략한다. 기존 최상위 `mana`와 `mode_state.cards.mana`는 같은 전투 자원의 호환용 조회 값이다. [Rust 스냅샷](../../crates/chesslayer/src/game/snapshot.rs) · [TypeScript 타입](../../web/src/types.ts)
 
-모드 전용 명령은 공용 `dispatch`에 `{ type: "mode", game_mode: "avenger", command: { type: "play_card", id: 1 } }`처럼 전달한다. Rust가 활성 모드와 요청의 식별자를 대조하고 해당 모드의 처리기가 내부 명령을 검증한다. 기존 복수귀 UI와 저장 이력은 최상위 `play_card` 등 기존 형식으로도 동작한다. 신규 부대 UI는 `mode_state.custom`과 TypeScript `ModeCommand` 타입을 통해 같은 경로를 사용할 수 있다. [명령 디스패치](../../crates/chesslayer/src/game.rs)
+모드 전용 명령은 공용 `dispatch`에 `{ type: "mode", game_mode: "avenger", command: { type: "play_card", id: 1 } }`처럼 전달한다. Rust가 활성 모드와 요청의 식별자를 대조하고 해당 모드의 처리기가 내부 명령을 검증한다. 복수귀 UI는 최상위 `play_card` 등 공용 명령을 사용한다. 신규 부대 UI는 `mode_state.custom`과 TypeScript `ModeCommand` 타입을 통해 같은 경로를 사용할 수 있다. [명령 디스패치](../../crates/chesslayer/src/game.rs)
 
 기물·능력의 표시 메타데이터는 Rust([`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs))가 단일 진실 원천(SSOT)이다. 과거 프론트엔드 중복 카탈로그(`pieceAbilityCatalog.ts`)는 제거되었으며, [`pieceInfo.ts`](../../web/src/components/pieceInfo.ts), [`pieceInspectionData.ts`](../../web/src/components/pieceInspectionData.ts), [`PieceInspector.tsx`](../../web/src/components/PieceInspector.tsx), [`Compendium.tsx`](../../web/src/Compendium.tsx)는 모두 스냅샷·도감 응답의 `presentation`, `active_ability_info`, `movement_override`, `rolled_movement`를 그대로 표시한다.
 
 `pieces[].kind`와 `key`는 기물의 종류를 식별하고 `layer`는 현재 형태를 나타낸다. 전투판과 테스트장은 `image_key`와 진영을 `PieceImage`에 전달해 SVG를 선택한다. `movement`는 레이어의 Chesssembly 소스를 제공하며 명시적 네이티브 레이어는 `null`을 반환한다. `can_act`는 레이어와 행동 불능 상태를 반영한다. 합법 이동 및 능력 대상은 엔진이 계산한 `moves`와 `abilities`를 사용한다. `next_battle_pieces`는 새 전투의 초기 레이어를 표시한다. 신성의 알 카운트다운은 `hatch_turns_remaining`을 읽는다. [기물 이미지](../../web/src/PieceImage.tsx)
 
-브라우저 슬롯은 정규 원정과 무한 원정에 하나씩 있다. v32 저장에는 `game_mode`, 원정 형식 `mode`, 모드가 선언한 경우 `mode_revision`이 기록된다. 브라우저는 `WebGame.can_resume`과 `WebGame.resume_problem`으로 재개 가능 여부와 안내 문구를 받아 온다. 성공적으로 이어한 v23–31 복수귀 저장은 v32로 갱신한다. 도감과 테스트장에는 등록된 모드와 전역 기물 레지스트리 조회 경로가 제공된다. [저장 슬롯](../../web/src/game/useRunStorage.ts) · [저장 호환](ARCHITECTURE.md#저장과-호환성)
+일반·무한·디버거 원정 슬롯에는 `GameSave` JSON 문자열과 실행 메타데이터를 저장한다. `RunSaveAdapter`의 비동기 `load`·`save`를 현재 브라우저 로컬 저장소로 구현한다. WASM이 저장 호환성과 슬롯 종류를 검증하고 웹은 그 결과를 이어하기 메뉴에 표시한다. 강화 경로는 스냅샷의 `upgrade_history`·`reward_upgrade_history`로 표시한다. [저장 슬롯](../../web/src/game/runSaveAdapter.ts) · [저장 호환](ARCHITECTURE.md#저장과-호환성)
+
+시뮬레이터는 편성 설정과 전투를 별도 키에 보관한다. 전투 슬롯에는 시작 직후와 마지막 확정 행동 직후의 `GameSave`를 함께 저장한다. 재시작은 시작 상태를 복원하고 이어하기는 마지막 상태를 복원한다. [시뮬레이터 저장](../../web/src/simulator/settings.ts)
 
 ## 원정 디버거 WASM API
 
@@ -92,7 +95,7 @@ web/src/
 | `game.debug_dispatch(opJson: string)` | 조작 이후의 `Snapshot` |
 | `game.debug_inspect()` | 로스터, 전투 내부 상태, 원정 원시 `mode_state`, `inventory`, `king_id`, 다음 전투에 적용할 `opening_statuses`를 포함한 조사 객체 |
 | `game.dispatch(commandJson: string)` · `game.snapshot()` | 공용 명령 실행 또는 조회 후 `Snapshot` |
-| `game.save()` · `WebGame.restore(saveJson: string)` | 기록 JSON 또는 기록을 재생한 `WebGame` |
+| `game.export_state()` · `WebGame.restore_slot(saveJson: string, slot: string)` | `GameSave` JSON 또는 복원한 `WebGame` |
 | `game.debug_jump(floor, row)` · `game.debug_enter_node(kind, encounter?)` · `game.debug_finish_battle(victory)` · `game.debug_end_run()` | 기존 디버거 호출을 지원하며 조작 이후의 `Snapshot`을 반환한다. |
 
 모드 카탈로그의 `nodes`는 커스텀 맵에 배치할 수 있는 종류다. `events`의 항목은 `{ id, name, description }`, `items`는 `{ id, name, description, image }`, `cards`는 `{ kind, name, description, cost, rarity, ... }`인 카드 정의, `relics`는 `{ kind, name, description }`이다. 이벤트를 구성할 때 `events[].id`를 보낸다. 상태의 `scope`는 `battle_only`, `floor`, `expedition` 중 하나이며 `stacking.type`은 `unique`, `add`, `refresh` 중 하나다.
@@ -180,7 +183,7 @@ type ExpeditionDebugOp =
 
 `edit_roster`는 지도와 전투 사이의 노드에서 사용할 수 있다. `set_status`의 `id`는 전투 중 아군 또는 적의 `PieceId`이며 전투 밖에서는 아군 로스터 ID다. `set_resources`는 전달한 항목의 절대값을 설정한다. 마나는 전투 중에만 설정하며 아이템 수량 0은 해당 아이템을 제거한다. `enter_node`는 지도에서 첫 번째 진입 가능 노드를 교체하고 즉시 진입한다. `restart_node`는 현재 노드에 진입한 직후의 상태와 RNG를 복원한다.
 
-일반 노드 조작은 기존 `dispatch` 명령으로 실행한다. 이벤트 선택은 스냅샷의 `event.instance_id`를 `event_choice.instance_id`로 전달한다. `Snapshot.node_actions`가 제공되면 노드 행동 유형을 읽고, 대상과 선택지는 기존 스냅샷 필드를 사용한다. 성공한 디버거 조작은 `debug_ops[]`의 `{ type: "custom", operation: ExpeditionDebugOp }`로 기록되며 복원 시 같은 순서로 재생된다. [WASM 어댑터](../../crates/chesslayer-web/src/lib.rs) · [노드 설정](../../crates/chesslayer/src/game/nodes/spec.rs)
+일반 노드 조작은 기존 `dispatch` 명령으로 실행한다. 이벤트 선택은 스냅샷의 `event.instance_id`를 `event_choice.instance_id`로 전달한다. `Snapshot.node_actions`가 제공되면 노드 행동 유형을 읽고, 대상과 선택지는 기존 스냅샷 필드를 사용한다. 디버거 저장에는 확정된 현재 상태와 노드 재시작에 쓰는 진입 상태가 포함된다. [WASM 어댑터](../../crates/chesslayer-web/src/lib.rs) · [노드 설정](../../crates/chesslayer/src/game/nodes/spec.rs)
 
 ## 입력 상태
 
@@ -197,7 +200,7 @@ type ExpeditionDebugOp =
 - [`combatPlan.ts`](../../web/src/game/combatPlan.ts)가 `action_resolved`, `shotgun`, `chain_pull`을 화면 재생 단계로 변환한다. 명중·가호·효과 범위는 엔진에서 확정한 값이다. 연이어 갈고리 이동이 발생하면 이벤트 순서대로 화면 전용 기물 배치를 구성하고 마지막에 확정 스냅샷을 표시한다.
 - [`statusVisuals.ts`](../../web/src/game/statusVisuals.ts)는 상태 ID·중첩량의 변화와 `status_triggered` 이벤트를 표시한다. `TargetPreview.tsx`는 칸 효과 ID·잔여 라운드를 사용한다. `ChessBoard`가 칸 → 경로 → 기물 → 주석 → 효과 슬롯 순서로 그린다.
 
-저장 슬롯에는 명령 실행 직후의 엔진 기록을 사용한다. 화면 재생 단계와 애니메이션은 입력 및 적 Worker 시작을 지연할 수 있으며, 접근성의 동작 감소 설정을 존중한다. [세션과 저장](../../web/src/game/useGameSession.ts) · [적 Worker](AI_SEARCH.md#worker와-재생)
+저장 슬롯에는 성공한 명령 직후의 엔진 상태를 기록한다. 화면 재생 단계와 애니메이션은 입력 및 적 Worker 시작을 지연할 수 있으며, 접근성의 동작 감소 설정을 존중한다. [세션과 저장](../../web/src/game/useGameSession.ts) · [적 Worker](AI_SEARCH.md#worker와-상태-복원)
 
 ## 은신비숍의 공개 상태
 
@@ -205,7 +208,7 @@ type ExpeditionDebugOp =
 
 `Snapshot.pieces`의 `stealth_bishop`는 일반 적 기물로 렌더링하고 같은 `cell`로 `inspect_enemy(cell)`을 호출할 수 있다. 가려진 비숍의 동일한 `id`는 좌표 없는 `concealed_enemies`에 나타난다. 공개·재은신은 연속 스냅샷의 목록을 비교해 처리한다. 경계를 넘는 행동은 확정 스냅샷으로 표시하며, 보이는 피격 결과가 있으면 `concealed_impact`를 재생할 수 있다. 양쪽 끝과 경로가 보이는 이동은 기존 `action_resolved`로 재생한다. [스냅샷과 조회](../../crates/chesslayer/src/game/snapshot.rs)
 
-Worker와 저장 이력은 공개 상태와 무관하게 은신비숍 이동에 `enemy_piece_step_selected`의 `piece_id`와 `index`를 사용할 수 있다. 좌표 기반의 이전 명령도 재생된다. Rust에서는 `cargo test --locked -p chesslayer --test simulator stealth_bishop`로 가림·공개, 착지·폰 시야, 재은신과 피격 이벤트를 확인한다. 브라우저 검증에서는 `npm run wasm --prefix web`으로 엔진을 반영한 뒤 복수귀 전투 시뮬레이터에서 `e8 → b5 → d3 → b5` 순으로 이동시켜 은신·공개·재은신과 칸 조회를 확인한다. [적 턴 명령](../../crates/chesslayer/src/game/enemy_turn.rs)
+Worker는 공개 상태와 무관하게 은신비숍 이동에 `enemy_piece_step_selected`의 `piece_id`와 `index`를 사용할 수 있다. Rust에서는 `cargo test --locked -p chesslayer --test simulator stealth_bishop`로 가림·공개, 착지·폰 시야, 재은신과 피격 이벤트를 확인한다. 브라우저 검증에서는 `npm run wasm --prefix web`으로 엔진을 반영한 뒤 복수귀 전투 시뮬레이터에서 `e8 → b5 → d3 → b5` 순으로 이동시켜 은신·공개·재은신과 칸 조회를 확인한다. [적 턴 명령](../../crates/chesslayer/src/game/enemy_turn.rs)
 
 ## 적 행동 예고
 
@@ -224,11 +227,11 @@ type EnemyIntent =
 | `ability` | 능력 표시 이름 `name`. `ability`는 `boss_shot`처럼 능동 능력 명령에 쓰는 식별자다. |
 | `wait` | 대기 |
 
-예고의 공개 범위는 행동 유형과 능력 식별자·표시 이름이다. 실제 행마와 능력 사용이 끝나면 실행된 기물, 도착 칸, 포획·능력 대상, 경로와 효과 범위를 `combat_events`에서 확인할 수 있다. 기존 `boss.plan`과 `boss.plans` 호환 필드에는 각각 `null`과 `[]`가 전달된다.
+예고의 공개 범위는 행동 유형과 능력 식별자·표시 이름이다. 실제 행마와 능력 사용이 끝나면 실행된 기물, 도착 칸, 포획·능력 대상, 경로와 효과 범위를 `combat_events`에서 확인할 수 있다.
 
 플레이어에게 표시할 목록은 애니메이션과 상태 갱신이 맞도록 `displayState.enemy_intents`에서 읽는다. 목록 순서대로 렌더링하고, `ability` 항목의 이름은 엔진이 보낸 `name`을 표시한다. 첫 전투 스냅샷부터 받을 수 있으며 새 플레이어 턴이 열릴 때 갱신된다. 같은 플레이어 턴 안에서는 이동, 카드 사용 등으로 새 스냅샷이 도착해도 예고 값이 유지된다. 적이 슬롯을 처리하면 그 슬롯이 배열에서 빠진다. 마지막 슬롯에 이어지는 효과 선택이 남아 있는 동안에는 전투 중에도 빈 배열이 올 수 있다. [화면 상태 반영](../../web/src/game/useGamePresentation.ts)
 
-적 턴에는 Worker가 저장 기록을 복원한 뒤 `recommend_enemy_battle()`을 호출한다. 이때 현재 상태에서 실행할 수 있는 예고 슬롯의 명령을 받는다. 실행할 행동이 없으면 추천이 `null`이고, 기존 `enemy_step_selected`의 빈 선택을 보내면 엔진이 그 슬롯을 처리한다. [Worker](../../web/src/enemyWorker.ts) · [적 턴 인계](../../web/src/game/useEnemyTurn.ts)
+적 턴에는 Worker가 `recommend_battle_search()`로 `BattleSearchRequest`의 전투를 복원하고 현재 예고 슬롯의 명령을 추천한다. 현재 세션·리비전·요청 ID가 일치하는 `null` 추천은 `enemy_step_selected`의 빈 선택으로 전달하고, 엔진이 그 슬롯을 처리한다. [Worker](../../web/src/enemyWorker.ts) · [적 턴 인계](../../web/src/game/useEnemyTurn.ts)
 
 ## CSS
 

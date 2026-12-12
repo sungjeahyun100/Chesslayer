@@ -35,7 +35,7 @@ fn move_stealth_bishop(game: &mut Game, from: usize, to: usize) {
         .battle_actions(at)
         .unwrap()
         .into_iter()
-        .filter(|action| action.legacy_action().is_some())
+        .filter(|action| action.indexed_action().is_some())
         .position(|action| matches!(action, BattleAction::Move(_)) && action.destination() == to)
         .unwrap();
     game.dispatch(Command::EnemyPieceStepSelected { piece_id, index }).unwrap();

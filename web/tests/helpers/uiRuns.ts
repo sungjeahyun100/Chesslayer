@@ -84,7 +84,7 @@ export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
         else game.debug_end_run();
       }
     }
-    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.save());
+    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.export_state());
     game.free();
   }, { nodeKind, options });
 

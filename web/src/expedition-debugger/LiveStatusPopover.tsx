@@ -12,7 +12,6 @@ export function LiveStatusPopover({
   snapshot,
   anchorRect,
   statusCatalog,
-  localDiesNextTurn,
   onSetStatus,
   onClose,
 }: {
@@ -20,7 +19,6 @@ export function LiveStatusPopover({
   snapshot: Snapshot;
   anchorRect: DOMRect | null;
   statusCatalog: DebugStatusEntry[];
-  localDiesNextTurn: boolean;
   onSetStatus: (pieceId: number, statusId: string, stacks: number, ignoreCap: boolean) => void;
   onClose: () => void;
 }) {
@@ -80,7 +78,7 @@ export function LiveStatusPopover({
         <StatusEditorList
           compact
           catalog={statusCatalog}
-          getStacks={(statusId) => readLivePieceStacks(piece, statusId, localDiesNextTurn)}
+          getStacks={(statusId) => readLivePieceStacks(piece, statusId)}
           onChange={(statusId, stacks, ignoreCap) => onSetStatus(piece.id, statusId, stacks, ignoreCap)}
         />
       </div>

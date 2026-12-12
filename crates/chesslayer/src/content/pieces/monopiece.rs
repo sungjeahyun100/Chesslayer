@@ -125,8 +125,7 @@ pub const DIMENSIONAL_GUERRILLA_DEFINITION: PieceDefinition = PieceDefinition {
             },
             weight: 1,
             condition: Some(|battle, _, _| {
-                battle.legacy_subspace
-                    || (battle.subspace().is_none() && can_enter_after_expansion(battle).unwrap_or(false))
+                battle.subspace().is_none() && can_enter_after_expansion(battle).unwrap_or(false)
             }),
         },
     ])),
@@ -162,8 +161,7 @@ fn can_enter_after_expansion(battle: &Battle) -> Result<bool, Error> {
 fn guerrilla_move(battle: &Battle, action: &BattleAction) -> bool {
     // Use the first move for cover, but keep attacks on the opposing royal.
     // On the final move the regular search can return, capture or stay outside.
-    !battle.legacy_subspace
-        && battle.subspace().is_some_and(|space| {
+    battle.subspace().is_some_and(|space| {
             space.actor_id == battle.royal_id && space.remaining > 1
         })
         && battle.board.contains_base(action.from())

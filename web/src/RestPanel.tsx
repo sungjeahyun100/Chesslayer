@@ -9,13 +9,12 @@ export interface RestChoice {
   id: number;
   target?: number;
 }
-export function RestPanel({ state, choice, onChoose, onCancel, send, history, onContinue, reward = false }: {
+export function RestPanel({ state, choice, onChoose, onCancel, send, onContinue, reward = false }: {
   state: Snapshot;
   choice: RestChoice | null;
   onChoose: (choice: RestChoice) => void;
   onCancel: () => void;
   send: (command: Command) => void;
-  history: { id: number; target: number }[];
   onContinue: () => void;
   reward?: boolean;
 }) {
@@ -46,7 +45,8 @@ export function RestPanel({ state, choice, onChoose, onCancel, send, history, on
     const studyKey = preview?.to_key ?? base?.from_key ?? piece.key;
     const studyName = preview?.to_name ?? base?.from_name ?? piece.name;
     const studyDescription = choice?.target !== undefined && choice.target !== piece.kind ? preview?.effect : undefined;
-    const acquired = history.filter((c) => c.id === piece.id).map((c) => c.target);
+    const history = reward ? state.reward_upgrade_history : state.upgrade_history;
+    const acquired = history.filter((upgrade) => upgrade.id === piece.id).map((upgrade) => upgrade.target);
     const incoming = state.upgrade_paths.filter((path) => path.to === choice?.target);
     const direct = incoming.find((path) => path.from === piece.kind);
     const reachable = new Set([piece.kind]);

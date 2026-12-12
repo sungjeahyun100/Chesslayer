@@ -17,14 +17,14 @@ impl RewardState {
         self.upgrades_claimed = 0;
     }
 
-    pub(super) fn legacy_offers(&self) -> impl Iterator<Item = &RewardOffer> {
+    pub(super) fn card_and_relic_offers(&self) -> impl Iterator<Item = &RewardOffer> {
         self.offers
             .iter()
             .filter(|offer| matches!(offer.reward, Reward::Card(_) | Reward::Relic(_)))
     }
 
-    pub(super) fn legacy_choice(&self) -> Option<usize> {
-        self.legacy_offers().position(|offer| offer.claimed)
+    pub(super) fn claimed_card_or_relic_index(&self) -> Option<usize> {
+        self.card_and_relic_offers().position(|offer| offer.claimed)
     }
 }
 
@@ -74,21 +74,8 @@ impl Game {
             || (self.definition.rewards.can_claim)(self, offer))
     }
 
-    pub(super) fn claim_legacy_reward(&mut self, index: usize, finish: bool) -> Result<(), String> {
-        if !self.reward_is_active() {
-            return Err("지금은 보상을 선택할 수 없습니다.".into());
-        }
-        let id = self
-            .nodes.reward
-            .legacy_offers()
-            .nth(index)
-            .ok_or("보상 선택이 잘못되었습니다.")?
-            .id;
-        self.claim_reward_offer(id, finish)
-    }
-
-    pub(super) fn claim_reward_offer(&mut self, id: RewardId, finish: bool) -> Result<(), String> {
-        self.claim_reward_offer_with(id, finish, |game, offer| {
+    pub(super) fn claim_reward_offer(&mut self, id: RewardId) -> Result<(), String> {
+        self.claim_reward_offer_with(id, |game, offer| {
             if game.is_debug_item_reward(offer) {
                 let Reward::Custom(reward) = &offer.reward else { unreachable!() };
                 let item = reward.data["item"].as_str().ok_or("잘못된 디버거 보상입니다.")?;
@@ -112,7 +99,6 @@ impl Game {
     pub(crate) fn claim_reward_offer_with(
         &mut self,
         id: RewardId,
-        finish: bool,
         claim: impl FnOnce(&mut Game, &RewardOffer) -> Result<(), String>,
     ) -> Result<(), String> {
         if !self.reward_is_active() || self.ppongtta_choice_pending() {
@@ -131,9 +117,6 @@ impl Game {
         next.battle.combat_events.clear();
         claim(&mut next, offer)?;
         next.nodes.reward.offers[index].claimed = true;
-        if finish {
-            next.finish_reward_stage()?;
-        }
         *self = next;
         Ok(())
     }
@@ -146,6 +129,7 @@ impl Game {
         next.battle.combat_events.clear();
         (self.definition.rewards.claim_upgrade)(&mut next, id, target)?;
         next.nodes.reward.upgrades_claimed += 1;
+        next.record_upgrade(crate::save::UpgradeSource::Reward, id, target);
         *self = next;
         Ok(())
     }
@@ -191,9 +175,6 @@ impl Game {
         self.battle
             .replace_roster_at_rest(roster)
             .map_err(engine_error)?;
-        if let Some(originals) = &mut self.battle.legacy_divinity {
-            originals.remove(&id);
-        }
         self.log(format!(
             "{source}: {} → {} 강화",
             self.battle.piece_name(previous_kind),
@@ -273,13 +254,11 @@ impl Game {
     }
 
     pub(super) fn card_pool(&self) -> &'static [CardKind] {
-        self.definition.cards.as_ref().map_or(&[], |rules| {
-            (rules.pool)(self.legacy_content, self.legacy_expansion_content)
-        })
+        self.definition.cards.as_ref().map_or(&[], |rules| rules.pool)
     }
 
     pub(super) fn relic_pool(&self) -> &'static [Relic] {
-        (self.definition.rewards.relics)(self.legacy_expansion_content)
+        self.definition.rewards.relics
     }
 
     pub(super) fn ppongtta_choice_pending(&self) -> bool {
@@ -335,14 +314,10 @@ impl Game {
         if pool.is_empty() {
             return vec![];
         }
-        if self.legacy_content {
-            (0..count)
-                .map(|_| Reward::Card(self.roll_card_candidates(pool, minimum, rarity_for_roll)))
-                .collect()
-        } else {
-            self.roll_unique_cards(pool, count, minimum, rarity_for_roll)
-                .into_iter().map(Reward::Card).collect()
-        }
+        self.roll_unique_cards(pool, count, minimum, rarity_for_roll)
+            .into_iter()
+            .map(Reward::Card)
+            .collect()
     }
 
 }
@@ -400,3 +375,5 @@ mod upgrade_tests {
         assert!(game.upgrade_piece(bishop, WAREHOUSE, "테스트").is_err());
     }
 }
+
+pub(crate) mod state;

@@ -2,10 +2,10 @@
 use super::*;
 
 mod combat;
-mod event;
+pub(crate) mod event;
 mod rest;
 mod shop;
-mod spec;
+pub(crate) mod spec;
 mod treasure;
 
 pub(crate) use event::{choice, EventState};
@@ -30,11 +30,7 @@ pub(super) struct EventDuel {
     pub(super) expedition: std::sync::Arc<Battle>,
     pub(super) round: u32,
     pub(super) ammo: Option<u32>,
-    pub(super) finish: fn(&mut Game, bool) -> Result<(), String>,
-}
-
-pub(crate) fn standard_rest_node() -> &'static dyn NodeDefinition {
-    &rest::RestNode
+    pub(super) finish: crate::save::DuelFinish,
 }
 
 pub(crate) enum NodeTransition {
@@ -180,10 +176,7 @@ impl Game {
         if !matches!(
             command,
             Command::PlayCard { .. }
-                | Command::PlayNamedCard { .. }
                 | Command::PlayCardSelection { .. }
-                | Command::ChooseReward { .. }
-                | Command::ClaimReward { .. }
                 | Command::ClaimRewardOffer { .. }
                 | Command::ClaimUpgrade { .. }
                 | Command::ContinueReward
@@ -260,3 +253,5 @@ impl Game {
         }
     }
 }
+
+pub(crate) mod state;

@@ -266,5 +266,5 @@
 
 ## 구현 시 검증
 
-- [이전 2층 레거시 등록](../../crates/chesslayer/src/modes/avenger/content/encounters/floor2)의 `2F-N01`~`2F-N04`(인덱스 `9`~`12`), `2F-E01`~`2F-E03`(인덱스 `13`~`15`), `2F-B01`~`2F-B03`(인덱스 `16`, `17`, `19`)은 기존 저장 호환용으로 보존하며, 정규 2층 플레인형 편성은 [`plain.rs`](../../crates/chesslayer/src/modes/avenger/content/encounters/plain.rs)에 별도 ID(`plain-2F-*`)와 인덱스로 등록되어 있다. [현행 저장·재생 계약](SAVE_AND_REPLAY_DESIGN.md#현재-계약)
+- [기존 2층 조우 등록](../../crates/chesslayer/src/modes/avenger/content/encounters/floor2)의 `2F-N01`~`2F-N04`(인덱스 `9`~`12`), `2F-E01`~`2F-E03`(인덱스 `13`~`15`), `2F-B01`~`2F-B03`(인덱스 `16`, `17`, `19`)은 무한 원정과 시뮬레이터에서 사용한다. 정규 2층 플레인형 편성은 [`plain.rs`](../../crates/chesslayer/src/modes/avenger/content/encounters/plain.rs)에 별도 ID(`plain-2F-*`)와 인덱스로 등록되어 있다. [상태 저장 계약](SAVE_STATE_DESIGN.md)
 - 양측의 시작 배치와 전투 중 생성에서 아비터가 부여되는지 확인한다. 실전과 AI 예측에서 일반·포획 행마의 후속 효과와 필수 선택을 마친 뒤 해당 진영의 턴이 종료되는지 확인한다. 강제 이동과 독립 특수능력, 다른 층과 최종 결전 및 무한 모드에는 기존 행동 규칙을 적용한다.

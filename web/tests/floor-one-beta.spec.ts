@@ -3,7 +3,6 @@ import { combatPresentationSteps } from "../src/game/combatPlan";
 import { statusVisuals } from "../src/game/statusVisuals";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
 
-const BETA_SAVE_KEY = "chesslayer.floor_one_beta.run.v1";
 const CAMPAIGN_SAVE_KEY = "chesslayer.run.v1";
 
 const makePiece = (id: number, key: string, cell: number, owner = 1): Piece => ({
@@ -14,9 +13,7 @@ const makePiece = (id: number, key: string, cell: number, owner = 1): Piece => (
 const makeState = (pieces: Piece[], combat_events: CombatEvent[] = []): Snapshot =>
   ({ phase: "combat", pieces, log: [], combat_events } as unknown as Snapshot);
 
-test("메인 메뉴에서 독립 1층 리워크 베타를 제거하고 기존 베타 저장을 보존하며 3층 원정 안내를 표시한다", async ({ page }) => {
-  const legacyBetaSave = JSON.stringify({ run: "{\"version\":29,\"mode\":\"floor_one_beta\"}", developerRun: false });
-  await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [BETA_SAVE_KEY, legacyBetaSave]);
+test("메인 메뉴가 일반·무한 원정과 3층 원정 안내를 표시한다", async ({ page }) => {
   await page.goto("/");
 
   await expect(page.getByRole("region", { name: "일반 원정" })).toBeVisible();
@@ -27,7 +24,6 @@ test("메인 메뉴에서 독립 1층 리워크 베타를 제거하고 기존 �
   await expect(page.locator(".home-copy")).toContainText("세 층과 최종 결전의 원정");
   await expect(page.locator(".home-copy")).toContainText("세 층을 지나 마지막 왕관까지");
   await expect(page.locator(".home-copy")).not.toContainText("네 층");
-  expect(await page.evaluate((key) => localStorage.getItem(key), BETA_SAVE_KEY)).toBe(legacyBetaSave);
 
   await page.getByRole("button", { name: "새 게임 시작" }).click();
   await expect(page.locator("main.selection-page")).toHaveAttribute("data-mode", "campaign");
@@ -35,7 +31,6 @@ test("메인 메뉴에서 독립 1층 리워크 베타를 제거하고 기존 �
   await page.getByRole("button", { name: "런 시작" }).click();
   await page.getByRole("button", { name: "층 전환 연출 건너뛰기" }).click();
   await expect(page.locator('.map-node[data-row="0"]')).not.toHaveCount(0);
-  expect(await page.evaluate((key) => localStorage.getItem(key), BETA_SAVE_KEY)).toBe(legacyBetaSave);
 });
 
 test("킬러 퀸과 신성 불사조 연출 계획은 몬스터 이름이 아니라 effect_id와 엔진 결과로 분기한다", () => {
@@ -113,7 +108,7 @@ test("정규 3층의 15단계 지도와 보스 노드가 저장되고 이어진�
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
     const game = WebGame.start_run_with_mode("avenger", 19, 3, "{}", "campaign");
-    const saved = game.save();
+    const saved = game.export_state();
     const bossName = (JSON.parse(game.snapshot()) as Snapshot).map.nodes.find((node) => node.kind === "boss")!.name;
     game.free();
     return { saved, bossName };
@@ -161,11 +156,7 @@ test("정규 3층 킬러 퀸 표식 미리보기와 점화 연출이 동작한�
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
     // Node 2 on this campaign seed announces move, plant, move, then ignite.
-    const game = WebGame.restore(JSON.stringify({
-      version: 32, character: "avenger", game_mode: "avenger", seed: 51, floor: 3,
-      campaign_route: "three_floors", progress: {}, commands: [], legacy_arbiter_steps: 0,
-      enemy_intent_history: "patterns",
-    }));
+    const game = WebGame.start_run("avenger", 51, 3, "{}");
     try {
       const send = (cmd: object) => game.dispatch(JSON.stringify(cmd));
       const { map } = JSON.parse(game.snapshot()) as Snapshot;
@@ -187,7 +178,7 @@ test("정규 3층 킬러 퀸 표식 미리보기와 점화 연출이 동작한�
 
       const marked = JSON.parse(game.inspect_enemy(36));
       const ignite = marked.effects?.find((effect: { effect_id: string }) => effect.effect_id === "ignite_explosives");
-      return { saved: game.save(), ignite };
+      return { saved: game.export_state(), ignite };
     } finally {
       game.free();
     }
@@ -270,7 +261,7 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·복원·부화가 
     for (const [from, to] of [[3, 24], [24, 32], [32, 40], [40, 48]]) sdMove(from, to);
     const eggSnap = sdMove(48, 56);
     const eggPiece = eggSnap.pieces.find((p: { id: number }) => p.id === 100);
-    const eggSave = selfDefGame.save();
+    const eggSave = selfDefGame.export_state();
     selfDefGame.free();
 
     const game = start(19, []);
@@ -301,7 +292,7 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·복원·부화가 
       const hitMove = snap.moves.find((m: { to: number }) => boss && m.to === boss.cell);
       if (hitMove) {
         if (boss.image_key === "nova_phoenix" && boss.stats.health <= 1) {
-          preBodyKillSave = game.save();
+          preBodyKillSave = game.export_state();
           break;
         }
         snap = send({ type: "move", from: hitMove.from, to: hitMove.to });
@@ -362,7 +353,7 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·복원·부화가 
   const attackerCell = await page.evaluate(async (saved) => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const snap = JSON.parse(WebGame.restore(saved).snapshot());
+    const snap = JSON.parse(WebGame.restore_state(saved).snapshot());
     const boss = snap.pieces.find((p: { id: number }) => p.id === 100);
     const move = snap.moves.find((m: { to: number }) => m.to === boss.cell);
     return { from: move.from, to: move.to };
@@ -382,7 +373,7 @@ test("정규 원정 세 층의 지도와 전투 헤더에 같은 이름을 표�
       const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
       await init();
       const game = WebGame.start_run_with_mode("avenger", 19, startFloor, "{}", "campaign");
-      localStorage.setItem(key, game.save());
+      localStorage.setItem(key, game.export_state());
       game.free();
     }, [CAMPAIGN_SAVE_KEY, floor] as const);
     await page.reload();

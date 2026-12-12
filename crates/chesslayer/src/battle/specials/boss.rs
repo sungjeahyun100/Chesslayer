@@ -312,11 +312,7 @@ impl Battle {
         });
         if let Some(to) = empty.first().copied() {
             let moves = &[(target_at, to)];
-            if self.legacy_cell_effects {
-                self.relocate_pieces_atomically(moves)?;
-            } else {
-                self.relocate_pieces_with_cell_effects(moves)?;
-            }
+            self.relocate_pieces_with_cell_effects(moves)?;
             self.sync_players();
             self.combat_events.push(CombatEvent::ChainPull {
                 boss_id: self.boss_id,
@@ -811,12 +807,6 @@ mod tests {
             .unwrap();
         assert!(!battle.kill_at_by(p(4, 4), false, Some(2), CaptureOrigin::unattributed(CaptureCause::Other)).unwrap());
         assert_eq!(battle.boss().unwrap().hook, Some(2));
-        let mut historical = battle.clone();
-        historical.legacy_cell_effects = true;
-        historical.end_turn().unwrap();
-        assert_eq!(historical.piece_position(2).unwrap().0, destination);
-        assert_eq!(historical.status(2).pest, 0);
-
         battle.end_turn().unwrap();
         let (at, _) = battle.piece_position(2).unwrap();
         assert_eq!(at, destination);
@@ -1056,3 +1046,5 @@ mod tests {
         assert!(battle.piece_position(100).is_some());
     }
 }
+
+pub(crate) mod state;

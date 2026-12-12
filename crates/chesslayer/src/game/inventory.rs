@@ -53,7 +53,7 @@ impl Game {
         self.definition.items().iter().find(|item| item.id == id)
     }
 
-    /// Use from a recorded command's policy or effect so replay can reconstruct the grant.
+    /// Grant an item from a rule or effect.
     pub fn grant_item(&mut self, id: &str, quantity: u32) -> Result<(), String> {
         let item = self
             .item_definition(id)
@@ -212,15 +212,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn inventory_rewards_and_use_replay_without_recording_failed_attempts() {
-        let new_game = || Game::new_run("inventory_test", 17, 1, Progress::default()).unwrap();
-        let mut game = new_game();
-        let mut history = vec![];
-        let mut execute = |game: &mut Game, command| {
-            let recorded = game.dispatch_for_history(command)?;
-            history.push(recorded);
-            Ok::<_, String>(())
-        };
+    fn inventory_rewards_and_use_are_atomic() {
+        let mut game = Game::new_run("inventory_test", 17, 1, Progress::default()).unwrap();
         let id = TEST_ITEM.id;
         let use_item = |target| Command::UseItem {
             id: id.into(),
@@ -229,10 +222,8 @@ mod tests {
         assert!(game.inventory_view().is_empty());
         assert!(game.snapshot().capabilities.has_inventory);
 
-        execute(&mut game, Command::SelectNode { id: 0 }).unwrap();
-        execute(
-            &mut game,
-            Command::Move {
+        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+        game.dispatch(Command::Move {
                 from: 60,
                 to: 52,
                 promotion: None,
@@ -245,17 +236,17 @@ mod tests {
         assert_eq!(reward.reward_continuation, Some(RewardContinuation::Map));
         let offers = reward.reward_offers;
         assert_eq!(offers.len(), 2);
-        execute(&mut game, Command::ClaimRewardOffer { id: offers[0].id }).unwrap();
-        execute(&mut game, Command::ClaimRewardOffer { id: offers[1].id }).unwrap();
+        game.dispatch(Command::ClaimRewardOffer { id: offers[0].id }).unwrap();
+        game.dispatch(Command::ClaimRewardOffer { id: offers[1].id }).unwrap();
         assert_eq!(game.inventory().quantity(id), 3);
         assert!(!game.inventory_view()[0].usable);
         let ally = ItemTarget::Piece {
             id: game.battle.king_id,
         };
-        assert!(execute(&mut game, use_item(ally)).is_err());
+        assert!(game.dispatch(use_item(ally)).is_err());
 
-        execute(&mut game, Command::ContinueReward).unwrap();
-        execute(&mut game, Command::SelectNode { id: 1 }).unwrap();
+        game.dispatch(Command::ContinueReward).unwrap();
+        game.dispatch(Command::SelectNode { id: 1 }).unwrap();
         let enemy = ItemTarget::Piece {
             id: game.battle.royal_id,
         };
@@ -267,8 +258,8 @@ mod tests {
 
         let unchanged = serde_json::to_value(game.snapshot()).unwrap();
         let mut rng_before = game.rng.clone();
-        assert!(execute(&mut game, use_item(ItemTarget::None)).is_err());
-        assert!(execute(&mut game, use_item(enemy)).is_err());
+        assert!(game.dispatch(use_item(ItemTarget::None)).is_err());
+        assert!(game.dispatch(use_item(enemy)).is_err());
         assert_eq!(serde_json::to_value(game.snapshot()).unwrap(), unchanged);
         assert_eq!(
             game.rng.clone().index(usize::MAX),
@@ -276,25 +267,16 @@ mod tests {
         );
 
         let ally_health = game.battle.stats(game.battle.king_id).health;
-        execute(&mut game, use_item(ally)).unwrap();
+        game.dispatch(use_item(ally)).unwrap();
         assert!(game.battle.stats(game.battle.king_id).health > ally_health);
         assert_eq!(game.inventory().quantity(id), 2);
 
-        execute(&mut game, Command::EndTurn).unwrap();
+        game.dispatch(Command::EndTurn).unwrap();
         assert!(!game.inventory_view()[0].usable);
-        assert!(execute(&mut game, use_item(ally)).is_err());
+        assert!(game.dispatch(use_item(ally)).is_err());
         assert_eq!(game.inventory().quantity(id), 2);
 
-        let encoded = serde_json::to_string(&history).unwrap();
-        let mut restored = new_game();
-        for command in serde_json::from_str::<Vec<Command>>(&encoded).unwrap() {
-            restored.replay_command(command).unwrap();
-        }
-        assert_eq!(restored.inventory().quantity(id), 2);
-        assert_eq!(
-            serde_json::to_value(restored.snapshot()).unwrap(),
-            serde_json::to_value(game.snapshot()).unwrap(),
-        );
-        assert_eq!(game.rng.index(usize::MAX), restored.rng.index(usize::MAX));
     }
 }
+
+pub(crate) mod state;

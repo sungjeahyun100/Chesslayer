@@ -20,12 +20,12 @@
 | 3층 | 신성 불사조 | [모노피스형](../../crates/chesslayer/src/modes/avenger/content/encounters/monopiece.rs) |
 | 최종 결전 | 부족의 독재자 (`FINAL-B01`) | [최종 결전 규칙](final-boss.md) |
 
-1층 첫 단계의 일반전 후보는 홀로 선 왕과 왕관을 쓴 기사다. 이후 일반전 후보는 왕관을 쓴 기사, 쌍둥이 주교, 폰의 성벽이다. 이 배분은 `OpeningOnly`와 `OpeningEligible`로 지정한다. 1층 엘리트 후보는 마하라자·건어물·런던이며 마하라자의 추첨 가중치는 두 배다. 저장의 `legacy` 경로는 2층 이단 부대, 3층 포병대대, 4층 특수부대 편성을 사용한다. `three_floors` 경로는 기존 3층 캠페인 후보를 재생한다. 무한 형식은 기존 등록 37개에서 지도 방 등급별로 편성을 뽑고 진행도에 따라 전투 보정을 적용한다. [무한 전투 규칙](../../crates/chesslayer/src/content/endless.rs) · [복수귀 지도 후보](../../crates/chesslayer/src/modes/avenger/floors.rs)
+1층 첫 단계의 일반전 후보는 홀로 선 왕과 왕관을 쓴 기사다. 이후 일반전 후보는 왕관을 쓴 기사, 쌍둥이 주교, 폰의 성벽이다. 이 배분은 `OpeningOnly`와 `OpeningEligible`로 지정한다. 1층 엘리트 후보는 마하라자·건어물·런던이며 마하라자의 추첨 가중치는 두 배다. 무한 형식은 기존 등록 37개에서 지도 방 등급별로 편성을 뽑고 진행도에 따라 전투 보정을 적용한다. [무한 전투 규칙](../../crates/chesslayer/src/content/endless.rs) · [복수귀 지도 후보](../../crates/chesslayer/src/modes/avenger/floors.rs)
 
 ## 현재 캠페인의 층 규칙
 
 - 정규 2층은 표준·변형 체스 진형의 플레인형으로, 일반 5종·엘리트 10종·보스 최종진화체로 구성한다. 같은 규칙을 따르는 새 편성의 `start_rules`에 `AuthoredFormation`과 `Arbiter`를 지정한다. 전투 시작 시 양측 모든 기물에 아비터를 부여하며, 전투 중 새로 생성·소환되는 기물도 적용 대상이다. 일반·포획 행마에 성공하면 후속 효과와 필수 선택을 처리한 뒤 해당 진영의 턴을 종료한다. [2층 상세 명세](../roadmap/FLOOR_TWO_MONSTER_CONTRACT.md)
-- 정규 3층은 이전 1층 리워크 베타에서 개발한 모노피스형 일반 5종·엘리트 4종·보스 신성 불사조를 재사용한다. [1층 리워크 베타 계약](../roadmap/FLOOR_ONE_BETA_CONTRACT.md)
+- 정규 3층은 이전 1층 리워크 베타에서 개발한 모노피스형 일반 5종·엘리트 4종·보스 신성 불사조를 재사용한다. [모노피스형 몬스터 화면 계약](../roadmap/FLOOR_ONE_BETA_CONTRACT.md)
 
 ## 등록과 전투 진입
 

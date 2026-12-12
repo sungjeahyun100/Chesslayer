@@ -2,7 +2,7 @@ use chesslayer::{content::*, map::*};
 use std::collections::HashSet;
 
 #[test]
-fn endless_maps_reuse_graphs_and_the_legacy_encounter_pool() {
+fn endless_maps_reuse_graphs_and_the_endless_encounter_pool() {
     let mut seen = HashSet::new();
     for seed in 0..128 {
         for floor in [1, 5, 256, 10_000] {

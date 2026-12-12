@@ -1,5 +1,5 @@
 //! Common attrition policy and chance handling for standard enemy turns.
-use super::{analysis, evaluation, ActionRank, Policy};
+use super::{analysis, evaluation, search::ActionRank};
 use crate::{
     battle::{GeneratedBattleAction, PLAYER},
     ActiveAbilityId, Battle, BattleAction, Error, GameResult, Phase,
@@ -27,11 +27,11 @@ impl<'a> Standard<'a> {
         if let Some(terminal) = self.evaluation.terminal(battle) {
             return Ok(terminal);
         }
-        let position = analysis::PositionAnalysis::new(battle, candidates, false)?;
+        let position = analysis::PositionAnalysis::new(battle, candidates)?;
         Ok(self.evaluation.evaluate(battle, position))
     }
 
-    fn root_ranks(self, actions: &[GeneratedBattleAction<'_>]) -> Result<Vec<ActionRank>, Error> {
+    pub(super) fn root_ranks(self, actions: &[GeneratedBattleAction<'_>]) -> Result<Vec<ActionRank>, Error> {
         let battle = actions[0].battle();
         let perspective = if battle.turn == PLAYER { -1 } else { 1 };
         let before = self.evaluation.player_loss(battle);
@@ -110,65 +110,32 @@ impl<'a> Standard<'a> {
     }
 }
 
-impl Policy for Standard<'_> {
-    fn evaluate(self, battle: &Battle) -> i32 {
+impl Standard<'_> {
+    pub(super) fn evaluate(self, battle: &Battle) -> i32 {
         self.evaluation
             .terminal(battle)
             .expect("standard active positions use position analysis")
             .for_turn(battle.turn)
     }
-    fn uses_classic_quiescence(self) -> bool {
-        false
-    }
-    fn stand_pat(self, battle: &Battle) -> Result<i32, Error> {
+    pub(super) fn stand_pat(self, battle: &Battle) -> Result<i32, Error> {
         Ok(self.breakdown(battle, None)?.for_turn(battle.turn))
     }
-    fn pass_if_empty(self) -> bool {
-        true
-    }
-    fn can_pass(self, battle: &Battle) -> bool {
+    pub(super) fn can_pass(self, battle: &Battle) -> bool {
         battle.turn == PLAYER && battle.pending_choice().is_none()
     }
-    fn stop_after_depth(self, score: i32) -> bool {
+    pub(super) fn stop_after_depth(self, score: i32) -> bool {
         score >= evaluation::VICTORY_BONUS + analysis::SCALE
     }
-    fn rank_root(
-        self,
-        actions: &[GeneratedBattleAction<'_>],
-    ) -> Result<Option<Vec<ActionRank>>, Error> {
-        self.root_ranks(actions).map(Some)
-    }
-    fn ordering_score(self, battle: &Battle, action: &BattleAction) -> i32 {
+    pub(super) fn ordering_score(self, battle: &Battle, action: &BattleAction) -> i32 {
         analysis::action_hint(battle, action).priority
     }
-    fn score_outcomes(
+    pub(super) fn score_outcomes(
         self,
         candidate: &GeneratedBattleAction,
-        _legacy: bool,
         score: impl FnMut(&Battle, bool) -> Result<Option<i32>, Error>,
     ) -> Result<Option<i32>, Error> {
         let mut score = score;
         score_branches(candidate, true, |next, branch| score(next, branch.chance))
-    }
-}
-
-/// Compatibility policy for historical commands that omitted their selection.
-#[derive(Clone, Copy)]
-pub(super) struct Classic {
-    pub(super) guarded: bool,
-}
-impl Policy for Classic {
-    fn evaluate(self, battle: &Battle) -> i32 {
-        evaluation::evaluate_classic(battle, self.guarded, |_| 0)
-    }
-    fn score_outcomes(
-        self,
-        candidate: &GeneratedBattleAction,
-        _legacy: bool,
-        score: impl FnMut(&Battle, bool) -> Result<Option<i32>, Error>,
-    ) -> Result<Option<i32>, Error> {
-        let mut score = score;
-        score_branches(candidate, false, |next, branch| score(next, branch.chance))
     }
 }
 
@@ -277,7 +244,7 @@ fn score_shotgun(
     temper_chance: bool,
     mut score: impl FnMut(&Battle, Branch) -> Result<Option<i32>, Error>,
 ) -> Result<Option<i32>, Error> {
-    let (outcomes, exact) = super::dictator::action_outcomes(candidate, None)?;
+    let (outcomes, exact) = super::dictator::action_outcomes(candidate)?;
     let chance = outcomes.len() > 1 || !exact;
     let mut weighted = 0.0;
     let mut tempered = 0.0;

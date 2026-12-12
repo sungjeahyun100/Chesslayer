@@ -1,6 +1,25 @@
 import type { CompendiumSquad } from "../Compendium";
 
 export const SIMULATOR_SETTINGS_KEY = "chesslayer.simulator.settings.v1";
+export const SIMULATOR_BATTLE_KEY = "chesslayer.simulator.battle.v1";
+
+export type SimulatorBattleSave = { initial: string; current: string };
+
+export function loadBattle(): SimulatorBattleSave | null {
+  const raw = localStorage.getItem(SIMULATOR_BATTLE_KEY);
+  if (raw === null) return null;
+  const saved: unknown = JSON.parse(raw);
+  if (!saved || typeof saved !== "object"
+    || !("initial" in saved) || typeof saved.initial !== "string"
+    || !("current" in saved) || typeof saved.current !== "string") {
+    throw new Error("올바르지 않은 시뮬레이터 저장 형식입니다.");
+  }
+  return { initial: saved.initial, current: saved.current };
+}
+
+export function saveBattle(battle: SimulatorBattleSave): void {
+  localStorage.setItem(SIMULATOR_BATTLE_KEY, JSON.stringify(battle));
+}
 
 export type SimulatorSettings = {
   squad: string;

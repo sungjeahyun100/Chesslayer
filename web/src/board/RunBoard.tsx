@@ -106,9 +106,6 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
   const erasureDest = new Set<number>(inspectedSpaceErasure?.area ?? []);
   const annihilationArea = new Set<number>(inspectedAnnihilation?.area ?? []);
   const subspacePreviewCells = new Set<number>(inspectedSpaceExpansion?.area ?? []);
-  const bossPlans = state.boss?.plans ?? (state.boss?.plan ? [state.boss.plan] : []);
-  const bossRisk = new Set(bossPlans.flatMap((plan) => plan.area));
-  const bossTargets = new Set(bossPlans.flatMap((plan) => plan.targets.map((target) => target.cell)));
   const enemyCaptures = new Set(enemyInspection?.moves.flatMap((move) => move.captures) ?? []);
   const enemyMoves = new Set(enemyInspection?.moves.map((move) => move.to) ?? []);
   const enemyRoutes = [...new Map((enemyInspection?.moves ?? []).filter((move) => move.route && move.route.length > 1).map((move) => [move.route!.join(","), move.route!])).values()];
@@ -278,7 +275,6 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
               square, occupant,
               fallout && `방사성 낙진 ${fallout.remaining}라운드`,
               (previewArea || previewAnnihilation) && "효과 예정 범위",
-              bossRisk.has(i) && "보스 예고 위험 범위",
               state.boss?.hook_target === i && "갈고리 반격 대상",
               legal && "이동 가능", manaCost !== null && `마나 ${manaCost}`, itemTarget && "소모품 대상",
               enemyMove && "적 이동 가능", enemyCapture && "적 포획 가능",
@@ -297,7 +293,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                 data-effect-preview={enemyEffectAttr}
                 data-effect-preview-center={previewCenter || undefined}
                 data-last-enemy-move={lastEnemyHighlight || undefined}
-                className={`${lastEnemyHighlight ? "last-enemy-move" : ""} ${(restView ? restChoice?.cell : selected) === i ? "selected" : ""} ${inspectedEnemy?.cell === i ? "enemy-selected" : ""} ${restView && restChoice?.cell === i ? "rest-selected" : ""} ${legal ? "legal" : ""} ${target ? "targetable" : ""} ${staged ? "card-staged" : ""} ${dropCandidate ? dropValid ? "drop-valid" : "drop-invalid" : ""} ${fallout ? "fallout-cell" : ""} ${plague ? "plague-cell" : ""} ${preview?.blast.includes(i) ? "blast-preview" : ""} ${previewArea ? "effect-preview-area" : ""} ${previewCenter ? "effect-preview-center" : ""} ${previewPlant ? "effect-preview-plant" : ""} ${previewSwap ? "effect-preview-swap" : ""} ${previewCorpse ? "effect-preview-corpse" : ""} ${previewRisk ? "effect-preview-risk" : ""} ${previewVamp ? "effect-preview-vampirism" : ""} ${previewWhirl ? "effect-preview-whirlwind" : ""} ${previewPullTarget ? "effect-preview-pull-target" : ""} ${previewPullDest ? "effect-preview-pull-dest" : ""} ${previewErasureTarget ? "effect-preview-erasure-target" : ""} ${previewErasureDest ? "effect-preview-erasure-dest" : ""} ${previewAnnihilation ? "effect-preview-annihilation" : ""} ${pathIndex >= 0 ? `pierce-path path-${pathIndex}` : ""} ${bossRisk.has(i) ? "boss-risk" : ""} ${bossTargets.has(i) ? "boss-target" : ""} ${state.boss?.hook_target === i ? "boss-hook-target" : ""} ${statusEditable ? "debug-status-pickable" : ""} ${statusSelected ? "debug-status-selected" : ""}`}
+                className={`${lastEnemyHighlight ? "last-enemy-move" : ""} ${(restView ? restChoice?.cell : selected) === i ? "selected" : ""} ${inspectedEnemy?.cell === i ? "enemy-selected" : ""} ${restView && restChoice?.cell === i ? "rest-selected" : ""} ${legal ? "legal" : ""} ${target ? "targetable" : ""} ${staged ? "card-staged" : ""} ${dropCandidate ? dropValid ? "drop-valid" : "drop-invalid" : ""} ${fallout ? "fallout-cell" : ""} ${plague ? "plague-cell" : ""} ${preview?.blast.includes(i) ? "blast-preview" : ""} ${previewArea ? "effect-preview-area" : ""} ${previewCenter ? "effect-preview-center" : ""} ${previewPlant ? "effect-preview-plant" : ""} ${previewSwap ? "effect-preview-swap" : ""} ${previewCorpse ? "effect-preview-corpse" : ""} ${previewRisk ? "effect-preview-risk" : ""} ${previewVamp ? "effect-preview-vampirism" : ""} ${previewWhirl ? "effect-preview-whirlwind" : ""} ${previewPullTarget ? "effect-preview-pull-target" : ""} ${previewPullDest ? "effect-preview-pull-dest" : ""} ${previewErasureTarget ? "effect-preview-erasure-target" : ""} ${previewErasureDest ? "effect-preview-erasure-dest" : ""} ${previewAnnihilation ? "effect-preview-annihilation" : ""} ${pathIndex >= 0 ? `pierce-path path-${pathIndex}` : ""} ${state.boss?.hook_target === i ? "boss-hook-target" : ""} ${statusEditable ? "debug-status-pickable" : ""} ${statusSelected ? "debug-status-selected" : ""}`}
                 title={[manaCost === null ? "" : `행마 마나 ${manaCost}`, squareTooltip].filter(Boolean).join("\n") || undefined}
                 onMouseEnter={() => {
                   if (abilityTarget) input.hoverAbility(i);
@@ -340,7 +336,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
                   : inspectedEnemy?.cell ?? selected) === i}
               >
                 <TargetPreview legal={legal} occupied={!!piece} enemyMove={enemyMove} enemyCapture={enemyCapture}
-                  bossTarget={bossTargets.has(i)} hookTarget={state.boss?.hook_target === i}
+                  hookTarget={state.boss?.hook_target === i}
                   abilityTarget={abilityTarget} fallout={fallout} staged={!!staged}
                   effectPreviewCenter={previewCenter} effectPreviewPlant={previewPlant}
                   selectionNumber={abilityTargets.includes(i) ? abilityTargets.indexOf(i) + 1 : cardTargets.indexOf(targetId) + 1 || "✓"} />

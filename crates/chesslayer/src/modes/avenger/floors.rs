@@ -1,4 +1,4 @@
-//! Avenger encounter pools for each expedition format and historical route.
+//! Avenger encounter pools for campaign and endless expeditions.
 use super::content::encounters::{self, ENCOUNTERS};
 use crate::content::encounters::{EncounterDefinition, FloorPool, StartRule};
 use crate::content::{Rng, RELIC_REWARD_POOL};
@@ -7,43 +7,7 @@ use crate::map::{ActMap, NodeKind};
 
 const CAMPAIGN_DRAW_SEED: u32 = 0x3fac_2701;
 
-pub(super) fn last_floor(route: CampaignRoute) -> u8 {
-    match route {
-        CampaignRoute::Legacy => 4,
-        CampaignRoute::ThreeFloors | CampaignRoute::Automatic { .. } => 3,
-    }
-}
-
-pub(super) fn campaign(
-    encounters: &[EncounterDefinition],
-    route: CampaignRoute,
-    seed: u32,
-    floor: u8,
-) -> Result<ActMap, String> {
-    match route {
-        CampaignRoute::Legacy => Ok(legacy(seed, floor)),
-        CampaignRoute::ThreeFloors => Ok(replay_three_floors(seed, floor)),
-        CampaignRoute::Automatic { .. } => automatic(encounters, seed, floor),
-    }
-}
-
-fn replay_three_floors(seed: u32, floor: u8) -> ActMap {
-    let mut map = legacy(seed, floor);
-    if let Some(pool) = encounters::revised_floor(u32::from(floor)) {
-        let mut rng = Rng::new(seed ^ CAMPAIGN_DRAW_SEED ^ u32::from(floor));
-        for node in &mut map.nodes {
-            node.encounter = match node.kind {
-                NodeKind::Combat => Some(pool.normals[rng.index(pool.normals.len())]),
-                NodeKind::Elite => Some(pool.elites[rng.index(pool.elites.len())]),
-                NodeKind::Boss => Some(pool.boss),
-                _ => None,
-            };
-        }
-    }
-    map
-}
-
-fn automatic(encounters: &[EncounterDefinition], seed: u32, floor: u8) -> Result<ActMap, String> {
+pub(super) fn campaign(encounters: &[EncounterDefinition], seed: u32, floor: u8) -> Result<ActMap, String> {
     let available = encounters.iter().filter(|definition| encounters::is_campaign_encounter(definition));
     let pool = FloorPool::for_floor(available, floor);
     pool.validate(floor)?;
@@ -97,26 +61,18 @@ pub(crate) fn ambush_encounter(route: CampaignRoute, floor: u32, rng: &mut Rng) 
     if !(2..=3).contains(&floor) {
         return encounters::VANGUARD_BOSS;
     }
-    match route {
-        CampaignRoute::Automatic { encounter_count } => {
-            let pool = FloorPool::for_floor(
-                ENCOUNTERS[..encounter_count].iter().filter(|definition| encounters::is_campaign_encounter(definition)),
-                floor as u8,
-            );
-            pool.elites[rng.index(pool.elites.len())]
-        }
-        CampaignRoute::ThreeFloors => {
-            let pool = encounters::revised_floor(floor).expect("floors 2 and 3 have archived pools");
-            pool.elites[rng.index(pool.elites.len())]
-        }
-        CampaignRoute::Legacy => encounters::VANGUARD_BOSS,
-    }
+    let CampaignRoute::Automatic { encounter_count } = route;
+    let pool = FloorPool::for_floor(
+        ENCOUNTERS[..encounter_count].iter().filter(|definition| encounters::is_campaign_encounter(definition)),
+        floor as u8,
+    );
+    pool.elites[rng.index(pool.elites.len())]
 }
 
 pub(crate) fn endless(seed: u32, floor: u32) -> ActMap {
     let seed = seed ^ floor.wrapping_mul(0x9e37_79b9);
     // Endless draws across floors from the original roster of encounters.
-    let pool = FloorPool::from_definitions(&ENCOUNTERS[..encounters::LEGACY_ENCOUNTER_COUNT]);
+    let pool = FloorPool::from_definitions(&ENCOUNTERS[..encounters::ENDLESS_ENCOUNTER_COUNT]);
     let mut map = seeded_layout(seed, 1, pool.bosses[0]);
     let mut rng = Rng::new(seed ^ 0xe0d1_e55a);
     assign_encounters(&mut map, &pool, &mut rng);
@@ -156,7 +112,7 @@ fn seeded_layout(seed: u32, floor: u8, boss: usize) -> ActMap {
     )
 }
 
-pub(crate) fn legacy(seed: u32, floor: u8) -> ActMap {
+pub(crate) fn original_map(seed: u32, floor: u8) -> ActMap {
     let boss = match floor {
         1 => encounters::VANGUARD_BOSS,
         2 => encounters::HERETIC_BOSS,
@@ -197,26 +153,6 @@ mod tests {
     const ORIGINAL_CAMPAIGN: &[EncounterDefinition] = ENCOUNTERS.split_at(63).0;
 
     #[test]
-    fn metadata_campaign_preserves_original_maps_and_ambush_draws() {
-        for floor in 1..=3 {
-            for seed in 0..256 {
-                assert_eq!(
-                    automatic(ORIGINAL_CAMPAIGN, seed, floor).unwrap(),
-                    replay_three_floors(seed, floor),
-                    "floor {floor}, seed {seed}"
-                );
-                let mut current_rng = Rng::new(seed);
-                let mut old_rng = current_rng.clone();
-                assert_eq!(
-                    ambush_encounter(CampaignRoute::Automatic { encounter_count: ORIGINAL_CAMPAIGN.len() }, floor.into(), &mut current_rng),
-                    ambush_encounter(CampaignRoute::ThreeFloors, floor.into(), &mut old_rng),
-                );
-                assert_eq!(current_rng.index(1_000), old_rng.index(1_000));
-            }
-        }
-    }
-
-    #[test]
     fn registering_an_encounter_extends_only_new_campaign_pools() {
         let extra = EncounterDefinition {
             index: 2_000,
@@ -226,14 +162,14 @@ mod tests {
         assert_eq!((extra.floor, extra.tier), (2, EncounterTier::Boss));
         let mut expanded = ORIGINAL_CAMPAIGN.to_vec();
         expanded.push(extra);
-        let final_encounter = |source, seed| automatic(source, seed, 2).unwrap().nodes.last().unwrap().encounter;
+        let final_encounter = |source, seed| campaign(source, seed, 2).unwrap().nodes.last().unwrap().encounter;
         assert!((0..64).all(|seed| final_encounter(ORIGINAL_CAMPAIGN, seed) == Some(52)));
         assert!((0..64).any(|seed| final_encounter(&expanded, seed) == Some(extra.index)));
     }
 
     #[test]
-    fn endless_metadata_matches_archived_tiers_in_draw_order() {
-        let encounters = &ENCOUNTERS[..encounters::LEGACY_ENCOUNTER_COUNT];
+    fn endless_metadata_matches_encounter_tiers_in_draw_order() {
+        let encounters = &ENCOUNTERS[..encounters::ENDLESS_ENCOUNTER_COUNT];
         let pool = FloorPool::from_definitions(encounters);
         for (marker, ids) in [("-N", pool.normals), ("-E", pool.elites), ("-B", pool.bosses)] {
             let archived: Vec<_> = encounters.iter().enumerate().filter_map(|(index, encounter)| {

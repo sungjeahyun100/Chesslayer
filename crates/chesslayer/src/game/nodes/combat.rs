@@ -16,10 +16,10 @@ impl NodeDefinition for CombatNode {
         };
         let reward_active = game.reward_is_active();
         let reward_available = reward_active && !game.ppongtta_choice_pending();
-        view.reward_choice = rewards.legacy_choice();
+        view.reward_choice = rewards.claimed_card_or_relic_index();
         view.upgrade_claimed = game.reward_upgrades_claimed() > 0;
         view.rewards = rewards
-            .legacy_offers()
+            .card_and_relic_offers()
             .filter(|_| reward_active)
             .map(|offer| RewardView::from_reward(&offer.reward))
             .collect();
@@ -137,15 +137,6 @@ impl NodeDefinition for CombatNode {
                     return Err("합법적인 이동이 아닙니다.".into());
                 }
             }
-            Command::PlayNamedCard { id, target, name } => {
-                game.play_card(
-                    id,
-                    content::cards::CardSelection {
-                        name: Some(name),
-                        ..content::cards::CardSelection::single(Some(target))
-                    },
-                )?;
-            }
             Command::PlayCard { id, target } => {
                 game.play_card(id, content::cards::CardSelection::single(target))?
             }
@@ -162,32 +153,12 @@ impl NodeDefinition for CombatNode {
                 },
             )?,
             Command::ResolveEffect { target } => game.resolve_effect(target)?,
-            Command::SpecialAction { from, to } => {
-                game.require_player()?;
-                let from = pos(from)?;
-                let to = pos(to)?;
-                if !game.perform_action(|battle| {
-                    Ok(battle
-                        .generated_battle_actions(from)?
-                        .into_iter()
-                        .find(|candidate| {
-                            matches!(candidate.action(), BattleAction::Ability(action)
-                            if action.id != ActiveAbilityId::KingReposition
-                                && action.targets.as_slice() == [to])
-                        }))
-                })? {
-                    return Err("사용할 수 없는 특수 능력 대상입니다.".into());
-                }
-            }
             Command::UseAbility {
                 from,
                 ability,
                 targets,
             } => {
                 game.use_player_ability(from, ability, targets)?;
-            }
-            Command::KingReposition { from, targets } => {
-                game.use_player_ability(from, ActiveAbilityId::KingReposition, targets)?;
             }
             Command::Reinforce { id } => {
                 if game.phase != RunPhase::Reward
@@ -278,12 +249,7 @@ impl NodeDefinition for CombatNode {
                     copied_kind,
                 })))?;
             }
-            Command::ChooseReward { index } => {
-                // Retain the original one-step command for saved command streams and callers.
-                game.claim_legacy_reward(index, true)?;
-            }
-            Command::ClaimReward { index } => game.claim_legacy_reward(index, false)?,
-            Command::ClaimRewardOffer { id } => game.claim_reward_offer(id, false)?,
+            Command::ClaimRewardOffer { id } => game.claim_reward_offer(id)?,
             Command::ClaimUpgrade { id, target } => game.claim_upgrade(id, target)?,
             Command::ContinueReward => return Ok(NodeTransition::ContinueReward),
             _ => return Err("이 노드에서 실행할 수 없는 행동입니다.".into()),
@@ -319,7 +285,7 @@ impl Game {
                 self.round = duel.round;
                 self.phase = RunPhase::Event;
                 self.plan_enemy_turn();
-                (duel.finish)(self, winner == PLAYER)?;
+                duel.finish.apply(self, winner == PLAYER)?;
                 self.debug_event("battle_end_after", None, None, "이벤트 전투 결과 반영");
                 return Ok(());
             }

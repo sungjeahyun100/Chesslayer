@@ -71,7 +71,7 @@ export function useGamePresentation(onEnterGame: () => void) {
       }
     }
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const changesFloor = typeof source !== "string" && ["choose_reward", "continue_reward", "advance_floor"].includes(source.type)
+    const changesFloor = typeof source !== "string" && ["continue_reward", "advance_floor"].includes(source.type)
       && (before?.floor !== next.floor || before?.final_battle !== next.final_battle) && next.phase === "map";
     const steps = before && typeof source !== "string" && !reducedMotion
       ? combatPresentationSteps(before, next) : [];

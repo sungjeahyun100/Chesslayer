@@ -165,7 +165,7 @@ fn triple_king_explores_three_steps_and_stops_at_blockers_or_capture() {
 fn double_and_triple_kings_only_get_agility_from_external_effects() {
     for kind in [pieces::DOUBLE_KING, pieces::TRIPLE_KING] {
         let mut battle = setup_battle(kind);
-        battle.configure_v030(&[]);
+        battle.configure_relics(&[]);
         assert_eq!(battle.status(1).agility, 0);
         assert_eq!(battle.actions_left, 1);
         for _ in 0..2 {
@@ -317,7 +317,7 @@ fn commanders_are_nonroyal_and_eternal_guest_blesses_its_own_side() {
             },
         })
         .unwrap();
-        battle.configure_v030(&[]);
+        battle.configure_relics(&[]);
         for (id, kind) in [(king_id, player_royal), (100, enemy_royal)] {
             assert!(battle.is_royal_piece(id));
             assert!(battle.status(id).ingredient);

@@ -331,24 +331,9 @@ impl Battle {
                 .ok_or(Error::IllegalAction)?
                 .origin;
             let base_kind = self.temporary_upgrades.get(&id).copied().unwrap_or(p.kind);
-            let kind = if let Some(originals) = &mut self.legacy_divinity {
-                if base_kind != p.kind {
-                    originals.insert(
-                        id,
-                        LegacyDivinityUpgrade {
-                            kind: base_kind,
-                            path_len: 0,
-                            in_current_battle: true,
-                        },
-                    );
-                }
-                p.kind
-            } else {
-                base_kind
-            };
             self.players.push(PlayerPiece {
                 id,
-                kind,
+                kind: base_kind,
                 origin,
                 position: self.piece_position(id).map(|(at, _)| at),
                 moved: true,
@@ -363,13 +348,6 @@ impl Battle {
         self.force_remove_batch(&[old], false)?;
         self.players.retain(|p| p.id != old);
         self.temporary_upgrades.remove(&old);
-        if let Some(summons) = &mut self.legacy_summons {
-            summons.remove(&id);
-            summons.remove(&old);
-        }
-        if let Some(originals) = &mut self.legacy_divinity {
-            originals.remove(&old);
-        }
         Ok(())
     }
     pub(crate) fn enemy_royal_candidates(&self) -> Vec<PieceId> {
@@ -480,3 +458,5 @@ impl Battle {
         Ok(())
     }
 }
+
+pub(crate) mod state;

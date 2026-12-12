@@ -160,3 +160,5 @@ impl Game {
         view.choices = vec![continue_choice()];
     }
 }
+
+pub(crate) mod state;

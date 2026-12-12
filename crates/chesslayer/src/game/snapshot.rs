@@ -114,18 +114,16 @@ impl Game {
                         let definition = catalog.definition(p.kind).expect("board piece definition");
                         let layer = self.battle.active_layer(p);
                         let statuses = self.battle.visible_statuses(p.id);
+                        let stats = self.battle.stats(p.id);
                         let dice_roll = self.battle.gambler_die(p.id);
                         let absorbed_move_kinds = self.battle.absorbed_kinds(p.id);
                         PieceView {
                             id: p.id,
                             kind: p.kind,
                             layer,
-                            name: self
-                                .battle
-                                .stats(p.id)
-                                .name
+                            name: stats.name.clone()
                                 .unwrap_or_else(|| self.battle.active_piece_name(p).into()),
-                            stats: self.battle.stats(p.id),
+                            stats: PieceStatsView::new(stats, self.expedition_debugger && self.phase == RunPhase::Combat),
                             class: self.battle.piece_class(p.id),
                             score: self.battle.piece_score(p.id),
                             key: definition.key,
@@ -236,7 +234,7 @@ impl Game {
                 .hand
                 .iter()
                 .map(|c| {
-                    let d = cards.effective_definition(c, self.legacy_content);
+                    let d = cards.effective_definition(c);
                     let (mut targets, card_problem) =
                         card_preview(&self.battle, self.card_resource_view(), &d);
                     targets.retain(|id| {
@@ -324,7 +322,7 @@ impl Game {
                                     kind: p.kind,
                                     layer,
                                     name: definition.display_name(layer).into(),
-                                    stats: self.next_battle_stats(p.id, &opening),
+                                    stats: PieceStatsView::new(self.next_battle_stats(p.id, &opening), false),
                                     class,
                                     score,
                                     key: definition.key,
@@ -520,8 +518,6 @@ impl Game {
                                 description: definition.description,
                             })
                             .collect(),
-                        plan: None,
-                        plans: vec![],
                     }
                 })
             } else {
@@ -639,6 +635,8 @@ impl Game {
                 })
                 .collect(),
             log: self.log.clone(),
+            upgrade_history: self.upgrade_history(),
+            reward_upgrade_history: self.reward_upgrade_history(),
             reward_choice: None,
             upgrade_claimed: false,
             rewards: vec![],
@@ -988,20 +986,6 @@ pub struct EnemyMoveView {
     pub captures: Vec<usize>,
     pub route: Option<Vec<usize>>,
 }
-#[derive(Clone, Serialize)]
-pub struct BossTargetView {
-    pub cell: usize,
-    pub chance: u8,
-    pub name: String,
-}
-#[derive(Serialize)]
-pub struct BossPlanView {
-    pub name: String,
-    pub from: usize,
-    pub to: usize,
-    pub area: Vec<usize>,
-    pub targets: Vec<BossTargetView>,
-}
 #[derive(Serialize)]
 pub struct BossView {
     pub actor_id: PieceId,
@@ -1012,8 +996,6 @@ pub struct BossView {
     pub hook_name: Option<&'static str>,
     pub learned: Vec<&'static str>,
     pub learned_abilities: Vec<BossAbilityView>,
-    pub plan: Option<BossPlanView>,
-    pub plans: Vec<BossPlanView>,
 }
 #[derive(Serialize)]
 pub struct BossAbilityView {
@@ -1414,6 +1396,8 @@ pub struct Snapshot {
     pub next_battle_pieces: Vec<PieceView>,
     pub relics: Vec<RelicView>,
     pub log: Vec<String>,
+    pub upgrade_history: Vec<super::UpgradeHistoryView>,
+    pub reward_upgrade_history: Vec<super::UpgradeHistoryView>,
     pub reward_choice: Option<usize>,
     pub upgrade_claimed: bool,
     pub rewards: Vec<RewardView>,
@@ -1506,7 +1490,7 @@ pub struct RewardOfferView {
 }
 #[derive(Serialize)]
 pub struct PieceView {
-    pub stats: crate::battle::CombatStats,
+    pub stats: PieceStatsView,
     pub class: crate::battle::PieceClass,
     pub score: i32,
     pub statuses: Vec<crate::VisibleStatus>,
@@ -1539,6 +1523,30 @@ pub struct PieceView {
     pub absorbed_moves: Vec<&'static str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub absorbed_move_kinds: Vec<PieceType>,
+}
+#[derive(Serialize)]
+pub struct PieceStatsView {
+    pub health: i32,
+    pub max_health: i32,
+    pub attack: i32,
+    pub move_rights: u32,
+    pub disarmed: bool,
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dies_next_turn: Option<bool>,
+}
+impl PieceStatsView {
+    fn new(stats: crate::battle::CombatStats, debugger: bool) -> Self {
+        Self {
+            health: stats.health,
+            max_health: stats.max_health,
+            attack: stats.attack,
+            move_rights: stats.move_rights,
+            disarmed: stats.disarmed,
+            name: stats.name,
+            dies_next_turn: debugger.then_some(stats.dies_next_turn),
+        }
+    }
 }
 #[derive(Serialize)]
 pub struct RolledMovementView {

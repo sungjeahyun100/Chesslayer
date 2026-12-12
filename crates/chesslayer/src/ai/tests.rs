@@ -1,5 +1,4 @@
 use super::{
-    dictator::{self, choose_dictator, plan as choose_dictator_plan, Dictator},
     intent::WeightedIntent,
     standard::Standard,
     *,
@@ -22,20 +21,13 @@ fn uses_ability(action: &BattleAction, id: ActiveAbilityId) -> bool {
 fn dictator_outcomes(
     battle: &Battle,
     action: &BattleAction,
-    legacy: bool,
 ) -> Result<Vec<(Battle, f64)>, Error> {
     let candidate = battle
         .generated_battle_actions(action.from())?
         .into_iter()
         .find(|candidate| candidate.action() == action)
         .unwrap();
-    dictator::outcomes(&candidate, legacy)
-}
-fn search_legal(battle: &Battle) -> Result<Vec<BattleAction>, Error> {
-    Ok(candidates(Dictator, battle, false)?
-        .into_iter()
-        .map(|candidate| candidate.action().clone())
-        .collect())
+    dictator::action_outcomes(&candidate).map(|(outcomes, _)| outcomes)
 }
 use crate::{
     battle::{BattleOptions, BattleStart, Encounter, EnemyPiece},
@@ -174,18 +166,17 @@ fn killer_queen_search_can_plant_and_ignite_a_surviving_royal() {
     let mut battle = scene(pieces::KILLER_QUEEN, from, target);
     battle.enable_card_movement();
     battle.set_health(battle.king_id, 4, 4);
-    let policy = EnemyPolicy::Standard(StandardTier::Normal);
-    let assert_intent = |battle: &Battle, ability| {
-        let announcement = policy.announce_search_history(battle, false).unwrap();
-        assert_eq!(announcement, vec![EnemyIntent::Ability { ability }.into()]);
+    let choose = |battle: &Battle, ability| {
+        StandardTier::Normal
+            .choose_intended(battle, false, &[EnemyIntent::Ability { ability }.into()])
+            .unwrap()
+            .unwrap()
     };
-    assert_intent(&battle, ActiveAbilityId::PlantExplosive);
-    let plant = StandardTier::Normal.choose(&battle, false, false).unwrap().unwrap();
+    let plant = choose(&battle, ActiveAbilityId::PlantExplosive);
     assert!(uses_ability(&plant, ActiveAbilityId::PlantExplosive), "{plant:?}");
     battle.apply_battle_action(&plant).unwrap();
     battle.end_turn().unwrap();
-    assert_intent(&battle, ActiveAbilityId::IgniteExplosives);
-    let ignite = StandardTier::Normal.choose(&battle, false, false).unwrap().unwrap();
+    let ignite = choose(&battle, ActiveAbilityId::IgniteExplosives);
     assert!(uses_ability(&ignite, ActiveAbilityId::IgniteExplosives), "{ignite:?}");
     battle.apply_battle_action(&ignite).unwrap();
     assert!(matches!(battle.result, GameResult::Win { winner: ENEMY, .. }));
@@ -264,41 +255,6 @@ fn encounter_policy_respects_tier_doctrine_and_royal_override() {
 }
 
 #[test]
-fn dictator_prioritizes_royal_shot_over_two_pawns() {
-    let king = Position::new(3, 6);
-    let battle = dictator_scene(
-        king,
-        &[
-            (pieces::PAWN, Position::new(2, 2)),
-            (pieces::PAWN, Position::new(4, 2)),
-        ],
-        vec![],
-    );
-    let hash = battle.search_hash();
-    let plan = choose_dictator_plan(&battle).unwrap();
-    let (before_shot, action) = plan
-        .iter()
-        .find(|(_, action)| uses_ability(action, ActiveAbilityId::BossShot))
-        .expect("the two-action plan should threaten the royal with a shot");
-    assert!(before_shot.boss_battle_shot_area(action).1.contains(&king));
-    assert_eq!(
-        battle.search_hash(),
-        hash,
-        "planning cannot advance the live state or RNG"
-    );
-    assert_eq!(
-        choose_dictator_plan(&battle)
-            .unwrap()
-            .into_iter()
-            .map(|(_, action)| action)
-            .collect::<Vec<_>>(),
-        plan.into_iter()
-            .map(|(_, action)| action)
-            .collect::<Vec<_>>()
-    );
-}
-
-#[test]
 fn dictator_uses_spread_and_enumerates_independent_actual_hits() {
     let targets = [
         (pieces::QUEEN, Position::new(1, 1)),
@@ -312,10 +268,12 @@ fn dictator_uses_spread_and_enumerates_independent_actual_hits() {
         .find(Battle::boss_battle_action_is_movement)
         .unwrap();
     battle.forfeit_boss_battle_action(&movement).unwrap();
-    let action = choose_dictator(&battle).unwrap().unwrap();
-    assert!(uses_ability(&action, ActiveAbilityId::BossShot));
+    let action = legal(&battle).unwrap().into_iter()
+        .find(|action| uses_ability(action, ActiveAbilityId::BossShot)
+            && battle.boss_battle_shot_area(action).1.len() == 3)
+        .unwrap();
     assert_eq!(battle.boss_battle_shot_area(&action).1.len(), 3);
-    let outcomes = dictator_outcomes(&battle, &action, false).unwrap();
+    let outcomes = dictator_outcomes(&battle, &action).unwrap();
     assert_eq!(outcomes.len(), 8);
     assert!((outcomes.iter().map(|(_, p)| p).sum::<f64>() - 1.0).abs() < 1e-9);
     let mut live = battle.clone();
@@ -341,53 +299,15 @@ fn dictator_uses_spread_and_enumerates_independent_actual_hits() {
 }
 
 #[test]
-fn dictator_does_not_fire_at_only_its_own_piece() {
-    let mut battle = dictator_scene(
-        Position::new(7, 6),
-        &[],
-        vec![EnemyPiece {
-            id: 101,
-            kind: pieces::QUEEN,
-            position: Position::new(3, 0),
-        }],
-    );
-    let action = choose_dictator(&battle).unwrap().unwrap();
-    assert!(!uses_ability(&action, ActiveAbilityId::BossShot));
-    battle.forfeit_boss_battle_action(&action).unwrap();
-    assert!(choose_dictator_plan(&battle).unwrap().is_empty());
-}
-
-#[test]
-fn dictator_preserves_ammo_when_no_shot_is_useful() {
-    let mut battle = dictator_scene(Position::new(7, 7), &[], vec![]);
-    let boss = battle.board.piece_at(Position::new(3, 3)).unwrap();
-    battle.board.set_piece(Position::new(3, 3), None).unwrap();
-    battle.board.set_piece(Position::new(0, 0), boss).unwrap();
-    let ammo = battle.boss().unwrap().ammo;
-    let plan = choose_dictator_plan(&battle).unwrap();
-    assert_eq!(plan.len(), 1, "an unused shooting slot is optional");
-    assert!(Battle::boss_battle_action_is_movement(&plan[0].1));
-    battle.apply_battle_action(&plan[0].1).unwrap();
-    assert!(search_legal(&battle)
-        .unwrap()
-        .iter()
-        .any(|action| uses_ability(action, ActiveAbilityId::BossShot)));
-    assert!(choose_dictator_plan(&battle).unwrap().is_empty());
-    assert_eq!(battle.boss().unwrap().ammo, ammo);
-}
-
-#[test]
-fn dictator_values_hp_and_searches_learned_actions_with_two_distinct_slots() {
+fn dictator_projects_learned_actions_with_two_distinct_slots() {
     let mut battle = dictator_scene(
         Position::new(7, 6),
         &[(RIFLEMAN, Position::new(2, 3))],
         vec![],
     );
-    let healthy = Dictator.evaluate(&battle);
     for _ in 0..4 {
         battle.remove_nonroyals(&[100]).unwrap();
     }
-    assert!(healthy - Dictator.evaluate(&battle) > 900);
     battle.remove_nonroyals(&[1]).unwrap();
     let actions = legal(&battle).unwrap();
     assert_eq!(actions, battle.boss_battle_action_candidates());
@@ -400,83 +320,23 @@ fn dictator_values_hp_and_searches_learned_actions_with_two_distinct_slots() {
     battle.grant_agility(100, 2);
     let action = actions
         .into_iter()
-        .find(|a| Battle::boss_battle_action_is_movement(a))
+        .find(Battle::boss_battle_action_is_movement)
         .unwrap();
-    for (next, _) in dictator_outcomes(&battle, &action, false).unwrap() {
+    for (next, _) in dictator_outcomes(&battle, &action).unwrap() {
         assert_eq!(next.turn, ENEMY);
-        let remaining = search_legal(&next).unwrap();
+        let remaining = legal(&next).unwrap();
         assert!(!remaining.is_empty());
         assert!(remaining
             .iter()
             .all(|a| !Battle::boss_battle_action_is_movement(a)));
-        for (finished, _) in dictator_outcomes(&next, &remaining[0], false).unwrap() {
+        for (finished, _) in dictator_outcomes(&next, &remaining[0]).unwrap() {
             assert_eq!(finished.turn, PLAYER, "agility cannot grant a third slot");
         }
     }
 }
 
 #[test]
-fn dictator_moves_into_royal_shot_range_before_firing() {
-    let king = Position::new(7, 6);
-    let battle = dictator_scene(king, &[], vec![]);
-    assert!(legal(&battle).unwrap().iter().all(|action| {
-        !uses_ability(action, ActiveAbilityId::BossShot)
-            || !battle.boss_battle_shot_area(action).1.contains(&king)
-    }));
-    let fallback = Search::new(Budget { nodes: 0, turns: 4 }, Dictator, false)
-        .choose(&battle)
-        .unwrap()
-        .unwrap()
-        .into_action();
-    let mut after_fallback = battle.clone();
-    after_fallback.apply_battle_action(&fallback).unwrap();
-    assert!(legal(&after_fallback).unwrap().iter().any(|action| {
-        uses_ability(action, ActiveAbilityId::BossShot)
-            && after_fallback
-                .boss_battle_shot_area(action)
-                .1
-                .contains(&king)
-    }));
-    let plan = choose_dictator_plan(&battle).unwrap();
-    assert_eq!(plan.len(), 2);
-    assert!(Battle::boss_battle_action_is_movement(&plan[0].1));
-    assert_eq!(plan[1].1.from(), plan[0].1.destination());
-    assert!(uses_ability(&plan[1].1, ActiveAbilityId::BossShot));
-    assert!(plan[1]
-        .0
-        .boss_battle_shot_area(&plan[1].1)
-        .1
-        .contains(&king));
-    let mut actual = battle.clone();
-    actual.apply_battle_action(&plan[0].1).unwrap();
-    assert_eq!(actual.turn, ENEMY);
-    assert_eq!(actual.search_hash(), plan[1].0.search_hash());
-    actual.apply_battle_action(&plan[1].1).unwrap();
-    assert!(actual.turn == PLAYER || actual.phase != Phase::Active);
-}
-
-#[test]
-fn dictator_can_fire_then_use_newly_acquired_movement() {
-    let king = Position::new(7, 7);
-    let battle = dictator_scene(king, &[(pieces::QUEEN, Position::new(2, 2))], vec![]);
-    let plan = choose_dictator_plan(&battle).unwrap();
-    assert_eq!(plan.len(), 2);
-    assert!(uses_ability(&plan[0].1, ActiveAbilityId::BossShot));
-    assert!(Battle::boss_battle_action_is_movement(&plan[1].1));
-    assert_eq!(plan[1].1.target(), king);
-    let mut actual = battle.clone();
-    actual.apply_battle_action(&plan[0].1).unwrap();
-    assert_eq!(actual.turn, ENEMY);
-    assert!(actual.absorbed_kinds(100).contains(&pieces::QUEEN));
-    actual.apply_battle_action(&plan[1].1).unwrap();
-    assert!(matches!(
-        actual.result,
-        GameResult::Win { winner: ENEMY, .. }
-    ));
-}
-
-#[test]
-fn dictator_search_replays_damage_and_hook_before_the_reply() {
+fn dictator_search_projects_damage_and_hook_before_the_reply() {
     let mut battle = dictator_scene(
         Position::new(7, 6),
         &[(pieces::ROOK, Position::new(3, 5))],
@@ -491,7 +351,7 @@ fn dictator_search_replays_damage_and_hook_before_the_reply() {
         .unwrap();
     let mut live = battle.clone();
     live.apply_battle_action(&attack).unwrap();
-    let outcomes = dictator_outcomes(&battle, &attack, false).unwrap();
+    let outcomes = dictator_outcomes(&battle, &attack).unwrap();
     assert_eq!(outcomes.len(), 1);
     let next = &outcomes[0].0;
     assert_eq!(next.search_hash(), live.search_hash());
@@ -505,7 +365,7 @@ fn dictator_search_replays_damage_and_hook_before_the_reply() {
 fn fairy_move_comes_from_legal_generator() {
     let battle = scene(UNICORN, Position::new(4, 0), Position::new(7, 7));
     let action = StandardTier::Normal
-        .choose(&battle, false, false)
+        .choose(&battle)
         .unwrap()
         .unwrap();
     assert!(battle
@@ -532,7 +392,7 @@ fn likely_shot_at_king_is_preferred() {
             .kind,
         KING
     );
-    let action = StandardTier::Elite.choose(&battle, false, false).unwrap().unwrap();
+    let action = StandardTier::Elite.choose(&battle).unwrap().unwrap();
     assert!(uses_ability(&action, ActiveAbilityId::Shoot));
     assert_eq!(action.target(), Position::new(4, 5));
     assert_eq!(battle.hit_chance(action.from(), action.target()), Some(90));
@@ -558,7 +418,6 @@ fn search_playouts_accept_original_elite_and_boss_fights() {
                     turns: 2,
                 },
                 Standard::new(&evaluation),
-                false,
             )
             .choose(&battle)
             .unwrap() else {

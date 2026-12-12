@@ -352,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_egg_placement_uses_the_same_hatching_rule() {
+    fn standalone_egg_placement_uses_the_same_hatching_rule() {
         let mut battle = encounter_with_pieces(ROOK, DIVINE_EGG);
         let egg = battle.piece_position(BOSS).unwrap().1;
         assert_eq!(egg.kind, DIVINE_EGG);

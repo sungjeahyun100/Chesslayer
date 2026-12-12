@@ -297,3 +297,5 @@ pub fn defend_normal(encounter: &mut Encounter, occupied: &[Position]) {
         add_enemy(encounter, occupied, KNIGHT, Some(Position::new(2, 0)));
     }
 }
+
+pub(crate) mod state;

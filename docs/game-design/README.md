@@ -21,4 +21,4 @@
 
 모든 기물은 [`content/pieces/`](../../crates/chesslayer/src/content/pieces/mod.rs) 전역 레지스트리에 1회 정의하며, 표시 메타데이터는 [`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs)가 단일 진실 원천(SSOT)이다. 부대별 성장 연결도는 [`modes/tech_tree.rs`](../../crates/chesslayer/src/modes/tech_tree.rs)의 `UpgradeEdge`로 각 모드에 독립 선언한다. 보드 구조·턴 규칙·고유 상태를 건드리는 예외 기믹만 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)에 격리한다. `Battle`은 보드·행동 비용·상태이상·칸 효과·승패를, `Game`은 전투 진입·보상·영구 상태를 관리하며 실전·시뮬레이터·AI는 같은 전투 규칙을 사용한다. [콘텐츠 정의 모듈](../../crates/chesslayer/src/content/mod.rs) · [엔진 아키텍처](../architecture/ARCHITECTURE.md)
 
-등록된 종류 ID, 명령 키, 보상 후보 순서와 편성 순서는 저장 재현에 영향을 줄 수 있다. 변경 전 등록과 저장 복원 경로를 확인한다. [테스트 정책](../development/TESTING.md)
+신규 콘텐츠는 기존 저장 타입과 등록부를 사용한다. 보존할 고유 상태가 생기면 해당 상태의 소유 모듈에서 내보내기·복원·검증을 구현하고 왕복 사례를 추가한다. 기존 정의의 저장 키, 보상 후보나 편성 순서처럼 복원과 이후 명령 결과에 영향을 주는 변경은 `ruleset_id`의 갱신 기준을 적용한다. 신규 콘텐츠에서 과거 명령 재생 호환성은 요구하지 않는다. [저장 계약](../roadmap/SAVE_STATE_DESIGN.md#형식과-호환성-판정) · [왕복 테스트 정책](../development/TESTING.md#저장-변경의-왕복-검증)

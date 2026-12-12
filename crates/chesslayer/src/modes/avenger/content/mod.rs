@@ -31,4 +31,3 @@ pub const RELIC_POOL: &[Relic] = &[
     Relic::BlueberryIceCream,
     Relic::PpongttaIceCream,
 ];
-pub(crate) const LEGACY_RELIC_POOL: &[Relic] = RELIC_POOL.split_at(RELIC_POOL.len() - 3).0;

@@ -47,8 +47,7 @@ pub enum ActiveAbilityId {
     Custom(CustomActiveAbilityId),
 }
 
-/// A content-defined action key. The reserved wire prefix keeps it separate from
-/// legacy commands while letting actions and intents retain value semantics.
+/// A content-defined action key with a reserved wire prefix for custom ability IDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CustomActiveAbilityId([u8; 32]);
 
@@ -106,10 +105,6 @@ impl ActiveAbilityId {
         matches!(self, Self::Custom(_))
     }
 
-    pub(crate) fn is_native_boss_ability(self) -> bool {
-        matches!(self, Self::BossShot | Self::BossReload)
-    }
-
     /// The ability's label shared by all actors and copied kinds.
     pub(crate) fn intent_name(self) -> &'static str {
         use ActiveAbilityDefinition as Ability;
@@ -163,8 +158,8 @@ impl BattleAction {
         }
     }
 
-    /// Maps the old snapshots, commands and positional selections to the new actions.
-    pub fn legacy_action(&self) -> Option<DefaultAction> {
+    /// Projects actions onto the indexed list used by the sandbox and enemy commands.
+    pub fn indexed_action(&self) -> Option<DefaultAction> {
         match self {
             Self::Move(action) => Some(action.clone()),
             Self::Ability(action) => {
@@ -1077,7 +1072,7 @@ impl Battle {
                 }
             }
         }
-        // Historical enemy commands identify actions by index in this order.
+        // Indexed enemy commands use this action order.
         actions.sort_by_key(|action| {
             let at = action.target();
             match action {
@@ -1422,19 +1417,12 @@ impl Battle {
             return Err(Error::IllegalAction);
         }
         match action {
-            BattleAction::Move(action) if self.legacy_cell_effects => self
-                .apply_effect(action, ActionSource::PieceMove)
-                .map(|_| ()),
             BattleAction::Move(action) => self.apply_movement_with_cell_effects(action).map(|_| ()),
             BattleAction::Ability(action) => {
                 let definition = self
                     .ability_definition(actor, action)
                     .ok_or(Error::IllegalAction)?;
-                if self.legacy_cell_effects {
-                    self.execute_active_effect(actor, action, definition)?;
-                } else {
-                    self.apply_active_ability_effect(actor, action, definition)?;
-                }
+                self.apply_active_ability_effect(actor, action, definition)?;
                 Ok(())
             }
         }
@@ -1650,7 +1638,7 @@ mod tests {
     });
 
     #[test]
-    fn piece_defined_active_action_uses_the_normal_cost_target_and_replay_paths() {
+    fn piece_defined_active_action_uses_the_normal_cost_target_and_projection_paths() {
         let id = ActiveAbilityId::Custom(ID);
         assert_eq!(serde_json::to_string(&id).unwrap(), r#""custom:test_rally""#);
         assert_eq!(serde_json::from_str::<ActiveAbilityId>(r#""custom:test_rally""#).unwrap(), id);

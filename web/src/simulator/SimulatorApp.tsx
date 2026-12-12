@@ -9,7 +9,7 @@ import { useEnemyTurn } from "../game/useEnemyTurn";
 import { useGamePresentation } from "../game/useGamePresentation";
 import type { CompendiumSquad } from "../Compendium";
 import type { Character, Command, EnemyInspection, RestOption, Snapshot, UpgradePath } from "../types";
-import { restoreSettings, saveSettings } from "./settings";
+import { loadBattle, restoreSettings, saveBattle, saveSettings, type SimulatorBattleSave } from "./settings";
 import { floorLabel } from "../progress";
 import { BuildInfo } from "../BuildInfo";
 
@@ -56,7 +56,8 @@ export function SimulatorApp() {
   const sequence = useRef(0);
   const [battleId, setBattleId] = useState(0);
   const [error, setError] = useState("");
-  const config = useRef<Config | null>(null);
+  const [savedBattle, setSavedBattle] = useState<SimulatorBattleSave | null>(null);
+  const [saveNotice, setSaveNotice] = useState("");
   const presentation = useGamePresentation(useCallback(() => {}, []));
   const { present } = presentation;
 
@@ -75,9 +76,24 @@ export function SimulatorApp() {
         setSelectedPiece(data.squads.find((item) => item.id === saved.squad)?.pieces[0]?.id ?? null);
         setEncounterId(saved.encounter);
       }
+      try {
+        const battle = loadBattle();
+        if (battle) {
+          const problem = WebGame.resume_problem(battle.current, "simulator")
+            ?? (battle.initial === battle.current ? undefined : WebGame.resume_problem(battle.initial, "simulator"));
+          if (problem) setSaveNotice(problem);
+          else setSavedBattle(battle);
+        }
+      } catch {
+        setSaveNotice("저장된 전투를 불러오지 못했습니다.");
+      }
       setReady(true);
     }).catch((cause) => { if (active) setError(`엔진 로딩 실패: ${String(cause)}`); });
     return () => { active = false; };
+  }, []);
+  useEffect(() => () => {
+    engine.current?.free();
+    engine.current = null;
   }, []);
   useEffect(() => {
     if (ready && encounterId !== null)
@@ -123,6 +139,17 @@ export function SimulatorApp() {
     (floorFilter === "all" || (floorFilter === "final" ? item.final : !item.final && String(item.floor) === floorFilter))
     && `${item.name} ${item.id} ${item.description}`.toLowerCase().includes(encounterQuery.toLowerCase()));
 
+  const persistBattle = useCallback((battle: SimulatorBattleSave) => {
+    setSavedBattle(battle);
+    try {
+      saveBattle(battle);
+      setSaveNotice("");
+    } catch {
+      setSaveNotice("전투를 브라우저에 저장하지 못했습니다.");
+    }
+  }, []);
+  const initialBattle = savedBattle?.initial;
+
   const send = useCallback((command: Command, directDrag = false): boolean => {
     if (!engine.current) return false;
     try {
@@ -130,19 +157,35 @@ export function SimulatorApp() {
       const next: Snapshot = JSON.parse(engine.current.dispatch(JSON.stringify(command)));
       setSnapshot(next); setCardMovement({ sequence: ++sequence.current, before, next });
       present(next, before, command, directDrag);
+      if (initialBattle !== undefined) persistBattle({ initial: initialBattle, current: engine.current.export_state() });
       setError(""); return true;
     } catch (cause) { setError(String(cause)); return false; }
-  }, [present]);
+  }, [initialBattle, persistBattle, present]);
   useEnemyTurn(screen === "battle" && !presentation.presentationBusy, snapshot, engine, send, setError);
+
+  function installGame(game: WebGame) {
+    const next: Snapshot = JSON.parse(game.snapshot());
+    engine.current?.free();
+    engine.current = game;
+    setSnapshot(next); setCardMovement(null); setBattleId((value) => value + 1);
+    present(next, null, "resume"); setScreen("battle"); setError("");
+  }
 
   function start(nextConfig: Config) {
     try {
       const game = WebGame.start_simulator(JSON.stringify(nextConfig));
-      engine.current?.free(); engine.current = game;
-      config.current = nextConfig;
-      const next: Snapshot = JSON.parse(game.snapshot());
-      setSnapshot(next); setCardMovement(null); setBattleId((value) => value + 1);
-      present(next, null, "resume"); setScreen("battle"); setError("");
+      installGame(game);
+      const initial = game.export_state();
+      persistBattle({ initial, current: initial });
+    } catch (cause) { setError(String(cause)); }
+  }
+
+  function restoreBattle(restart = false) {
+    if (!savedBattle) return;
+    const current = restart ? savedBattle.initial : savedBattle.current;
+    try {
+      installGame(WebGame.restore_slot(current, "simulator"));
+      if (restart) persistBattle({ initial: savedBattle.initial, current });
     } catch (cause) { setError(String(cause)); }
   }
   function inspectEnemy(cell: number): EnemyInspection | null {
@@ -159,9 +202,10 @@ export function SimulatorApp() {
 
   return <div className="sim-app">
     <header className="sim-header"><div><p className="eyebrow">CHESSLAYER / LOCAL TOOLS</p><h1>전투 시뮬레이터</h1><BuildInfo /></div>
-      {screen === "battle" && <div className="sim-actions"><button onClick={() => config.current && start(config.current)}>전투 재시작</button>
+      {screen === "battle" && <div className="sim-actions"><button onClick={() => restoreBattle(true)}>전투 재시작</button>
         <button onClick={() => setScreen("setup")}>설정으로 돌아가기</button><button onClick={changeEnemy}>전투 상대 변경</button></div>}</header>
     {error && <p className="sim-error" role="alert">{error}<button onClick={() => setError("")}>닫기</button></p>}
+    {saveNotice && <p className="sim-error" role="status">{saveNotice}</p>}
     {!ready && !error && <p>전투 엔진과 콘텐츠를 불러오는 중입니다.</p>}
     {screen === "setup" && ready && <>
       <div className="sim-grid">
@@ -220,6 +264,7 @@ export function SimulatorApp() {
         </section>
       </div>
       <footer className="sim-launch"><span>{character?.name} · 덱 {deck.length}장 · 유물 {relics.length}개 · {encounter?.name ?? "상대 미선택"}</span>
+        {savedBattle && <button onClick={() => restoreBattle()}>저장된 전투 이어하기</button>}
         <button className="primary large" disabled={!squad || !encounter} onClick={() => start({ squad: squadId, encounter: encounterId!,
           seed: crypto.getRandomValues(new Uint32Array(1))[0], deck: [...deck], relics: [...relics],
           upgrades: squad!.pieces.filter((piece) => upgrades[piece.id] !== undefined && upgrades[piece.id] !== piece.kind)
@@ -228,13 +273,13 @@ export function SimulatorApp() {
     </>}
     {screen === "battle" && snapshot && presentation.displayState && <>
       <GameScreen key={battleId} simulator snapshot={snapshot} displayState={presentation.displayState} cardMovement={cardMovement}
-        send={send} inspectEnemy={inspectEnemy} setError={setError} onRestart={() => config.current && start(config.current)}
-        developerMode={false} upgradeHistory={[]} rewardUpgradeHistory={[]} presentationBusy={presentation.presentationBusy}
+        send={send} inspectEnemy={inspectEnemy} setError={setError} onRestart={() => restoreBattle(true)}
+        developerMode={false} presentationBusy={presentation.presentationBusy}
         lastEnemyMove={presentation.lastEnemyMove} boardRevision={presentation.boardRevision} animation={presentation.animation}
         statusEffects={presentation.statusEffects} endlessBest={emptyEndlessRecord} endlessRunBest={emptyEndlessRecord}
-        compendiumPieces={entry?.pieces ?? entries[0]?.pieces} />
+        compendiumPieces={entries.find((item) => item.id === snapshot.game_mode)?.pieces} />
       {snapshot.phase !== "combat" && <div className="sim-result" role="status"><h2>{snapshot.phase === "victory" ? "승리" : "패배"}</h2>
-        <p>{snapshot.log.at(-1)}</p><button className="primary" onClick={() => config.current && start(config.current)}>같은 설정으로 재시작</button></div>}
+        <p>{snapshot.log.at(-1)}</p><button className="primary" onClick={() => restoreBattle(true)}>같은 설정으로 재시작</button></div>}
     </>}
   </div>;
 }

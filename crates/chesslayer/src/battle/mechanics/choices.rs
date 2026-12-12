@@ -2,30 +2,12 @@
 use super::*;
 
 impl Battle {
-    pub(in crate::battle) fn prune_expired_summon_choices(
-        &mut self,
-        summons: &BTreeMap<PieceId, bool>,
-    ) {
-        for queue in [
-            &mut self.mechanics.choices,
-            &mut self.mechanics.time_stop_choices,
-        ] {
-            queue.retain_mut(|choice| {
-                choice
-                    .view
-                    .targets
-                    .retain(|id| summons.get(id) != Some(&false));
-                !choice.view.targets.is_empty()
-            });
-        }
-    }
-
     pub fn pending_choice(&self) -> Option<EffectChoice> {
         self.mechanics.choices.front().map(|c| c.view.clone())
     }
     pub(in crate::battle) fn enqueue(
         &mut self,
-        name: &str,
+        prompt: ChoicePrompt,
         targets: Vec<PieceId>,
         effect: ChoiceEffect,
         can_finish: bool,
@@ -37,8 +19,9 @@ impl Battle {
                 &mut self.mechanics.choices
             };
             queue.push_back(PendingChoice {
+                prompt,
                 view: EffectChoice {
-                    name: name.into(),
+                    name: prompt.text(&effect).expect("prompt matches its effect").into(),
                     targets,
                     can_finish,
                 },
@@ -76,7 +59,6 @@ impl Battle {
         except: PieceId,
         range: i32,
         n: u8,
-        label: &str,
     ) {
         if owner == PLAYER {
             let targets = self
@@ -86,7 +68,7 @@ impl Battle {
                 .map(|(_, p)| p.id)
                 .collect();
             self.enqueue(
-                label,
+                ChoicePrompt::MealAgility,
                 targets,
                 ChoiceEffect::Status(StatusChange::Grant(StatusId::Agility, n)),
                 false,
@@ -98,7 +80,7 @@ impl Battle {
     pub(in crate::battle) fn queue_formation(&mut self) {
         let targets = self.living(PLAYER).into_iter().map(|(_, p)| p.id).collect();
         self.enqueue(
-            "전선잡기: 재배치할 기물 선택 (완료 가능)",
+            ChoicePrompt::Formation,
             targets,
             ChoiceEffect::Formation,
             true,
@@ -134,7 +116,7 @@ impl Battle {
                     })
                     .map_err(|e| format!("{e:?}"))?;
                 }
-                ChoiceEffect::Ability { actor, source, ability } => {
+                ChoiceEffect::Ability { actor, source, ability, .. } => {
                     self.resolve_queued_ability_target(actor, source, ability, target)
                         .map_err(|e| format!("{e:?}"))?;
                 }
@@ -161,7 +143,7 @@ impl Battle {
                         .map(|(i, _)| 10000 + i as u32)
                         .collect();
                     self.enqueue(
-                        "전선잡기: 이동할 빈 칸 선택",
+                        ChoicePrompt::Relocate,
                         targets,
                         ChoiceEffect::Relocate(target),
                         false,
@@ -197,7 +179,7 @@ impl Battle {
                         })
                         .collect();
                     self.enqueue(
-                        "인해전술: 이동할 칸 선택",
+                        ChoicePrompt::ExtraMoveDestination,
                         destinations,
                         ChoiceEffect::ExtraMoveDestination(target),
                         false,
@@ -239,3 +221,5 @@ impl Battle {
         Ok(())
     }
 }
+
+pub(crate) mod state;

@@ -2,7 +2,7 @@
 use super::*;
 use crate::content::statuses::{resolve_phase, Duration, StatusPhase, Trigger, DEFINITIONS};
 
-// PieceStatus retains the public fields used by battle views, callers and replay diagnostics.
+// PieceStatus retains the public fields used by battle views and native callers.
 // Ward and the two combat-stat flags keep their existing single storage locations.
 macro_rules! piece_status_fields {
     (flags { $($flag_id:ident => $flag:ident),* } counts { $($count_id:ident => $count:ident),* }) => {
@@ -84,26 +84,13 @@ impl Battle {
         owner: PlayerId,
     ) -> Result<(), Error> {
         if self.arbiter {
-            let affected = owner == ENEMY || (owner == PLAYER && !self.legacy_enemy_only_arbiter);
+            let affected = owner == ENEMY || owner == PLAYER;
             let change = if affected {
                 StatusChange::Grant(StatusId::Arbiter, 1)
             } else {
                 StatusChange::Clear(StatusId::Arbiter)
             };
             self.apply_status_change(id, change)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn set_legacy_arbiter_replay(&mut self, enabled: bool) -> Result<(), Error> {
-        if self.legacy_enemy_only_arbiter == enabled {
-            return Ok(());
-        }
-        self.legacy_enemy_only_arbiter = enabled;
-        if self.arbiter && self.phase == Phase::Active {
-            for (_, piece) in self.living(PLAYER) {
-                self.sync_arbiter_status(piece.id, PLAYER)?;
-            }
         }
         Ok(())
     }
@@ -575,7 +562,7 @@ impl Battle {
                 .map(|(_, p)| p.id)
                 .collect();
             self.enqueue(
-                "허기를 악화시킬 적 선택",
+                ChoicePrompt::Hunger,
                 targets,
                 ChoiceEffect::Status(StatusChange::Grant(StatusId::Hunger, 1)),
                 false,

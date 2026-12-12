@@ -7,6 +7,7 @@ pub mod game;
 pub mod map;
 pub mod modes;
 pub mod sandbox;
+pub mod save;
 pub use ai::EnemyIntent;
 pub use battle::*;
 pub use chessembly::{
@@ -14,7 +15,8 @@ pub use chessembly::{
     PieceId, PieceType, PlayerId, Position,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
 pub enum ResultReason {
     RoyalCaptured,
     Counterattack,
@@ -22,7 +24,8 @@ pub enum ResultReason {
     RacingGoal,
     HillGoal,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GameResult {
     Ongoing,
     Win {

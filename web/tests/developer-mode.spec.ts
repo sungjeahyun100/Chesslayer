@@ -13,10 +13,12 @@ test("developer upgrade tree changes a piece and restores its original branch", 
   await expect(page.getByRole("button", { name: /아군 가면의 귀부인$/ })).toBeVisible();
   await tree.getByRole("button", { name: /붉은 귀부인 · 즉시 변경/ }).click();
   await expect(page.getByRole("button", { name: /아군 붉은 귀부인$/ })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
+  await page.getByRole("button", { name: "원정 현황", exact: true }).click();
+  await page.getByRole("button", { name: /아군 붉은 귀부인$/ }).click();
   await tree.locator('.skill-node[data-kind="5"]').click();
   await expect(page.getByRole("button", { name: /아군 퀸$/ })).toBeVisible();
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("chesslayer.run.v1")!));
-  expect(saved.commands.filter((command: { type: string }) => command.type === "developer_set_upgrade")).toHaveLength(3);
 });
 
 test("이전 해금 진행도는 개발자 모드를 켜고 꺼도 보존된다", async ({ page }) => {

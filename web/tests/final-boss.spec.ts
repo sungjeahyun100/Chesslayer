@@ -17,22 +17,20 @@ test("최종 보스는 HP·탄약과 행동 유형만 담은 예고를 전투 �
   await expect(panel).not.toContainText("다음 행동");
   await expect(panel).not.toContainText("행동 없음");
 
-  const { intents, plan, plans } = await page.evaluate(async () => {
+  const intents = await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
     const saved = localStorage.getItem("chesslayer.run.v1");
     if (!saved) throw new Error("Missing saved boss battle");
-    const game = WebGame.restore(saved);
+    const game = WebGame.restore_slot(JSON.parse(saved).run, "campaign");
     try {
       const state = JSON.parse(game.snapshot());
-      return { intents: state.enemy_intents, plan: state.boss.plan, plans: state.boss.plans };
+      return state.enemy_intents;
     } finally {
       game.free();
     }
   });
   expect(intents.length).toBeGreaterThan(0);
-  expect(plan).toBeNull();
-  expect(plans).toEqual([]);
   const expectedLabels: string[] = [];
   for (const intent of intents) {
     if (intent.type === "ability") {

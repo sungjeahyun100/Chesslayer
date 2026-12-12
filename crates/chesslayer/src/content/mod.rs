@@ -43,3 +43,47 @@ impl Rng {
         }
     }
 }
+
+use serde::{Deserialize, Serialize};
+use std::num::NonZeroU64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", content = "data")]
+pub enum RngSave {
+    #[serde(rename = "xorshift64_v1")]
+    Xorshift64V1(#[serde(serialize_with = "serialize_rng_bits")] NonZeroU64),
+}
+
+fn serialize_rng_bits<S: serde::Serializer>(state: &NonZeroU64, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(&format_args!("{:016x}", state.get()))
+}
+
+impl<'de> Deserialize<'de> for RngSave {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            r#type: String,
+            data: String,
+        }
+        let wire = Wire::deserialize(deserializer).map_err(|_| serde::de::Error::custom("invalid saved RNG"))?;
+        let bits = (wire.r#type == "xorshift64_v1" && wire.data.len() == 16
+            && wire.data.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+            .then(|| u64::from_str_radix(&wire.data, 16).ok())
+            .flatten()
+            .and_then(NonZeroU64::new)
+            .ok_or_else(|| serde::de::Error::custom("invalid saved RNG"))?;
+        Ok(Self::Xorshift64V1(bits))
+    }
+}
+
+impl Rng {
+    pub(crate) fn export_state(&self) -> RngSave {
+        RngSave::Xorshift64V1(NonZeroU64::new(self.0).expect("xorshift never reaches zero"))
+    }
+
+    pub(crate) fn restore_state(state: RngSave) -> Self {
+        let RngSave::Xorshift64V1(bits) = state;
+        Self(bits.get())
+    }
+}

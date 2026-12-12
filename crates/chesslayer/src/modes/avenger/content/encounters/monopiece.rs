@@ -27,8 +27,6 @@ const fn monster(
 
 use EncounterTier::{Boss, Elite, Normal};
 
-pub(super) const CAMPAIGN_NORMALS: &[usize] = &[53, 54, 55, 56, 57];
-pub(super) const CAMPAIGN_ELITES: &[usize] = &[58, 59, 60, 61];
 pub(super) const CAMPAIGN_BOSS: usize = 62;
 pub(super) const CAMPAIGN: [EncounterDefinition; 10] = [
     monster(

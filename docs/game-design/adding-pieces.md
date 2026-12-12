@@ -108,7 +108,7 @@ Chesssembly는 현재 보드에서 행마 후보를 만든다. 추기경의 무�
 - `DIAGONAL`, `ORTHOGONAL`, `KNIGHT`: 기존 방향 순서.
 - `all_directions()`: 대각선 다음 직선 순서. 퀸·킹·아마존이 공유한다.
 
-아마존의 정의는 `movement::slides(&movement::all_directions())`와 `movement::steps(movement::KNIGHT)`를 합친다. 퀸·나이트는 각 정의 파일에 방향 순서가 지정된 스크립트를 둔다. 같은 행마를 물려받는 강화는 기존 함수를 참조할 수 있다. 태풍 폰은 템페스트 폰의 행마를 참조하고 자신의 능력만 추가한다. 후보 순서는 동점 AI와 인덱스를 사용하는 명령 기록에 영향을 준다.
+아마존의 정의는 `movement::slides(&movement::all_directions())`와 `movement::steps(movement::KNIGHT)`를 합친다. 퀸·나이트는 각 정의 파일에 방향 순서가 지정된 스크립트를 둔다. 같은 행마를 물려받는 강화는 기존 함수를 참조할 수 있다. 태풍 폰은 템페스트 폰의 행마를 참조하고 자신의 능력만 추가한다. 후보 순서는 동점 AI와 인덱스를 사용하는 적 이동 명령에 영향을 준다.
 
 ### 직접 DSL 반환
 

@@ -1,8 +1,8 @@
 //! The hero expedition's stone progression and captured-piece rewards.
 pub(crate) mod events;
 mod growth;
-mod rest;
-mod rewards;
+pub(crate) mod rest;
+pub(crate) mod rewards;
 mod services;
 mod shop;
 mod tech_tree;
@@ -40,11 +40,10 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
         relic: None,
         unlock_floor: 0,
     },
-    save_revision: Some(3),
     starting_roster,
     encounters: avenger::DEFINITION.encounters,
     campaign_encounter_visible: avenger::DEFINITION.campaign_encounter_visible,
-    legacy_setup_encounter: None,
+    setup_encounter: None,
     archived_simulator_encounter: None,
     deploy: avenger::DEFINITION.deploy,
     tech_tree: tech_tree::TECH_TREE,
@@ -168,9 +167,22 @@ fn dispatch(game: &mut Game, command: Value) -> Result<(), String> {
 fn snapshot_view(game: &Game) -> Option<Value> {
     match game.phase {
         RunPhase::Event if events::can_enhance(game) => Some(growth::view(game)),
-        RunPhase::Map if game.legacy_hero_economy => Some(growth::view(game)),
-        RunPhase::Rest if !game.legacy_hero_economy => Some(rest::view(game)),
+        RunPhase::Rest => Some(rest::view(game)),
         RunPhase::Reward => Some(json!({ "recruit_placements": rewards::placements(game) })),
         _ => None,
     }
+}
+
+pub(super) fn export_state(state: Option<serde_json::Value>) -> crate::save::ModeSave {
+    crate::save::ModeSave::Hero(state.into())
+}
+
+pub(super) fn restore_state(
+    state: crate::save::ModeSave,
+    ctx: &crate::save::RestoreContext,
+) -> Result<Option<serde_json::Value>, crate::save::SaveError> {
+    let crate::save::ModeSave::Hero(state) = state else {
+        return Err(ctx.invalid("mode state disagrees with the header's mode"));
+    };
+    Ok(state.into())
 }

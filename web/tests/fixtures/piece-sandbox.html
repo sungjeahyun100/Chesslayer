@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>기물 테스트장</title>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import { createElement } from "react";
+    import { createRoot } from "react-dom/client";
+    import { PieceSandbox } from "/src/PieceSandbox.tsx";
+    import init, { catalog, compendium } from "/src/wasm/chesslayer_web.js";
+    import "/src/style.css";
+
+    await init();
+    const root = createRoot(document.getElementById("root"));
+    root.render(createElement(PieceSandbox, {
+      choices: JSON.parse(catalog()),
+      entries: JSON.parse(compendium()),
+      onBack: () => root.unmount(),
+    }));
+  </script>
+</body>
+</html>

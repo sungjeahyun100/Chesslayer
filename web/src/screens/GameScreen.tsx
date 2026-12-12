@@ -58,8 +58,6 @@ interface Props {
   setError: (message: string) => void;
   onRestart: () => void;
   developerMode: boolean;
-  upgradeHistory: { id: number; target: number }[];
-  rewardUpgradeHistory: { id: number; target: number }[];
   presentationBusy: boolean;
   lastEnemyMove: BoardMove | null;
   boardRevision: number;
@@ -77,7 +75,7 @@ interface Props {
 }
 
 export function GameScreen({ snapshot, cardMovement, displayState: state, send: dispatchCommand, inspectEnemy, setError, onRestart,
-  developerMode, upgradeHistory, rewardUpgradeHistory, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, endlessBest, endlessRunBest, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], encounters = [], eventPresentation = null, onSkipEventPresentation, debugStatusEdit }: Props) {
+  developerMode, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, endlessBest, endlessRunBest, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], encounters = [], eventPresentation = null, onSkipEventPresentation, debugStatusEdit }: Props) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [rewardUpgradeOpen, setRewardUpgradeOpen] = useState(false);
   const [rewardGoldEarned, setRewardGoldEarned] = useState<number | null>(null);
@@ -168,7 +166,6 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
             ? <HeroRestScreen state={state} hub={heroRestHub} send={send} compendiumPieces={compendiumPieces}
                 encounterStatuses={encounterStatuses} blocked={statusOpen || presentationBusy} />
             : <RestScreen state={state} input={input} board={board} reward={rewardUpgradeOpen}
-                history={rewardUpgradeOpen ? rewardUpgradeHistory : upgradeHistory}
                 onClose={() => { input.chooseRest(null); if (rewardUpgradeOpen) closeRewardUpgrade(); }} />)
           : <BattleScreen state={state} cardState={snapshot.phase === "combat" ? snapshot : state} cardMovement={cardMovement} input={input} drag={drag} board={board} battleNotice={battleNotice} />)}
         {!simulator && state.phase === "event" && state.event && (state.event.hero ? (

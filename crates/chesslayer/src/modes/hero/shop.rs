@@ -20,7 +20,7 @@ fn offers(game: &mut Game, rerolls: u32) -> Vec<ShopOffer> {
         .map(|piece| piece.kind)
         .collect();
     kinds.sort_unstable();
-    // Sample a separate stock generator so adding shop stock leaves older game histories replayable.
+    // Sample a separate stock generator so shop stock does not advance the expedition’s RNG.
     let stock_seed = game.rng.clone().index(u32::MAX as usize) as u32;
     Rng::new(stock_seed.wrapping_add(rerolls)).shuffle(&mut kinds);
     let pieces = kinds.into_iter().take(PIECE_SLOTS).map(|kind| ShopOffer {

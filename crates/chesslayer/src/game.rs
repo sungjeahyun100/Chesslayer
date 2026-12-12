@@ -10,22 +10,22 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 mod battle_flow;
-mod dictator_turn;
-mod enemy_turn;
+pub(crate) mod enemy_turn;
 mod card_play;
-mod debugger;
+pub(crate) mod debugger;
 pub mod economy;
 #[path = "modes/avenger/events/mod.rs"]
-mod events;
+pub(crate) mod events;
 mod expansion;
-mod inventory;
+pub(crate) mod inventory;
 pub(crate) mod nodes;
-mod progression;
-mod rewards;
+pub(crate) mod progression;
+pub(crate) mod rewards;
 mod roster;
-mod shop;
+pub(crate) mod shop;
 mod snapshot;
 pub use snapshot::*;
+pub use state::UpgradeHistoryView;
 #[cfg(test)]
 mod expansion_tests;
 pub use debugger::{expedition_debug_mode_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog, DebugPosition, DebugResources, DebugRosterEdit, DebugRosterPiece, DebugStatus, ExpeditionDebugConfig, ExpeditionDebugOp};
@@ -48,17 +48,15 @@ pub enum RunMode {
     Endless,
 }
 
-/// The campaign route is fixed at run creation, including when old histories resume.
+/// The campaign route is fixed at run creation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CampaignRoute {
-    Legacy,
-    ThreeFloors,
     /// Existing entries stay in order. New entries are appended for future runs.
     Automatic { encounter_count: usize },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunPhase {
     Map,
@@ -75,7 +73,7 @@ pub enum RunPhase {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Progress {
-    /// Legacy save metadata. Neither field gates floor progression.
+    /// Account progress metadata for the host.
     pub highest_floor: u8,
     pub unlocked_squads: Vec<String>,
     pub final_unlocked: bool,
@@ -129,11 +127,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         promotion: Option<PieceType>,
     },
-    PlayNamedCard {
-        id: u32,
-        target: u32,
-        name: String,
-    },
     PlayCard {
         id: u32,
         target: Option<u32>,
@@ -145,17 +138,9 @@ pub enum Command {
         #[serde(default)]
         upgrades: Vec<CardUpgradeChoice>,
     },
-    SpecialAction {
-        from: usize,
-        to: usize,
-    },
     UseAbility {
         from: usize,
         ability: ActiveAbilityId,
-        targets: Vec<usize>,
-    },
-    KingReposition {
-        from: usize,
         targets: Vec<usize>,
     },
     ResolveEffect {
@@ -178,8 +163,7 @@ pub enum Command {
     },
     EventChoice {
         choice: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        instance_id: Option<u32>,
+        instance_id: u32,
     },
     ShopBuy {
         index: usize,
@@ -212,12 +196,6 @@ pub enum Command {
         targets: Vec<usize>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         copied_kind: Option<PieceType>,
-    },
-    ChooseReward {
-        index: usize,
-    },
-    ClaimReward {
-        index: usize,
     },
     ClaimRewardOffer {
         id: RewardId,
@@ -258,8 +236,8 @@ pub struct CardUpgradeChoice {
     pub id: PieceId,
     pub target: PieceType,
 }
-/// Disposable setup for a single battle. It is kept in the WASM replay envelope,
-/// never in the expedition save slots.
+/// Disposable setup for a single battle.
+/// The simulator uses its own save slot.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SimulatorConfig {
@@ -332,27 +310,16 @@ pub struct Game {
     reinforcement_used: bool,
     hunger_protection_used: bool,
     pub log: Vec<String>,
+    upgrade_records: Vec<crate::save::UpgradeRecord>,
     pub round: u32,
     pub(crate) rng: Rng,
     last_cleared_node: Option<usize>,
     enemy_policy: EnemyPolicy,
     enemy_intent_policy: Option<IntentPolicy>,
+    enemy_intent_source: Option<PieceType>,
     enemy_intents: Vec<IntentSlot>,
     enemy_intent_step: usize,
     enemy_ability_rounds: BTreeMap<ActiveAbilityId, u32>,
-    legacy_enemy_intent: bool,
-    replay_search_intents: bool,
-    boss_plans: Vec<BattleAction>,
-    boss_sequence_step: u8,
-    replaying_command: bool,
-    /// Replay version 23's seeded content before the migration boundary.
-    pub legacy_content: bool,
-    /// Replay earlier reward pools and upgrade paths.
-    pub legacy_expansion_content: bool,
-    pub(crate) legacy_hero_economy: bool,
-    pub(crate) legacy_hero_events: bool,
-    legacy_boss_turn: bool,
-    legacy_boss_choice: bool,
 }
 pub(crate) fn engine_error(e: Error) -> String {
     format!("요청한 행동을 수행할 수 없습니다: {e:?}")
@@ -370,16 +337,6 @@ fn battle_pos(index: usize) -> Result<Position, String> {
     crate::battle_position(index).ok_or_else(|| "보드 밖의 칸입니다.".into())
 }
 impl Game {
-    /// Hero revisions 1 and 2 automatically completed event nodes.
-    pub fn set_legacy_hero_event_replay(&mut self, enabled: bool) {
-        self.legacy_hero_events = enabled;
-    }
-
-    /// Replay the gold rewards recorded before Hero's floor scaling was introduced.
-    pub fn set_legacy_hero_economy_replay(&mut self, enabled: bool) {
-        self.legacy_hero_economy = enabled;
-    }
-
     /// Stable mode identity, independent of the expedition format in `mode`.
     pub fn mode_id(&self) -> &'static str {
         self.definition.character.id
@@ -393,7 +350,7 @@ impl Game {
         self.mode_state.as_ref()
     }
 
-    /// Change custom state from a recorded command or its effects so replay restores it.
+    /// Change the mode's persisted state from a command or its effects.
     pub fn mode_state_mut(&mut self) -> Option<&mut serde_json::Value> {
         self.mode_state.as_mut()
     }
@@ -418,23 +375,6 @@ impl Game {
         self.nodes.event.ambush_combat
     }
 
-    /// Retain legacy command decoding while retiring cards from the live run.
-    pub fn remove_retired_cards(&mut self) {
-        let Some(state) = &mut self.card_state else { return };
-        let retired = |kind| matches!(kind, CardKind::Rename | CardKind::EnPassant);
-        let removed_ids: HashSet<_> = state.deck.iter()
-            .filter(|card| retired(card.kind)).map(|card| card.id).collect();
-        state.deck.retain(|card| !retired(card.kind));
-        state.combat.hand.retain(|card| !retired(card.kind));
-        state.combat.draw.retain(|card| !retired(card.kind));
-        state.combat.discard.retain(|card| !retired(card.kind));
-        state.combat.exhausted.retain(|card| !retired(card.kind));
-        state.combat.cost_overrides.retain(|id, _| !removed_ids.contains(id));
-        self.nodes.shop.retain_offers(|offer| {
-            !matches!(offer.product, ShopProduct::Card { kind } if retired(kind))
-        });
-    }
-
     pub fn new(character: &str, seed: u32) -> Result<Self, String> {
         let definition = modes::definition(character).ok_or("캐릭터를 선택하세요.")?;
         Self::from_definition(definition, seed, definition.current_campaign_route())
@@ -446,22 +386,18 @@ impl Game {
         campaign_route: CampaignRoute,
     ) -> Result<Self, String> {
         let players = (definition.starting_roster)();
-        let catalog = definition.piece_catalog();
-        let mut battle = if let Some(index) = definition.legacy_setup_encounter {
+        let mut battle = if let Some(index) = definition.setup_encounter {
             let encounter = definition.encounter(index).ok_or("등록된 전투 상대가 없습니다.")?;
-            Battle::with_mode(
+            Battle::with_registered_rules(
                 BattleStart { players, encounter: encounter.encounter() },
                 BattleOptions::default(),
                 &mut Rng::new(0),
-                catalog,
-                definition.upgrades(),
-                BattleRules {
-                    mana: definition.battle_rules.mana,
-                    ..BattleRules::default()
-                },
+                definition,
+                crate::save::BattleRulesSave::for_mode(definition, crate::save::RulesProfile::Setup, false),
+                crate::battle::BattleSetup::Combat,
             )
         } else {
-            Battle::for_roster(players, catalog, definition.upgrades(), definition.battle_rules)
+            Battle::for_roster(players, definition)
         }.map_err(engine_error)?;
         if battle.mana().is_some() {
             battle.set_mana(0).map_err(engine_error)?;
@@ -504,25 +440,16 @@ impl Game {
             reinforcement_used: false,
             hunger_protection_used: false,
             log: vec![],
+            upgrade_records: vec![],
             round: 1,
             rng: Rng::new(seed),
             last_cleared_node: None,
             enemy_policy: EnemyPolicy::Standard(StandardTier::Normal),
             enemy_intent_policy: None,
+            enemy_intent_source: None,
             enemy_intents: vec![],
             enemy_intent_step: 0,
             enemy_ability_rounds: BTreeMap::new(),
-            legacy_enemy_intent: false,
-            replay_search_intents: false,
-            boss_plans: vec![],
-            boss_sequence_step: 0,
-            replaying_command: false,
-            legacy_content: false,
-            legacy_expansion_content: false,
-            legacy_hero_economy: false,
-            legacy_hero_events: false,
-            legacy_boss_turn: false,
-            legacy_boss_choice: false,
         };
         game.assign_map_relics();
         Ok(game)
@@ -654,7 +581,7 @@ impl Game {
 
     fn validate_config(mode: &ModeDefinition, deck: &[CardKind], relics: &[Relic]) -> Result<(), String> {
         if deck.iter().any(|kind| mode.cards.as_ref().is_none_or(|rules| {
-            !rules.starting_deck.contains(kind) && !(rules.pool)(false, false).contains(kind)
+            !rules.starting_deck.contains(kind) && !rules.pool.contains(kind)
         })) {
             return Err("이 부대에서 사용할 수 없는 카드가 있습니다.".into());
         }
@@ -662,7 +589,7 @@ impl Game {
             return Err("같은 유물을 중복 장착할 수 없습니다.".into());
         }
         if relics.iter().any(|relic| Some(*relic) != mode.character.relic
-            && !(mode.rewards.relics)(false).contains(relic))
+            && !mode.rewards.relics.contains(relic))
         {
             return Err("이 부대에서 획득할 수 없는 유물이 있습니다.".into());
         }
@@ -774,15 +701,6 @@ impl Game {
         Ok(())
     }
 
-    /// Restore recorded selections without asking a newer AI to choose the past
-    /// again. Live commands still enforce the boss's announced action.
-    pub fn replay_command(&mut self, command: Command) -> Result<(), String> {
-        self.replaying_command = true;
-        let result = self.dispatch(command);
-        self.replaying_command = false;
-        result
-    }
-
     /// Includes the last battle's records during rewards and roster cleanup.
     pub fn capture_records(&self) -> &[crate::CaptureRecord] {
         self.battle.capture_records()
@@ -842,46 +760,6 @@ mod save_tests {
     use super::*;
 
     #[test]
-    fn retired_cards_leave_legacy_deck_combat_piles_and_shop() {
-        let mut game = Game::new("avenger", 7).unwrap();
-        let retired = [CardKind::Rename, CardKind::EnPassant];
-        let state = game.card_state_mut().unwrap();
-        for (index, kind) in retired.into_iter().enumerate() {
-            let card = Card {
-                id: 900 + index as u32,
-                kind,
-            };
-            state.deck.push(card.clone());
-            state.combat.hand.push(card.clone());
-            state.combat.draw.push(card.clone());
-            state.combat.discard.push(card.clone());
-            state.combat.exhausted.push(card.clone());
-            state.combat.cost_overrides.insert(card.id, 0);
-        }
-        game.nodes.shop.offers = [retired[0], CardKind::PawnOrder, retired[1]]
-            .into_iter()
-            .map(|kind| ShopOffer { product: ShopProduct::Card { kind }, price: 20 })
-            .collect();
-        game.nodes.shop.bought = vec![2, 1];
-        game.remove_retired_cards();
-        let state = game.card_state().unwrap();
-        assert!(state.deck.iter().all(|card| !retired.contains(&card.kind)));
-        assert!(state.combat
-            .hand
-            .iter()
-            .chain(&state.combat.draw)
-            .chain(&state.combat.discard)
-            .chain(&state.combat.exhausted)
-            .all(|card| !retired.contains(&card.kind)));
-        assert!(state.combat.cost_overrides.is_empty());
-        assert_eq!(game.legacy_card_shop(), (vec![CardKind::PawnOrder], vec![0]));
-    }
-}
-#[cfg(test)]
-mod combat_event_tests {
-    use super::*;
-
-    #[test]
     fn snapshot_serializes_resolved_events_and_next_command_clears_them() {
         let mut game = Game::new("avenger", 1).unwrap();
         game.battle.combat_events.push(CombatEvent::Shotgun {
@@ -907,7 +785,7 @@ mod combat_event_tests {
         assert_eq!(event["rays"][0]["direction"], serde_json::json!([0, -1]));
         assert_eq!(event["hits"][0]["result"], "ward");
         // Read-only queries cannot consume a batch; commands own its lifetime,
-        // including rejected commands that must not replay old effects.
+        // including rejected commands that must clear consumed effects.
         assert_eq!(game.snapshot().combat_events.len(), 1);
         assert!(game.dispatch(Command::EndTurn).is_err());
         assert!(game.snapshot().combat_events.is_empty());
@@ -917,108 +795,6 @@ mod combat_event_tests {
 #[cfg(test)]
 mod final_boss_tests {
     use super::*;
-
-    #[test]
-    fn legacy_boss_selection_replays_without_changing_fixed_plan_enforcement() {
-        let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
-        game.begin_legacy_enemy_intent_replay();
-        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
-        game.dispatch(Command::EndTurn).unwrap();
-        let announced = game.boss_plans.first().unwrap().clone();
-        let from = announced.from();
-        let (index, recorded) = game
-            .battle
-            .battle_actions(from)
-            .unwrap()
-            .into_iter()
-            .enumerate()
-            .find(|(_, action)| action.destination() != from && action != &announced)
-            .unwrap();
-        let command = Command::EnemyStepSelected {
-            from: Some(cell(from)),
-            index: Some(index),
-        };
-        let empty = Command::EnemyStepSelected {
-            from: None,
-            index: None,
-        };
-        let before = game.battle.search_hash();
-        assert!(game.dispatch_for_history(empty.clone()).is_err());
-        let other = game
-            .battle
-            .battle_actions(from)
-            .unwrap()
-            .into_iter()
-            .filter(|choice| choice != &announced)
-            .find_map(|choice| match choice {
-                BattleAction::Ability(action) => Some(action),
-                _ => None,
-            })
-            .unwrap();
-        assert!(game
-            .dispatch_for_history(Command::EnemyAbilitySelected {
-                from: cell(from),
-                ability: other.id,
-                targets: other.targets.into_iter().map(cell).collect(),
-                copied_kind: other.copied_kind,
-            })
-            .is_err());
-        assert_eq!(game.battle.search_hash(), before);
-        assert_eq!(game.boss_sequence_step, 0);
-        game.clone().replay_command(empty).unwrap(); // Recorded forfeits stay reproducible.
-        let mut replayed = game.clone();
-        replayed.replay_command(command.clone()).unwrap();
-        assert_eq!(
-            replayed
-                .battle
-                .piece_position(replayed.battle.royal_id)
-                .unwrap()
-                .0,
-            recorded.destination()
-        );
-        assert!(!replayed.replaying_command);
-        game.dispatch(command).unwrap();
-        assert_eq!(
-            game.battle.piece_position(game.battle.royal_id).unwrap().0,
-            announced.destination()
-        );
-    }
-
-    #[test]
-    fn legacy_invalidated_announcement_records_a_replayable_forfeit() {
-        let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
-        game.begin_legacy_enemy_intent_replay();
-        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
-        game.dispatch(Command::EndTurn).unwrap();
-        let from = game.boss_plans.first().unwrap().from();
-        let empty = Position::new(7, 4);
-        game.battle
-            .apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
-                from,
-                empty,
-                empty,
-                Effect::Move,
-            )))
-            .unwrap();
-        assert!(game.enemy_battle_recommendation().unwrap().is_none());
-        let mut restored = game.clone();
-        let recorded = game
-            .dispatch_for_history(Command::EnemyStepSelected {
-                from: Some(cell(from)),
-                index: Some(0),
-            })
-            .unwrap();
-        assert!(matches!(
-            recorded,
-            Command::EnemyStepSelected {
-                from: None,
-                index: None
-            }
-        ));
-        restored.replay_command(recorded).unwrap();
-        assert_eq!(restored.battle.search_hash(), game.battle.search_hash());
-        assert_eq!(restored.boss_sequence_step, game.boss_sequence_step);
-    }
 
     #[test]
     fn final_battle_keeps_target_free_intents_during_cards_and_moves() {
@@ -1151,16 +927,9 @@ mod final_boss_tests {
         ];
         game.dispatch(Command::EndTurn).unwrap();
         assert!(game.enemy_battle_recommendation().unwrap().is_none());
-        let mut restored = game.clone();
-        let recorded = game.dispatch_for_history(Command::EnemyStep).unwrap();
-        assert!(matches!(
-            recorded,
-            Command::EnemyStepSelected {
-                from: None,
-                index: None
-            }
-        ));
-        restored.replay_command(recorded).unwrap();
+        let mut restored = Game::restore_state(game.export_state()).unwrap();
+        game.dispatch(Command::EnemyStep).unwrap();
+        restored.dispatch(Command::EnemyStepSelected { from: None, index: None }).unwrap();
         assert_eq!(restored.battle.search_hash(), game.battle.search_hash());
         assert_eq!(intent_snapshot(&restored), intent_snapshot(&game));
         assert_eq!(game.battle.turn, ENEMY);
@@ -1250,7 +1019,7 @@ mod final_boss_tests {
             .battle_actions(from)
             .unwrap()
             .into_iter()
-            .filter(|action| action.legacy_action().is_some())
+            .filter(|action| action.indexed_action().is_some())
             .position(|action| matches!(action, BattleAction::Move(_)))
             .unwrap();
         assert!(forfeited
@@ -1431,3 +1200,5 @@ mod final_boss_tests {
             .unwrap();
     }
 }
+
+pub(crate) mod state;

@@ -1,34 +1,63 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, type RefObject } from "react";
+import type { EnemyWorkerReply, SearchTicket } from "../enemyWorker";
 import type { WebGame } from "../wasm/chesslayer_web";
-import type { Command, EnemyCommand, Snapshot } from "../types";
+import type { Command, Snapshot } from "../types";
+
+let nextRequestId = 0n;
 
 export function useEnemyTurn(active: boolean, snapshot: Snapshot | null, engine: RefObject<WebGame | null>, send: (command: Command) => boolean, setError: (message: string) => void) {
-  const enemyWorker = useRef<Worker | null>(null);
   useEffect(() => {
     if (!active || snapshot?.phase !== "combat" || snapshot.turn !== 1 || snapshot.effect_choice)
       return;
+    const game = engine.current;
+    if (!game) return;
+    const revision = game.state_revision;
+    const isCurrent = () => engine.current === game && game.state_revision === revision;
+    let worker: Worker | null = null;
+
     const timer = setTimeout(() => {
-      const saved = engine.current?.save();
-      if (!saved) return;
-      const worker = new Worker(new URL("../enemyWorker.ts", import.meta.url), { type: "module" });
-      enemyWorker.current = worker;
-      worker.onmessage = (event: MessageEvent<{ choice?: EnemyCommand | null; error?: string }>) => {
-        if (enemyWorker.current !== worker || engine.current?.save() !== saved) return;
-        enemyWorker.current = null;
-        worker.terminate();
-        if (event.data.error) { setError(`적 AI 오류: ${event.data.error}`); return; }
-        send(event.data.choice ?? { type: "enemy_step_selected", from: null, index: null });
-      };
-      worker.onerror = (event) => {
-        if (enemyWorker.current === worker) { enemyWorker.current = null; setError(`적 AI 오류: ${event.message}`); }
-        worker.terminate();
-      };
-      worker.postMessage(saved);
+      if (!isCurrent()) return;
+      try {
+        const requestId = ++nextRequestId;
+        const ticket: SearchTicket = {
+          session_id: String(game.session_id),
+          revision: String(revision),
+          request_id: String(requestId),
+        };
+        const request = game.battle_search_request(requestId);
+        const pendingWorker = new Worker(new URL("../enemyWorker.ts", import.meta.url), { type: "module" });
+        worker = pendingWorker;
+        const finish = () => {
+          if (worker !== pendingWorker) return false;
+          worker = null;
+          pendingWorker.terminate();
+          return isCurrent();
+        };
+        pendingWorker.onmessage = ({ data }: MessageEvent<EnemyWorkerReply>) => {
+          if ("error" in data) {
+            if (finish()) setError(`적 AI 오류: ${data.error}`);
+            return;
+          }
+          if (data.ticket.session_id !== ticket.session_id
+            || data.ticket.revision !== ticket.revision
+            || data.ticket.request_id !== ticket.request_id
+            || !finish()) return;
+          send(data.recommendation ?? { type: "enemy_step_selected", from: null, index: null });
+        };
+        pendingWorker.onerror = (event) => {
+          if (finish()) setError(`적 AI 오류: ${event.message}`);
+        };
+        pendingWorker.postMessage(request);
+      } catch (cause) {
+        worker?.terminate();
+        worker = null;
+        if (isCurrent()) setError(`적 AI 오류: ${String(cause)}`);
+      }
     }, 650);
     return () => {
       clearTimeout(timer);
-      enemyWorker.current?.terminate();
-      enemyWorker.current = null;
+      worker?.terminate();
+      worker = null;
     };
   }, [active, snapshot, engine, send, setError]);
 }

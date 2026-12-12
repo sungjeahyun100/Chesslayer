@@ -52,7 +52,8 @@ export interface PiecePresentation {
   passive_abilities?: PassivePresentation[];
 }
 export interface Piece {
-  stats?: { health: number; max_health: number; attack: number; move_rights: number; disarmed: boolean; name: string | null };
+  stats?: { health: number; max_health: number; attack: number; move_rights: number; disarmed: boolean; name: string | null;
+    dies_next_turn?: boolean };
   class?: "pawn" | "minor" | "major" | "other";
   score?: number;
   id: number;
@@ -121,13 +122,6 @@ export interface EnemyInspection {
     possible_hits?: number[];
   }[];
 }
-export interface BossActionPlan {
-  name: string;
-  from: number;
-  to: number;
-  area: number[];
-  targets: { cell: number; chance: number; name: string }[];
-}
 export interface BossState {
   actor_id?: number;
   hp: number;
@@ -137,8 +131,6 @@ export interface BossState {
   hook_name: string | null;
   learned: string[];
   learned_abilities: { name: string; description: string }[];
-  plan: BossActionPlan | null;
-  plans: BossActionPlan[];
 }
 export type EnemyIntent =
   | { type: "move" }
@@ -179,7 +171,6 @@ export interface CardDefinition {
   retain: boolean;
   innate: boolean;
   ethereal: boolean;
-  requires_name?: boolean;
   expedition_only?: string;
 }
 export interface Card {
@@ -405,6 +396,8 @@ export interface Snapshot {
   relics: Relic[];
   log: string[];
   reward_choice: number | null;
+  upgrade_history: { id: number; target: number }[];
+  reward_upgrade_history: { id: number; target: number }[];
   upgrade_claimed: boolean;
   rewards: Reward[];
   reward_offers: RewardOffer[];
@@ -470,7 +463,6 @@ export type CardModeState = Pick<Snapshot,
 >;
 
 export type AvengerCommand =
-  | { type: "play_named_card"; id: number; target: number; name: string }
   | { type: "play_card"; id: number; target?: number }
   | { type: "play_card_selection"; id: number; targets?: number[]; upgrades?: { id: number; target: number }[] };
 
@@ -487,8 +479,6 @@ export type Command =
   | { type: "enemy_step_selected"; from: number | null; index: number | null }
   | { type: "enemy_piece_step_selected"; piece_id: number; index: number }
   | { type: "enemy_ability_selected"; from: number; ability: Ability["id"]; targets: number[]; copied_kind?: number | null }
-  | { type: "choose_reward"; index: number }
-  | { type: "claim_reward"; index: number }
   | { type: "claim_reward_offer"; id: number }
   | { type: "use_item"; id: string; target: ItemTarget }
   | { type: "continue_reward" | "advance_floor" }
@@ -503,8 +493,6 @@ export type Command =
   | { type: "shop_reroll" }
   | { type: "shop_leave" }
   | { type: "use_ability"; from: number; ability: Ability["id"]; targets: number[] }
-  | { type: "special_action"; from: number; to: number }
-  | { type: "king_reposition"; from: number; targets: number[] }
   | { type: "protect_hunger"; id: number }
   | { type: "choose_ppongtta_piece"; id: number }
   | { type: "resolve_effect"; target: number };

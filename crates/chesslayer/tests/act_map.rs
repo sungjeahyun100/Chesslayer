@@ -128,9 +128,9 @@ fn revised_campaign_maps_draw_from_the_new_pools_without_changing_the_graph() {
                 "avenger", seed, floor, Progress::default(), RunMode::Campaign,
                 CampaignRoute::Automatic { encounter_count: 63 },
             ).unwrap();
-            let legacy = ActMap::generate_for_floor(seed, floor);
-            assert_eq!(game.map.nodes.len(), legacy.nodes.len());
-            for (node, old) in game.map.nodes.iter().zip(legacy.nodes) {
+            let original = ActMap::generate_for_floor(seed, floor);
+            assert_eq!(game.map.nodes.len(), original.nodes.len());
+            for (node, old) in game.map.nodes.iter().zip(original.nodes) {
                 assert_eq!(
                     (node.id, node.row, node.lane, node.kind, &node.next),
                     (old.id, old.row, old.lane, old.kind, &old.next)

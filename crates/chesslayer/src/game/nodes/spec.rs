@@ -115,7 +115,7 @@ pub enum NodeSpec {
     Treasure { relic: Relic },
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CustomBossPolicy {
     #[default]
@@ -310,3 +310,5 @@ pub(in crate::game) fn node_content(
         _ => return Err("노드 종류와 spec의 type이 일치하지 않습니다.".into()),
     })
 }
+
+pub(crate) mod state;

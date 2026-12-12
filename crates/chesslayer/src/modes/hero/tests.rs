@@ -90,7 +90,7 @@ fn enter_battle(game: &mut Game, kind: NodeKind, tier: EncounterTier) {
 fn assert_rejected(game: &mut Game, command: Command) {
     let before = serde_json::to_value(game.snapshot()).unwrap();
     let roll = game.rng.clone().index(usize::MAX);
-    assert!(game.dispatch_for_history(command).is_err());
+    assert!(game.dispatch(command).is_err());
     assert_eq!(serde_json::to_value(game.snapshot()).unwrap(), before);
     assert_eq!(game.rng.clone().index(usize::MAX), roll);
 }
@@ -468,7 +468,7 @@ fn evolution_chances_consume_stones_and_perfect_evolution_needs_no_roll() {
             game.debug_enter_node(NodeKind::Rest, None).unwrap();
             game.grant_item(IMPERFECT_EVOLUTION, count + 1).unwrap();
             game.rng = rng_for_roll(roll);
-            game.dispatch_for_history(evolve(pawn.id, TEMPEST_PAWN, "imperfect", count))
+            game.dispatch(evolve(pawn.id, TEMPEST_PAWN, "imperfect", count))
                 .unwrap();
             assert_eq!(game.inventory().quantity(IMPERFECT_EVOLUTION), 1);
             if succeeds {
@@ -651,7 +651,7 @@ fn growth_is_available_only_at_rest() {
 }
 
 #[test]
-fn capture_claims_and_growth_commands_replay_deterministically() {
+fn capture_claims_and_growth_commands_persist() {
     fn fixture() -> (Game, PieceType, usize) {
         let mut game = hero(19);
         hire(&mut game, PAWN, 0);
@@ -660,6 +660,8 @@ fn capture_claims_and_growth_commands_replay_deterministically() {
         let current_node = game.current_node.unwrap();
         let rest_node = game.map.nodes[current_node].next[0];
         game.map.nodes[rest_node].kind = NodeKind::Rest;
+        game.map.nodes[rest_node].encounter = None;
+        game.map.nodes[rest_node].relic = None;
         let royal = game.battle.royal_id;
         let captured = game.battle.piece_position(royal).unwrap().1.kind;
         let self_removed = game
@@ -726,10 +728,11 @@ fn capture_claims_and_growth_commands_replay_deterministically() {
         use_item(EXTRACTION, ItemTarget::Piece { id: pawn.id }),
         Command::RestSkip,
     ];
-    let history: Vec<_> = commands
-        .into_iter()
-        .map(|command| game.dispatch_for_history(command).unwrap())
-        .collect();
+    let mut restored = Game::restore_state(game.export_state()).unwrap();
+    for command in commands {
+        restored.dispatch(command.clone()).unwrap();
+        game.dispatch(command).unwrap();
+    }
     let hired = game
         .battle
         .outcome()
@@ -744,16 +747,11 @@ fn capture_claims_and_growth_commands_replay_deterministically() {
     assert_eq!(game.phase, RunPhase::Map);
     assert!(game.log.iter().any(|line| line.contains("강화 실패")));
 
-    let encoded = serde_json::to_string(&history).unwrap();
-    let (mut replay, _, _) = fixture();
-    for command in serde_json::from_str::<Vec<Command>>(&encoded).unwrap() {
-        replay.replay_command(command).unwrap();
-    }
     assert_eq!(
-        serde_json::to_value(replay.snapshot()).unwrap(),
+        serde_json::to_value(restored.snapshot()).unwrap(),
         serde_json::to_value(game.snapshot()).unwrap()
     );
-    assert_eq!(replay.rng.index(usize::MAX), game.rng.index(usize::MAX));
+    assert_eq!(restored.rng.index(usize::MAX), game.rng.index(usize::MAX));
 }
 
 fn rest_recruit(offer_index: usize, cell: usize, replace_id: Option<PieceId>) -> Command {
@@ -950,7 +948,7 @@ fn dead_pieces_cannot_be_enhanced_or_extracted_at_rest() {
 }
 
 #[test]
-fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_replay_deterministically() {
+fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_restored() {
     fn fixture() -> Game {
         let mut game = hero(77);
         let dead_pawn = hire(&mut game, PAWN, 0);
@@ -961,6 +959,8 @@ fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_replay_deterministi
         game.grant_item(PERFECT_EVOLUTION, 3).unwrap();
         let next_id = game.available_nodes()[0];
         game.map.nodes[next_id].kind = NodeKind::Rest;
+        game.map.nodes[next_id].encounter = None;
+        game.map.nodes[next_id].relic = None;
         game
     }
 
@@ -969,9 +969,7 @@ fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_replay_deterministi
     let dead_pawn = piece(&game, PAWN);
     let dead_bishop = piece(&game, BISHOP);
 
-    let mut history = vec![game
-        .dispatch_for_history(Command::SelectNode { id: rest_node })
-        .unwrap()];
+    game.dispatch(Command::SelectNode { id: rest_node }).unwrap();
     let hub = game.snapshot().mode_state.unwrap().custom.unwrap()["rest_hub"].clone();
     let offered_kind = hub["recruit_offers"][0]["kind"].as_u64().unwrap() as PieceType;
     let first_target = super::DEFINITION
@@ -988,7 +986,7 @@ fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_replay_deterministi
         evolve(dead_pawn.id, TEMPEST_PAWN, "perfect", 1),
     ];
     for cmd in step_commands {
-        history.push(game.dispatch_for_history(cmd).unwrap());
+        game.dispatch(cmd).unwrap();
     }
     let recruited = game
         .battle
@@ -996,11 +994,10 @@ fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_replay_deterministi
         .into_iter()
         .find(|p| battle_cell(p.origin) == 50)
         .unwrap();
-    history.push(
-        game.dispatch_for_history(evolve(recruited.id, first_target, "perfect", 1))
-            .unwrap(),
-    );
-    history.push(game.dispatch_for_history(Command::RestSkip).unwrap());
+    game.dispatch(evolve(recruited.id, first_target, "perfect", 1)).unwrap();
+    let mut restored = Game::restore_state(game.export_state()).unwrap();
+    restored.dispatch(Command::RestSkip).unwrap();
+    game.dispatch(Command::RestSkip).unwrap();
 
     assert_eq!(game.phase, RunPhase::Map);
     assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 1);
@@ -1015,16 +1012,11 @@ fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_replay_deterministi
         first_target
     );
 
-    let encoded = serde_json::to_string(&history).unwrap();
-    let mut replay = fixture();
-    for cmd in serde_json::from_str::<Vec<Command>>(&encoded).unwrap() {
-        replay.replay_command(cmd).unwrap();
-    }
     assert_eq!(
-        serde_json::to_value(replay.snapshot()).unwrap(),
+        serde_json::to_value(restored.snapshot()).unwrap(),
         serde_json::to_value(game.snapshot()).unwrap()
     );
-    assert_eq!(replay.rng.index(usize::MAX), game.rng.index(usize::MAX));
+    assert_eq!(restored.rng.index(usize::MAX), game.rng.index(usize::MAX));
 }
 
 mod events;

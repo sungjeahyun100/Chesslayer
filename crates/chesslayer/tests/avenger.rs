@@ -532,35 +532,6 @@ fn resources_exhaustion_and_failure_rollback() {
 }
 
 #[test]
-fn invalid_legacy_named_card_preserves_the_hand_cost_and_battle() {
-    let mut g = game();
-    hand(&mut g, &[CardKind::Rename]);
-    g.card_state_mut().unwrap().combat.cost_overrides.insert(1, 2);
-    let before = serde_json::to_string(&g.snapshot()).unwrap();
-    assert!(g
-        .dispatch(Command::PlayNamedCard {
-            id: 1,
-            target: 1,
-            name: "등록되지 않은 이름".into(),
-        })
-        .is_err());
-    assert_eq!(before, serde_json::to_string(&g.snapshot()).unwrap());
-    assert_eq!(g.card_state().unwrap().combat.cost_overrides.get(&1), Some(&2));
-    assert!(g.card_state().unwrap().combat.discard.is_empty());
-
-    let name = piece_name(KING);
-    g.dispatch(Command::PlayNamedCard {
-        id: 1,
-        target: 1,
-        name: name.into(),
-    })
-    .unwrap();
-    assert_eq!(g.battle.stats(1).name.as_deref(), Some(name));
-    assert_eq!(g.battle.mana(), Some(18));
-    assert_eq!(g.card_state().unwrap().combat.discard[0].id, 1);
-}
-
-#[test]
 fn full_armor_uses_current_health_instead_of_always_raising_maximum() {
     let mut b = fixture();
     b.set_health(1, 4, 10);
@@ -746,22 +717,6 @@ fn pawn_order_includes_en_passant_after_the_last_double_step() {
     g.battle.end_turn().unwrap();
     move_to(&mut g.battle, Position::new(3, 1), Position::new(3, 3));
     assert!((CardKind::PawnOrder.definition().target_candidates)(&g.battle).contains(&9));
-
-    let mut legacy = g.clone();
-    hand(&mut legacy, &[CardKind::EnPassant]);
-    legacy
-        .dispatch(Command::PlayCard {
-            id: 1,
-            target: Some(9),
-        })
-        .unwrap();
-    assert_eq!(legacy.battle.turn, ENEMY);
-    assert_eq!(
-        legacy.battle.piece_position(9).unwrap().0,
-        Position::new(3, 2)
-    );
-    assert!(legacy.battle.piece_position(101).is_none());
-    assert_eq!(legacy.card_state().unwrap().combat.discard[0].id, 1);
 
     g.dispatch(Command::PlayCard {
         id: 1,
@@ -985,7 +940,7 @@ fn divinity_upgrades_each_eligible_ally_once_with_reproducible_paths() {
 #[test]
 fn a_reserve_pawn_made_royal_keeps_its_identity_and_only_its_original_kind() {
     let mut g = game();
-    g.battle.configure_v030(&[Relic::RecruitmentOffice]);
+    g.battle.configure_relics(&[Relic::RecruitmentOffice]);
     let reserve = g
         .battle
         .board

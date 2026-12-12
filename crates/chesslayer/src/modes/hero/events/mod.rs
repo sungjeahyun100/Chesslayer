@@ -1,5 +1,6 @@
 //! Hero event registry. Only entry and accepted commands may draw or apply effects.
 mod ambush;
+pub(crate) use ambush::resolve as finish_ambush;
 mod choices;
 mod view;
 
@@ -144,7 +145,7 @@ pub(super) const RULES: EventRules = EventRules {
             .active
             .as_ref()
             .ok_or("이벤트가 없습니다.")?;
-        if instance_id != Some(event.instance_id)
+        if instance_id != event.instance_id
             || !event.choices.iter().any(|c| c.id == choice && !c.disabled)
         {
             return Err("현재 이벤트의 선택지가 아닙니다.".into());
@@ -194,9 +195,6 @@ pub(super) fn can_enhance(game: &Game) -> bool {
 }
 
 fn enter(game: &mut Game, specified: Option<EventKind>) -> Result<NodeTransition, String> {
-    if game.legacy_hero_events {
-        return Ok(NodeTransition::Complete);
-    }
     let last = game.event_state().last;
     let candidates: Vec<_> = EVENTS
         .iter()
@@ -279,3 +277,5 @@ fn finish(game: &mut Game, id: Option<&str>, message: &str, effects: Vec<EventEf
         message.into(),
     );
 }
+
+pub(crate) mod state;

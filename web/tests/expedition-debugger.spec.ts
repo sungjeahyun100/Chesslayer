@@ -27,7 +27,7 @@ test("원정 디버거에서 영웅 퀸의 일반 행마와 포획에 마나가 
   await expect(mana).toHaveText("4/4");
 });
 
-test("커스텀 원정 편성, 경로 빌더, 프리셋 및 인게임 샌드박스 동작을 검증한다", { tag: "@smoke" }, async ({ page }) => {
+test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원을 검증한다", { tag: "@smoke" }, async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("chesslayer.run.v1", "untouched-campaign"));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/expedition-debugger.html");
@@ -75,7 +75,11 @@ test("커스텀 원정 편성, 경로 빌더, 프리셋 및 인게임 샌드박�
     debugger: localStorage.getItem("chesslayer.expedition-debugger.run.v1"),
   }));
   expect(saves.campaign).toBe("untouched-campaign");
-  expect(saves.debugger).toContain("expedition_debugger");
+  const openingSave = JSON.parse(JSON.parse(saves.debugger!).run);
+  expect(openingSave).toMatchObject({
+    header: { schema_version: 1 },
+    current: { session: { type: "debugger" } },
+  });
 
   // 지도 화면에서 좌상단 샌드박스 툴바와 우상단 원정 현황이 겹치지 않아야 한다.
   const triggerBox = await page.locator(".ed-floating-trigger").boundingBox();
@@ -98,6 +102,22 @@ test("커스텀 원정 편성, 경로 빌더, 프리셋 및 인게임 샌드박�
   const liveDialog = page.getByRole("dialog", { name: /상태이상 실시간 편집/ });
   await expect(liveDialog).toBeVisible();
   await liveDialog.getByRole("button", { name: "민첩 증가" }).click();
+  await liveDialog.getByRole("searchbox", { name: "상태이상 검색" }).fill("다음 턴 사망");
+  await liveDialog.getByRole("button", { name: "다음 턴 사망 부여" }).click();
+  const combatSave = await page.evaluate(() =>
+    JSON.parse(JSON.parse(localStorage.getItem("chesslayer.expedition-debugger.run.v1")!).run));
+  expect(combatSave.current.map).toEqual(openingSave.current.map);
+  expect(combatSave.checkpoint).toMatchObject({ phase: { type: "combat" } });
+
+  await page.reload();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
+  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+  await page.locator(".ed-floating-trigger").click();
+  await page.getByRole("button", { name: /기물 상태이상 편집 모드/ }).click();
+  await page.locator('.board [data-square="a4"]').click();
+  await liveDialog.getByRole("searchbox", { name: "상태이상 검색" }).fill("다음 턴 사망");
+  await liveDialog.getByRole("button", { name: "다음 턴 사망 해제" }).click();
+  await expect(liveDialog.getByRole("button", { name: "다음 턴 사망 부여" })).toBeVisible();
   await liveDialog.getByRole("button", { name: "상태이상 편집 닫기" }).click();
   await expect(page.locator('.piece[data-cell="32"] .board-status[data-status="agility"]')).toBeVisible();
 

@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer } from "react";
 import type { Ability, Card, Command, EnemyInspection, ItemTarget, Snapshot } from "../types";
 import type { RestChoice } from "../RestPanel";
 import { idleInput, inputPolicy, inputReducer, inputView, type InputGate } from "./inputState";
@@ -15,7 +15,6 @@ interface Options {
 }
 
 export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnemy, setError, closeRewardUpgrade, returnToBoard }: Options) {
-  const [renameName, setRenameName] = useState("폰");
   const [input, dispatch] = useReducer(inputReducer, idleInput);
   const view = inputView(input);
   const { selected, enemyInspection, activeAbility, abilityTargets, targetCard, cardTargets, cardUpgrades, upgradeFocus } = view;
@@ -88,7 +87,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
     if (card.definition.selection_mode === "upgrade") {
       if (!piece) return false;
       dispatch({ type: "select-card-target", card, id: piece.id, focus: true });
-    } else if (card.definition.selection_mode === "multiple" || card.definition.requires_name ||
+    } else if (card.definition.selection_mode === "multiple" ||
       ["limiter_release", "sacred_domain"].includes(card.definition.kind)) {
       dispatch({ type: "select-card-target", card, id: targetId, focus: false });
     } else return execute({ type: "play_card", id: card.id, target: targetId });
@@ -155,7 +154,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
         dispatch({ type: "focus-upgrade", id: piece.id });
       } else if (targetCard.definition.selection_mode === "multiple") {
         dispatch({ type: "toggle-card-target", id: targetId });
-      } else if (targetCard.definition.requires_name || ["limiter_release", "sacred_domain"].includes(targetCard.definition.kind)) {
+      } else if (["limiter_release", "sacred_domain"].includes(targetCard.definition.kind)) {
         dispatch({ type: "single-card-target", id: targetId });
       } else execute({ type: "play_card", id: targetCard.id, target: targetId });
       return;
@@ -189,9 +188,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
   }
   function confirmCard() {
     if (!policy.act || !targetCard || stagedCount < 1 || stagedCost > state.mana) return;
-    if (targetCard.definition.requires_name) {
-      execute({ type: "play_named_card", id: targetCard.id, target: cardTargets[0], name: renameName });
-    } else if (["multiple", "upgrade"].includes(targetCard.definition.selection_mode)) {
+    if (["multiple", "upgrade"].includes(targetCard.definition.selection_mode)) {
       execute({ type: "play_card_selection", id: targetCard.id,
         targets: targetCard.definition.selection_mode === "multiple" ? cardTargets : [],
         upgrades: targetCard.definition.selection_mode === "upgrade" ? cardUpgrades : [] });
@@ -236,7 +233,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
   function hoverAbility(cell: number | null) {
     if (!policy.blocked) dispatch({ type: "hover-ability", cell });
   }
-  return { renameName, setRenameName, input, ...view, policy, focusedUpgrade, stagedCount, stagedCost, clickSquare, chooseCard, chooseAbility,
+  return { input, ...view, policy, focusedUpgrade, stagedCount, stagedCost, clickSquare, chooseCard, chooseAbility,
     activeItem, chooseItem, itemTargetsAt, useItemOnTarget,
     dropCard, dropPiece,
     confirmCard, cancelCard, confirmAbility, cancelAbility, confirmPromotion, cancelPromotion,

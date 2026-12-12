@@ -59,15 +59,19 @@ const PLAGUE_DEFINITION: CellEffectDefinition = CellEffectDefinition {
 };
 
 pub(crate) fn definition(id: CellEffectId) -> Option<&'static CellEffectDefinition> {
+    definition_for_key(id.0)
+}
+
+pub(crate) fn definition_for_key(key: &str) -> Option<&'static CellEffectDefinition> {
     [&FALLOUT_DEFINITION, &PLAGUE_DEFINITION]
         .into_iter()
-        .find(|def| def.id == id)
+        .find(|def| def.id.0 == key)
 }
 
 impl Battle {
     /// Compatibility projection for the fallout board overlay.
     pub fn fallout_cells(&self) -> Vec<(Position, u32)> {
-        self.legacy_cell_effects(FALLOUT).collect()
+        self.cell_effect_durations(FALLOUT).collect()
     }
 
     pub fn fallout_remaining(&self, at: Position) -> u32 {
@@ -78,10 +82,10 @@ impl Battle {
 
     /// Compatibility projection for the plague board overlay.
     pub fn plague_cells(&self) -> Vec<(Position, u32)> {
-        self.legacy_cell_effects(PLAGUE).collect()
+        self.cell_effect_durations(PLAGUE).collect()
     }
 
-    fn legacy_cell_effects(&self, id: CellEffectId) -> impl Iterator<Item = (Position, u32)> + '_ {
+    fn cell_effect_durations(&self, id: CellEffectId) -> impl Iterator<Item = (Position, u32)> + '_ {
         let width = self.board.width();
         self.cell_effects()
             .filter(move |(_, effect, _)| effect.id == id)

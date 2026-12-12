@@ -28,6 +28,9 @@ pub fn class_mana_cost(battle: &Battle, piece: Piece) -> u32 {
 
 impl Battle {
     pub fn configure_mana(&mut self, policy: ManaPolicy) {
+        if self.rules.mana != Some(policy) {
+            self.save_rules = None;
+        }
         self.rules.mana = Some(policy);
         self.mana = policy.initial;
     }

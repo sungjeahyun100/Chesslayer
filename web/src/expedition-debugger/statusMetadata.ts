@@ -76,13 +76,9 @@ export function hungerStageName(stacks: number): string {
   return hungerStages[Math.min(2, stacks - 1)]?.label ?? "기아";
 }
 
-export function readLivePieceStacks(
-  piece: Piece,
-  statusId: string,
-  localDiesNextTurn: boolean,
-): number {
+export function readLivePieceStacks(piece: Piece, statusId: string): number {
   if (statusId === "ward") return piece.ward ? 1 : 0;
   if (statusId === "disarmed") return piece.stats?.disarmed ? 1 : 0;
-  if (statusId === "dies_next_turn") return localDiesNextTurn ? 1 : 0;
+  if (statusId === "dies_next_turn") return piece.stats?.dies_next_turn ? 1 : 0;
   return piece.statuses.find((status) => status.id === statusId)?.stacks ?? 0;
 }

@@ -17,11 +17,10 @@ static GATED: ModeDefinition = ModeDefinition {
         id: "reward_gate_test",
         ..DEFINITION.character
     },
-    save_revision: None,
     starting_roster: DEFINITION.starting_roster,
     encounters: DEFINITION.encounters,
     campaign_encounter_visible: DEFINITION.campaign_encounter_visible,
-    legacy_setup_encounter: DEFINITION.legacy_setup_encounter,
+    setup_encounter: DEFINITION.setup_encounter,
     archived_simulator_encounter: DEFINITION.archived_simulator_encounter,
     deploy: DEFINITION.deploy,
     tech_tree: &[
@@ -47,7 +46,7 @@ static GATED: ModeDefinition = ModeDefinition {
     items: &[],
     ammo_capacity: None,
     rewards: RewardRules {
-        relics: |_| &[],
+        relics: &[],
         victory_gold: |_| 0,
         offers: |_| {
             vec![
@@ -127,7 +126,7 @@ fn mode_can_disable_an_existing_upgrade_path() {
 }
 
 #[test]
-fn reward_claims_and_legacy_continuation_use_the_active_mode_policy() {
+fn reward_claims_and_continuation_use_the_active_mode_policy() {
     let mut game = Game::from_definition(&GATED, 7, GATED.current_campaign_route()).unwrap();
     let win = |game: &mut Game| {
         game.debug_enter_node(NodeKind::Combat, Some(0)).unwrap();
@@ -145,18 +144,16 @@ fn reward_claims_and_legacy_continuation_use_the_active_mode_policy() {
 
     assert!(game.dispatch(Command::ContinueReward).is_err());
     assert!(game.dispatch(Command::AdvanceFloor).is_err());
-    assert!(game.dispatch(Command::ChooseReward { index: 0 }).is_err());
     assert!(!game.relics.contains(&Relic::Haste));
     assert_eq!(game.reward_offers_claimed(), 0);
     assert_eq!(game.phase, RunPhase::Reward);
 
-    game.dispatch(Command::ClaimReward { index: 0 }).unwrap();
+    game.dispatch(Command::ClaimRewardOffer { id: relic }).unwrap();
     assert!(game.relics.contains(&Relic::Haste));
     assert!(!game.snapshot().reward_offers[1].can_claim);
     assert!(game
         .dispatch(Command::ClaimRewardOffer { id: relic })
         .is_err());
-    assert!(game.dispatch(Command::ClaimReward { index: 1 }).is_err());
     assert!(game.dispatch(Command::ContinueReward).is_err());
 
     let bishop = game

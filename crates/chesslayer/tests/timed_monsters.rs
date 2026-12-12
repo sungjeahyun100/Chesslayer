@@ -35,7 +35,7 @@ fn movement(battle: &Battle, from: usize, to: usize) -> (usize, BattleAction) {
         .battle_actions(battle_position(from).unwrap())
         .unwrap()
         .into_iter()
-        .filter(|action| action.legacy_action().is_some())
+        .filter(|action| action.indexed_action().is_some())
         .enumerate()
         .find(|(_, action)| {
             matches!(action, BattleAction::Move(_)) && battle_cell(action.destination()) == to
@@ -105,8 +105,8 @@ fn guerrilla_has_two_moves_after_casting_and_returns_once_on_collapse() {
     game.dispatch(Command::EndTurn).unwrap();
     assert_eq!(game.battle.subspace().unwrap().remaining, 1);
     let command = movement_command(&game, 68, 69);
-    let mut restored = game.clone();
-    restored.replay_command(command.clone()).unwrap();
+    let mut restored = Game::restore_state(game.export_state()).unwrap();
+    restored.dispatch(command.clone()).unwrap();
     game.dispatch(command).unwrap();
 
     let returned = battle_position(3).unwrap();
@@ -364,7 +364,6 @@ fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
                 to: 44,
                 promotion: None,
             },
-            Command::SpecialAction { from: 52, to: 44 },
             Command::UseAbility {
                 from: 52,
                 ability: ActiveAbilityId::TimeStop,

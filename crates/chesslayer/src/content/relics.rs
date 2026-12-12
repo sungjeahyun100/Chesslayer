@@ -37,7 +37,6 @@ pub enum Relic {
     Silencer,
     RecruitmentOffice,
     WarBonds,
-    PopulationMobilization,
     AmmunitionLine,
     GunMount,
     StrawberryIceCream,
@@ -97,7 +96,6 @@ pub(crate) enum RelicReward {
     ChooseAllyAgility {
         range: i32,
         amount: u8,
-        prompt: &'static str,
     },
     ChooseEnemyHunger {
         range: i32,
@@ -188,7 +186,6 @@ impl Relic {
                 reward: ChooseAllyAgility {
                     range: 1,
                     amount: 1,
-                    prompt: "금박 쟁반: 민첩을 받을 아군 선택",
                 },
             })],
             Self::SmilingMask => &[Reaction(RelicAbility {
@@ -226,9 +223,6 @@ impl Relic {
                 limit: OncePerBattle,
                 reward: Apply(&[GrantStatus(StatusId::Agility, 1)]),
             })],
-            // This retired relic never had a combat revival trigger. Keep old
-            // sandbox/replay behavior and its original pending UI status.
-            Self::PopulationMobilization => &[],
             Self::StrawberryIceCream => &[RunRule(Rule::CarryHealth)],
             Self::BlueberryIceCream => &[RunRule(Rule::CarryAttack)],
             Self::PpongttaIceCream => &[RunRule(Rule::CarrySelectedMoveRights)],
@@ -398,7 +392,6 @@ impl Relic {
             Self::Silencer => "소음기",
             Self::RecruitmentOffice => "징병 사무소",
             Self::WarBonds => "전쟁 채권",
-            Self::PopulationMobilization => "인구 동원령",
             Self::AmmunitionLine => "탄약 생산 라인",
             Self::GunMount => "포대 고정 장치",
             Self::StrawberryIceCream => "딸기 아이스크림",
@@ -440,7 +433,6 @@ impl Relic {
             Self::Silencer => "전투당 첫 사격 명중 시 사수에게 민첩 1을 부여합니다.",
             Self::RecruitmentOffice => "매 전투 시작 시 후방 빈칸에 임시 예비 폰 하나를 배치합니다.",
             Self::WarBonds => "한 전투에서 정규 아군 기물 3기가 적에게 포획당할 때마다 카드 1장을 뽑습니다.",
-            Self::PopulationMobilization => "매 전투 첫 아군 부활 시 아군 진영의 빈칸에 임시 예비 폰 하나를 배치합니다.",
             Self::AmmunitionLine => "한 턴에 아군 사격이 2회 명중하면 마나 1을 회복합니다. 턴당 한 번입니다.",
             Self::GunMount => "이번 턴 이동하지 않은 아군 기물의 사격 명중률이 15%p 증가합니다.",
             Self::StrawberryIceCream => "살아남은 아군 기물의 체력을 다음 전투에 이월합니다.",
@@ -502,3 +494,5 @@ pub const ALEKHINE_MUZZLE: [(i32, i32); 16] = [
     (7, 6),
 ];
 pub use crate::modes::avenger::content::RELIC_POOL as AVENGER_RELICS;
+
+pub(crate) const GOLDEN_TRAY_PROMPT: &str = "금박 쟁반: 민첩을 받을 아군 선택";

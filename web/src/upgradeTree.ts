@@ -60,7 +60,7 @@ function makeNodes(edges: UpgradePath[], piece: RestOption) {
   });
 }
 
-// A tree uses every edge. For legacy merges, choose one parent for placement
+// A tree uses every edge. For merged branches, choose one parent for placement
 // while retaining all actual edges for display and gameplay.
 function makeHierarchy(nodes: SkillNode[], edges: UpgradePath[]) {
   const byKind = new Map(nodes.map((node) => [node.kind, node]));

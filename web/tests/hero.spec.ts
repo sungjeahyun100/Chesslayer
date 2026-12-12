@@ -109,6 +109,8 @@ test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래
 
     let state: Snapshot = combatStart;
     const commands: Command[] = [];
+    Reflect.set(window, "submittedCommands", commands);
+    Reflect.set(window, "queenId", queen.id);
     const rewardState = (): Snapshot => ({
       ...mapSnap,
       phase: "reward",
@@ -186,7 +188,7 @@ test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래
     WebGame.start_game_mode = () => ({
       set_developer_mode() {},
       free() {},
-      save: () => JSON.stringify({ commands, queenId: queen.id }),
+      export_state: () => JSON.stringify(state),
       snapshot: () => JSON.stringify(state),
       dispatch(payload: string) {
         const command: Command = JSON.parse(payload);
@@ -271,12 +273,15 @@ test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래
   await dialog.getByRole("button", { name: /다음으로 진행/ }).click();
   await expect(page.locator(".act-map-screen")).toBeVisible();
 
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("chesslayer.run.v1")!));
-  expect(saved.commands).toEqual([
+  const { commands, queenId } = await page.evaluate(() => ({
+    commands: Reflect.get(window, "submittedCommands"),
+    queenId: Reflect.get(window, "queenId"),
+  }));
+  expect(commands).toEqual([
     { type: "end_turn" },
     { type: "claim_reward_offer", id: 1 },
     { type: "mode", game_mode: "hero", command: { type: "recruit", offer_id: 2, cell: 48, replace_id: null } },
-    { type: "mode", game_mode: "hero", command: { type: "recruit", offer_id: 3, cell: 59, replace_id: saved.queenId } },
+    { type: "mode", game_mode: "hero", command: { type: "recruit", offer_id: 3, cell: 59, replace_id: queenId } },
     { type: "continue_reward" },
   ]);
 });
@@ -316,7 +321,7 @@ test("휴식 허브에서 8x8 보드 상호작용, 영입 드래그·미리보�
       },
     };
     const game = WebGame.start_expedition_debugger(JSON.stringify(config));
-    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.save());
+    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.export_state());
     game.free();
   });
 
@@ -493,7 +498,7 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
       },
     };
     const game = WebGame.start_expedition_debugger(JSON.stringify(config));
-    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.save());
+    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.export_state());
     game.free();
     return { pawnKind, tempestKind, typhoonKind, axeKind };
   });
@@ -644,7 +649,7 @@ test("부대 슬롯이 가득 찬 휴식에서 영입 스킵(+10G)이 동작한�
       },
     };
     const game = WebGame.start_expedition_debugger(JSON.stringify(config));
-    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.save());
+    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.export_state());
     game.free();
   });
 
