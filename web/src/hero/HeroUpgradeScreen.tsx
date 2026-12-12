@@ -56,6 +56,7 @@ export function HeroUpgradeScreen({
   entryRect,
   compendiumPieces,
   blocked = false,
+  backLabel = "허브로 돌아가기",
   send,
   onInspectPiece,
   onBack,
@@ -65,6 +66,7 @@ export function HeroUpgradeScreen({
   entryRect: DOMRect | null;
   compendiumPieces: CompendiumPiece[];
   blocked?: boolean;
+  backLabel?: string;
   send: (command: Command) => boolean;
   onInspectPiece: (piece: Piece, sourceRect: DOMRect | null, lookupKey: string) => void;
   onBack: () => void;
@@ -584,7 +586,7 @@ export function HeroUpgradeScreen({
             }}
           >
             <span aria-hidden="true">←</span>
-            <span>{focusedTarget !== null ? "강화 트리로" : "허브로 돌아가기"}</span>
+            <span>{focusedTarget !== null ? "강화 트리로" : backLabel}</span>
           </button>
 
           <div className="hero-upgrade-piece-pill">
@@ -640,7 +642,7 @@ export function HeroUpgradeScreen({
           <div className="hero-upgrade-empty">
             <p>이 기물에는 연결된 강화 경로가 없습니다.</p>
             <button type="button" className="primary" onClick={onBack}>
-              허브로 돌아가기
+              {backLabel}
             </button>
           </div>
         )}

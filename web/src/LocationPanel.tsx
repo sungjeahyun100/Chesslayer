@@ -22,9 +22,18 @@ function RosterShopPanel({ state, send, roster }: ShopProps & { roster: NonNulla
   const pieces = offers.filter((offer) => offer.product.type === "piece");
   const supplies = offers.filter((offer) => offer.product.type !== "piece");
   const rerollCost = state.shop_reroll_cost;
+  const eventShop = state.event?.kind === "hero_shop" ? state.event : null;
 
-  return <>
-    <h2>원정 상점</h2>
+  return <div className={eventShop ? "roster-shop-panel is-event-shop" : "roster-shop-panel"}>
+    {eventShop ? (
+      <header className="event-shop-banner">
+        <span className="event-shop-pill">이벤트 상점</span>
+        <h2>{eventShop.title}</h2>
+        <p>{eventShop.description}</p>
+      </header>
+    ) : (
+      <h2>원정 상점</h2>
+    )}
     <p className="shop-balance">보유 금화 <strong>{state.gold}G</strong></p>
     <div className="shop-tabs" role="group" aria-label="상점 기능">
       <button className={!burnOpen ? "active" : ""} aria-pressed={!burnOpen}
@@ -74,7 +83,7 @@ function RosterShopPanel({ state, send, roster }: ShopProps & { roster: NonNulla
         onClick={() => send({ type: "shop_reroll" })}>진열대 새로고침 · {rerollCost}G</button>}
     </div>}
     <button className="primary large" onClick={() => send({ type: "shop_leave" })}>맵으로 돌아가기 →</button>
-  </>;
+  </div>;
 }
 
 function StockOffer({ offer, gold, hasSpace, send }: {

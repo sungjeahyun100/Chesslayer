@@ -1,0 +1,1028 @@
+/* Hero Squad Event Scenes, Board Interactions, Ceremonies & Event Shop */
+
+.hero-event-scene {
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background:
+    radial-gradient(ellipse at 22% 16%, var(--event-glow) 0%, transparent 56%),
+    linear-gradient(155deg, var(--event-surface) 0%, rgba(14, 17, 19, 0.98) 100%);
+}
+
+.hero-event-scene[data-event-category="positive"] {
+  border-color: rgba(110, 207, 152, 0.24);
+}
+
+.hero-event-scene[data-event-category="neutral"] {
+  border-color: rgba(227, 184, 98, 0.22);
+}
+
+.hero-event-scene[data-event-category="negative"] {
+  border-color: rgba(229, 115, 106, 0.3);
+}
+
+.hero-event-shell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 16px;
+}
+
+.hero-event-header {
+  display: grid;
+  gap: 6px;
+}
+
+.hero-event-header-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.hero-event-header-top .eyebrow {
+  color: var(--event-accent);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  margin: 0;
+}
+
+.hero-event-header h2 {
+  font-family: "Noto Serif KR", Georgia, serif;
+  font-size: clamp(24px, 2.8vw, 32px);
+  line-height: 1.2;
+  color: #f6f7f1;
+  margin: 0;
+}
+
+.hero-event-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hero-event-category-pill,
+.hero-event-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.hero-event-category-pill[data-category="positive"] {
+  background: rgba(74, 168, 114, 0.22);
+  color: #9ce8bc;
+  border: 1px solid rgba(110, 207, 152, 0.32);
+}
+
+.hero-event-category-pill[data-category="neutral"] {
+  background: rgba(207, 158, 66, 0.2);
+  color: #f5d896;
+  border: 1px solid rgba(227, 184, 98, 0.32);
+}
+
+.hero-event-category-pill[data-category="negative"] {
+  background: rgba(196, 72, 62, 0.25);
+  color: #ffb8b0;
+  border: 1px solid rgba(229, 115, 106, 0.36);
+}
+
+.hero-event-stage-pill {
+  background: rgba(255, 255, 255, 0.08);
+  color: #dce2da;
+}
+
+.hero-event-stage-pill[data-stage="resolved"] {
+  background: rgba(96, 174, 128, 0.2);
+  color: #bee8cf;
+}
+
+.hero-event-topbar {
+  display: flex;
+  justify-content: center;
+}
+
+.hero-event-ceremony-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Main Stage Grid */
+.hero-event-stage-grid {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+}
+
+.hero-event-stage-grid.has-right-dock {
+  grid-template-columns: minmax(220px, 265px) minmax(0, 1fr) minmax(176px, 216px);
+}
+
+.hero-event-stage-grid.no-right-dock {
+  grid-template-columns: minmax(240px, 310px) minmax(0, 1fr);
+}
+
+.hero-event-side-col {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.hero-event-squad-card,
+.hero-event-service-card {
+  display: grid;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(18, 22, 24, 0.72);
+  color: #e9ede6;
+}
+
+.hero-event-service-card.is-positive-tone {
+  border-color: rgba(110, 207, 152, 0.28);
+}
+
+.hero-event-service-card.is-sacrifice-tone {
+  border-color: rgba(214, 96, 76, 0.34);
+  background: rgba(34, 19, 19, 0.78);
+}
+
+.hero-event-service-card.is-danger-tone {
+  border-color: rgba(229, 115, 106, 0.36);
+  background: rgba(38, 19, 19, 0.78);
+}
+
+.hero-event-side-eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #a6b4a7;
+}
+
+.hero-event-service-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hero-event-service-head strong {
+  font-family: "Noto Serif KR", Georgia, serif;
+  font-size: 15px;
+  color: #f6f7f1;
+}
+
+.hero-event-count-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #eaeede;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hero-event-service-note {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #c9d2c7;
+  margin: 0;
+}
+
+.hero-event-stone-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(74, 152, 106, 0.22);
+  border: 1px solid rgba(110, 207, 152, 0.38);
+  color: #c7f4d7;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.hero-event-stone-badge .item-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+
+/* Dark-tuned Hover Inspector inside Hero Event Scene */
+.hero-event-hover-card {
+  background: rgba(20, 25, 26, 0.85);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e7ece4;
+}
+
+.hero-event-hover-card .hero-rest-hover-head strong,
+.hero-event-hover-card .hero-rest-hover-idle strong {
+  color: #f4f5ee;
+}
+
+.hero-event-hover-card .hero-rest-hover-move,
+.hero-event-hover-card .hero-rest-hover-idle p {
+  color: #c2cbc0;
+}
+
+.hero-event-hover-card .hero-rest-hover-hint,
+.hero-event-hover-card .hero-rest-hover-idle small {
+  color: #94a194;
+}
+
+.hero-event-hover-card .hero-mini-tag {
+  background: rgba(255, 255, 255, 0.1);
+  color: #e4ebe1;
+}
+
+.hero-event-hover-card .hero-mini-tag.is-royal {
+  background: rgba(227, 184, 98, 0.24);
+  color: #f7df9d;
+}
+
+/* Prayer (Revive) List */
+.hero-prayer-list {
+  display: grid;
+  gap: 6px;
+}
+
+.hero-prayer-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(122, 212, 198, 0.28);
+  background: rgba(34, 62, 58, 0.55);
+  color: #ecf4f0;
+  text-align: left;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+
+.hero-prayer-option:hover {
+  border-color: #7ee3d2;
+  background: rgba(45, 84, 78, 0.72);
+  transform: translateY(-1px);
+}
+
+.hero-prayer-option.is-selected {
+  border-color: #9ff7e7;
+  background: rgba(54, 108, 98, 0.82);
+  box-shadow: 0 0 0 2px rgba(130, 232, 214, 0.28);
+}
+
+.hero-prayer-option .piece-image {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  opacity: 0.78;
+}
+
+.hero-prayer-option strong {
+  display: block;
+  font-size: 13px;
+}
+
+.hero-prayer-option small {
+  display: block;
+  font-size: 11px;
+  color: #b4d8cf;
+}
+
+/* Sacrifice Altar Controls */
+.hero-sacrifice-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hero-sacrifice-stats > div {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  gap: 3px;
+}
+
+.hero-sacrifice-stats span {
+  font-size: 11px;
+  color: #b9aba9;
+}
+
+.hero-sacrifice-stats strong {
+  font-size: 15px;
+  color: #f8ebe8;
+}
+
+.hero-sacrifice-reward-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #f5da91;
+}
+
+.hero-sacrifice-reward-preview .item-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.hero-sacrifice-selected-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hero-sacrifice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 98, 86, 0.52);
+  background: rgba(146, 40, 34, 0.42);
+  color: #ffdeda;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.hero-sacrifice-chip:hover {
+  background: rgba(178, 52, 44, 0.62);
+}
+
+.hero-sacrifice-chip .piece-image {
+  width: 20px;
+  height: 20px;
+}
+
+.hero-sacrifice-chip small {
+  color: #f5b4ac;
+  font-weight: 700;
+}
+
+.hero-sacrifice-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(229, 115, 106, 0.34);
+  background: rgba(160, 44, 36, 0.22);
+  color: #ffc8c2;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.hero-sacrifice-confirm-box {
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1.5px solid #e06a5e;
+  background: rgba(68, 22, 22, 0.9);
+  color: #ffecea;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.hero-sacrifice-confirm-box p {
+  margin: 0;
+}
+
+.hero-sacrifice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hero-sacrifice-commit-btn {
+  background: linear-gradient(180deg, #b83d33 0%, #8f2922 100%);
+  border-color: #df746a;
+  color: #fff5f3;
+}
+
+.hero-sacrifice-commit-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #cf4a3f 0%, #a33129 100%);
+}
+
+.hero-sacrifice-resolved-summary,
+.hero-event-outcome-list {
+  display: grid;
+  gap: 8px;
+}
+
+.hero-sacrifice-reward-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: rgba(56, 112, 80, 0.28);
+  border: 1px solid rgba(118, 208, 156, 0.38);
+}
+
+.hero-sacrifice-reward-banner .item-icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+
+.hero-sacrifice-reward-banner strong {
+  display: block;
+  font-size: 13.5px;
+  color: #e4f8ea;
+}
+
+.hero-sacrifice-reward-banner small {
+  display: block;
+  font-size: 11.5px;
+  color: #b7d7c2;
+}
+
+.hero-event-outcome-chip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hero-event-outcome-chip.is-good {
+  background: rgba(54, 122, 86, 0.24);
+  border-color: rgba(110, 207, 152, 0.34);
+}
+
+.hero-event-outcome-chip.is-bad,
+.hero-event-outcome-chip.is-permanent {
+  background: rgba(168, 52, 44, 0.22);
+  border-color: rgba(226, 102, 92, 0.34);
+}
+
+.hero-event-outcome-chip .piece-image {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.hero-event-outcome-chip.is-permanent .piece-image {
+  filter: grayscale(85%) brightness(0.75);
+}
+
+.hero-event-outcome-chip strong {
+  display: block;
+  font-size: 12.5px;
+}
+
+.hero-event-outcome-chip small {
+  display: block;
+  font-size: 11px;
+  color: #c8bcb9;
+}
+
+.hero-death-type-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.hero-death-type-pill.is-survived {
+  background: rgba(74, 168, 114, 0.24);
+  color: #a9ecc3;
+}
+
+.hero-death-type-pill.is-revivable {
+  background: rgba(114, 188, 212, 0.2);
+  color: #beeaf7;
+  border: 1px solid rgba(114, 188, 212, 0.32);
+}
+
+/* Ambush Summary Pair */
+.hero-ambush-summary-pair {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.26);
+}
+
+.hero-ambush-unit {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  text-align: center;
+}
+
+.hero-ambush-unit .piece-image {
+  width: 38px;
+  height: 38px;
+}
+
+.hero-ambush-unit strong {
+  font-size: 12.5px;
+}
+
+.hero-ambush-unit small {
+  font-size: 10.5px;
+  color: #b4beb3;
+}
+
+/* Center Event Board & Interactive Visual States */
+.hero-event-board-col {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.hero-event-board-wrap {
+  width: clamp(310px, min(540px, 60dvh, calc(100vw - 380px)), 560px);
+}
+
+.hero-event-scene .hero-recruit-dock {
+  background: linear-gradient(180deg, rgba(32, 42, 36, 0.94) 0%, rgba(22, 29, 25, 0.96) 100%);
+  border-color: rgba(182, 168, 118, 0.34);
+  color: #edf1e6;
+}
+
+.hero-event-scene .hero-recruit-dock-head h3 {
+  color: #f3f1e3;
+}
+
+.hero-event-scene .hero-recruit-status-note {
+  color: #bbc8b9;
+}
+
+.hero-event-scene .hero-recruit-status-note.is-done {
+  color: #9de4b9;
+}
+
+.hero-board-square.is-event-target.has-living {
+  cursor: pointer;
+  box-shadow: inset 0 0 0 3px #e3c267, inset 0 0 14px rgba(235, 206, 118, 0.34);
+}
+
+.hero-board-square.is-event-target.has-living:hover {
+  box-shadow: inset 0 0 0 4px #f5de8b, inset 0 0 18px rgba(255, 232, 152, 0.52);
+  z-index: 1;
+}
+
+.hero-event-board-frame.is-mode-sacrifice .hero-board-square.is-event-target.has-living {
+  box-shadow: inset 0 0 0 3px rgba(224, 128, 92, 0.78), inset 0 0 12px rgba(218, 98, 72, 0.25);
+}
+
+.hero-board-square.is-sacrifice-selected {
+  box-shadow: inset 0 0 0 4px #eb5b4f, inset 0 0 18px rgba(228, 72, 58, 0.56) !important;
+  z-index: 2;
+}
+
+.hero-board-piece-wrap.is-sacrifice-selected .piece > .piece-image {
+  filter: drop-shadow(0 0 8px rgba(235, 76, 64, 0.75));
+  transform: scale(1.05);
+}
+
+.hero-sacrifice-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #9f251d;
+  color: #ffe8e5;
+  font-size: 9px;
+  font-weight: 800;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+.hero-board-square.is-revive-target.has-dead {
+  cursor: pointer;
+  box-shadow: inset 0 0 0 3px #6ad8c6, inset 0 0 16px rgba(106, 216, 198, 0.38);
+  animation: hero-prayer-aura 1.8s ease-in-out infinite;
+}
+
+.hero-dead-ghost.is-revive-target .piece-image {
+  filter: grayscale(40%) drop-shadow(0 0 8px rgba(118, 232, 212, 0.65));
+}
+
+.hero-board-square.is-event-non-target {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.hero-board-square.is-revived-burst::after {
+  content: "";
+  position: absolute;
+  inset: 4%;
+  border-radius: 50%;
+  border: 3px solid #88f2df;
+  pointer-events: none;
+  z-index: 5;
+  animation: hero-board-ring 450ms ease-out forwards;
+}
+
+/* Roulette, Sacrifice Burn, Mine Explosion & Death Board Overlays */
+.hero-board-square.is-roulette-active {
+  box-shadow: inset 0 0 0 4px #f5d16b, inset 0 0 20px rgba(245, 209, 107, 0.65);
+  z-index: 2;
+}
+
+.hero-board-square.is-roulette-locked {
+  box-shadow: inset 0 0 0 5px #ef6155, inset 0 0 24px rgba(239, 97, 85, 0.72);
+  z-index: 3;
+  animation: hero-roulette-flash 380ms ease-out;
+}
+
+.hero-board-piece-wrap.is-roulette-piece .piece > .piece-image {
+  transform: translateY(-4%) scale(1.08);
+}
+
+.hero-board-square.is-sacrifice-marked {
+  box-shadow: inset 0 0 0 4px #ec5246, inset 0 0 20px rgba(236, 82, 70, 0.6);
+  animation: hero-sacrifice-pulse 520ms ease-in-out infinite alternate;
+}
+
+.hero-board-square.is-sacrifice-incinerating {
+  box-shadow: inset 0 0 0 4px #ff8d4d, inset 0 0 24px rgba(255, 118, 44, 0.72);
+}
+
+.hero-board-piece-wrap.is-sacrifice-incinerating .piece {
+  animation: hero-sacrifice-burn 860ms ease-in forwards;
+}
+
+.hero-incinerate-vfx {
+  background: radial-gradient(circle at 50% 62%, rgba(255, 178, 82, 0.86) 0%, rgba(226, 68, 34, 0.58) 54%, transparent 78%);
+  border-radius: 8px;
+  animation: hero-incinerate-flare 860ms ease-out forwards;
+}
+
+.hero-board-square.is-mine-exploding {
+  box-shadow: inset 0 0 0 5px #ff7b47, inset 0 0 28px rgba(255, 92, 46, 0.85);
+  animation: hero-mine-shake 420ms ease-in-out;
+}
+
+.hero-mine-blast-vfx {
+  background: radial-gradient(circle, rgba(255, 240, 170, 0.95) 0%, rgba(255, 112, 42, 0.82) 38%, rgba(190, 34, 24, 0.45) 68%, transparent 80%);
+  border-radius: 50%;
+  animation: hero-mine-blast 960ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.hero-board-piece-wrap.is-dying-piece .piece {
+  animation: hero-ambush-death 950ms ease-in forwards;
+}
+
+.hero-board-square.is-event-highlight.is-tone-good {
+  box-shadow: inset 0 0 0 4px #72dc9f, inset 0 0 18px rgba(114, 220, 159, 0.48);
+}
+
+.hero-board-square.is-event-highlight.is-tone-bad {
+  box-shadow: inset 0 0 0 4px #e56a5f, inset 0 0 18px rgba(229, 106, 95, 0.48);
+}
+
+.hero-board-pop-subwarn {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #8f4719;
+  background: #faebdc;
+  padding: 5px 8px;
+  border-radius: 5px;
+}
+
+/* Ceremony Spotlight Cards */
+.hero-event-ceremony-card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 18px 20px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(14, 18, 20, 0.84);
+  text-align: center;
+  color: #f4f6ef;
+}
+
+.hero-event-ceremony-card.is-stone-gain {
+  border-color: rgba(114, 220, 159, 0.45);
+  background: radial-gradient(circle at 50% 35%, rgba(84, 186, 128, 0.22), rgba(14, 22, 18, 0.92));
+}
+
+.hero-event-ceremony-card.is-sacrifice-burn,
+.hero-event-ceremony-card.is-danger-ceremony,
+.hero-event-ceremony-card.is-mine-explosion {
+  border-color: rgba(229, 106, 95, 0.45);
+  background: radial-gradient(circle at 50% 35%, rgba(196, 68, 56, 0.22), rgba(24, 14, 14, 0.92));
+}
+
+.hero-ceremony-kicker {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--event-accent);
+}
+
+.hero-event-ceremony-card strong {
+  font-size: 16px;
+}
+
+.hero-event-ceremony-card p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #c6d0c4;
+}
+
+.hero-stone-gain-orb {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  animation: hero-stone-gain 640ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-stone-gain-halo {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(134, 232, 174, 0.48), transparent 72%);
+}
+
+.hero-stone-gain-orb .item-icon {
+  position: relative;
+  z-index: 1;
+  width: 56px;
+  height: 56px;
+}
+
+.hero-stone-gain-plus {
+  position: absolute;
+  right: -2px;
+  bottom: 0;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #276843;
+  border: 1px solid #96ebba;
+  color: #f4fbe8;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.hero-ceremony-piece-row,
+.hero-roulette-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.hero-ceremony-piece-chip,
+.hero-roulette-chip {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 72px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  transition: transform 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.hero-ceremony-piece-chip .piece-image,
+.hero-roulette-chip .piece-image {
+  width: 42px;
+  height: 42px;
+}
+
+.hero-ceremony-piece-chip span,
+.hero-roulette-chip span {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.hero-roulette-chip.is-active {
+  border-color: #f3d26b;
+  background: rgba(243, 210, 107, 0.18);
+  transform: scale(1.06);
+}
+
+.hero-roulette-chip.is-winner {
+  border-color: #ef6d62;
+  background: rgba(224, 78, 66, 0.28);
+  transform: scale(1.1);
+}
+
+.hero-roulette-chip.is-dimmed {
+  opacity: 0.42;
+}
+
+.hero-ceremony-piece-chip.is-burning {
+  border-color: rgba(255, 132, 64, 0.65);
+  animation: hero-sacrifice-pulse 450ms ease-in-out infinite alternate;
+}
+
+.hero-ceremony-piece-chip.is-shattered .piece-image {
+  filter: grayscale(70%) drop-shadow(0 0 8px rgba(235, 86, 72, 0.6));
+  animation: hero-ambush-death 900ms ease-in forwards;
+}
+
+.hero-ambush-versus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.hero-ambush-fighter {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  animation: hero-ambush-clash 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-ambush-fighter.is-ally {
+  border-color: rgba(110, 207, 152, 0.42);
+}
+
+.hero-ambush-fighter.is-enemy {
+  border-color: rgba(229, 115, 106, 0.46);
+}
+
+.hero-ambush-fighter .piece-image {
+  width: 54px;
+  height: 54px;
+}
+
+.hero-ambush-fighter strong {
+  font-size: 13.5px;
+}
+
+.hero-ambush-fighter small {
+  font-size: 11px;
+  color: #c2cbc0;
+}
+
+.hero-ambush-vs-badge {
+  font-family: "Noto Serif KR", Georgia, serif;
+  font-size: 20px;
+  font-weight: 900;
+  color: #f0897c;
+}
+
+/* Resolved Panel & Footer */
+.hero-event-resolved-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.hero-event-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+button.primary.large.hero-event-choice-btn {
+  min-width: 220px;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* Event Shop Entrance & Banner */
+.roster-shop-panel.is-event-shop {
+  animation: outcome-shop-enter 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.event-shop-banner {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.event-shop-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #f1e6c9;
+  color: #6b4e1c;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.event-shop-banner p {
+  margin: 0;
+  font-size: 13px;
+  color: #5b6d5a;
+}
+
+/* Keyframes */
+@keyframes hero-stone-gain {
+  0% { transform: scale(0.6); opacity: 0; }
+  65% { transform: scale(1.1); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes hero-prayer-aura {
+  0%, 100% { box-shadow: inset 0 0 0 3px #6ad8c6, inset 0 0 12px rgba(106, 216, 198, 0.32); }
+  50% { box-shadow: inset 0 0 0 4px #a8fff0, inset 0 0 22px rgba(130, 240, 222, 0.56); }
+}
+
+@keyframes hero-roulette-flash {
+  0% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+@keyframes hero-sacrifice-pulse {
+  from { filter: brightness(0.95); }
+  to { filter: brightness(1.18); }
+}
+
+@keyframes hero-sacrifice-burn {
+  0% { opacity: 1; transform: scale(1); filter: brightness(1.1); }
+  45% { opacity: 0.85; transform: scale(1.06); filter: sepia(0.7) hue-rotate(-25deg) brightness(1.3); }
+  100% { opacity: 0; transform: translateY(-16%) scale(0.55); filter: grayscale(100%) brightness(0.3); }
+}
+
+@keyframes hero-incinerate-flare {
+  0% { opacity: 0; transform: scale(0.5); }
+  35% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 0; transform: scale(1.28); }
+}
+
+@keyframes hero-mine-blast {
+  0% { opacity: 0.95; transform: scale(0.25); }
+  40% { opacity: 1; transform: scale(1.32); }
+  100% { opacity: 0; transform: scale(1.6); }
+}
+
+@keyframes hero-mine-shake {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-3px, 2px); }
+  50% { transform: translate(3px, -2px); }
+  75% { transform: translate(-2px, -2px); }
+}
+
+@keyframes hero-ambush-clash {
+  0% { opacity: 0; transform: scale(0.9); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes hero-ambush-death {
+  0% { opacity: 1; transform: scale(1); }
+  40% { opacity: 0.82; transform: scale(0.94) rotate(-6deg); filter: grayscale(40%); }
+  100% { opacity: 0.28; transform: scale(0.76) translateY(8%); filter: grayscale(100%); }
+}
+
+@keyframes outcome-shop-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 1060px) {
+  .hero-event-stage-grid.has-right-dock,
+  .hero-event-stage-grid.no-right-dock {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .hero-event-side-col {
+    width: min(560px, 100%);
+  }
+  .hero-event-board-wrap {
+    width: min(520px, 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-board-square.is-revive-target.has-dead,
+  .hero-board-square.is-roulette-locked,
+  .hero-board-square.is-sacrifice-marked,
+  .hero-board-piece-wrap.is-sacrifice-incinerating .piece,
+  .hero-incinerate-vfx,
+  .hero-board-square.is-mine-exploding,
+  .hero-mine-blast-vfx,
+  .hero-board-piece-wrap.is-dying-piece .piece,
+  .hero-stone-gain-orb,
+  .hero-ceremony-piece-chip.is-burning,
+  .hero-ceremony-piece-chip.is-shattered .piece-image,
+  .hero-ambush-fighter,
+  .roster-shop-panel.is-event-shop {
+    animation: none;
+    transition: none;
+  }
+}

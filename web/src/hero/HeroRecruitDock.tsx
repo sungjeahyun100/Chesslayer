@@ -8,6 +8,18 @@ import type { RecruitDragController } from "./useRecruitDrag";
 export function HeroRecruitDock({
   state,
   hub,
+  offers,
+  recruitDone,
+  recruitSkipped = false,
+  recruitedKind = null,
+  hasFreeSlot,
+  skipGold,
+  title = "기물 영입",
+  badgeText,
+  allowSkip = true,
+  idleNote = "기물을 보드의 아군 1~2랭크로 드래그하세요.",
+  doneNote = "이번 휴식의 영입 기회를 사용했습니다.",
+  disabled = false,
   compendiumPieces,
   drag,
   dragPrompt,
@@ -15,16 +27,35 @@ export function HeroRecruitDock({
   onInspectOffer,
 }: {
   state: Snapshot;
-  hub: HeroRestHubView;
+  hub?: HeroRestHubView;
+  offers?: HeroRestStarterOffer[];
+  recruitDone?: boolean;
+  recruitSkipped?: boolean;
+  recruitedKind?: number | null;
+  hasFreeSlot?: boolean;
+  skipGold?: number;
+  title?: string;
+  badgeText?: string;
+  allowSkip?: boolean;
+  idleNote?: string;
+  doneNote?: string;
+  disabled?: boolean;
   compendiumPieces: CompendiumPiece[];
   drag: RecruitDragController;
   dragPrompt: string | null;
   send: (command: Command) => boolean;
   onInspectOffer: (offer: HeroRestStarterOffer, sourceRect: DOMRect | null) => void;
 }) {
+  const effectiveOffers = offers ?? hub?.recruit_offers ?? [];
+  const effectiveDone = recruitDone ?? hub?.recruit_done ?? false;
+  const effectiveSkipped = hub ? hub.recruit_skipped : recruitSkipped;
+  const effectiveRecruitedKind = hub ? hub.recruited_kind : recruitedKind;
+  const effectiveHasFreeSlot = hasFreeSlot ?? hub?.has_free_slot ?? true;
+  const effectiveSkipGold = skipGold ?? hub?.skip_gold ?? 0;
+
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const hoveredOffer = hoveredIndex !== null
-    ? hub.recruit_offers.find((offer) => offer.index === hoveredIndex) ?? null
+    ? effectiveOffers.find((offer) => offer.index === hoveredIndex) ?? null
     : null;
   const hoveredSpec = hoveredOffer
     ? compendiumPieces.find((piece) => piece.kind === hoveredOffer.kind)
@@ -33,21 +64,21 @@ export function HeroRecruitDock({
   return (
     <aside className="hero-recruit-dock" aria-label="기물 영입 후보">
       <div className="hero-recruit-dock-head">
-        <h3>기물 영입</h3>
-        <span className={`hero-recruit-badge ${hub.recruit_done ? "is-done" : ""}`}>
-          {hub.recruit_done
-            ? hub.recruit_skipped
+        <h3>{title}</h3>
+        <span className={`hero-recruit-badge ${effectiveDone ? "is-done" : ""}`}>
+          {badgeText ?? (effectiveDone
+            ? effectiveSkipped
               ? "스킵 완료"
               : "영입 완료"
-            : "무료 1회"}
+            : "무료 1회")}
         </span>
       </div>
 
       <div className="hero-recruit-icons" role="group" aria-label="영입 가능한 기물 후보">
-        {hub.recruit_offers.map((offer) => {
+        {effectiveOffers.map((offer) => {
           const isRecruited =
-            hub.recruit_done && !hub.recruit_skipped && hub.recruited_kind === offer.kind;
-          const isLocked = hub.recruit_done && !isRecruited;
+            effectiveDone && !effectiveSkipped && effectiveRecruitedKind === offer.kind;
+          const isLocked = effectiveDone && !isRecruited;
           const isDraggingThis = drag.draggingOfferIndex === offer.index;
           const isConfirmingThis = drag.pendingConfirm?.offer.index === offer.index;
 
@@ -68,10 +99,10 @@ export function HeroRecruitDock({
                 data-piece-kind={offer.kind}
                 data-recruited={isRecruited ? "true" : undefined}
                 data-locked={isLocked ? "true" : undefined}
-                aria-disabled={hub.recruit_done || undefined}
+                aria-disabled={effectiveDone || disabled || undefined}
                 aria-label={`${offer.name}${isRecruited ? " · 영입 완료" : isLocked ? " · 잠금됨" : " · 보드로 드래그하여 영입"}`}
                 onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
-                  if (hub.recruit_done) return;
+                  if (effectiveDone || disabled) return;
                   drag.startDrag(event, offer);
                 }}
                 onDragStart={(event) => event.preventDefault()}
@@ -114,7 +145,7 @@ export function HeroRecruitDock({
                     <p>{hoveredSpec?.presentation?.quick_movement ?? offer.description}</p>
                   )}
                   <small>
-                    {hub.recruit_done
+                    {effectiveDone
                       ? "우클릭: 상세 정보"
                       : "드래그: 배치 · 우클릭: 상세 정보"}
                   </small>
@@ -125,22 +156,23 @@ export function HeroRecruitDock({
         })}
       </div>
 
-      {hub.recruit_done ? (
+      {effectiveDone ? (
         <p className="hero-recruit-status-note is-done" role="status">
-          {hub.recruit_skipped
-            ? `영입을 건너뛰고 금화 ${hub.skip_gold}G를 획득했습니다.`
-            : "이번 휴식의 영입 기회를 사용했습니다."}
+          {effectiveSkipped
+            ? `영입을 건너뛰고 금화 ${effectiveSkipGold}G를 획득했습니다.`
+            : doneNote}
         </p>
       ) : (
         <p className="hero-recruit-status-note">
-          {dragPrompt ?? "기물을 보드의 아군 1~2랭크로 드래그하세요."}
+          {dragPrompt ?? idleNote}
         </p>
       )}
 
-      {!hub.recruit_done && !hub.has_free_slot && (
+      {allowSkip && !effectiveDone && !effectiveHasFreeSlot && (
         <button
           type="button"
           className="hero-recruit-skip-btn"
+          disabled={disabled}
           onClick={() =>
             send({
               type: "mode",
@@ -149,7 +181,7 @@ export function HeroRecruitDock({
             })
           }
         >
-          영입 스킵 (+{hub.skip_gold}G)
+          영입 스킵 (+{effectiveSkipGold}G)
         </button>
       )}
     </aside>

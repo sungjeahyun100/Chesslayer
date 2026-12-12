@@ -76,6 +76,9 @@ function arrowPath(ax: number, ay: number, bx: number, by: number): string {
 export function useRecruitDrag({
   state,
   hub,
+  placements,
+  recruitDone,
+  buildCommand,
   boardRef,
   send,
   disabled = false,
@@ -83,7 +86,10 @@ export function useRecruitDrag({
   onSimpleClickOffer,
 }: {
   state: Snapshot;
-  hub: HeroRestHubView;
+  hub?: HeroRestHubView;
+  placements?: HeroRecruitPlacement[];
+  recruitDone?: boolean;
+  buildCommand?: (offer: HeroRestStarterOffer, placement: HeroRecruitPlacement) => Command;
   boardRef: RefObject<HTMLDivElement | null>;
   send: (command: Command) => boolean;
   disabled?: boolean;
@@ -97,27 +103,38 @@ export function useRecruitDrag({
   const returnTimerRef = useRef<number | null>(null);
   const committingRef = useRef(false);
 
+  const effectivePlacements = placements ?? hub?.recruit_placements ?? [];
+  const effectiveRecruitDone = recruitDone ?? hub?.recruit_done ?? true;
+
   const placementByCell = useMemo(
-    () => new Map<number, HeroRecruitPlacement>(hub.recruit_placements.map((p) => [p.cell, p])),
-    [hub.recruit_placements],
+    () => new Map<number, HeroRecruitPlacement>(effectivePlacements.map((p) => [p.cell, p])),
+    [effectivePlacements],
   );
 
   const latestRef = useRef({
     state,
-    hub,
+    recruitDone: effectiveRecruitDone,
     placementByCell,
     disabled,
     onSimpleClickOffer,
+    buildCommand,
   });
-  latestRef.current = { state, hub, placementByCell, disabled, onSimpleClickOffer };
+  latestRef.current = {
+    state,
+    recruitDone: effectiveRecruitDone,
+    placementByCell,
+    disabled,
+    onSimpleClickOffer,
+    buildCommand,
+  };
 
   useEffect(() => {
-    if (hub.recruit_done || disabled) {
+    if (effectiveRecruitDone || disabled) {
       sessionRef.current = null;
       setDrag(null);
       setPendingConfirm(null);
     }
-  }, [hub.recruit_done, disabled]);
+  }, [effectiveRecruitDone, disabled]);
 
   useEffect(() => {
     return () => {
@@ -134,8 +151,8 @@ export function useRecruitDrag({
 
   const startDrag = useCallback(
     (event: ReactPointerEvent<HTMLElement>, offer: HeroRestStarterOffer) => {
-      const { hub: currentHub, disabled: isDisabled } = latestRef.current;
-      if (event.button !== 0 || isDisabled || currentHub.recruit_done) return;
+      const { recruitDone: isRecruitDone, disabled: isDisabled } = latestRef.current;
+      if (event.button !== 0 || isDisabled || isRecruitDone) return;
       if (sessionRef.current) return;
       clearReturnTimer();
       setPendingConfirm(null);
@@ -219,7 +236,7 @@ export function useRecruitDrag({
       const hit = hitTestBoard(boardRef.current, event.clientX, event.clientY);
       const placement =
         hit.cell !== null ? latestRef.current.placementByCell.get(hit.cell) : undefined;
-      if (placement && hit.center && !latestRef.current.hub.recruit_done) {
+      if (placement && hit.center && !latestRef.current.recruitDone) {
         sessionRef.current = null;
         setDrag(null);
         setPendingConfirm({
@@ -256,19 +273,22 @@ export function useRecruitDrag({
   }, []);
 
   const commitConfirm = useCallback(() => {
-    if (!pendingConfirm || committingRef.current || latestRef.current.hub.recruit_done) return;
+    if (!pendingConfirm || committingRef.current || latestRef.current.recruitDone) return;
     committingRef.current = true;
     const { offer, placement } = pendingConfirm;
-    const ok = send({
-      type: "mode",
-      game_mode: latestRef.current.state.game_mode,
-      command: {
-        type: "rest_recruit",
-        offer_index: offer.index,
-        cell: placement.cell,
-        replace_id: placement.replace_id,
-      },
-    });
+    const command: Command = latestRef.current.buildCommand
+      ? latestRef.current.buildCommand(offer, placement)
+      : {
+          type: "mode",
+          game_mode: latestRef.current.state.game_mode,
+          command: {
+            type: "rest_recruit",
+            offer_index: offer.index,
+            cell: placement.cell,
+            replace_id: placement.replace_id,
+          },
+        };
+    const ok = send(command);
     committingRef.current = false;
     if (ok) {
       setPendingConfirm(null);

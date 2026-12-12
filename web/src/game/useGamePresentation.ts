@@ -1,12 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cellSquareName } from "../board/boardCoords";
 import type { Command, Snapshot } from "../types";
-import { combatPresentationSteps, combatTiming, disclosedEnemyMove, type CombatPlan } from "./combatPlan";
+import { combatPresentationSteps, combatTiming, disclosedEnemyMove, type CombatPlan, type CombatPresentationStep } from "./combatPlan";
 import { statusChanges, type StatusChange } from "./statusVisuals";
 import {
   buildEventPresentationPlan,
   pendingEventDisplaySnapshot,
   type ActiveEventPresentation,
+  type EventPresentationPlan,
 } from "../events/eventPresentation";
+
+function combatImpactSnapshot(step: CombatPresentationStep): Snapshot {
+  if (step.before.phase !== "combat" || step.after.phase === "combat") {
+    return step.after;
+  }
+  if (step.after.event?.kind === "hero_ambush") {
+    const removedIds = new Set<number>();
+    if (step.plan.victim) removedIds.add(step.plan.victim.id);
+    for (const victim of step.plan.victims ?? []) removedIds.add(victim.id);
+    for (const removal of step.plan.removals ?? []) removedIds.add(removal.piece_id);
+    const pieces = step.before.pieces
+      .filter((piece) => !removedIds.has(piece.id))
+      .map((piece) =>
+        step.plan.kind === "move" && step.plan.actor && piece.id === step.plan.actor.id
+          ? {
+              ...piece,
+              cell: step.plan.target,
+              square: cellSquareName(step.plan.target, step.plan.subspaceCells),
+            }
+          : piece,
+      );
+    return { ...step.after, phase: "combat", pieces };
+  }
+  return { ...step.after, phase: "combat" };
+}
 
 export type FloorTransition = { next: Snapshot; stage: "out" | "in" };
 export type BoardMove = { from: number; to: number };
@@ -92,6 +119,26 @@ export function useGamePresentation(onEnterGame: () => void) {
         setStatusEffects((current) => current.filter((effect) => !ids.has(effect.id)));
       }, 480));
     };
+    const startEventPlan = (eventPlan: EventPresentationPlan, oldState: Snapshot, newState: Snapshot) => {
+      setFloorTransition(null);
+      finalStateRef.current = newState;
+      setDisplayState(pendingEventDisplaySnapshot(oldState, newState, eventPlan));
+      const playEventStep = (stepIndex: number) => {
+        const step = eventPlan.steps[stepIndex];
+        setEventPresentation({ plan: eventPlan, stepIndex });
+        timers.current.push(window.setTimeout(() => {
+          if (stepIndex + 1 < eventPlan.steps.length) {
+            playEventStep(stepIndex + 1);
+          } else {
+            finalStateRef.current = null;
+            setDisplayState(newState);
+            setEventPresentation(null);
+            timers.current = [];
+          }
+        }, step.durationMs));
+      };
+      playEventStep(0);
+    };
     if (steps.length) {
       setFloorTransition(null);
       finalStateRef.current = next;
@@ -102,19 +149,25 @@ export function useGamePresentation(onEnterGame: () => void) {
         setAnimation(plan);
         timers.current.push(window.setTimeout(() => {
           // A finishing blow still needs its impact/fade on the board before
-          // the victory or defeat screen replaces that board.
-          setDisplayState(step.before.phase === "combat" && step.after.phase !== "combat"
-            ? { ...step.after, phase: "combat" } : step.after);
+          // the victory, defeat, or event screen replaces that board.
+          setDisplayState(combatImpactSnapshot(step));
           showStatusChanges(step.before, step.after);
           setAnimation((current) => current?.sequence === plan.sequence ? { ...current, impactDone: true } : current);
         }, plan.dragged && plan.kind === "return" ? combatTiming.return : plan.impact));
         timers.current.push(window.setTimeout(() => {
           if (index + 1 < steps.length) playStep(index + 1);
           else {
-            finalStateRef.current = null;
-            setDisplayState(next);
+            const postEventPlan = before
+              ? buildEventPresentationPlan(before, next, ++eventSequence.current, reducedMotion)
+              : null;
             setAnimation(null);
             timers.current = [];
+            if (postEventPlan && before) {
+              startEventPlan(postEventPlan, before, next);
+            } else {
+              finalStateRef.current = null;
+              setDisplayState(next);
+            }
           }
         }, plan.duration));
       };
@@ -123,24 +176,7 @@ export function useGamePresentation(onEnterGame: () => void) {
     }
     const eventPlan = buildEventPresentationPlan(before, next, ++eventSequence.current, reducedMotion);
     if (eventPlan && before) {
-      setFloorTransition(null);
-      finalStateRef.current = next;
-      setDisplayState(pendingEventDisplaySnapshot(before, next, eventPlan.mode));
-      const playEventStep = (stepIndex: number) => {
-        const step = eventPlan.steps[stepIndex];
-        setEventPresentation({ plan: eventPlan, stepIndex });
-        timers.current.push(window.setTimeout(() => {
-          if (stepIndex + 1 < eventPlan.steps.length) {
-            playEventStep(stepIndex + 1);
-          } else {
-            finalStateRef.current = null;
-            setDisplayState(next);
-            setEventPresentation(null);
-            timers.current = [];
-          }
-        }, step.durationMs));
-      };
-      playEventStep(0);
+      startEventPlan(eventPlan, before, next);
       return;
     }
     if ((source === "start" || changesFloor) && !reducedMotion) {

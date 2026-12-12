@@ -22,7 +22,7 @@ import { BattleScreen } from "./BattleScreen";
 import { RestScreen } from "./RestScreen";
 import { OutcomeScreen } from "./OutcomeScreen";
 import { EventScreen } from "./EventScreen";
-import { HeroEventControls } from "../hero/HeroEventControls";
+import { HeroEventScreen } from "../hero/HeroEventScreen";
 import { HeroRestScreen } from "../hero/HeroRestScreen";
 import { getHeroRestHubView } from "../hero/heroView";
 import type { EndlessRecord } from "../endless";
@@ -169,8 +169,17 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
                 onClose={() => { input.chooseRest(null); if (rewardUpgradeOpen) closeRewardUpgrade(); }} />)
           : <BattleScreen state={state} cardState={snapshot.phase === "combat" ? snapshot : state} cardMovement={cardMovement} input={input} drag={drag} board={board} battleNotice={battleNotice} />)}
         {!simulator && state.phase === "event" && state.event && (state.event.hero ? (
-          <HeroEventControls key={state.event.instance_id} state={state} event={state.event}
-            send={dispatchCommand} busy={statusOpen || presentationBusy} compendiumPieces={compendiumPieces} />
+          <HeroEventScreen
+            key={state.event.instance_id}
+            state={state}
+            event={state.event}
+            send={send}
+            busy={statusOpen || presentationBusy}
+            compendiumPieces={compendiumPieces}
+            encounterStatuses={encounterStatuses}
+            eventPresentation={eventPresentation}
+            onSkipPresentation={onSkipEventPresentation ?? (() => {})}
+          />
         ) : (
           <EventScreen
             state={state}
