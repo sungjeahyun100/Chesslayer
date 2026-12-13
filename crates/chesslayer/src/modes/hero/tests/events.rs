@@ -355,11 +355,25 @@ fn ambush_uses_real_actions_and_restores_only_the_confirmed_loss() {
         );
         assert_eq!(
             game.battle.piece_position(game.battle.royal_id).unwrap().0,
-            Position::new(4, 0)
+            Position::new(3, 0)
         );
         if win {
+            game.dispatch(Command::EndTurn).unwrap();
+            let index = game
+                .battle
+                .legal_actions(Position::new(3, 0))
+                .unwrap()
+                .iter()
+                .position(|action| action.first.move_to == Position::new(4, 0))
+                .unwrap();
+            game.dispatch(Command::EnemyStepSelected {
+                from: Some(3),
+                index: Some(index),
+            })
+            .unwrap();
             game.dispatch(movement(52, 4)).unwrap();
         } else {
+            game.dispatch(movement(52, 51)).unwrap();
             game.dispatch(Command::EndTurn).unwrap();
             game.dispatch(Command::EnemyStep).unwrap();
             original[0].position = None;

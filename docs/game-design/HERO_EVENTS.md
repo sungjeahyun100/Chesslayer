@@ -124,6 +124,6 @@ type HeroData = { category: "positive" | "neutral" | "negative", revision: numbe
 
 ## 임시 규칙과 조정 위치
 
-- [앰부쉬 설정](../../crates/chesslayer/src/modes/hero/events/ambush.rs)의 적 종류는 **룩**, 아군 시작 칸은 **e2**로 임시 지정했다. 적 위치 e8은 고정이다. 전투 중 탄약과 임시 상태는 이월하지 않고 사망 결과만 반영한다.
+- [앰부쉬 설정](../../crates/chesslayer/src/modes/hero/events/ambush.rs)의 적 종류는 **룩**, 아군 시작 칸은 **e2**로 임시 지정했다. 적 위치 d8은 고정이다. 전투 중 탄약과 임시 상태는 이월하지 않고 사망 결과만 반영한다.
 - [이벤트 정의](../../crates/chesslayer/src/modes/hero/events/mod.rs)에서 기도의 방은 1회·0골드(부활 대상이 없으면 대체 보상 없이 나가기), 제물방은 영구 제거, 지뢰밭은 부활 가능한 사망으로 정했다. 구조와 기도의 방도 사용하지 않고 나갈 수 있다. 후보가 없는 제물방은 그냥 나갈 수 있다.
 - 저장된 방문의 선택지와 임시 전투는 확정된 상태에서 이어진다.

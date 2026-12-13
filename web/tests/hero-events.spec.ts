@@ -251,7 +251,7 @@ test("앰부쉬(hero_ambush)에서 룰렛·대치 연출 후 전투 화면으로
   await expect(game.locator('.hero-event-scene[data-event-kind="hero_ambush"]')).toBeVisible();
   await expect(game.getByRole("button", { name: /우회|회피/ })).toHaveCount(0);
   await expect(game.locator(".board .piece.owner-0")).toHaveCount(1, { timeout: 6000 });
-  await expect(game.locator(".board .piece.owner-1")).toHaveCount(1);
+  await expect(game.locator('.board .piece.owner-1[data-cell="3"]')).toBeVisible();
 
   // 전투 중 새로고침해도 룰렛 재연출 없이 전투 화면이 즉시 복원된다.
   await page.reload();
@@ -259,7 +259,9 @@ test("앰부쉬(hero_ambush)에서 룰렛·대치 연출 후 전투 화면으로
   await expect(game.locator(".board .piece.owner-0")).toHaveCount(1);
   await expect(game.locator('.hero-event-scene[data-event-kind="hero_ambush"]')).toHaveCount(0);
 
-  // 턴 종료 후 적 Worker에 의해 패배하면 사망 연출을 거쳐 복원된 부대 결과 화면을 표시한다.
+  // 룩과 같은 열로 이동한 뒤 턴을 종료하면 패배 및 복원 결과를 표시한다.
+  await game.locator('.board .square[data-square="e2"]').click();
+  await game.locator('.board .square[data-square="d2"]').click();
   await game.getByRole("button", { name: "턴 종료", exact: true }).click();
   const resolvedScene = game.locator('.hero-event-scene[data-event-kind="hero_ambush"]');
   await expect(resolvedScene.locator(".event-result")).toContainText("사망", { timeout: 8000 });

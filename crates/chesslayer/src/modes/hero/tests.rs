@@ -131,7 +131,7 @@ fn class_costs_gate_moves_without_spending_turns_and_mana_resets() {
     hire(&mut game, KNIGHT, 1);
     enter_battle(&mut game, NodeKind::Combat, EncounterTier::Normal);
     let snapshot = game.snapshot();
-    for (from, cost) in [(48, 1), (49, 2), (59, 2), (60, 3)] {
+    for (from, cost) in [(48, 1), (49, 2), (59, 3), (60, 3)] {
         let mut moves = snapshot.moves.iter().filter(|m| m.from == from).peekable();
         assert!(moves.peek().is_some(), "no move from {from}");
         assert!(moves.all(|m| m.mana_cost == Some(cost)));

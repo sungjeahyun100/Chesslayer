@@ -22,32 +22,6 @@ pub struct RewardOfferSave {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(
-    deny_unknown_fields,
-    rename_all = "snake_case",
-    tag = "type",
-    content = "data"
-)]
-pub enum RewardValue {
-    Card(CardKey),
-    Relic(RelicKey),
-    Hero(HeroRewardSave),
-    DebugItem(ItemStack),
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(
-    deny_unknown_fields,
-    rename_all = "snake_case",
-    tag = "type",
-    content = "data"
-)]
-pub enum HeroRewardSave {
-    GrowthItem(ItemStack),
-    Recruit(PieceKey),
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ItemStack {
     pub id: ItemKey,
@@ -55,9 +29,10 @@ pub struct ItemStack {
 }
 
 use super::{CustomReward, Reward, RewardOffer, RewardState};
+use crate::modes::ModeDefinition;
 
 impl Reward {
-    pub(in crate::game) fn export_state(&self) -> RewardValue {
+    pub(in crate::game) fn export_state(&self, mode: &ModeDefinition) -> RewardValue {
         match self {
             Self::Card(kind) => RewardValue::Card(CardKey(enum_key(kind))),
             Self::Relic(relic) => RewardValue::Relic(RelicKey(enum_key(relic))),
@@ -66,10 +41,12 @@ impl Reward {
                 quantity: serde_json::from_value(reward.data["quantity"].clone())
                     .expect("debug item quantity"),
             }),
-            Self::Custom(reward) => RewardValue::Hero(
-                crate::modes::hero::rewards::export_reward(reward)
-                    .expect("registered custom reward"),
-            ),
+            Self::Custom(reward) => mode
+                .rewards
+                .custom_save
+                .as_ref()
+                .and_then(|codec| (codec.export)(reward))
+                .expect("registered custom reward"),
         }
     }
 
@@ -81,9 +58,6 @@ impl Reward {
         Ok(match state {
             RewardValue::Card(key) => Self::Card(ctx.card(&key)?),
             RewardValue::Relic(key) => Self::Relic(ctx.relic(&key)?),
-            RewardValue::Hero(reward) => {
-                Self::Custom(crate::modes::hero::rewards::restore_reward(reward, ctx)?)
-            }
             RewardValue::DebugItem(item) if debugger => {
                 let definition = item.definition(ctx)?;
                 Self::Custom(CustomReward {
@@ -96,6 +70,15 @@ impl Reward {
             }
             RewardValue::DebugItem(_) => {
                 return Err(ctx.invalid("debug rewards require a debugger session"))
+            }
+            custom => {
+                let codec = ctx
+                    .mode
+                    .rewards
+                    .custom_save
+                    .as_ref()
+                    .ok_or_else(|| ctx.invalid("custom reward belongs to a different mode"))?;
+                Self::Custom((codec.restore)(custom, ctx)?)
             }
         })
     }
@@ -114,7 +97,7 @@ impl ItemStack {
 }
 
 impl RewardState {
-    pub(in crate::game) fn export_state(&self) -> RewardSave {
+    pub(in crate::game) fn export_state(&self, mode: &ModeDefinition) -> RewardSave {
         RewardSave {
             node: self.node.map(|id| id as u32),
             offers: self
@@ -122,7 +105,7 @@ impl RewardState {
                 .iter()
                 .map(|offer| RewardOfferSave {
                     id: offer.id,
-                    reward: offer.reward.export_state(),
+                    reward: offer.reward.export_state(mode),
                     claimed: offer.claimed,
                 })
                 .collect(),

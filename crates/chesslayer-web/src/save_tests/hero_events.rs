@@ -39,6 +39,7 @@ fn debugger_catalog_events_restore_during_selection_combat_shop_and_after_comple
                 "target":chesslayer::content::pieces::TEMPEST_QUEEN,"stone":"perfect","count":1})),
             "hero_sacrifice" => Some(json!({"type":"sacrifice","piece_ids":[4]})),
             "hero_ambush" => {
+                game.dispatch(r#"{"type":"move","from":52,"to":51}"#).unwrap();
                 game.dispatch(r#"{"type":"end_turn"}"#).unwrap();
                 roundtrip(&mut game);
                 let selected = game.recommend_enemy_battle().unwrap();

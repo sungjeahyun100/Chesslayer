@@ -30,30 +30,30 @@ pub use crate::cards::state::{CardCombatSave, CardSave};
 pub use crate::content::endless::state::{ModifierKey, ScalingSave, SpecialKey};
 pub use crate::game::debugger::state::{DebugEventSave, DebugSave, DebugStatusSave};
 pub use crate::game::enemy_turn::state::{EnemyPolicySave, EnemyTurnSave, IntentPolicyRef, Tier};
-pub use crate::game::events::state::{
-    AmbushBattleSave, AvengerEventSave, BurnSave, EntryDrawSave, EventEffectSave, EventOfferSave,
-    EventPieceSave, EventResultSave, OfferKindSave, UpgradeCandidateSave,
-};
 pub use crate::game::inventory::state::InventorySave;
 pub use crate::game::nodes::event::state::{
-    EventChoiceSave, EventStateSave, VisitBody, VisitSave, VisitStage,
+    EventChoiceSave, EventEffectSave, EventOfferSave, EventPieceSave, EventResultSave,
+    EventStateSave, OfferKindSave, UpgradeCandidateSave, VisitSave, VisitStage,
 };
 pub use crate::game::nodes::spec::state::{
     BattleSpecSave, CustomMapSave, CustomNodeSave, NodeSpecSave,
 };
-pub use crate::game::nodes::state::{DuelFinish, DuelSave, NodeStatesSave};
+pub use crate::game::nodes::state::{DuelSave, NodeStatesSave};
 pub use crate::game::progression::state::TraversalSave;
 pub use crate::game::rewards::state::{
-    HeroRewardSave, ItemStack, RewardOfferSave, RewardSave, RewardValue,
+    ItemStack, RewardOfferSave, RewardSave,
 };
 pub use crate::game::shop::state::{ProductSave, ShopOfferSave, ShopSave};
 pub use crate::game::state::{
-    CardRunSave, CustomState, GameSave, GameStateSave, ModeSave, ProgressSave, ResourcesSave,
+    CardRunSave, GameSave, GameStateSave, ProgressSave, ResourcesSave,
     RouteSave, RunHistorySave, SessionSave, UpgradeRecord, UpgradeSource,
 };
 pub use crate::map::state::{ActMapSave, MapNodeSave};
+pub use crate::modes::avenger::events::state::{AmbushBattleSave, AvengerEventSave, BurnSave, EntryDrawSave};
 pub use crate::modes::hero::events::state::{HeroEventSave, HeroServiceSave};
 pub use crate::modes::hero::rest::state::HeroRestSave;
+pub use crate::modes::hero::rewards::HeroRewardSave;
+pub use crate::modes::state::{CustomState, DuelFinish, ModeRestSave, ModeSave, RewardValue, VisitBody};
 
 pub use crate::{
     battle::{CaptureCause, Phase},
@@ -79,7 +79,7 @@ use crate::{
 use std::fmt;
 
 pub const SCHEMA_VERSION: u32 = 2;
-pub const RULESET_ID: &str = "chesslayer-r3";
+pub const RULESET_ID: &str = "chesslayer-r4";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {

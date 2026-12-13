@@ -253,11 +253,11 @@ impl Game {
         }
     }
 
-    pub(super) fn card_pool(&self) -> &'static [CardKind] {
+    pub(crate) fn card_pool(&self) -> &'static [CardKind] {
         self.definition.cards.as_ref().map_or(&[], |rules| rules.pool)
     }
 
-    pub(super) fn relic_pool(&self) -> &'static [Relic] {
+    pub(crate) fn relic_pool(&self) -> &'static [Relic] {
         self.definition.rewards.relics
     }
 

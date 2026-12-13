@@ -14,8 +14,6 @@ pub(crate) mod enemy_turn;
 mod card_play;
 pub(crate) mod debugger;
 pub mod economy;
-#[path = "modes/avenger/events/mod.rs"]
-pub(crate) mod events;
 mod expansion;
 pub(crate) mod inventory;
 pub(crate) mod nodes;
@@ -29,9 +27,8 @@ pub use state::UpgradeHistoryView;
 #[cfg(test)]
 mod expansion_tests;
 pub use debugger::{expedition_debug_mode_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog, DebugPosition, DebugResources, DebugRosterEdit, DebugRosterPiece, DebugStatus, ExpeditionDebugConfig, ExpeditionDebugOp};
-pub use events::*;
-pub use crate::modes::hero::RecruitPlacement;
-pub use crate::modes::hero::events::{HeroEventKind, HeroEventView, HeroService, HeroCategory};
+pub use nodes::event::*;
+pub use crate::modes::{HeroCategory, HeroEventKind, HeroEventView, HeroService, RecruitPlacement};
 pub use nodes::{BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer, DebugShopProduct, NodeSpec};
 pub(crate) use nodes::NodeDefinitions;
 pub use inventory::{Inventory, InventoryItemView, ItemDefinition, ItemTarget};
@@ -83,7 +80,7 @@ impl Default for Progress {
     fn default() -> Self {
         Self {
             highest_floor: 1,
-            unlocked_squads: vec!["avenger".into()],
+            unlocked_squads: vec![modes::DEFAULT_MODE.character.id.into()],
             final_unlocked: false,
             final_defeated: false,
         }
@@ -363,7 +360,7 @@ impl Game {
         self.card_state.as_mut()
     }
 
-    fn deck(&self) -> &[Card] {
+    pub(crate) fn deck(&self) -> &[Card] {
         self.card_state().map_or(&[], |state| state.deck.as_slice())
     }
 
@@ -741,7 +738,7 @@ impl Game {
             Command::ChoosePpongttaPiece { id } => self.choose_ppongtta_piece(id)?,
             // Event services use the visit and revision checked by the mode command.
             Command::UseItem { .. } if self.phase == RunPhase::Event
-                && self.event_state().active.as_ref().is_some_and(|event| event.hero.is_some()) => {
+                && self.event_state().active.as_ref().is_some_and(|event| self.event_uses_mode_commands(event)) => {
                 return Err("현재 이벤트의 방문 정보가 필요합니다.".into());
             }
             Command::UseItem { id, target } => self.use_item(&id, target)?,

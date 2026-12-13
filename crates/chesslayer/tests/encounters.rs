@@ -72,11 +72,11 @@ fn twin_battle_ends_only_after_both_royals_fall() {
         })
         .unwrap();
         battle.force_remove(&[removed]).unwrap();
-        assert_eq!(battle.result, GameResult::Ongoing);
+        assert_eq!(battle.result(), GameResult::Ongoing);
         assert!(battle.piece_position(remaining).is_some());
         battle.force_remove(&[remaining]).unwrap();
         assert!(matches!(
-            battle.result,
+            battle.result(),
             GameResult::Win { winner: PLAYER, .. }
         ));
     }
@@ -249,7 +249,7 @@ fn new_campaign_encounters_keep_exact_deployment_in_the_simulator() {
         }
         assert!(game.battle.board.cells().iter().flatten()
             .all(|piece| game.battle.status(piece.id).arbiter == (definition.floor == 2)));
-        assert_eq!(game.battle.royal_id, definition.royal_id);
+        assert_eq!(game.battle.royal_id(), definition.royal_id);
         assert_eq!(definition.royal_selection, RoyalSelection::Fixed);
     }
 }

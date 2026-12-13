@@ -166,7 +166,7 @@ fn double_and_triple_kings_use_one_action_for_a_multistep_move() {
     for kind in [pieces::DOUBLE_KING, pieces::TRIPLE_KING] {
         let mut battle = setup_battle(kind);
         battle.configure_relics(&[]);
-        assert_eq!(battle.actions_left, 1);
+        assert_eq!(battle.actions_left(), 1);
         let action = battle
             .legal_actions(p(4, 7))
             .unwrap()
@@ -176,7 +176,7 @@ fn double_and_triple_kings_use_one_action_for_a_multistep_move() {
         battle.apply_piece_action(&action).unwrap();
         assert_eq!(battle.turn, ENEMY);
         battle.end_turn().unwrap();
-        assert_eq!(battle.actions_left, 1);
+        assert_eq!(battle.actions_left(), 1);
     }
 }
 
@@ -204,7 +204,7 @@ fn tempest_swaps_enemy_royal_without_capture_or_status_loss() {
     assert_eq!(battle.board.piece_at(p(0, 0)).unwrap().unwrap().id, 100);
     assert_eq!(battle.board.piece_at(p(4, 0)).unwrap().unwrap().id, 101);
     assert!(battle.has_ward(100));
-    assert_eq!(battle.result, GameResult::Ongoing);
+    assert_eq!(battle.result(), GameResult::Ongoing);
     assert!(!battle.outcome()[0].moved);
     assert_eq!(battle.turn, ENEMY);
 }
@@ -228,7 +228,7 @@ fn typhoon_shuffles_only_selected_enemies_and_changes_formation() {
     assert_eq!(battle.board.piece_at(p(4, 0)).unwrap().unwrap().id, 101);
     assert_eq!(battle.board.piece_at(p(0, 0)).unwrap().unwrap().id, 100);
     assert_eq!(battle.board.piece_at(p(2, 0)).unwrap().unwrap().id, 102);
-    assert_eq!(battle.result, GameResult::Ongoing);
+    assert_eq!(battle.result(), GameResult::Ongoing);
 
     let mut three = setup_battle(pieces::TYPHOON_KING);
     let selected = [p(4, 0), p(0, 0), p(2, 0)];
@@ -265,7 +265,7 @@ fn commanders_are_nonroyal_and_eternal_guest_blesses_its_own_side() {
     assert!(!game.battle.is_royal_piece(queen));
     game.battle.force_remove(&[queen]).unwrap();
     assert!(!matches!(
-        game.battle.result,
+        game.battle.result(),
         GameResult::Win { winner: ENEMY, .. }
     ));
 

@@ -10,10 +10,14 @@ use chesslayer::{
 };
 
 fn fixture() -> Battle {
+    fixture_with_options(BattleOptions::default())
+}
+
+fn fixture_with_options(options: BattleOptions) -> Battle {
     let mut roster = Battle::standard_roster();
     roster.retain(|p| [1, 5, 9].contains(&p.id));
     roster[0].position = Some(Position::new(0, 4));
-    let mut b = Battle::new(BattleStart {
+    let start = BattleStart {
         players: roster,
         encounter: Encounter {
             enemies: vec![
@@ -31,8 +35,8 @@ fn fixture() -> Battle {
             royal_id: 100,
             additional_royal_ids: vec![],
         },
-    })
-    .unwrap();
+    };
+    let mut b = Battle::with_options(start, options, &mut content::Rng::new(0)).unwrap();
     b.enable_card_movement();
     b
 }
@@ -169,7 +173,7 @@ fn anarchist_and_elitist_each_allow_one_play_across_copies_and_redraws() {
         upgrades: vec![],
     })
     .unwrap();
-    let king = Some(g.battle.king_id);
+    let king = Some(g.battle.king_id());
     let play = |g: &mut Game, id, target| g.dispatch(Command::PlayCard { id, target });
     play(&mut g, 1, None).unwrap();
     play(&mut g, 2, king).unwrap();
@@ -191,14 +195,14 @@ fn anarchist_and_elitist_each_allow_one_play_across_copies_and_redraws() {
     }
     assert_eq!(g.card_state().unwrap().combat.hand, hand);
     assert_eq!(g.battle.mana(), Some(6));
-    assert_eq!(g.battle.stats(g.battle.king_id).move_rights, 1);
+    assert_eq!(g.battle.stats(g.battle.king_id()).move_rights, 1);
 
     g.dispatch(Command::EndTurn).unwrap();
     g.dispatch(Command::EnemyStep).unwrap();
     play(&mut g, 4, king).unwrap();
     play(&mut g, 5, None).unwrap();
     assert_eq!(g.battle.mana(), Some(6));
-    assert_eq!(g.battle.stats(g.battle.king_id).move_rights, 1);
+    assert_eq!(g.battle.stats(g.battle.king_id()).move_rights, 1);
 }
 
 #[test]
@@ -275,16 +279,16 @@ fn mind_control_moves_enemy_during_player_turn_and_consumes_right() {
 fn royal_replacement_is_atomic_and_survives_the_next_battle() {
     let mut b = fixture();
     b.change_player_royal(1).unwrap();
-    assert_eq!(b.phase, Phase::Active);
-    assert_eq!(b.king_id, 1);
+    assert_eq!(b.phase(), Phase::Active);
+    assert_eq!(b.king_id(), 1);
     assert!(b.piece_position(5).is_none());
     let rebuilt = Battle::new(BattleStart {
         players: b.outcome(),
         encounter: content::encounter(0),
     })
     .unwrap();
-    assert_eq!(rebuilt.king_id, 1);
-    assert_eq!(rebuilt.phase, Phase::Active);
+    assert_eq!(rebuilt.king_id(), 1);
+    assert_eq!(rebuilt.phase(), Phase::Active);
 }
 
 #[test]
@@ -325,7 +329,7 @@ fn exile_and_revolution_spare_designated_royals_on_both_sides() {
     for id in [4, 103] {
         assert!(battle.piece_position(id).is_none());
     }
-    assert_eq!(battle.result, GameResult::Ongoing);
+    assert_eq!(battle.result(), GameResult::Ongoing);
 }
 #[test]
 fn presets_use_exact_sixteen_positions_and_live_patterns() {
@@ -457,7 +461,7 @@ fn gun_barrage_damages_both_sides_through_the_fifth_rank() {
         assert_eq!(battle.status(id).incapacitated, 3);
     }
     assert!(matches!(
-        battle.result,
+        battle.result(),
         GameResult::Win { winner: PLAYER, .. }
     ));
 }
@@ -765,8 +769,8 @@ fn summoned_royal_keeps_a_safe_identity_and_home_in_the_next_battle() {
         encounter: content::encounter(content::encounters::VANGUARD_BOSS),
     })
     .unwrap();
-    assert_eq!(rebuilt.king_id, id);
-    assert_eq!(rebuilt.phase, Phase::Active);
+    assert_eq!(rebuilt.king_id(), id);
+    assert_eq!(rebuilt.phase(), Phase::Active);
 }
 
 #[test]
@@ -822,10 +826,12 @@ fn summoned_pawn_has_a_unique_home_and_ordinary_pawn_actions() {
 
 #[test]
 fn omnipotence_uses_enemy_royal_arrival_even_after_our_royal_is_gone() {
-    let mut b = fixture();
-    b.enemy_racing_goal = Some(7);
-    b.force_remove(&[b.king_id]).unwrap();
-    assert_eq!(b.result, GameResult::Ongoing);
+    let mut b = fixture_with_options(BattleOptions {
+        enemy_racing_goal: Some(7),
+        ..BattleOptions::default()
+    });
+    b.force_remove(&[b.king_id()]).unwrap();
+    assert_eq!(b.result(), GameResult::Ongoing);
     // The new royal can be any piece kind; the old enemy king no longer counts.
     b.change_enemy_royal(101).unwrap();
     b.board.set_piece(Position::new(0, 2), None).unwrap();
@@ -842,7 +848,7 @@ fn omnipotence_uses_enemy_royal_arrival_even_after_our_royal_is_gone() {
     b.end_turn().unwrap();
     move_to(&mut b, Position::new(7, 6), Position::new(7, 7));
     assert_eq!(
-        b.result,
+        b.result(),
         GameResult::Win {
             winner: ENEMY,
             reason: ResultReason::RacingGoal
@@ -967,12 +973,12 @@ fn a_reserve_pawn_made_royal_keeps_its_identity_and_only_its_original_kind() {
         target: Some(reserve),
     })
     .unwrap();
-    assert_eq!(g.battle.king_id, reserve);
+    assert_eq!(g.battle.king_id(), reserve);
     assert!(g.battle.has_temporary_upgrade(reserve));
     assert_ne!(g.battle.piece_position(reserve).unwrap().1.kind, PAWN);
     g.debug_finish_battle(PLAYER).unwrap();
     assert_eq!(g.battle.piece_position(reserve).unwrap().1.kind, PAWN);
-    assert_eq!(g.battle.king_id, reserve);
+    assert_eq!(g.battle.king_id(), reserve);
 }
 
 #[test]
@@ -1006,7 +1012,7 @@ fn changing_enemy_royal_does_not_transfer_the_dictators_health_or_abilities() {
     assert_eq!(b.boss().unwrap().hp, 8);
     b.force_remove(&[100]).unwrap();
     assert!(b.boss().is_none());
-    assert_eq!(b.result, GameResult::Ongoing);
+    assert_eq!(b.result(), GameResult::Ongoing);
     b.force_remove(&[101]).unwrap();
-    assert!(matches!(b.result, GameResult::Win { winner: PLAYER, .. }));
+    assert!(matches!(b.result(), GameResult::Win { winner: PLAYER, .. }));
 }

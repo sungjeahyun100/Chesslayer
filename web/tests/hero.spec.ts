@@ -60,17 +60,17 @@ test("영웅 부대 선택, 원정 현황, 카드·행마권 없는 전투 HUD�
 
   await page.locator('.board .square[data-square="d1"]').click();
   const d2 = page.locator('.board .square[data-square="d2"]');
-  await expect(d2).toHaveAttribute("data-mana-cost", "2");
-  await expect(d2.getByText("마나 2")).toBeVisible();
+  await expect(d2).toHaveAttribute("data-mana-cost", "3");
+  await expect(d2.getByText("마나 3")).toBeVisible();
   await d2.click();
-  await expect(mana).toHaveText("2");
+  await expect(mana).toHaveText("1");
   await expect(page.getByTestId("turn")).toContainText("나의 턴");
   await expect(endTurn).toBeEnabled();
 
   await page.reload();
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.locator('.board .piece.owner-0[data-cell="51"]')).toBeVisible();
-  await expect(mana).toHaveText("2");
+  await expect(mana).toHaveText("1");
 });
 
 test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래그·교체 확인·로얄 잠금·패스)이 동작한다", async ({ page }) => {

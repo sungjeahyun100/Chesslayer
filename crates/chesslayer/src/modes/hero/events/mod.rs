@@ -1,13 +1,13 @@
 //! Hero event registry. Only entry and accepted commands may draw or apply effects.
 mod ambush;
-pub(crate) use ambush::resolve as finish_ambush;
 mod choices;
 mod view;
 
 use super::{growth, services};
 use crate::game::nodes::{choice, NodeTransition};
 use crate::game::{EventEffect, EventKind, EventResult, EventStage, EventView, Game, RunPhase};
-use crate::modes::EventRules;
+use crate::modes::{state::{EventCodec, EventDuelRules}, EventRules};
+use crate::save::{DuelFinish, VisitBody};
 pub(super) use choices::{dispatch, Action};
 use serde::{Deserialize, Serialize};
 pub use view::{HeroEventView, HeroService};
@@ -139,6 +139,28 @@ pub(super) const RULES: EventRules = EventRules {
             .collect()
     },
     enter,
+    refresh: |game, event| {
+        if let Some(hero) = &mut event.hero {
+            hero.refresh(game, event.stage);
+        }
+    },
+    uses_mode_commands: |event| event.hero.is_some(),
+    is_shop: |event| matches!(event.hero.as_ref().map(|hero| &hero.service), Some(HeroService::Shop)),
+    save: EventCodec {
+        export: |event| VisitBody::Hero(event.hero.as_ref().expect("hero event").export_state()),
+        restore: |event, body, ctx| {
+            let VisitBody::Hero(body) = body else {
+                return Err(ctx.invalid("event body belongs to a different mode"));
+            };
+            HeroEventView::restore_state(event, body, ctx)
+        },
+    },
+    duel: Some(EventDuelRules {
+        export: |instance_id| DuelFinish::HeroAmbush { instance_id },
+        restore: ambush::restore,
+        finish: ambush::resolve,
+    }),
+    battle_penalty: None,
     choose: |game, choice, instance_id| {
         let event = game
             .event_state()
@@ -221,10 +243,6 @@ fn enter(game: &mut Game, specified: Option<EventKind>) -> Result<NodeTransition
     };
 
     game.set_active_event(EventView {
-        instance_id,
-        kind,
-        subtype: None,
-        stage: EventStage::Choosing,
         title: definition.title.into(),
         description: definition.description.into(),
         grade: match definition.category {
@@ -232,15 +250,12 @@ fn enter(game: &mut Game, specified: Option<EventKind>) -> Result<NodeTransition
             _ => "common",
         },
         choices,
-        entry_draw: None,
-        burn: None,
-        battle: None,
-        result: None,
         hero: Some(HeroEventView {
             category: definition.category,
             revision: 0,
             service: service.clone(),
         }),
+        ..EventView::new(instance_id, kind)
     });
     match service {
         HeroService::Minefield { target } => {

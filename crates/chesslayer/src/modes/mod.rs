@@ -1,7 +1,10 @@
 //! Selects the rules and content for an expedition. Campaign and endless are route formats.
 pub(crate) mod avenger;
 pub(crate) mod hero;
+pub(crate) mod state;
 mod tech_tree;
+pub use hero::events::{HeroCategory, HeroEventKind, HeroEventView, HeroService};
+pub use hero::RecruitPlacement;
 pub use tech_tree::{UpgradeEdge, UpgradeTree};
 
 use crate::cards::{CardKind, CardTurnRule};
@@ -33,7 +36,7 @@ pub struct ModeDefinition {
     /// Selects the mode’s campaign encounters from its full encounter catalog.
     pub(crate) campaign_encounter_visible: Option<fn(&EncounterDefinition) -> bool>,
     pub(crate) setup_encounter: Option<usize>,
-    pub(crate) archived_simulator_encounter: Option<fn(usize) -> Option<&'static EncounterDefinition>>,
+    pub(crate) archived_simulator_encounters: &'static [EncounterDefinition],
     pub(crate) deploy: Option<EncounterDeployment>,
     pub tech_tree: &'static [UpgradeEdge],
     pub(crate) rest_upgrades: bool,
@@ -44,6 +47,8 @@ pub struct ModeDefinition {
     pub(crate) on_battle_finished: Option<fn(&mut Game)>,
     /// Constructs the mode's private expedition state from the recorded run seed.
     pub(crate) starting_mode_state: Option<fn(u32) -> serde_json::Value>,
+    pub(crate) state_codec: Option<state::ModeStateCodec>,
+    pub(crate) saves_all_relics: bool,
     /// Projects the mode's custom state into the snapshot in place of its raw persisted state.
     pub(crate) snapshot_view: Option<fn(&Game) -> Option<serde_json::Value>>,
     pub(crate) cards: Option<CardRules>,
@@ -84,7 +89,7 @@ impl ModeDefinition {
 
     pub(crate) fn simulator_encounter(&self, index: usize) -> Option<&'static EncounterDefinition> {
         self.encounter(index)
-            .or_else(|| self.archived_simulator_encounter.and_then(|find| find(index)))
+            .or_else(|| self.archived_simulator_encounters.iter().find(|encounter| encounter.index == index))
     }
 
     pub fn deploy_encounter_preview(
@@ -153,8 +158,11 @@ impl ModeDefinition {
     }
 
     pub(crate) fn supports_saved_relic(&self, relic: Relic) -> bool {
-        // Avenger owns the relic definitions, including relics outside its current draws.
-        self.character.id == avenger::DEFINITION.character.id || self.character.relic == Some(relic)
+        self.saves_all_relics || self.character.relic == Some(relic)
+    }
+
+    pub(crate) fn event_duel_rules(&self) -> Option<&state::EventDuelRules> {
+        self.route.event.as_ref()?.duel.as_ref()
     }
 
     pub fn relic_reward_pool(&self) -> &'static [Relic] {
@@ -203,6 +211,7 @@ pub(crate) struct RewardRules {
     pub can_claim_upgrade: fn(&Game) -> bool,
     pub claim_upgrade: fn(&mut Game, PieceId, PieceType) -> Result<(), String>,
     pub can_continue: fn(&Game) -> bool,
+    pub custom_save: Option<state::CustomRewardCodec>,
 }
 
 impl RewardRules {
@@ -215,6 +224,7 @@ impl RewardRules {
         can_claim_upgrade: |_| false,
         claim_upgrade: |_, _, _| Err("받을 수 없는 강화입니다.".into()),
         can_continue: |_| true,
+        custom_save: None,
     };
 }
 
@@ -240,6 +250,13 @@ pub(crate) struct EventRules {
     pub kinds: fn() -> Vec<EventKind>,
     pub enter: fn(&mut Game, Option<EventKind>) -> Result<crate::game::nodes::NodeTransition, String>,
     pub choose: fn(&mut Game, &str, u32) -> Result<bool, String>,
+    pub refresh: fn(&Game, &mut crate::game::EventView),
+    pub uses_mode_commands: fn(&crate::game::EventView) -> bool,
+    pub is_shop: fn(&crate::game::EventView) -> bool,
+    pub save: state::EventCodec,
+    pub duel: Option<state::EventDuelRules>,
+    /// Opening hand cards removed and the initial mana delta for a pending penalty.
+    pub battle_penalty: Option<(usize, i32)>,
 }
 
 pub(crate) struct Finale {
@@ -247,8 +264,19 @@ pub(crate) struct Finale {
     pub victory_message: &'static str,
 }
 
+impl EventKind {
+    pub fn metadata(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Hero(kind) => kind.metadata(),
+            kind => avenger::events::metadata(kind),
+        }
+    }
+}
+
+pub(crate) const DEFAULT_MODE: &ModeDefinition = &avenger::DEFINITION;
+
 pub const MODES: &[&ModeDefinition] = &[
-    &avenger::DEFINITION,
+    DEFAULT_MODE,
     &hero::DEFINITION,
     #[cfg(test)]
     &tests::CARDLESS,
@@ -271,8 +299,8 @@ impl ModeDefinition {
     pub(crate) fn encounter_for_key(
         &self, key: &str, simulator: bool, ctx: &crate::save::RestoreContext,
     ) -> Result<&'static EncounterDefinition, crate::save::SaveError> {
-        let archived = if simulator && self.character.id == "avenger" {
-            avenger::content::encounters::archived_simulator_encounters()
+        let archived = if simulator {
+            self.archived_simulator_encounters
         } else {
             &[]
         };
@@ -284,21 +312,18 @@ impl ModeDefinition {
     }
 }
 
-pub(crate) fn export_mode_state(mode: &str, state: Option<serde_json::Value>) -> crate::save::ModeSave {
-    match mode {
-        "avenger" => avenger::export_state(state),
-        "hero" => hero::export_state(state),
-        _ => unreachable!("registered expedition mode"),
+impl ModeDefinition {
+    pub(crate) fn export_mode_state(&self, state: Option<serde_json::Value>) -> crate::save::ModeSave {
+        let codec = self.state_codec.as_ref().expect("registered expedition mode");
+        (codec.export)(state)
     }
-}
 
-pub(crate) fn restore_mode_state(
-    state: crate::save::ModeSave,
-    ctx: &crate::save::RestoreContext,
-) -> Result<Option<serde_json::Value>, crate::save::SaveError> {
-    match ctx.mode.character.id {
-        "avenger" => avenger::restore_state(state, ctx),
-        "hero" => hero::restore_state(state, ctx),
-        _ => Err(ctx.invalid("unregistered mode state")),
+    pub(crate) fn restore_mode_state(
+        &self,
+        state: crate::save::ModeSave,
+        ctx: &crate::save::RestoreContext,
+    ) -> Result<Option<serde_json::Value>, crate::save::SaveError> {
+        let codec = self.state_codec.as_ref().ok_or_else(|| ctx.invalid("unregistered mode state"))?;
+        (codec.restore)(state, ctx)
     }
 }

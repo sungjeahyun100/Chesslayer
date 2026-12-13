@@ -489,7 +489,7 @@ impl Game {
         self.debug.map.as_ref()?.nodes.get(id)?.spec.as_ref()
     }
 
-    pub(super) fn custom_boss_policy(&self) -> Option<CustomBossPolicy> {
+    pub(crate) fn custom_boss_policy(&self) -> Option<CustomBossPolicy> {
         self.debug.map.as_ref().map(|map| map.boss_policy)
     }
 
@@ -595,7 +595,7 @@ impl Game {
         self.last_cleared_node = None;
         self.last_counted_node = None;
         self.nodes.reward.clear();
-        self.nodes.hero_rest.clear();
+        self.clear_rest_state();
         self.clear_event();
         self.debug.checkpoint = None;
         self.phase = RunPhase::Map;

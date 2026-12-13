@@ -303,7 +303,7 @@ impl Game {
     }
 
     /// Remove one card instance from the expedition and every active combat pile.
-    pub(super) fn burn_card(&mut self, id: u32) -> Result<Card, String> {
+    pub(crate) fn burn_card(&mut self, id: u32) -> Result<Card, String> {
         let state = self.card_state_mut().ok_or("소각할 카드가 없습니다.")?;
         let index = state
             .deck

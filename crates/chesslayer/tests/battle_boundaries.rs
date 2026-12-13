@@ -26,7 +26,7 @@ fn death_threshold_reports_its_trigger_at_battle_start() {
         },
     };
     let battle = Battle::with_options(start, BattleOptions::default(), &mut Rng::new(1)).unwrap();
-    assert!(battle.combat_events.iter().any(|event| matches!(event,
+    assert!(battle.combat_events().iter().any(|event| matches!(event,
         CombatEvent::StatusTriggered { piece_id, at, status: StatusId::DeathThreshold }
             if *piece_id == doomed_id && *at == doomed_at)));
     assert!(battle.piece_position(doomed_id).is_none());
@@ -95,9 +95,9 @@ fn direct_capture_retaliates_against_normal_elite_boss_and_royal_after_ward() {
                 b.grant_ward(target).unwrap();
                 b.turn = ENEMY;
                 capture(&mut b, at(4, 4), at(4, 6));
-                assert_eq!(b.result, GameResult::Ongoing);
+                assert_eq!(b.result(), GameResult::Ongoing);
                 assert!(!b.has_ward(target));
-                assert!(b.combat_events.iter().any(|event| matches!(event,
+                assert!(b.combat_events().iter().any(|event| matches!(event,
                     CombatEvent::StatusTriggered { piece_id, status: StatusId::Ward, .. }
                         if *piece_id == target)));
                 assert!(b.has_self_defense(target));
@@ -113,9 +113,9 @@ fn direct_capture_retaliates_against_normal_elite_boss_and_royal_after_ward() {
                     .position
                     .is_none());
                 assert!(!b.board.cells().iter().flatten().any(|p| p.id == 100));
-                assert!(b.events.iter().any(|e| e.contains("포획한 적")));
+                assert!(b.events().iter().any(|e| e.contains("포획한 적")));
                 assert_eq!(
-                    b.result,
+                    b.result(),
                     if king || royal {
                         GameResult::Win {
                             winner: if king { ENEMY } else { PLAYER },
@@ -125,7 +125,7 @@ fn direct_capture_retaliates_against_normal_elite_boss_and_royal_after_ward() {
                         GameResult::Ongoing
                     }
                 );
-                if b.phase == Phase::Finished {
+                if b.phase() == Phase::Finished {
                     assert!(!b.has_self_defense(target));
                 }
             }
@@ -139,7 +139,7 @@ fn self_defense_ignores_other_victims_removals_cards_and_swaps() {
     let mut b = original.clone();
     b.remove_nonroyals(&[9]).unwrap();
     assert!(b.board.piece_at(at(4, 4)).unwrap().is_some());
-    assert_eq!(b.result, GameResult::Ongoing);
+    assert_eq!(b.result(), GameResult::Ongoing);
 
     let mut b = original.clone();
     // Even an enemy-looking resolved card capture is not a direct piece move.
@@ -190,5 +190,5 @@ fn self_defense_ignores_other_victims_removals_cards_and_swaps() {
     capture(&mut b, at(4, 4), at(4, 5));
     assert_eq!(b.board.piece_at(at(4, 5)).unwrap().unwrap().id, 100);
     assert!(b.has_self_defense(9));
-    assert!(!b.events.iter().any(|e| e.contains("포획한 적")));
+    assert!(!b.events().iter().any(|e| e.contains("포획한 적")));
 }

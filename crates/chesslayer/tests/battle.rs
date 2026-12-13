@@ -54,7 +54,7 @@ fn stale_public_action_is_rejected_without_changing_battle() {
     assert_eq!(b.apply_piece_action(&stale), Err(Error::IllegalAction));
     assert_eq!(b.board, before);
     assert_eq!(b.turn, PLAYER);
-    assert!(b.events.is_empty());
+    assert!(b.events().is_empty());
 }
 #[test]
 fn roster_collision_and_persistence() {
@@ -70,7 +70,7 @@ fn roster_collision_and_persistence() {
     let next = battle(b.outcome(), vec![enemy(101, BISHOP, p(7, 0))], 101);
     assert_eq!(next.player_pieces()[8].position, None);
     assert_eq!(next.player_pieces()[8].upgrades, victim.upgrades);
-    assert_eq!(next.result, GameResult::Ongoing)
+    assert_eq!(next.result(), GameResult::Ongoing)
 }
 #[test]
 fn nonking_royal_direct_capture_wins() {
@@ -82,7 +82,7 @@ fn nonking_royal_direct_capture_wins() {
     let m = action(&b, p(0, 6), p(0, 3));
     b.apply_piece_action(&m).unwrap();
     assert_eq!(
-        b.result,
+        b.result(),
         GameResult::Win {
             winner: PLAYER,
             reason: ResultReason::RoyalCaptured
@@ -183,13 +183,13 @@ fn king_capture_loses_and_check_is_not_victory() {
         vec![enemy(100, ROOK, p(4, 0)), enemy(101, KNIGHT, p(7, 0))],
         101,
     );
-    assert_eq!(b.result, GameResult::Ongoing);
+    assert_eq!(b.result(), GameResult::Ongoing);
     let m = action(&b, p(0, 6), p(0, 5));
     b.apply_piece_action(&m).unwrap();
     let m = action(&b, p(4, 0), p(4, 4));
     b.apply_piece_action(&m).unwrap();
     assert_eq!(
-        b.result,
+        b.result(),
         GameResult::Win {
             winner: ENEMY,
             reason: ResultReason::RoyalCaptured
@@ -218,7 +218,7 @@ fn start_collision_with_king_loses() {
         100,
     );
     assert_eq!(
-        b.result,
+        b.result(),
         GameResult::Win {
             winner: ENEMY,
             reason: ResultReason::Counterattack
@@ -248,9 +248,9 @@ fn overlapping_enemy_deployment_removes_only_the_ally() {
     assert_eq!(b.player_pieces()[2].position, None);
     assert_eq!(b.board.piece_at(p(0, 6)).unwrap().unwrap().id, 101);
     assert_eq!(b.board.piece_at(p(1, 6)).unwrap().unwrap().id, 100);
-    assert_eq!(b.result, GameResult::Ongoing);
-    assert_eq!(b.events.len(), 2);
-    assert!(b.events.iter().all(|event| event.contains("역습")));
+    assert_eq!(b.result(), GameResult::Ongoing);
+    assert_eq!(b.events().len(), 2);
+    assert!(b.events().iter().all(|event| event.contains("역습")));
 }
 #[test]
 fn overlapping_royals_use_counterattack_rule() {
@@ -270,7 +270,7 @@ fn overlapping_royals_use_counterattack_rule() {
     assert_eq!(b.player_pieces()[0].position, None);
     assert_eq!(b.board.piece_at(p(4, 7)).unwrap().unwrap().id, 100);
     assert_eq!(
-        b.result,
+        b.result(),
         GameResult::Win {
             winner: ENEMY,
             reason: ResultReason::Counterattack
@@ -288,6 +288,6 @@ fn orthodox_mate_position_does_not_end_battle() {
         ],
         102,
     );
-    assert_eq!(b.result, GameResult::Ongoing);
-    assert_eq!(b.phase, Phase::Active);
+    assert_eq!(b.result(), GameResult::Ongoing);
+    assert_eq!(b.phase(), Phase::Active);
 }

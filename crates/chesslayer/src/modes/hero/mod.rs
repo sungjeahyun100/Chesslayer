@@ -9,14 +9,13 @@ mod tech_tree;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use rest::HeroRestState;
 pub use rewards::RecruitPlacement;
 
 use super::{avenger, ModeDefinition, ModeInfo, RouteRules};
 use crate::content::pieces::{KING, QUEEN};
 use crate::game::{Game, RewardId, RunPhase};
 use crate::{
-    class_mana_cost, Battle, BattleRules, ManaPolicy, ManaRecovery, Piece, PieceId, PieceType,
+    class_mana_cost, BattleRules, ManaPolicy, ManaRecovery, PieceId, PieceType,
     PlayerMovement, PlayerPiece, Position,
 };
 use growth::EvolutionStoneKind;
@@ -44,13 +43,13 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     encounters: avenger::DEFINITION.encounters,
     campaign_encounter_visible: avenger::DEFINITION.campaign_encounter_visible,
     setup_encounter: None,
-    archived_simulator_encounter: None,
+    archived_simulator_encounters: &[],
     deploy: avenger::DEFINITION.deploy,
     tech_tree: tech_tree::TECH_TREE,
     rest_upgrades: false,
     combat_only_upgrades: &[],
     battle_rules: BattleRules {
-        player_movement: PlayerMovement::Mana(move_mana_cost),
+        player_movement: PlayerMovement::Mana(class_mana_cost),
         mana: Some(ManaPolicy {
             initial: TURN_MANA,
             turn_start: ManaRecovery::Reset(TURN_MANA),
@@ -60,6 +59,8 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     configure_battle: avenger::DEFINITION.configure_battle,
     on_battle_finished: None,
     starting_mode_state: None,
+    state_codec: Some(super::state::ModeStateCodec { export: export_state, restore: restore_state }),
+    saves_all_relics: false,
     snapshot_view: Some(snapshot_view),
     cards: None,
     nodes: HERO_NODES,
@@ -77,14 +78,6 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     },
     dispatch: Some(dispatch),
 };
-
-fn move_mana_cost(battle: &Battle, piece: Piece) -> u32 {
-    if piece.kind == QUEEN {
-        2
-    } else {
-        class_mana_cost(battle, piece)
-    }
-}
 
 fn starting_roster() -> Vec<PlayerPiece> {
     [(4, QUEEN, 3, false), (5, KING, 4, true)]
@@ -174,15 +167,12 @@ fn snapshot_view(game: &Game) -> Option<Value> {
 }
 
 pub(super) fn export_state(state: Option<serde_json::Value>) -> crate::save::ModeSave {
-    crate::save::ModeSave::Hero(state.into())
+    crate::save::ModeSave::new(ID, state)
 }
 
 pub(super) fn restore_state(
     state: crate::save::ModeSave,
     ctx: &crate::save::RestoreContext,
 ) -> Result<Option<serde_json::Value>, crate::save::SaveError> {
-    let crate::save::ModeSave::Hero(state) = state else {
-        return Err(ctx.invalid("mode state disagrees with the header's mode"));
-    };
-    Ok(state.into())
+    state.restore(ID, ctx)
 }

@@ -84,7 +84,7 @@ fn enemy_preview_is_read_only_and_reports_captures_and_confirmed_routes() {
         )
         .unwrap();
     let before = rook.board.cells().to_vec();
-    let actions_left = rook.actions_left;
+    let actions_left = rook.actions_left();
     assert_eq!(rook.legal_actions(from), Err(Error::WrongTurn));
     let preview = rook.preview_actions(from).unwrap();
     assert!(preview
@@ -97,7 +97,7 @@ fn enemy_preview_is_read_only_and_reports_captures_and_confirmed_routes() {
                 && a.captures.is_empty())
     );
     assert_eq!(rook.board.cells(), before);
-    assert_eq!((rook.turn, rook.actions_left), (PLAYER, actions_left));
+    assert_eq!((rook.turn, rook.actions_left()), (PLAYER, actions_left));
 
     let mut hook = scene(pieces::HOOK, ENEMY);
     hook.turn = PLAYER;

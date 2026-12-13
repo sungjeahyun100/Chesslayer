@@ -125,7 +125,7 @@ fn last_rank_corpse_capture_waits_for_hunger_then_removal_choices() {
 
     move_piece(&mut battle, at(3, 1), at(3, 0));
     assert_eq!(battle.turn, PLAYER);
-    assert_eq!(battle.actions_left, 1);
+    assert_eq!(battle.actions_left(), 1);
     assert_eq!(battle.pending_choice().unwrap().targets, [101]);
     battle.resolve_choice(101).unwrap();
     assert_eq!(battle.status(101).hunger, 1);
@@ -199,13 +199,13 @@ fn enemy_last_rank_removal_uses_board_order_and_bypasses_ward_and_health() {
     battle.grant_ward(9).unwrap();
 
     battle.end_turn().unwrap();
-    let actions_left = battle.actions_left;
+    let actions_left = battle.actions_left();
     move_piece(&mut battle, at(3, 6), at(3, 7));
     assert!(battle.piece_position(9).is_none());
     assert!(!battle.has_ward(9));
     assert!(battle.piece_position(2).is_some());
     assert!(battle.pending_choice().is_none());
-    assert_eq!(battle.actions_left, actions_left - 1);
+    assert_eq!(battle.actions_left(), actions_left - 1);
     assert_eq!(battle.turn, ENEMY);
 }
 
@@ -217,7 +217,7 @@ fn last_rank_choice_can_resolve_after_royal_capture() {
     );
 
     move_piece(&mut battle, at(3, 1), at(4, 0));
-    assert_eq!(battle.phase, Phase::Finished);
+    assert_eq!(battle.phase(), Phase::Finished);
     assert_eq!(battle.pending_choice().unwrap().targets, [101]);
     battle.resolve_choice(101).unwrap();
     assert!(battle.piece_position(101).is_none());

@@ -125,7 +125,7 @@ impl Game {
         self.finish_boss()
     }
 
-    pub(super) fn finish_boss(&mut self) -> Result<(), String> {
+    pub(crate) fn finish_boss(&mut self) -> Result<(), String> {
         if self.custom_boss_policy().is_some() {
             self.phase = if self.boss_reward_continuation() == RewardContinuation::Map {
                 RunPhase::Map

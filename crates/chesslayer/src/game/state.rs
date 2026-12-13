@@ -74,30 +74,6 @@ pub struct ProgressSave {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(
-    deny_unknown_fields,
-    rename_all = "snake_case",
-    tag = "type",
-    content = "data"
-)]
-pub enum ModeSave {
-    Avenger(CustomState),
-    Hero(CustomState),
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(
-    deny_unknown_fields,
-    rename_all = "snake_case",
-    tag = "type",
-    content = "data"
-)]
-pub enum CustomState {
-    Absent,
-    Present(Value),
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResourcesSave {
     pub relics: Vec<RelicKey>,
@@ -143,21 +119,6 @@ pub struct UpgradeRecord {
 pub enum UpgradeSource {
     Rest,
     Reward,
-}
-
-impl From<Option<Value>> for CustomState {
-    fn from(state: Option<Value>) -> Self {
-        state.map_or(Self::Absent, Self::Present)
-    }
-}
-
-impl From<CustomState> for Option<Value> {
-    fn from(state: CustomState) -> Self {
-        match state {
-            CustomState::Absent => None,
-            CustomState::Present(value) => Some(value),
-        }
-    }
 }
 
 use super::{
@@ -266,7 +227,7 @@ impl Game {
         let campaign_route = RouteSave::Automatic {
             encounter_count: encounter_count as u32,
         };
-        let mode_state = crate::modes::export_mode_state(self.mode_id(), self.mode_state.clone());
+        let mode_state = self.definition.export_mode_state(self.mode_state.clone());
         GameStateSave {
             session,
             mode: self.mode,
@@ -304,7 +265,7 @@ impl Game {
             inventory: self.inventory.export_state(),
             next_recruit_id: self.next_recruit_id,
             card_state: self.card_state.as_ref().map(CardRunState::export_state),
-            nodes: self.nodes.export_state(),
+            nodes: self.nodes.export_state(self.definition),
             battle: self.battle.export_state(),
             enemy: self.export_enemy_turn(),
             rng: self.rng.export_state(),
@@ -342,7 +303,7 @@ impl Game {
                 .invalid("invalid floor or expedition route"));
         }
         let mode_state =
-            crate::modes::restore_mode_state(state.mode_state, &ctx.field("mode_state"))?;
+            ctx.mode.restore_mode_state(state.mode_state, &ctx.field("mode_state"))?;
         let battle = Battle::restore_in_context(state.battle, &ctx.field("battle"))?;
         let map = ActMap::restore_state(state.map, &ctx.field("map"))?;
         let traversal = state.traversal;
@@ -499,12 +460,6 @@ impl Game {
     fn validate_saved_boundary(&self, ctx: &RestoreContext) -> Result<(), SaveError> {
         let kind = self.node_kind();
         let visit = self.nodes.event.active.as_ref();
-        let hero_shop = visit.is_some_and(|visit| {
-            matches!(
-                visit.hero.as_ref().map(|hero| &hero.service),
-                Some(crate::game::HeroService::Shop)
-            )
-        });
         let has_duel = self.nodes.duel.is_some();
         let is_battle = matches!(
             kind,
@@ -534,12 +489,11 @@ impl Game {
         }
         if self.nodes.event.ambush_combat
             && !visit.is_some_and(|visit| {
-                visit.kind == crate::game::EventKind::Ambush
-                    && visit.battle.as_ref().is_some_and(|battle| {
-                        self.current_node
-                            .and_then(|id| self.map.nodes[id].encounter)
-                            == Some(battle.index)
-                    })
+                visit.battle.as_ref().is_some_and(|battle| {
+                    self.current_node
+                        .and_then(|id| self.map.nodes[id].encounter)
+                        == Some(battle.index)
+                })
             })
         {
             return Err(ctx
@@ -562,7 +516,15 @@ impl Game {
                     )
             }
             RunPhase::Shop => {
-                kind == Some(NodeKind::Shop) || kind == Some(NodeKind::Event) && hero_shop
+                kind == Some(NodeKind::Shop)
+                    || kind == Some(NodeKind::Event)
+                        && visit.is_some_and(|visit| {
+                            self.definition
+                                .route
+                                .event
+                                .as_ref()
+                                .is_some_and(|rules| (rules.is_shop)(visit))
+                        })
             }
             RunPhase::Event => {
                 kind == Some(NodeKind::Event)

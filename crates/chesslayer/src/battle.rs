@@ -266,21 +266,21 @@ pub struct Battle {
     limited_cards_played_this_turn: BTreeSet<CardKind>,
     ppongtta_piece: Option<PieceId>,
     en_passant: Option<(PieceId, Position)>,
-    pub enemy_racing_goal: Option<i32>,
+    pub(crate) enemy_racing_goal: Option<i32>,
     pub turn: PlayerId,
-    pub result: GameResult,
-    pub phase: Phase,
-    pub royal_id: PieceId,
+    pub(crate) result: GameResult,
+    pub(crate) phase: Phase,
+    pub(crate) royal_id: PieceId,
     additional_royal_ids: Vec<PieceId>,
-    pub king_id: PieceId,
+    pub(crate) king_id: PieceId,
     capture_duel: bool,
-    pub actions_left: u8,
+    pub(crate) actions_left: u8,
     normal_actions_used: u8,
     limiter_turn: bool,
     forced_turn_end: bool,
     arbiter: bool,
-    pub events: Vec<String>,
-    pub combat_events: Vec<CombatEvent>,
+    pub(crate) events: Vec<String>,
+    pub(crate) combat_events: Vec<CombatEvent>,
     capture_records: Vec<CaptureRecord>,
     capture_origin: Option<CaptureOrigin>,
     copied_piece_kind: Option<(PieceId, PieceType)>,
@@ -320,6 +320,36 @@ impl KindPassive {
     };
 }
 impl Battle {
+    pub fn result(&self) -> GameResult {
+        self.result
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// Primary enemy royal.
+    pub fn royal_id(&self) -> PieceId {
+        self.royal_id
+    }
+
+    /// Allied royal.
+    pub fn king_id(&self) -> PieceId {
+        self.king_id
+    }
+
+    pub fn actions_left(&self) -> u8 {
+        self.actions_left
+    }
+
+    pub fn events(&self) -> &[String] {
+        &self.events
+    }
+
+    pub fn combat_events(&self) -> &[CombatEvent] {
+        &self.combat_events
+    }
+
     /// Read-only engine internals for the separate expedition debugger.
     pub fn debug_state(&self) -> serde_json::Value {
         let sorted = |values: &HashSet<PieceId>| {

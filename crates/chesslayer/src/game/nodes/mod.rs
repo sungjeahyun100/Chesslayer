@@ -1,5 +1,6 @@
 //! The expedition owns traversal. Each registered node definition owns its stage.
 use super::*;
+use std::{any::Any, sync::Arc};
 
 mod combat;
 pub(crate) mod event;
@@ -8,8 +9,7 @@ mod shop;
 pub(crate) mod spec;
 mod treasure;
 
-pub(crate) use event::{choice, EventState};
-pub(in crate::game) use event::continue_choice;
+pub(crate) use event::{choice, continue_choice, EventState};
 pub(in crate::game) use spec::node_content;
 pub use spec::{
     BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer,
@@ -22,15 +22,18 @@ pub(super) struct NodeStates {
     pub(super) duel: Option<EventDuel>,
     pub(super) shop: super::shop::ShopState,
     pub(super) reward: rewards::RewardState,
-    pub(crate) hero_rest: crate::modes::hero::HeroRestState,
+    pub(super) rest: Option<Arc<RestState>>,
 }
+
+/// Rest nodes own their payloads. Transactional Game clones share them until replacement.
+pub(crate) type RestState = dyn Any + Send + Sync;
 
 #[derive(Clone)]
 pub(super) struct EventDuel {
     pub(super) expedition: std::sync::Arc<Battle>,
     pub(super) round: u32,
     pub(super) ammo: Option<u32>,
-    pub(super) finish: crate::save::DuelFinish,
+    pub(super) instance_id: u32,
 }
 
 pub(crate) enum NodeTransition {
@@ -67,6 +70,17 @@ pub(crate) trait NodeDefinition: Sync {
     fn dispatch(&self, game: &mut Game, command: Command) -> Result<NodeTransition, String>;
     fn snapshot(&self, _game: &Game, _view: &mut Snapshot) {}
     fn on_exit(&self, _game: &mut Game, _reason: NodeExit) {}
+    fn export_rest_state(&self, _state: Option<&RestState>) -> crate::save::ModeRestSave {
+        crate::save::ModeRestSave::empty()
+    }
+    fn restore_rest_state(
+        &self,
+        save: crate::save::ModeRestSave,
+        ctx: &crate::save::RestoreContext,
+    ) -> Result<Option<Arc<RestState>>, crate::save::SaveError> {
+        save.validate_unused(ctx)?;
+        Ok(None)
+    }
 }
 
 pub(crate) struct NodeDefinitions {
@@ -151,12 +165,16 @@ impl NodeDefinitions {
 }
 
 impl Game {
-    pub(crate) fn hero_rest_state(&self) -> &crate::modes::hero::HeroRestState {
-        &self.nodes.hero_rest
+    pub(crate) fn rest_state<T: Any + Send + Sync>(&self) -> Option<&T> {
+        self.nodes.rest.as_deref()?.downcast_ref()
     }
 
-    pub(crate) fn hero_rest_state_mut(&mut self) -> &mut crate::modes::hero::HeroRestState {
-        &mut self.nodes.hero_rest
+    pub(crate) fn set_rest_state(&mut self, state: impl Any + Send + Sync) {
+        self.nodes.rest = Some(Arc::new(state));
+    }
+
+    pub(crate) fn clear_rest_state(&mut self) {
+        self.nodes.rest = None;
     }
 
     pub(super) fn prepare_node_command(&mut self, command: &Command) -> Result<(), String> {

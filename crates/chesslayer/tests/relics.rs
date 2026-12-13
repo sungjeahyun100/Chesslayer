@@ -141,11 +141,11 @@ fn battle_end_restores_survivors_home_and_next_battle_does_not_restore_last_squa
     let mut boss = g.clone();
     start(&mut boss, content::encounters::HOOK_BOSS);
     assert_eq!(boss.phase, RunPhase::Combat);
-    assert_eq!(boss.battle.result, GameResult::Ongoing);
+    assert_eq!(boss.battle.result(), GameResult::Ongoing);
     assert!(boss.battle.board.piece_at(at("e8")).unwrap().is_some());
     start(&mut g, 2);
     assert_eq!(g.phase, RunPhase::Combat);
-    assert_eq!(g.battle.result, GameResult::Ongoing);
+    assert_eq!(g.battle.result(), GameResult::Ongoing);
     assert_eq!(g.battle.outcome()[1].position, Some(at("b1")));
     assert_eq!(g.battle.outcome()[8].position, Some(at("a2")));
     assert!(g.battle.outcome()[0].position.is_none());

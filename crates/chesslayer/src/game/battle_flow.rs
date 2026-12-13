@@ -133,8 +133,12 @@ impl Game {
             state.combat = CardCombat::start_with_rule(&state.deck, &mut self.rng, rules.turn);
         }
         self.debug_event("combat_cards", None, None, "전투 카드 상태와 마나 초기화");
-        if let Some(state) = self.card_state.as_mut().filter(|_| self.nodes.event.next_battle_penalty) {
-            for _ in 0..NEXT_BATTLE_HAND_PENALTY {
+        let penalty = self.definition.route.event.as_ref().and_then(|rules| rules.battle_penalty);
+        if let (Some(state), Some((hand, _))) = (
+            self.card_state.as_mut().filter(|_| self.nodes.event.next_battle_penalty),
+            penalty,
+        ) {
+            for _ in 0..hand {
                 if let Some(card) = state.combat.hand.pop() {
                     state.combat.draw.push(card);
                 }
@@ -148,8 +152,8 @@ impl Game {
             scaling.apply(&mut self.battle);
         }
         if self.nodes.event.next_battle_penalty {
-            if self.card_state.is_some() {
-                self.battle.adjust_mana(-(NEXT_BATTLE_MANA_PENALTY as i32)).map_err(engine_error)?;
+            if let Some((_, mana)) = penalty.filter(|_| self.card_state.is_some()) {
+                self.battle.adjust_mana(mana).map_err(engine_error)?;
             }
             self.nodes.event.next_battle_penalty = false;
         }
@@ -165,7 +169,7 @@ impl Game {
         &mut self,
         participant: PlayerPiece,
         enemy: EnemyPiece,
-        finish: crate::save::DuelFinish,
+        instance_id: u32,
     ) -> Result<(), String> {
         if self.phase != RunPhase::Event || self.battle.phase != Phase::Finished || self.nodes.duel.is_some() {
             return Err("지금은 이벤트 전투를 시작할 수 없습니다.".into());
@@ -179,7 +183,7 @@ impl Game {
             expedition: std::sync::Arc::new(self.battle.clone()),
             round: self.round,
             ammo: self.ammo,
-            finish,
+            instance_id,
         });
         let options = BattleOptions { capture_duel: true, ..BattleOptions::default() };
         self.begin_combat(vec![participant], encounter, NodeKind::Event, options, RelicOpening::default())

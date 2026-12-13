@@ -20,7 +20,7 @@ fn round_trip(game: &Game) -> Game {
     assert_eq!(original, saved);
     let restored = Game::restore_state(saved).unwrap();
     assert_eq!(original, restored.export_state());
-    assert!(restored.battle.combat_events.is_empty());
+    assert!(restored.battle.combat_events().is_empty());
     assert_snapshot_eq(game, &restored);
     restored
 }
@@ -313,6 +313,11 @@ fn rest_and_reward_upgrade_history_is_persistent_and_ordered() {
 fn hero_shop_rest_and_rewards_preserve_inventory_stock_and_cursors() {
     let mut game = debug("hero", json!({}));
     enter(&mut game, NodeKind::Rest, None);
+    let rest = serde_json::to_value(game.export_state()).unwrap();
+    assert!(!rest["current"]["nodes"]["hero_rest"]["recruit_offers"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     next(
         &mut game,
         Command::Mode {
@@ -338,6 +343,10 @@ fn hero_shop_rest_and_rewards_preserve_inventory_stock_and_cursors() {
     next(&mut game, Command::ShopLeave);
     enter(&mut game, NodeKind::Combat, None);
     game.debug_finish_battle(PLAYER).unwrap();
+    let rewards = serde_json::to_value(game.export_state()).unwrap();
+    let reward = &rewards["current"]["nodes"]["reward"]["offers"][0]["reward"];
+    assert_eq!(reward["type"], "hero");
+    assert_eq!(reward["data"]["type"], "growth_item");
     let id = game.reward_offers()[0].id;
     next(&mut game, Command::ClaimRewardOffer { id });
     assert!(game.reward_offers()[0].is_claimed());
@@ -352,6 +361,15 @@ fn hero_duel_restores_both_boards_and_resolves_the_original_visit() {
     let mut game = debug("hero", json!({}));
     event(&mut game, EventKind::Hero(HeroEventKind::HeroAmbush));
     assert_eq!(game.phase, RunPhase::Combat);
+    let mut saved = serde_json::to_value(game.export_state()).unwrap();
+    let nodes = &mut saved["current"]["nodes"];
+    assert_eq!(nodes["event"]["active"]["body"]["type"], "hero");
+    assert_eq!(nodes["duel"]["finish"]["type"], "hero_ambush");
+    nodes["duel"]["finish"]["data"]["instance_id"] = json!(0);
+    let invalid = GameSave::from_json(&saved.to_string()).unwrap();
+    assert!(
+        matches!(Game::restore_state(invalid), Err(SaveError::InvalidReference { path, .. }) if path.ends_with("nodes.duel.finish"))
+    );
     let restored = round_trip(&game);
     for winner in [PLAYER, ENEMY] {
         let (mut live, mut loaded) = (game.clone(), restored.clone());
@@ -366,6 +384,16 @@ fn hero_duel_restores_both_boards_and_resolves_the_original_visit() {
     }
 
     let mut loaded = restored;
+    apply_both(
+        &mut game,
+        &mut loaded,
+        Command::Move {
+            from: 52,
+            to: 51,
+            promotion: None,
+        },
+    );
+    assert_eq!(game.battle.mana(), Some(1));
     apply_both(&mut game, &mut loaded, Command::EndTurn);
     apply_both(&mut game, &mut loaded, Command::EnemyStep);
     assert_eq!(game.phase, RunPhase::Event);
@@ -424,7 +452,7 @@ fn debugger_checkpoint_restores_authored_map_and_diagnostics() {
     }))
     .unwrap();
     game.debug_apply(ExpeditionDebugOp::SetStatus(DebugStatus {
-        id: game.battle.king_id,
+        id: game.battle.king_id(),
         status: StatusId::Hunger,
         stacks: 9,
         ignore_cap: true,
@@ -438,7 +466,7 @@ fn debugger_checkpoint_restores_authored_map_and_diagnostics() {
         .unwrap();
     assert_eq!(game.export_state(), restored.export_state());
     assert_eq!(game.gold, 1000);
-    assert_ne!(game.battle.status(game.battle.king_id).hunger, 9);
+    assert_ne!(game.battle.status(game.battle.king_id()).hunger, 9);
 }
 
 #[test]
@@ -682,7 +710,7 @@ fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
     assert!(!active.pending_enemy_blessing);
     assert_eq!(active.pending_enemy_guest_moves, 0);
     assert_eq!(active.enemy_bonus_moves, 4);
-    assert_eq!(game.battle.actions_left, 5);
+    assert_eq!(game.battle.actions_left(), 5);
     assert_eq!(game.snapshot().enemy_intents, announced);
     apply_both(&mut game, &mut restored, Command::EnemyStep);
 
@@ -693,7 +721,7 @@ fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
     };
     for remaining in (1..=4).rev() {
         assert_eq!(game.battle.turn, ENEMY);
-        assert_eq!(game.battle.actions_left, remaining);
+        assert_eq!(game.battle.actions_left(), remaining);
         assert_eq!(
             game.snapshot().enemy_intents,
             vec![EnemyIntentView::Move; usize::from(remaining)]
@@ -752,7 +780,7 @@ fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
 fn status_rng_and_resources_match_during_the_next_combat_command() {
     let mut game = debug("avenger", json!({ "deck": ["pawn_order", "pawn_order"] }));
     enter(&mut game, NodeKind::Combat, None);
-    let id = game.battle.king_id;
+    let id = game.battle.king_id();
     game.debug_apply(ExpeditionDebugOp::SetStatus(DebugStatus {
         id,
         status: StatusId::Pest,
@@ -810,6 +838,11 @@ fn treasure_and_explicit_json_null_round_trip() {
     .unwrap();
     config.mode_state = Some(Value::Null);
     let game = Game::new_expedition_debugger(&config).unwrap();
+    let saved = serde_json::to_value(game.export_state()).unwrap();
+    assert_eq!(
+        saved["current"]["mode_state"],
+        json!({"type": "hero", "data": {"type": "present", "data": null}}),
+    );
     assert_eq!(round_trip(&game).mode_state(), Some(&Value::Null));
 }
 

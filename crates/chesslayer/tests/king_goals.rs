@@ -51,7 +51,7 @@ fn racing_king_goal_uses_ordinary_king_movement() {
             && (action.first.move_to.file - 4).abs() <= 1));
     move_to(&mut racing, p(4, 1), p(4, 0));
     assert_eq!(
-        racing.result,
+        racing.result(),
         GameResult::Win {
             winner: PLAYER,
             reason: ResultReason::RacingGoal
@@ -60,7 +60,7 @@ fn racing_king_goal_uses_ordinary_king_movement() {
     let mut different_file = battle(pieces::RACING_KING, p(3, 1), p(4, 3));
     move_to(&mut different_file, p(3, 1), p(3, 0));
     assert_eq!(
-        different_file.result,
+        different_file.result(),
         GameResult::Win {
             winner: PLAYER,
             reason: ResultReason::RacingGoal
@@ -68,7 +68,7 @@ fn racing_king_goal_uses_ordinary_king_movement() {
     );
     let mut plain_king = battle(KING, p(4, 1), p(4, 3));
     move_to(&mut plain_king, p(4, 1), p(4, 0));
-    assert_eq!(plain_king.result, GameResult::Ongoing);
+    assert_eq!(plain_king.result(), GameResult::Ongoing);
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn gambler_reaching_the_far_rank_does_not_win() {
         .iter()
         .any(|action| action.first.move_to == p(4, 0)));
     move_to(&mut gambler, p(4, 1), p(4, 0));
-    assert_eq!(gambler.result, GameResult::Ongoing);
+    assert_eq!(gambler.result(), GameResult::Ongoing);
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn gambler_keeps_its_die_during_a_turn_and_rolls_again_next_turn() {
     assert!(battle.gambler_die(1).is_some());
     assert_eq!(
         battle
-            .events
+            .events()
             .iter()
             .filter(|event| event.contains("주사위"))
             .count(),
@@ -193,7 +193,7 @@ fn hill_king_wins_on_central_arrival() {
     let mut hill = battle(pieces::HILL_KING, p(2, 4), p(4, 0));
     move_to(&mut hill, p(2, 4), p(3, 4));
     assert_eq!(
-        hill.result,
+        hill.result(),
         GameResult::Win {
             winner: PLAYER,
             reason: ResultReason::HillGoal
@@ -201,10 +201,10 @@ fn hill_king_wins_on_central_arrival() {
     );
     let mut racing = battle(pieces::RACING_KING, p(2, 4), p(4, 0));
     move_to(&mut racing, p(2, 4), p(3, 4));
-    assert_eq!(racing.result, GameResult::Ongoing);
+    assert_eq!(racing.result(), GameResult::Ongoing);
     let mut far_rank = battle(pieces::HILL_KING, p(3, 1), p(4, 3));
     move_to(&mut far_rank, p(3, 1), p(3, 0));
-    assert_eq!(far_rank.result, GameResult::Ongoing);
+    assert_eq!(far_rank.result(), GameResult::Ongoing);
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn enemy_racing_king_can_reach_the_players_back_rank() {
     battle.turn = ENEMY;
     move_to(&mut battle, p(4, 6), p(3, 7));
     assert_eq!(
-        battle.result,
+        battle.result(),
         GameResult::Win {
             winner: ENEMY,
             reason: ResultReason::RacingGoal

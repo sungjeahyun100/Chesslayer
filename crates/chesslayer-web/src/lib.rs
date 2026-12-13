@@ -595,7 +595,7 @@ mod save_tests {
         }));
         assert_eq!(live.game.battle.status(4).pest, 8);
         assert_eq!(live.game.battle.status(77).hunger, 2);
-        let royal = live.game.battle.royal_id;
+        let royal = live.game.battle.royal_id();
         debug(&mut live, json!({"type": "set_status", "id": royal, "status": "ward", "stacks": 1}));
         assert!(live.game.battle.has_ward(royal));
         debug(&mut live, json!({"type": "set_status", "id": royal, "status": "ward", "stacks": 0}));

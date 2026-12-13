@@ -21,7 +21,7 @@ static GATED: ModeDefinition = ModeDefinition {
     encounters: DEFINITION.encounters,
     campaign_encounter_visible: DEFINITION.campaign_encounter_visible,
     setup_encounter: DEFINITION.setup_encounter,
-    archived_simulator_encounter: DEFINITION.archived_simulator_encounter,
+    archived_simulator_encounters: DEFINITION.archived_simulator_encounters,
     deploy: DEFINITION.deploy,
     tech_tree: &[
         UpgradeEdge { from: BISHOP, to: RIFLEMAN, key: "rifleman", effect: "", requirement: "", required_owned: &[] },
@@ -39,6 +39,8 @@ static GATED: ModeDefinition = ModeDefinition {
         }
     }),
     starting_mode_state: None,
+    state_codec: None,
+    saves_all_relics: false,
     snapshot_view: None,
     cards: None,
     nodes: crate::game::NodeDefinitions::WITHOUT_EVENTS,
@@ -47,6 +49,7 @@ static GATED: ModeDefinition = ModeDefinition {
     ammo_capacity: None,
     rewards: RewardRules {
         relics: &[],
+        custom_save: None,
         victory_gold: |_| 0,
         offers: |_| {
             vec![

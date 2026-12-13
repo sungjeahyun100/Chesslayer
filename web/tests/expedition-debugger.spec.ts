@@ -1,30 +1,24 @@
 import { expect, test } from "@playwright/test";
 import { startAtNode } from "./helpers/uiRuns";
 
-test("원정 디버거에서 영웅 퀸의 일반 행마와 포획에 마나가 2씩 차감된다", async ({ page }) => {
+test("원정 디버거에서 영웅 퀸의 일반 행마와 포획에 마나가 3씩 든다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await startAtNode(page, "combat", { squad: "hero", encounter: 2 });
+  await startAtNode(page, "combat", { squad: "hero", encounter: 3 });
   const mana = page.getByTestId("mana-readout");
   await expect(mana).toHaveText("4/4");
 
-  const c2 = page.locator('.board .square[data-square="c2"]');
+  const d2 = page.locator('.board .square[data-square="d2"]');
   await page.locator('.board .square[data-square="d1"]').click();
-  await expect(c2.getByText("마나 2")).toBeVisible();
-  await c2.click();
-  await expect(mana).toHaveText("2/4");
+  await expect(d2.getByText("마나 3")).toBeVisible();
 
-  const c8 = page.locator('.board .square[data-square="c8"]');
-  const enemy = page.locator('.board .piece.owner-1[data-cell="2"]');
+  const d7 = page.locator('.board .square[data-square="d7"]');
+  const enemy = page.locator('.board .piece.owner-1[data-cell="11"]');
   await expect(enemy).toBeVisible();
-  await c2.click();
-  await expect(c8.getByText("마나 2")).toBeVisible();
-  await c8.click();
-  await expect(mana).toHaveText("0/4");
+  await expect(d7.getByText("마나 3")).toBeVisible();
+  await d7.click();
+  await expect(mana).toHaveText("1/4");
   await expect(enemy).toHaveCount(0);
-  await expect(page.locator('.board .piece.owner-0[data-cell="2"]')).toBeVisible();
-
-  await page.getByRole("button", { name: "턴 종료", exact: true }).click();
-  await expect(mana).toHaveText("4/4");
+  await expect(page.locator('.board .piece.owner-0[data-cell="11"]')).toBeVisible();
 });
 
 test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원을 검증한다", { tag: "@smoke" }, async ({ page }) => {
@@ -77,7 +71,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   expect(saves.campaign).toBe("untouched-campaign");
   const openingSave = JSON.parse(JSON.parse(saves.debugger!).run);
   expect(openingSave).toMatchObject({
-    header: { schema_version: 2, ruleset_id: "chesslayer-r3" },
+    header: { schema_version: 2, ruleset_id: "chesslayer-r4" },
     current: { session: { type: "debugger" } },
   });
 

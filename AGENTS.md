@@ -1,8 +1,15 @@
 # Chesslayer 공통 개발 지침
 
+## 탐색 및 작업 효율 원칙
+
+- 명시적 요청이 없으면 `docs/archive/`, `web/src/assets/`, `web/src/wasm/`, `target/`은 읽거나 검색하지 않는다.
+- 저장소 전체 검색 대신 작업 대상 경로(`crates/chesslayer/src/battle/`, `crates/chesslayer/src/modes/` 등)로 범위를 좁혀 탐색한다.
+- 코드만으로 의도가 명확하면 `docs/` 문서를 미리 열지 않는다. 규칙 확인이 필요할 때만 관련 문서의 해당 부분만 검색해 읽는다.
+- `crates/chesslayer-web/`이나 `web/`을 수정하지 않았다면 `npm run wasm`, `npm run build`, Playwright 테스트를 실행하지 않는다.
+
 ## 개발 검증 원칙
 
-- 작업의 영향 범위에 맞는 최소 검증을 선택한다. 전체 테스트는 영향 범위상 필요하거나 정식 출시를 검증할 때 실행한다.
+- 작업의 영향 범위에 맞는 최소 검증(변경 모듈의 단일 `cargo test` 등)을 선택한다. 전체 테스트는 영향 범위상 필요하거나 정식 출시를 검증할 때만 실행한다.
 - 기존 테스트를 먼저 활용한다. 저장 상태 추가·변경에는 아래 왕복 검증 규칙을 적용한다. 다른 신규 테스트는 회귀 방지 효과가 유지 비용을 정당화할 때 추가한다.
 - 폐기된 테스트와 헬퍼는 수정·통합·삭제할 수 있다. 현재 유효한 규칙과 저장 호환성 검증은 보존한다.
 - 검증 편의를 위해 게임 규칙을 바꾸거나 별도 엔진·불필요한 추상화를 만들지 않는다.
@@ -21,7 +28,7 @@
 - 효과 발동 순서와 상태 전이를 결정론적으로 관리한다.
 - 실전 전투, AI 및 시뮬레이터는 동일한 전투 규칙 구현을 공유한다.
 - 게임 규칙은 Rust 엔진에서 관리하고 프론트엔드에 중복 구현하지 않는다.
-- 사용자 허락 없이 브렌치를 만들어내지 않는다.
+- 사용자 허락 없이 브랜치를 만들어내지 않는다.
 
 ## 저장과 호환성
 
@@ -34,6 +41,10 @@
 ## 작업 범위와 레퍼런스
 
 - 요청 범위 안에서 변경하고 관련 없는 포맷 변경, 기능 추가, 정책 변경을 피한다. 콘텐츠의 미확정 수치와 설계는 사용자 결정 전까지 제안으로 유지한다.
-- `chessembly`는 행마 표현식의 파서·실행기와 공통 보드·액션, `chesslayer`는 게임 규칙과 콘텐츠, `chesslayer-web`은 WASM 명령·스냅샷·저장 접점을 맡는다. `web`은 입력과 화면 표시를 맡는다.
-- 행마 작성은 [체섬블리 레퍼런스](docs/reference/CHESSEMBLY.md)와 [구현 대조 노트](docs/reference/CHESSEMBLY-NOTES.md)를 확인한다. 실동작은 파서·실행기와 해당 기물 정의에서 추적한다. 원문과 불일치하면 근거와 영향 범위를 먼저 기록한다.
-- 시스템 경계는 [아키텍처](docs/architecture/ARCHITECTURE.md), 콘텐츠 추가는 [게임 설계와 개발 가이드](docs/game-design/README.md), 로컬 검증과 출시는 [테스트 정책](docs/development/TESTING.md)을 따른다. 전체 탐색 경로는 [문서 인덱스](docs/README.md)에 있다.
+- 크레이트 경계: `chessembly`(행마 파서·실행기·공통 보드/액션), `chesslayer`(게임 규칙·콘텐츠), `chesslayer-web`(WASM 명령·스냅샷·저장 접점), `web`(입력·화면 표시).
+- 아래 문서는 선행 필독이 아니라 **필요 시 참조용**으로 사용한다.
+  - 행마 작성·대조: [체섬블리 레퍼런스](docs/reference/CHESSEMBLY.md), [구현 대조 노트](docs/reference/CHESSEMBLY-NOTES.md) (실동작은 파서·실행기와 기물 정의 우선, 원문 불일치 시 근거·영향 먼저 기록)
+  - 시스템 경계: [아키텍처](docs/architecture/ARCHITECTURE.md)
+  - 콘텐츠 추가: [게임 설계와 개발 가이드](docs/game-design/README.md)
+  - 검증·출시: [테스트 정책](docs/development/TESTING.md)
+  - 전체 인덱스: [문서 인덱스](docs/README.md)

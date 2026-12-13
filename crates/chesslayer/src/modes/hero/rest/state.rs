@@ -1,7 +1,7 @@
 use crate::save::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeroRestSave {
     pub recruit_offers: Vec<PieceKey>,
@@ -41,8 +41,6 @@ impl HeroRestState {
         if state.recruit_done != (state.recruit_skipped || recruited_kind.is_some())
             || state.recruit_skipped && recruited_kind.is_some()
             || recruited_kind.is_some_and(|kind| !recruit_offers.contains(&kind))
-            || (ctx.mode.character.id != "hero"
-                && (state.recruit_done || !recruit_offers.is_empty()))
         {
             return Err(ctx.invalid("invalid hero rest recruitment"));
         }
@@ -52,5 +50,19 @@ impl HeroRestState {
             recruit_skipped: state.recruit_skipped,
             recruited_kind,
         })
+    }
+}
+
+impl ModeRestSave {
+    pub(crate) fn empty() -> Self {
+        Self(HeroRestSave::default())
+    }
+
+    pub(crate) fn validate_unused(self, ctx: &RestoreContext) -> Result<(), SaveError> {
+        let state = HeroRestState::restore_state(self.0, ctx)?;
+        if state.recruit_done || !state.recruit_offers.is_empty() {
+            return Err(ctx.invalid("invalid hero rest recruitment"));
+        }
+        Ok(())
     }
 }

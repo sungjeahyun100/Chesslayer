@@ -1,16 +1,46 @@
 //! Seeded, eligibility-filtered expedition events. Choice execution is transactional.
-use super::*;
-use nodes::{choice, continue_choice, EventState};
+use super::{floors, AMBUSH_CARD_OFFERS, AMBUSH_CARD_RARITY, AMBUSH_GOLD};
+use crate::cards::{Card, CardKind};
+use crate::content::Relic;
+use crate::game::nodes::{choice, continue_choice, NodeTransition};
+use crate::game::nodes::event::{event_card_view, event_relic_view};
+use crate::game::{
+    engine_error, EventBattleView, EventBurnProgress, EventChoiceView, EventEffect, EventEntryDraw,
+    EventKind, EventOffer, EventOfferKind, EventPiece, EventPieceKind, EventResult,
+    EventStage, EventUpgradeCandidate, EventView, Game, HiddenSubtype,
+    RouletteOutcome, RunMode, RunPhase,
+};
+use crate::modes::{state::EventCodec, EventRules};
+use crate::save::VisitBody;
+use crate::{Phase, PieceId, PieceType, StatusId};
 use crate::content::cards::Rarity;
-use crate::modes::avenger::content::encounters;
-use crate::modes::avenger::{floors, AMBUSH_CARD_OFFERS, AMBUSH_CARD_RARITY, AMBUSH_GOLD};
+use super::content::encounters;
 
 mod view;
-pub use view::*;
-use view::{event_card_view, event_relic_view};
+pub(crate) use view::metadata;
 
-pub(super) const NEXT_BATTLE_MANA_PENALTY: u32 = 1;
-pub(super) const NEXT_BATTLE_HAND_PENALTY: usize = 1;
+pub(super) const RULES: EventRules = EventRules {
+    kinds: || EventKind::ALL.to_vec(),
+    enter: Game::enter_avenger_event,
+    choose: Game::resolve_event_choice,
+    refresh: view::refresh,
+    uses_mode_commands: |_| false,
+    is_shop: |_| false,
+    save: EventCodec {
+        export: |event| VisitBody::Avenger(event.export_avenger_state()),
+        restore: |event, body, ctx| {
+            let VisitBody::Avenger(body) = body else {
+                return Err(ctx.invalid("event body belongs to a different mode"));
+            };
+            event.restore_avenger_state(body, ctx)
+        },
+    },
+    duel: None,
+    battle_penalty: Some((NEXT_BATTLE_HAND_PENALTY, NEXT_BATTLE_MANA_DELTA)),
+};
+
+const NEXT_BATTLE_MANA_PENALTY: u32 = 1;
+const NEXT_BATTLE_HAND_PENALTY: usize = 1;
 const NEXT_BATTLE_MANA_DELTA: i32 = -(NEXT_BATTLE_MANA_PENALTY as i32);
 const NEXT_BATTLE_HAND_DELTA: i32 = -(NEXT_BATTLE_HAND_PENALTY as i32);
 const FATE_GOLD_LOSS: i64 = -25;
@@ -41,8 +71,8 @@ impl Game {
     }
     fn event_upgrades(&self) -> Vec<(PieceId, Vec<PieceType>)> {
         let roster = self.battle.player_pieces();
-        let catalog = self.definition.piece_catalog();
-        let tree = self.definition.upgrades();
+        let catalog = self.mode_definition().piece_catalog();
+        let tree = self.mode_definition().upgrades();
         roster
             .iter()
             .filter(|p| p.position.is_some())
@@ -64,7 +94,7 @@ impl Game {
             .filter(|r| !self.relics.contains(r) && r.rarity() >= min)
             .collect()
     }
-    pub(crate) fn enter_avenger_event(&mut self, specified: Option<EventKind>) -> Result<nodes::NodeTransition, String> {
+    fn enter_avenger_event(&mut self, specified: Option<EventKind>) -> Result<NodeTransition, String> {
         if let Some(kind) = specified {
             self.enter_debug_event(kind)?;
         } else {
@@ -73,7 +103,7 @@ impl Game {
             }
             self.enter_random_event();
         }
-        Ok(nodes::NodeTransition::Stay)
+        Ok(NodeTransition::Stay)
     }
 
     pub(crate) fn enter_random_event(&mut self) {
@@ -88,7 +118,7 @@ impl Game {
             pool.push(Disposal);
             pool.extend([RandomBurn, DoubleBurn]);
         }
-        if !self.nodes.event.ambushed
+        if !self.event_state().ambushed
             && self
                 .card_pool()
                 .iter()
@@ -97,24 +127,24 @@ impl Game {
             pool.push(Ambush);
         }
         pool.retain(|k| {
-            Some(*k) != self.nodes.event.last
+            Some(*k) != self.event_state().last
                 && (*k != UnluckyDay
                     || !self.threshold_candidates().is_empty()
                     || self.gold > 0
-                    || !self.nodes.event.next_battle_penalty)
+                    || !self.event_state().next_battle_penalty)
         });
         let kind = pool[self.rng.index(pool.len())];
         self.enter_event(kind);
     }
 
-    pub(crate) fn enter_debug_event(&mut self, kind: EventKind) -> Result<(), String> {
+    fn enter_debug_event(&mut self, kind: EventKind) -> Result<(), String> {
         match kind {
             EventKind::Hero(_) => return Err("이 부대에 등록되지 않은 이벤트입니다.".into()),
             EventKind::Roulette if self.event_nonroyals().is_empty() || self.event_upgrades().is_empty() =>
                 return Err("룰렛에는 희생 가능한 기물과 강화 후보가 필요합니다.".into()),
             EventKind::Disposal | EventKind::DoubleBurn if self.deck().is_empty() =>
                 return Err("소각할 카드가 필요합니다.".into()),
-            EventKind::UnluckyDay if self.gold == 0 && self.threshold_candidates().is_empty() && self.nodes.event.next_battle_penalty =>
+            EventKind::UnluckyDay if self.gold == 0 && self.threshold_candidates().is_empty() && self.event_state().next_battle_penalty =>
                 return Err("선택할 수 있는 손실이 없습니다.".into()),
             _ => {}
         }
@@ -127,7 +157,7 @@ impl Game {
         use EventKind::*;
         let removable = !self.event_nonroyals().is_empty();
         let upgradeable = !self.event_upgrades().is_empty();
-        self.begin_event(kind);
+        let instance_id = self.begin_event(kind);
         let mut subtype = None;
         let mut entry_draw = None;
         let mut battle = None;
@@ -135,17 +165,17 @@ impl Game {
         let (title, description, grade, choices) = match kind {
             Hero(_) => unreachable!("hero events have their own registration"),
             Ambush => {
-                self.nodes.event.ambushed = true;
+                self.event_state_mut().ambushed = true;
                 let mut rng = self.rng.clone();
                 let index = if self.mode == RunMode::Campaign {
-                    floors::ambush_encounter(self.campaign_route, self.floor, &mut rng)
+                    floors::ambush_encounter(self.campaign_route(), self.floor, &mut rng)
                 } else {
                     encounters::VANGUARD_BOSS
                 };
                 // Reserve the selected encounter immediately. Commit the RNG advance
                 // only when the player commits to the fight.
-                self.nodes.event.ambush_rng_after_draw = Some(rng);
-                battle = self.definition.encounter(index).map(EventBattleView::from);
+                self.event_state_mut().ambush_rng_after_draw = Some(rng);
+                battle = self.mode_definition().encounter(index).map(EventBattleView::from);
                 (
                     kind.metadata().0,
                     kind.metadata().1,
@@ -198,7 +228,7 @@ impl Game {
                     choice(
                         "penalty",
                         "다음 전투 초기 마나 −1, 첫 손패 −1",
-                        !self.nodes.event.next_battle_penalty,
+                        !self.event_state().next_battle_penalty,
                     ),
                 ],
             ),
@@ -271,10 +301,7 @@ impl Game {
             ),
         };
         let mut event = EventView {
-            instance_id: self.nodes.event.instance_id,
-            kind,
             subtype,
-            stage: EventStage::Choosing,
             title: title.into(),
             description: description.into(),
             grade,
@@ -282,8 +309,7 @@ impl Game {
             entry_draw,
             burn,
             battle,
-            result: None,
-            hero: None,
+            ..EventView::new(instance_id, kind)
         };
         if kind == RandomBurn {
             let candidates = self.deck().iter().map(event_card_view).collect();
@@ -313,7 +339,7 @@ impl Game {
                 effects,
             });
         }
-        self.nodes.event.active = Some(event);
+        self.set_active_event(event);
     }
 
     fn event_remove_random(&mut self) -> Result<(String, EventEffect), String> {
@@ -499,7 +525,7 @@ impl Game {
         Ok(effects)
     }
 
-    pub(crate) fn resolve_event_choice(
+    fn resolve_event_choice(
         &mut self,
         id: &str,
         instance_id: u32,
@@ -507,8 +533,7 @@ impl Game {
         if self.phase != RunPhase::Event {
             return Err("이벤트 중이 아닙니다.".into());
         }
-        let event = self
-            .nodes.event
+        let event = self.event_state()
             .active
             .as_ref()
             .ok_or("이벤트가 없습니다.")?;
@@ -538,8 +563,9 @@ impl Game {
             Hero(_) => return Err("이 부대에 등록되지 않은 이벤트입니다.".into()),
             Ambush => {
                 let fight = id == "fight";
-                let view = next.nodes.event.active.as_mut().unwrap();
+                let view = next.active_event_mut();
                 let battle = view.battle.as_ref().unwrap();
+                let encounter = battle.index;
                 if fight {
                     result.message = format!("{} · 기습에 맞선다", battle.name);
                     result.effects.push(EventEffect::BattleStarted {
@@ -551,12 +577,11 @@ impl Game {
                 view.stage = EventStage::Resolved;
                 view.result = Some(result);
                 view.choices.clear();
-                let rng = next.nodes.event.ambush_rng_after_draw.take().unwrap();
+                let rng = next.event_state_mut().ambush_rng_after_draw.take().unwrap();
                 if fight {
                     next.rng = rng;
-                    next.nodes.event.ambush_combat = true;
-                    next.map.nodes[next.current_node.unwrap()].encounter = Some(battle.index);
-                    next.start_battle()?;
+                    next.event_state_mut().ambush_combat = true;
+                    next.start_event_encounter(encounter)?;
                 }
                 *self = next;
                 return Ok(!fight);
@@ -583,8 +608,8 @@ impl Game {
                 }
                 "threshold" => next.event_threshold()?,
                 _ => {
-                    let before = next.nodes.event.next_battle_penalty;
-                    next.nodes.event.next_battle_penalty = true;
+                    let before = next.event_state().next_battle_penalty;
+                    next.event_state_mut().next_battle_penalty = true;
                     (
                         "다음 전투 초기 마나와 첫 손패 각각 −1".into(),
                         EventEffect::NextBattlePenalty {
@@ -630,7 +655,7 @@ impl Game {
                     .find(|card| card.id == card_id)
                     .map(event_card_view)
                     .ok_or("덱의 다른 카드를 선택하세요.")?;
-                let view = next.nodes.event.active.as_mut().unwrap();
+                let view = next.active_event_mut();
                 let burn = view.burn.as_mut().unwrap();
                 burn.selected.push(card);
                 burn.remaining -= 1;
@@ -676,6 +701,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::Command;
 
     #[test]
     fn event_removed_piece_can_revive_at_rest_and_after_boss() {

@@ -115,13 +115,13 @@ fn guerrilla_has_two_moves_after_casting_and_returns_once_on_collapse() {
         restored.battle.piece_position(100),
         game.battle.piece_position(100)
     );
-    assert_eq!(restored.battle.combat_events, game.battle.combat_events);
+    assert_eq!(restored.battle.combat_events(), game.battle.combat_events());
     assert!(game.battle.subspace().is_none());
     assert!(!game.battle.board.contains(outside));
     assert_eq!(game.battle.board.cells().len(), 64);
     let occupants = game.battle.board.cells().iter().flatten();
     assert_eq!(occupants.filter(|p| p.id == 100).count(), 1);
-    assert!(game.battle.combat_events.iter().any(|event| matches!(
+    assert!(game.battle.combat_events().iter().any(|event| matches!(
         event,
         CombatEvent::SpaceExpansion { actor_id: 100, remaining: 0, return_move: Some((from, to)) }
             if (*from, *to) == (outside, returned)
@@ -328,7 +328,7 @@ fn guerrilla_evades_moves_shots_and_chain_explosions_then_captures_on_return() {
     assert!(battle.piece_position(702).is_none());
     assert!(battle.subspace().is_none());
     assert!(matches!(
-        battle.combat_events.last(),
+        battle.combat_events().last(),
         Some(CombatEvent::SpaceExpansion {
             remaining: 0,
             return_move: None,

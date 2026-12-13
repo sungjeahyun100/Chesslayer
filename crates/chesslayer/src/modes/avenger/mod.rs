@@ -1,5 +1,6 @@
 //! The Avenger expedition and its card-driven rules.
 pub(crate) mod content;
+pub(crate) mod events;
 pub(crate) mod floors;
 mod tech_tree;
 
@@ -14,13 +15,15 @@ use crate::map::NodeKind;
 use crate::{Battle, BattleRules, PlayerMovement};
 use serde::Deserialize;
 
+const ID: &str = "avenger";
+
 pub(crate) const AMBUSH_GOLD: u32 = 45;
 pub(crate) const AMBUSH_CARD_RARITY: Rarity = Rarity::Epic;
 pub(crate) const AMBUSH_CARD_OFFERS: usize = 3;
 
 pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     character: ModeInfo {
-        id: "avenger",
+        id: ID,
         name: "복수귀 부대",
         title: "카드로 지휘하는 복수",
         description: "행마권을 카드로 부여하고 같은 기물을 여러 번 움직입니다. 턴 종료 버튼으로 적에게 차례를 넘깁니다.",
@@ -31,7 +34,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     encounters: content::encounters::ENCOUNTERS,
     campaign_encounter_visible: Some(content::encounters::is_campaign_encounter),
     setup_encounter: Some(0),
-    archived_simulator_encounter: Some(content::encounters::archived_simulator_definition),
+    archived_simulator_encounters: content::encounters::archived_simulator_encounters(),
     deploy: Some(EncounterDefinition::deploy),
     tech_tree: tech_tree::TECH_TREE,
     rest_upgrades: true,
@@ -52,6 +55,8 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     }),
     on_battle_finished: None,
     starting_mode_state: None,
+    state_codec: Some(super::state::ModeStateCodec { export: export_state, restore: restore_state }),
+    saves_all_relics: true,
     snapshot_view: None,
     cards: Some(CardRules {
         starting_deck: content::STARTING_DECK,
@@ -75,6 +80,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     }),
     rewards: RewardRules {
         relics: content::RELIC_POOL,
+        custom_save: None,
         victory_gold: |game| {
             if game.is_ambush() {
                 AMBUSH_GOLD
@@ -140,11 +146,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
             encounter: content::encounters::DICTATOR_BOSS,
             victory_message: "부족의 독재자를 쓰러뜨렸습니다. 원정을 완수했습니다.",
         }),
-        event: Some(super::EventRules {
-            kinds: || crate::game::EventKind::ALL.to_vec(),
-            enter: Game::enter_avenger_event,
-            choose: Game::resolve_event_choice,
-        }),
+        event: Some(events::RULES),
     },
     dispatch: Some(dispatch),
 };
@@ -182,15 +184,12 @@ fn dispatch(game: &mut Game, command: serde_json::Value) -> Result<(), String> {
 }
 
 pub(super) fn export_state(state: Option<serde_json::Value>) -> crate::save::ModeSave {
-    crate::save::ModeSave::Avenger(state.into())
+    crate::save::ModeSave::new(ID, state)
 }
 
 pub(super) fn restore_state(
     state: crate::save::ModeSave,
     ctx: &crate::save::RestoreContext,
 ) -> Result<Option<serde_json::Value>, crate::save::SaveError> {
-    let crate::save::ModeSave::Avenger(state) = state else {
-        return Err(ctx.invalid("mode state disagrees with the header's mode"));
-    };
-    Ok(state.into())
+    state.restore(ID, ctx)
 }

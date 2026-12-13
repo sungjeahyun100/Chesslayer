@@ -179,6 +179,6 @@ pub fn choose_random_royal(index: usize, encounter: &mut Encounter, rng: &mut Rn
     ENCOUNTERS[index].choose_random_royal(encounter, rng);
 }
 
-pub(crate) fn archived_simulator_encounters() -> &'static [EncounterDefinition] {
+pub(in crate::modes::avenger) const fn archived_simulator_encounters() -> &'static [EncounterDefinition] {
     &simulator_monopiece::DEFINITIONS
 }

@@ -285,7 +285,7 @@ impl Game {
                 self.round = duel.round;
                 self.phase = RunPhase::Event;
                 self.plan_enemy_turn();
-                duel.finish.apply(self, winner == PLAYER)?;
+                self.finish_event_duel(duel.instance_id, winner == PLAYER)?;
                 self.debug_event("battle_end_after", None, None, "이벤트 전투 결과 반영");
                 return Ok(());
             }

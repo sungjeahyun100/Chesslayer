@@ -24,6 +24,10 @@ pub(super) const RULES: RewardRules = RewardRules {
         _ => false,
     },
     claim,
+    custom_save: Some(crate::modes::state::CustomRewardCodec {
+        export: export_reward,
+        restore: restore_reward,
+    }),
     ..RewardRules::NONE
 };
 
@@ -152,9 +156,9 @@ pub(super) fn recruit(
     })
 }
 
-pub(crate) fn export_reward(reward: &CustomReward) -> Option<crate::save::HeroRewardSave> {
+fn export_reward(reward: &CustomReward) -> Option<crate::save::RewardValue> {
     use crate::save::{piece_key, HeroRewardSave, ItemKey, ItemStack};
-    match reward.kind {
+    let reward = match reward.kind {
         ITEM_REWARD => Some(HeroRewardSave::GrowthItem(ItemStack {
             id: ItemKey(reward.data["item_id"].as_str().expect("hero item ID").into()),
             quantity: 1,
@@ -163,17 +167,18 @@ pub(crate) fn export_reward(reward: &CustomReward) -> Option<crate::save::HeroRe
             serde_json::from_value(reward.data["piece_kind"].clone()).expect("hero recruit kind"),
         ))),
         _ => None,
-    }
+    }?;
+    Some(crate::save::RewardValue::Hero(reward))
 }
 
-pub(crate) fn restore_reward(
-    reward: crate::save::HeroRewardSave, ctx: &crate::save::RestoreContext,
+fn restore_reward(
+    reward: crate::save::RewardValue, ctx: &crate::save::RestoreContext,
 ) -> Result<CustomReward, crate::save::SaveError> {
     use crate::save::HeroRewardSave;
 
-    if ctx.mode.character.id != super::DEFINITION.character.id {
-        return Err(ctx.invalid("hero reward belongs to a different mode"));
-    }
+    let crate::save::RewardValue::Hero(reward) = reward else {
+        return Err(ctx.invalid("reward body belongs to a different mode"));
+    };
     Ok(match reward {
         HeroRewardSave::GrowthItem(stack) => {
             let item = ctx.field("id").item(&stack.id)?;
@@ -193,4 +198,16 @@ pub(crate) fn restore_reward(
             }
         }
     })
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(
+    deny_unknown_fields,
+    rename_all = "snake_case",
+    tag = "type",
+    content = "data"
+)]
+pub enum HeroRewardSave {
+    GrowthItem(crate::save::ItemStack),
+    Recruit(crate::save::PieceKey),
 }

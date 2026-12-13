@@ -1,6 +1,8 @@
 use super::rewards;
 use super::services::{draw_recruit_offers, piece_shop_and_revive_cost, place_recruit, revive};
-use crate::game::nodes::{NodeDefinition, NodeTransition};
+use crate::game::nodes::{NodeDefinition, NodeTransition, RestState};
+use crate::save::{ModeRestSave, RestoreContext, SaveError};
+use std::sync::Arc;
 use crate::game::{Command, Game, RunPhase, Snapshot};
 use crate::{square, Phase, PieceId, PieceType};
 use serde_json::{json, Value};
@@ -15,9 +17,16 @@ pub(crate) struct HeroRestState {
     pub(crate) recruited_kind: Option<PieceType>,
 }
 
-impl HeroRestState {
-    pub(crate) fn clear(&mut self) {
-        *self = Self::default();
+static EMPTY_REST: HeroRestState = HeroRestState {
+    recruit_offers: Vec::new(),
+    recruit_done: false,
+    recruit_skipped: false,
+    recruited_kind: None,
+};
+
+impl Game {
+    fn hero_rest_state(&self) -> &HeroRestState {
+        self.rest_state::<HeroRestState>().unwrap_or(&EMPTY_REST)
     }
 }
 
@@ -31,18 +40,33 @@ impl NodeDefinition for HeroRestNode {
     ) -> Result<NodeTransition, String> {
         game.phase = RunPhase::Rest;
         let offers = draw_recruit_offers(game);
-        *game.hero_rest_state_mut() = HeroRestState {
+        game.set_rest_state(HeroRestState {
             recruit_offers: offers,
             recruit_done: false,
             recruit_skipped: false,
             recruited_kind: None,
-        };
+        });
         game.log("휴식 공간 · 시작 기물 영입, 사망 기물 부활, 기물 강화를 자유롭게 진행하세요.");
         Ok(NodeTransition::Stay)
     }
 
     fn on_exit(&self, game: &mut Game, _reason: crate::game::nodes::NodeExit) {
-        game.hero_rest_state_mut().clear();
+        game.clear_rest_state();
+    }
+
+    fn export_rest_state(&self, state: Option<&RestState>) -> ModeRestSave {
+        let state = state.map_or(&EMPTY_REST, |state| {
+            state.downcast_ref::<HeroRestState>().expect("hero rest state")
+        });
+        ModeRestSave(state.export_state())
+    }
+
+    fn restore_rest_state(
+        &self,
+        save: ModeRestSave,
+        ctx: &RestoreContext,
+    ) -> Result<Option<Arc<RestState>>, SaveError> {
+        Ok(Some(Arc::new(HeroRestState::restore_state(save.0, ctx)?)))
     }
 
     fn available_actions(&self, game: &Game, view: &Snapshot) -> Vec<&'static str> {
@@ -114,9 +138,10 @@ pub(super) fn recruit_starter(
         .get(offer_index)
         .ok_or("유효한 시작 기물 후보를 선택하세요.")?;
     place_recruit(game, kind, cell, replace_id)?;
-    let state = game.hero_rest_state_mut();
+    let mut state = game.hero_rest_state().clone();
     state.recruit_done = true;
     state.recruited_kind = Some(kind);
+    game.set_rest_state(state);
     let name = game.battle.piece_name(kind);
     game.log(format!(
         "휴식 영입 · {name} ({})",
@@ -137,9 +162,10 @@ pub(super) fn skip_recruit(game: &mut Game) -> Result<(), String> {
     }
     game.battle.combat_events.clear();
     game.gold = game.gold.saturating_add(REST_RECRUIT_SKIP_GOLD);
-    let state = game.hero_rest_state_mut();
+    let mut state = game.hero_rest_state().clone();
     state.recruit_done = true;
     state.recruit_skipped = true;
+    game.set_rest_state(state);
     game.log(format!("휴식 영입 스킵 · 금화 {REST_RECRUIT_SKIP_GOLD} 획득"));
     Ok(())
 }

@@ -1,12 +1,13 @@
 use super::{finish, random_participant, HeroService};
 use crate::content::{encounters::FIRST_ENCOUNTER_PIECE_ID, pieces::ROOK};
-use crate::game::{EventPiece, Game};
+use crate::game::{EventPiece, EventStage, EventView, Game};
+use crate::save::{DuelFinish, RestoreContext, SaveError};
 use crate::{battle_cell, battle_position, EnemyPiece, PieceId, PieceType, Position};
 
 // Provisional encounter, independent of campaign encounter pools.
 const ENEMY_KIND: PieceType = ROOK;
 const PLAYER_START: Position = Position::new(4, 6);
-const ENEMY_START: Position = Position::new(4, 0);
+const ENEMY_START: Position = Position::new(3, 0);
 
 pub(super) fn prepare(game: &mut Game) -> Result<HeroService, String> {
     Ok(HeroService::Duel {
@@ -48,7 +49,7 @@ pub(super) fn start(
                 .and_then(battle_position)
                 .ok_or("앰부쉬 적 위치가 올바르지 않습니다.")?,
         },
-        crate::save::DuelFinish::HeroAmbush { instance_id },
+        instance_id,
     )
 }
 
@@ -77,4 +78,23 @@ pub(crate) fn resolve(game: &mut Game, victory: bool) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+pub(super) fn restore(
+    finish: DuelFinish,
+    visit: Option<&EventView>,
+    ctx: &RestoreContext,
+) -> Result<u32, SaveError> {
+    let DuelFinish::HeroAmbush { instance_id } = finish;
+    if !visit.is_some_and(|visit| {
+        visit.instance_id == instance_id
+            && visit.stage == EventStage::Choosing
+            && matches!(
+                visit.hero.as_ref().map(|hero| &hero.service),
+                Some(HeroService::Duel { won: None, .. })
+            )
+    }) {
+        return Err(ctx.reference(instance_id));
+    }
+    Ok(instance_id)
 }
