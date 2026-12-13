@@ -101,7 +101,6 @@ const STATUS_RULE_META: Partial<Record<StatusKind, StatusRuleMeta>> = {
   hunger: { permanent: true },
   madness: { stackable: true, stackUnit: "중첩", permanent: true, remaining: (s) => `발동까지 ${Math.max(0, 3 - s)}중첩` },
   guilt: { stackable: true, stackUnit: "중첩", permanent: true, remaining: (s) => `발동까지 ${Math.max(0, 2 - s)}중첩` },
-  agility: { stackable: true, stackUnit: "회", permanent: false, remaining: () => "진영 턴 종료 시 소멸" },
   weakness: { stackable: true, stackUnit: "단계", permanent: false, remaining: () => "다음 진영 턴 시작 시 발동" },
   incapacitated: { stackable: true, stackUnit: "턴", permanent: true, remaining: (s) => `남은 휴식 ${s}턴` },
   pest: { stackable: true, stackUnit: "중첩", permanent: false, remaining: (s) => `남은 ${s}턴` },

@@ -78,7 +78,6 @@ impl Battle {
             })
             .collect();
         // Resolve reactions in registration order.
-        // In particular the tray's ally choice precedes the mask's enemy choice.
         reactions.sort_by_key(|(relic, _)| *relic);
         for (relic, ability) in reactions {
             if !self.use_relic_ability(relic, ability.id, ability.limit) {
@@ -87,14 +86,6 @@ impl Battle {
             match ability.reward {
                 RelicReward::Apply(effects) => {
                     self.apply_ability_effects(PLAYER, effects, event.target(), false)?
-                }
-                RelicReward::ChooseAllyAgility {
-                    range,
-                    amount,
-                } => {
-                    let actor = event.target();
-                    let at = event.at(self).ok_or(Error::InvalidSetup)?;
-                    self.choose_ally(at, PLAYER, actor, range, amount);
                 }
                 RelicReward::ChooseEnemyHunger { range } => {
                     let at = event.at(self).ok_or(Error::InvalidSetup)?;

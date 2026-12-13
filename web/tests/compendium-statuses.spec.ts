@@ -6,7 +6,7 @@ test("status catalog covers active battle badges without duplicate entries", () 
   const kinds = statusCatalog.map((status) => status.kind);
   expect(new Set(kinds).size).toBe(kinds.length);
   const active = statusVisuals({ statuses: [
-    "ingredient", "blessing", "hunger", "madness", "guilt", "agility", "incapacitated", "pest", "corpse_bags",
+    "ingredient", "blessing", "hunger", "madness", "guilt", "incapacitated", "pest", "corpse_bags",
     "spirit_bomb", "death_threshold", "bell", "temporary", "excited", "movement_god", "explosive",
   ].map((id) => ({ id, stacks: 1, label: "translated label" })), ward: true });
   for (const badge of active) {

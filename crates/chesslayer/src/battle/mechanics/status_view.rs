@@ -47,7 +47,6 @@ impl Battle {
         for (id, count, label) in [
             (StatusId::Madness, s.madness, "광기"),
             (StatusId::Guilt, s.guilt, "죄책감"),
-            (StatusId::Agility, s.agility, "민첩"),
             (StatusId::Weakness, s.weakness, "약화"),
             (StatusId::Incapacitated, s.incapacitated, "전투불능"),
             (StatusId::Pest, s.pest, "페스트"),

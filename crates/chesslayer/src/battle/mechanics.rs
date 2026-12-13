@@ -69,7 +69,6 @@ pub struct PieceStatus {
     pub spirit_bomb: bool,
     pub excited: bool,
     pub corpse_bags: u8,
-    pub agility: u8,
     pub weakness: u8,
     pub dining: bool,
     pub death_threshold: bool,
@@ -79,8 +78,6 @@ pub struct PieceStatus {
 #[derive(Clone)]
 pub(super) struct Mechanics {
     pub statuses: HashMap<PieceId, PieceStatus>,
-    // Corpse rewards activate only when the recipient's side next starts a turn.
-    pub(super) pending_agility: HashMap<PieceId, u8>,
     pub(super) rng: Rng,
     relics: Vec<Relic>,
     pub(super) used: BTreeSet<AbilityUse>,
@@ -92,6 +89,9 @@ pub(super) struct Mechanics {
     pub(super) pending_ammo: i32,
     pub player_artillery: bool,
     pub(super) enemy_actions: u8,
+    pending_enemy_blessing: bool,
+    pending_enemy_guest_moves: u8,
+    pub(super) enemy_bonus_moves: u8,
     pub(super) rounds: u32,
     pub(super) cell_effects: BTreeMap<usize, Vec<CellEffectInstance>>,
     pub(super) next_cell_effect_sequence: u64,
@@ -130,6 +130,23 @@ pub(super) struct Mechanics {
     pub(super) turn_moved: HashSet<PieceId>,
 }
 impl Mechanics {
+    const BLESSING_MOVES: u8 = 3;
+
+    fn pending_enemy_moves(&self) -> u8 {
+        u8::from(self.pending_enemy_blessing) * Self::BLESSING_MOVES + self.pending_enemy_guest_moves
+    }
+
+    pub(super) fn start_enemy_move_budget(&mut self, take_reservation: bool) {
+        self.enemy_bonus_moves = if take_reservation {
+            let moves = self.pending_enemy_moves().min(u8::MAX - self.enemy_actions);
+            self.pending_enemy_blessing = false;
+            self.pending_enemy_guest_moves = 0;
+            moves
+        } else {
+            0
+        };
+    }
+
     pub(super) fn debug_state(&self) -> serde_json::Value {
         let ids = |set: &HashSet<PieceId>| {
             let mut result: Vec<_> = set.iter().copied().collect();
@@ -141,12 +158,18 @@ impl Mechanics {
             .iter()
             .map(|(id, status)| (*id, status))
             .collect();
+        let enemy_move_budget = serde_json::json!({
+            "pending_blessing": self.pending_enemy_blessing,
+            "pending_guest_moves": self.pending_enemy_guest_moves,
+            "bonus_moves": self.enemy_bonus_moves,
+        });
         serde_json::json!({
             "statuses": statuses, "used": self.used, "turn_used": self.turn_used,
             "corpse_eaten": self.corpse_eaten,
             "pending_draw": self.pending_draw, "pending_mana": self.pending_mana,
-            "pending_ammo": self.pending_ammo, "pending_agility": self.pending_agility,
+            "pending_ammo": self.pending_ammo,
             "player_artillery": self.player_artillery, "enemy_actions": self.enemy_actions,
+            "enemy_move_budget": enemy_move_budget,
             "rounds": self.rounds, "cell_effects": self.cell_effects,
             "bell_targets": self.bell_targets, "finished": self.finished,
             "initial_allies": self.initial_allies, "last_stand": self.last_stand,
@@ -169,6 +192,9 @@ impl Mechanics {
         self.rng.hash(h);
         self.ammo.hash(h);
         self.enemy_actions.hash(h);
+        self.pending_enemy_blessing.hash(h);
+        self.pending_enemy_guest_moves.hash(h);
+        self.enemy_bonus_moves.hash(h);
         self.rounds.hash(h);
         self.cell_effects.hash(h);
         self.bell_targets.hash(h);
@@ -209,7 +235,7 @@ impl Mechanics {
             ids.sort();
             ids.hash(h);
         }
-        for map in [&self.aimed, &self.propellant, &self.pending_agility] {
+        for map in [&self.aimed, &self.propellant] {
             let mut values: Vec<_> = map.iter().collect();
             values.sort_by_key(|(id, _)| **id);
             values.hash(h);
@@ -267,7 +293,6 @@ impl Mechanics {
     pub(super) fn new(rng: Rng) -> Self {
         Self {
             statuses: HashMap::new(),
-            pending_agility: HashMap::new(),
             rng,
             relics: vec![],
             used: BTreeSet::new(),
@@ -279,6 +304,9 @@ impl Mechanics {
             pending_ammo: 0,
             player_artillery: false,
             enemy_actions: 1,
+            pending_enemy_blessing: false,
+            pending_enemy_guest_moves: 0,
+            enemy_bonus_moves: 0,
             rounds: 0,
             cell_effects: BTreeMap::new(),
             next_cell_effect_sequence: 0,
@@ -465,12 +493,23 @@ impl Battle {
             },
         )
     }
+    /// Extra moves remaining in the current enemy turn, or reserved for the next one.
+    pub(crate) fn enemy_bonus_moves(&self) -> u8 {
+        if self.boss.is_some() {
+            0
+        } else if self.turn == ENEMY {
+            self.mechanics.enemy_bonus_moves.min(self.actions_left)
+        } else {
+            self.mechanics.pending_enemy_moves().min(u8::MAX - self.mechanics.enemy_actions)
+        }
+    }
+
     pub(super) fn side_actions(&self, owner: PlayerId) -> u8 {
         if owner == ENEMY {
             if self.boss.is_some() {
                 2
             } else {
-                self.mechanics.enemy_actions
+                self.mechanics.enemy_actions.saturating_add(self.mechanics.enemy_bonus_moves)
             }
         } else {
             self.actions_per_turn
@@ -526,14 +565,8 @@ mod smoke {
         .unwrap()
     }
     #[test]
-    fn meal_relics_keep_choice_order_and_independent_turn_and_battle_limits() {
+    fn meal_relics_keep_independent_turn_and_battle_limits() {
         let mut battle = fixture(ROOK);
-        battle
-            .execute_effect(EffectCommand::Relocate {
-                target: 5,
-                to: Position::new(4, 4),
-            })
-            .unwrap();
         let relics = [
             Relic::SmilingMask,
             Relic::GoldenTray,
@@ -546,21 +579,18 @@ mod smoke {
         assert_eq!(battle.status(101).hunger, 1);
 
         battle.eat_corpse(1).unwrap();
-        assert_eq!(battle.pending_choice().unwrap().targets, [5]);
-        battle.resolve_choice(5).unwrap();
         assert_eq!(battle.pending_choice().unwrap().targets, [101]);
         battle.resolve_choice(101).unwrap();
         battle.eat_corpse(1).unwrap();
         assert!(battle.pending_choice().is_none());
-        assert_eq!(battle.take_resource_effects(), (0, 1, 0));
+        assert_eq!(battle.take_resource_effects(), (0, 4, 0));
         assert_eq!(battle.status(101).hunger, 2);
 
         battle.end_turn().unwrap();
         battle.end_turn().unwrap();
         battle.eat_corpse(1).unwrap();
-        battle.resolve_choice(5).unwrap();
         assert!(battle.pending_choice().is_none());
-        assert_eq!(battle.take_resource_effects(), (0, 1, 0));
+        assert_eq!(battle.take_resource_effects(), (0, 3, 0));
         assert_eq!(battle.status(101).hunger, 2);
     }
 
@@ -897,7 +927,6 @@ mod smoke {
     #[test]
     fn removals_preserve_the_current_action_budget_and_their_limiter_rules() {
         let mut battle = fixture(ROOK);
-        battle.grant_agility(1, 2);
         battle.grant_limiter(1).unwrap();
         battle.grant_ward(1).unwrap();
         battle.set_health(1, 5, 5);
@@ -920,10 +949,7 @@ mod smoke {
     #[test]
     fn cleansing_recounts_only_remaining_actions_of_the_active_side() {
         let mut b = fixture(ROOK);
-        b.grant_agility(1, 2);
         b.grant_limiter(1).unwrap();
-        b.grant_agility(5, 1);
-        b.grant_agility(101, 3);
         b.grant_limiter(101).unwrap();
         let king_at = b.piece_position(5).unwrap().0;
         let step = b
@@ -933,19 +959,17 @@ mod smoke {
             .next()
             .unwrap();
         b.apply_piece_action(&step).unwrap();
-        b.mechanics.pending_agility.insert(5, 4);
-        assert_eq!(b.actions_left, 6);
+        b.mechanics.pending_enemy_blessing = true;
+        assert_eq!(b.actions_left, 3);
 
-        for (target, remaining, has_limiter) in [(101, 6, true), (1, 1, false), (5, 0, false)] {
+        for (target, remaining, has_limiter) in [(101, 3, true), (1, 0, false), (5, 0, false)] {
             b.execute_effect(EffectCommand::ClearStatuses { target })
                 .unwrap();
             assert_eq!(b.actions_left, remaining);
             assert_eq!(b.limiter_turn, has_limiter);
             assert_eq!(b.normal_actions_used, 1);
             assert_eq!(b.turn, PLAYER);
-            if target != 5 {
-                assert_eq!(b.mechanics.pending_agility.get(&5), Some(&4));
-            }
+            assert!(b.mechanics.pending_enemy_blessing);
         }
     }
     #[test]
@@ -1021,11 +1045,9 @@ mod smoke {
         let mut battle = fixture(pieces::SHADOW_COMMANDER);
         battle.configure_relics(&[]);
         let actions = battle.actions_left;
-        assert_eq!(battle.status(1).agility, 1);
         assert!(battle.wards.remove(&1));
         battle.configure_relics(&[]);
         assert_eq!(battle.actions_left, actions);
-        assert_eq!(battle.status(1).agility, 1);
         assert!(!battle.wards.contains(&1));
     }
 
@@ -1037,7 +1059,6 @@ mod smoke {
         assert!(battle.pending_choice().unwrap().targets.contains(&5));
         battle.resolve_choice(5).unwrap();
         assert_eq!(battle.stats(5).move_rights, 1);
-        assert_eq!(battle.status(5).agility, 0);
         assert_eq!(battle.pending_choice().unwrap().targets, vec![101]);
 
         // A previously queued priest choice follows the recorded ID after removal.
@@ -1108,40 +1129,43 @@ mod smoke {
         assert_eq!(b.status(1).hunger, 0);
         assert_eq!(b.mechanics.corpse_eaten[0], 1);
         assert_eq!(b.capture_records().len(), 1);
-        assert_eq!(b.status(1).agility, 0);
         assert_eq!(b.turn, ENEMY);
     }
     #[test]
-    fn pending_blessing_agility_stacks_and_is_paid_once_on_either_side() {
-        for (id, owner) in [(1, PLAYER), (101, ENEMY)] {
-            let mut b = fixture(ROOK);
-            b.turn = owner;
-            b.mechanics.statuses.entry(id).or_default().blessing = true;
-            // Multiple corpse effects before the turn boundary accumulate.
-            b.eat_corpse(id).unwrap();
-            b.eat_corpse(id).unwrap();
-            assert_eq!(b.status(id).agility, 0);
-            assert_eq!(b.mechanics.pending_agility.get(&id), Some(&6));
-            let mut without_reward = b.clone();
-            without_reward.mechanics.pending_agility.clear();
-            assert_ne!(b.search_hash(), without_reward.search_hash());
-            b.end_turn().unwrap();
-            assert_eq!(b.status(id).agility, 0);
-            assert_eq!(b.mechanics.pending_agility.get(&id), Some(&6));
-            b.grant_agility(id, 1);
-            b.end_turn().unwrap();
-            assert_eq!(b.turn, owner);
-            assert_eq!(b.status(id).agility, 7);
-            assert_eq!(b.actions_left, 8);
-            assert!(!b.mechanics.pending_agility.contains_key(&id));
-            b.reset_turn_budget();
-            assert_eq!(b.status(id).agility, 7);
-            assert_eq!(b.actions_left, 8, "recalculation must not pay again");
-            b.end_turn().unwrap();
-            b.end_turn().unwrap();
-            assert_eq!(b.status(id).agility, 0);
-            assert_eq!(b.actions_left, 1);
+    fn blessing_yields_mana_or_one_reservation_per_enemy_turn() {
+        let mut b = fixture(ROOK);
+        for id in [1, 101] {
+            let status = b.mechanics.statuses.entry(id).or_default();
+            status.blessing = true;
+            status.hunger = 2;
         }
+        b.eat_corpse(1).unwrap();
+        b.eat_corpse(1).unwrap();
+        assert_eq!(b.take_resource_effects(), (0, 2, 0));
+        assert_eq!(b.actions_left, 1);
+        b.end_turn().unwrap();
+        b.eat_corpse(101).unwrap();
+        b.eat_corpse(101).unwrap();
+        assert_eq!(b.actions_left, 1);
+        for id in [1, 101] {
+            let status = b.status(id);
+            assert_eq!((status.hunger, status.madness, status.guilt), (0, 0, 0));
+        }
+
+        let mut without_reward = b.clone();
+        without_reward.mechanics.pending_enemy_blessing = false;
+        assert_ne!(b.search_hash(), without_reward.search_hash());
+        b.end_turn().unwrap();
+        assert_eq!(b.enemy_bonus_moves(), 3);
+        b.end_turn().unwrap();
+        assert_eq!(b.enemy_bonus_moves(), 3);
+        assert_eq!(b.actions_left, 4);
+        assert!(!b.mechanics.pending_enemy_blessing);
+
+        b.end_turn().unwrap();
+        b.end_turn().unwrap();
+        assert_eq!(b.enemy_bonus_moves(), 0);
+        assert_eq!(b.actions_left, 1);
     }
     #[test]
     fn conscience_and_hunger_persist_once() {
@@ -1293,10 +1317,16 @@ mod smoke {
             })
             .unwrap();
             let guest = if owner == PLAYER { 5 } else { 100 };
+            battle.configure_relics(&[]);
             battle.turn = owner;
             for n in 1..=4 {
                 battle.eat_corpse(guest).unwrap();
-                assert_eq!(battle.status(guest).agility, n.min(3));
+                if owner == PLAYER {
+                    assert_eq!(battle.take_resource_effects(), (0, if n <= 3 { 2 } else { 1 }, 0));
+                } else {
+                    assert!(battle.mechanics.pending_enemy_blessing);
+                    assert_eq!(battle.mechanics.pending_enemy_guest_moves, n.min(3));
+                }
             }
         }
     }

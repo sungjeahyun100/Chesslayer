@@ -52,31 +52,6 @@ impl Battle {
     pub(in crate::battle) fn clear_time_stop_choices(&mut self) {
         self.mechanics.time_stop_choices.clear();
     }
-    pub(in crate::battle) fn choose_ally(
-        &mut self,
-        at: Position,
-        owner: PlayerId,
-        except: PieceId,
-        range: i32,
-        n: u8,
-    ) {
-        if owner == PLAYER {
-            let targets = self
-                .living(owner)
-                .into_iter()
-                .filter(|(pos, p)| p.id != except && distance(*pos, at) <= range)
-                .map(|(_, p)| p.id)
-                .collect();
-            self.enqueue(
-                ChoicePrompt::MealAgility,
-                targets,
-                ChoiceEffect::Status(StatusChange::Grant(StatusId::Agility, n)),
-                false,
-            );
-        } else if let Some(id) = self.ally_near(at, owner, except, range) {
-            self.grant_agility(id, n);
-        }
-    }
     pub(in crate::battle) fn queue_formation(&mut self) {
         let targets = self.living(PLAYER).into_iter().map(|(_, p)| p.id).collect();
         self.enqueue(

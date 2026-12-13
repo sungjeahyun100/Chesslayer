@@ -905,7 +905,6 @@ fn divinity_upgrades_each_eligible_ally_once_with_reproducible_paths() {
         content::pieces::SHADOW_COMMANDER
     );
     assert!(g.battle.has_ward(4));
-    assert_eq!(g.battle.status(4).agility, 1);
     assert_eq!(g.battle.turn, PLAYER);
     assert_eq!(g.battle.mana(), Some(18));
     assert!(content::cards::reward_pool("avenger").contains(&CardKind::Divinity));

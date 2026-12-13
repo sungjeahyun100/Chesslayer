@@ -1,6 +1,6 @@
 import type { Piece, Snapshot } from "../types";
 
-export type StatusKind = "ingredient" | "blessing" | "hunger" | "madness" | "guilt" | "agility" | "weakness"
+export type StatusKind = "ingredient" | "blessing" | "hunger" | "madness" | "guilt" | "weakness"
   | "incapacitated" | "dining" | "death_threshold" | "bell" | "temporary" | "aimed" | "propellant"
   | "entrenched_pending" | "entrenched_ready" | "suppressed" | "reckless" | "ward" | "pest" | "corpse_bags" | "spirit_bomb"
   | "excited" | "movement_god" | "explosive" | "arbiter";
@@ -15,11 +15,10 @@ export const hungerStages = [
 
 export const statusDefinitions: Record<StatusKind, { name: string; icon: string; description: string }> = {
   ingredient: { name: "식재료", icon: "◇", description: "로얄이 아닌 이 기물이 포획되면 그 자리에 시체가 남습니다. 일부 폭발성 사격에는 적용되지 않습니다." },
-  blessing: { name: "황충의 축복", icon: "✹", description: "시체를 포획하면 허기를 해소하고 다음 자기 진영 턴에 민첩 3을 얻습니다. 광기와 죄책감은 쌓이지 않습니다." },
+  blessing: { name: "황충의 축복", icon: "✹", description: "시체를 포획하면 허기가 해소되고 광기와 죄책감이 쌓이지 않습니다. 플레이어는 즉시 마나 1을 얻습니다. 적은 턴당 한 번 다음 적 턴에 행마 예고를 3개 추가합니다. 부족의 독재자 전투에는 추가 행마가 적용되지 않습니다." },
   hunger: { name: hungerStages[0].name, icon: "◔", description: hungerStages[0].description },
   madness: { name: "광기", icon: "☷", description: "3중첩이 되면 광기를 모두 잃고 상대 진영으로 전향하며 황충의 축복을 얻습니다." },
   guilt: { name: "죄책감", icon: "◈", description: "2중첩이 되면 죄책감을 모두 잃고 전투불능 1을 얻습니다." },
-  agility: { name: "민첩", icon: "➜", description: "수치만큼 해당 진영의 추가 행동을 할 수 있습니다." },
   weakness: { name: "약화", icon: "⌄", description: "해당 진영의 다음 턴에 중첩만큼 기물 단계가 내려갑니다." },
   incapacitated: { name: "전투불능", icon: "×", description: "중첩된 수만큼 자기 턴을 쉬며, 현재 층을 떠날 때까지 전투 사이에도 유지됩니다." },
   pest: { name: "페스트", icon: "☣", description: "턴 종료 시 1 감소하고 주변 8칸에 각각 50% 확률로 페스트 3을 전염시킵니다. 0이 되면 사망합니다." },

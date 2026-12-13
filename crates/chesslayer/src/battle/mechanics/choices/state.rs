@@ -73,7 +73,6 @@ use crate::AbilityTargeting;
 #[derive(Clone, Copy)]
 pub(in crate::battle) enum ChoicePrompt {
     Ability,
-    MealAgility,
     Hunger,
     Formation,
     Relocate,
@@ -88,7 +87,6 @@ impl ChoicePrompt {
     fn id(self) -> &'static str {
         match self {
             Self::Ability => "ability",
-            Self::MealAgility => "meal_agility",
             Self::Hunger => "hunger",
             Self::Formation => "formation",
             Self::Relocate => "relocate",
@@ -107,10 +105,6 @@ impl ChoicePrompt {
                 | AbilityTargeting::EnemyNonroyal { player_prompt, .. } => player_prompt,
                 _ => return None,
             },
-            (
-                Self::MealAgility,
-                ChoiceEffect::Status(StatusChange::Grant(crate::StatusId::Agility, _)),
-            ) => crate::content::relics::GOLDEN_TRAY_PROMPT,
             (
                 Self::Hunger,
                 ChoiceEffect::Status(StatusChange::Grant(crate::StatusId::Hunger, _)),
@@ -133,9 +127,6 @@ impl ChoicePrompt {
     fn for_effect(effect: &ChoiceEffect) -> Option<Self> {
         Some(match effect {
             ChoiceEffect::Ability { .. } => Self::Ability,
-            ChoiceEffect::Status(StatusChange::Grant(crate::StatusId::Agility, _)) => {
-                Self::MealAgility
-            }
             ChoiceEffect::Status(StatusChange::Grant(crate::StatusId::Hunger, _)) => Self::Hunger,
             ChoiceEffect::Status(_) => return None,
             ChoiceEffect::Formation => Self::Formation,

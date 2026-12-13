@@ -286,19 +286,16 @@ fn corpse_rewards_share_a_trigger_but_keep_their_own_limits_and_budgets() {
     battle.enable_card_movement();
     battle.grant_move_rights(2, 1).unwrap();
     move_piece(&mut battle, at(2, 5), at(2, 4));
-    assert_eq!(battle.take_resource_effects(), (2, 2, 0));
-    assert_eq!(battle.status(2).agility, 1);
+    assert_eq!(battle.take_resource_effects(), (2, 3, 0));
     assert_eq!(battle.stats(2).move_rights, 1);
 
     move_piece(&mut battle, at(2, 4), at(2, 3));
-    assert_eq!(battle.take_resource_effects(), (0, 0, 0));
-    assert_eq!(battle.status(2).agility, 1);
+    assert_eq!(battle.take_resource_effects(), (0, 1, 0));
     battle.end_turn().unwrap();
     battle.end_turn().unwrap();
-    assert_eq!(battle.status(2).agility, 6);
     assert_eq!(battle.stats(2).move_rights, 0);
 
     battle.grant_move_rights(2, 1).unwrap();
     move_piece(&mut battle, at(2, 3), at(2, 2));
-    assert_eq!(battle.take_resource_effects(), (2, 2, 0));
+    assert_eq!(battle.take_resource_effects(), (2, 3, 0));
 }

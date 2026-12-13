@@ -312,12 +312,10 @@ struct LimiterState {
 }
 #[derive(Clone, Copy, Default)]
 pub(crate) struct KindPassive {
-    pub(crate) agility: u8,
     pub(crate) ward: bool,
 }
 impl KindPassive {
     pub(crate) const NONE: Self = Self {
-        agility: 0,
         ward: false,
     };
 }
@@ -353,7 +351,7 @@ impl Battle {
                 serde_json::json!({"owner": state.owner, "moves_left": state.moves_left})))
                 .collect::<std::collections::BTreeMap<_, _>>(),
             "kind_passives": self.kind_passives.iter().map(|(id, passive)| (*id,
-                serde_json::json!({"agility": passive.agility, "ward": passive.ward})))
+                serde_json::json!({"ward": passive.ward})))
                 .collect::<std::collections::BTreeMap<_, _>>(),
             "absorbed": absorbed, "moved_ids": sorted(&self.moved_ids),
             "combat_stats": self.combat_stats,
@@ -889,7 +887,6 @@ impl Battle {
         self.active_layers.remove(&piece.id);
         self.players.retain(|p| p.id != piece.id);
         self.mechanics.statuses.remove(&piece.id);
-        self.mechanics.pending_agility.remove(&piece.id);
         self.kind_passives.remove(&piece.id);
         self.moved_ids.remove(&piece.id);
         self.wards.remove(&piece.id);
@@ -920,7 +917,6 @@ impl Battle {
         self.mechanics
             .statuses
             .insert(piece.id, PieceStatus::default());
-        self.mechanics.pending_agility.remove(&piece.id);
         self.kind_passives.remove(&piece.id);
         self.roll_gambler_die(piece);
         Ok(())
@@ -1034,59 +1030,34 @@ impl Battle {
             boss.movement_used = false;
             boss.special_used = false;
         }
-        for piece in self
-            .board
-            .cells()
-            .iter()
-            .flatten()
-            .copied()
-            .filter(|piece| piece.owner == self.turn)
-        {
-            if let Some(bonus) = self.mechanics.pending_agility.remove(&piece.id) {
-                let status = self.mechanics.statuses.entry(piece.id).or_default();
-                // Match grant_agility's stacking; the budget is summed once below.
-                status.agility = status.agility.saturating_add(bonus);
-            }
-        }
-        self.refresh_remaining_turn_budget();
-    }
-    /// Recount currently spendable actions without starting a turn or paying pending bonuses.
-    fn refresh_remaining_turn_budget(&mut self) {
+        self.limiter_turn = false;
         if self.turn == PLAYER && self.time_stop().is_some() {
             self.actions_left = 0;
-            self.limiter_turn = false;
             return;
         }
+        self.actions_left = self.side_actions(self.turn);
+        if self.turn == ENEMY && self.boss.is_some() {
+            return;
+        }
+        self.refresh_limiter_budget();
+    }
+
+    fn refresh_limiter_budget(&mut self) {
         let used = if self.uses_move_rights() && self.turn == PLAYER {
             // With movement rights this counter limits stationary actions only.
             0
         } else {
             self.normal_actions_used
         };
-        self.actions_left = self.side_actions(self.turn).saturating_sub(used);
-        if let Some(boss) = self.boss.as_ref().filter(|_| self.turn == ENEMY) {
-            // The dictator has exactly one movement and one stationary ability;
-            // agility and limiter budgets cannot grant a third boss action.
-            let slots = u8::from(!boss.movement_used) + u8::from(!boss.special_used);
-            self.actions_left = self.actions_left.min(slots);
-            self.limiter_turn = false;
-            return;
-        }
-        let bonus = self
-            .board
-            .cells()
-            .iter()
-            .flatten()
-            .filter(|p| p.owner == self.turn)
-            .fold(0u8, |n, p| n.saturating_add(self.agility(p.id)));
-        self.actions_left = self.actions_left.saturating_add(bonus);
         let remaining_moves = self
             .limiter
             .values()
             .filter(|s| s.owner == self.turn)
             .fold(0u8, |total, s| total.saturating_add(s.moves_left));
         self.limiter_turn = remaining_moves > 0;
-        self.actions_left = self.actions_left.saturating_add(remaining_moves);
+        self.actions_left = self.side_actions(self.turn)
+            .saturating_sub(used)
+            .saturating_add(remaining_moves);
     }
     /// Run boundary: keep identities, deaths and permanent growth; discard combat state.
     pub(crate) fn reset_after_battle(&mut self) -> Result<(), Error> {
@@ -1202,13 +1173,6 @@ impl Battle {
         if let Some(passive) = self.kind_passives.remove(&id) {
             if passive.ward {
                 self.wards.remove(&id);
-            }
-            if let Some(status) = self.mechanics.statuses.get_mut(&id) {
-                let removed = status.agility.min(passive.agility);
-                status.agility -= removed;
-                if board_piece.is_some() && self.phase == Phase::Active && self.turn == PLAYER {
-                    self.actions_left = self.actions_left.saturating_sub(removed);
-                }
             }
         }
         if let Some(piece) = combat_piece.filter(|_| self.phase == Phase::Active) {
@@ -1557,13 +1521,7 @@ impl Battle {
             state.moves_left = state.moves_left.saturating_sub(1);
             state.moves_left == 0
         } else if !uses_mana_budget {
-            if self.normal_actions_used >= self.side_actions(piece.owner)
-                && self.agility(piece.id) > 0
-            {
-                self.mechanics.statuses.entry(piece.id).or_default().agility -= 1;
-            } else {
-                self.normal_actions_used = self.normal_actions_used.saturating_add(1);
-            }
+            self.normal_actions_used = self.normal_actions_used.saturating_add(1);
             false
         } else {
             false
@@ -1659,6 +1617,7 @@ impl Battle {
             return Ok(());
         }
         self.turn = if self.turn == PLAYER { ENEMY } else { PLAYER };
+        self.mechanics.start_enemy_move_budget(self.turn == ENEMY && self.boss.is_none());
         self.start_stats_turn()?;
         self.start_mechanics_turn()?;
         self.restore_choices_after_time_stop();

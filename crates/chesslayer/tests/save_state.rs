@@ -646,6 +646,109 @@ fn boss_search_request_preserves_remaining_slots_and_revival_context() {
 }
 
 #[test]
+fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
+    use chesslayer::game::EnemyIntentView;
+    use chesslayer::save::{BattleSearchRequest, SearchTicket};
+    use chesslayer::Position;
+
+    let mut game = simulator(19, 17);
+    game.dispatch(Command::EndTurn).unwrap();
+    let from = Position::new(3, 1);
+    let corpse = Position::new(3, 2);
+    let capture = game
+        .battle
+        .legal_actions(from)
+        .unwrap()
+        .iter()
+        .position(|action| action.first.take == corpse)
+        .unwrap();
+    game.dispatch(Command::EnemyStepSelected {
+        from: Some(11),
+        index: Some(capture),
+    })
+    .unwrap();
+    assert_eq!(game.battle.turn, PLAYER);
+    let reserved = game.export_state().current.battle.state.mechanics;
+    assert!(reserved.pending_enemy_blessing);
+    assert_eq!(reserved.pending_enemy_guest_moves, 1);
+    assert_eq!(reserved.enemy_bonus_moves, 0);
+    let announced = game.snapshot().enemy_intents;
+    assert_eq!(announced.len(), 5);
+    assert_eq!(announced[1..], [EnemyIntentView::Move; 4]);
+
+    let mut restored = round_trip(&game);
+    apply_both(&mut game, &mut restored, Command::EndTurn);
+    let active = game.export_state().current.battle.state.mechanics;
+    assert!(!active.pending_enemy_blessing);
+    assert_eq!(active.pending_enemy_guest_moves, 0);
+    assert_eq!(active.enemy_bonus_moves, 4);
+    assert_eq!(game.battle.actions_left, 5);
+    assert_eq!(game.snapshot().enemy_intents, announced);
+    apply_both(&mut game, &mut restored, Command::EnemyStep);
+
+    let ticket = SearchTicket {
+        session_id: 1,
+        revision: 1,
+        request_id: 1,
+    };
+    for remaining in (1..=4).rev() {
+        assert_eq!(game.battle.turn, ENEMY);
+        assert_eq!(game.battle.actions_left, remaining);
+        assert_eq!(
+            game.snapshot().enemy_intents,
+            vec![EnemyIntentView::Move; usize::from(remaining)]
+        );
+        let request = game.battle_search_request(ticket).unwrap();
+        assert_eq!(request.remaining_intents.len(), usize::from(remaining));
+        if remaining == 3 {
+            restored = round_trip(&game);
+            let wire = serde_json::to_string(&request).unwrap();
+            let response = BattleSearchRequest::from_json(&wire)
+                .unwrap()
+                .recommend()
+                .unwrap();
+            assert_eq!(
+                serde_json::to_value(response.recommendation).unwrap(),
+                serde_json::to_value(game.enemy_battle_recommendation().unwrap()).unwrap()
+            );
+        }
+
+        // Spend each extra slot with a piece other than the original captor.
+        let (cell, index) = (0..24)
+            .filter_map(|cell| {
+                let from = Position::new((cell % 8) as i32, (cell / 8) as i32);
+                let piece = game.battle.board.piece_at(from).ok().flatten()?;
+                if piece.owner != ENEMY || from == corpse {
+                    return None;
+                }
+                let index = game
+                    .battle
+                    .legal_actions(from)
+                    .ok()?
+                    .iter()
+                    .position(|action| {
+                        action.continuation.is_empty()
+                            && action.first.effect == chesslayer::Effect::Move
+                            && action.first.move_to.rank <= 3
+                    })?;
+                Some((cell, index))
+            })
+            .next()
+            .unwrap();
+        apply_both(
+            &mut game,
+            &mut restored,
+            Command::EnemyStepSelected {
+                from: Some(cell),
+                index: Some(index),
+            },
+        );
+    }
+    assert_eq!(game.battle.turn, PLAYER);
+    assert_eq!(game.snapshot().enemy_intents.len(), 1);
+}
+
+#[test]
 fn status_rng_and_resources_match_during_the_next_combat_command() {
     let mut game = debug("avenger", json!({ "deck": ["pawn_order", "pawn_order"] }));
     enter(&mut game, NodeKind::Combat, None);

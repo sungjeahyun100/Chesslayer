@@ -39,7 +39,6 @@ const statusColors: Record<string, string> = {
   hunger: "#922f31",
   madness: "#7e4b9c",
   guilt: "#454056",
-  agility: "#218b91",
   weakness: "#8d6149",
   incapacitated: "#783e43",
   pest: "#5e7a34",

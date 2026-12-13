@@ -317,7 +317,6 @@ fn dictator_projects_learned_actions_with_two_distinct_slots() {
     ) || matches!(action, BattleAction::Move(movement)
         if movement.first.transition.as_deref().is_some_and(|tag| tag.starts_with("boss_copy:"))
     )));
-    battle.grant_agility(100, 2);
     let action = actions
         .into_iter()
         .find(Battle::boss_battle_action_is_movement)
@@ -330,7 +329,7 @@ fn dictator_projects_learned_actions_with_two_distinct_slots() {
             .iter()
             .all(|a| !Battle::boss_battle_action_is_movement(a)));
         for (finished, _) in dictator_outcomes(&next, &remaining[0]).unwrap() {
-            assert_eq!(finished.turn, PLAYER, "agility cannot grant a third slot");
+            assert_eq!(finished.turn, PLAYER);
         }
     }
 }

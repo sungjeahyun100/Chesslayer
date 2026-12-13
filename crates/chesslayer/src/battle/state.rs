@@ -103,7 +103,6 @@ pub struct PieceCombatSave {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PassiveSave {
-    pub agility: u8,
     pub ward: bool,
 }
 
@@ -422,6 +421,11 @@ impl Battle {
                 .invalid("invalid duel objectives"));
         }
         let mechanics = Mechanics::restore_state(mechanics, len, &ctx.field("mechanics"))?;
+        if mechanics.enemy_bonus_moves != 0 && (turn.turn != ENEMY || boss.is_some()) {
+            return Err(ctx
+                .field("mechanics.enemy_bonus_moves")
+                .invalid("allocation requires a non-boss enemy turn"));
+        }
         let mut active_layers = Map::new();
         for (id, (kind, layer)) in pieces.active_layers {
             let path = ctx.field("pieces.active_layers").index(id);
@@ -508,7 +512,6 @@ impl Battle {
                     (
                         id,
                         KindPassive {
-                            agility: passive.agility,
                             ward: passive.ward,
                         },
                     )
@@ -597,7 +600,6 @@ impl Battle {
                     (
                         id,
                         PassiveSave {
-                            agility: passive.agility,
                             ward: passive.ward,
                         },
                     )

@@ -8,7 +8,6 @@ function cardSelectionHint(kind: string): string {
     intermission_waltz: "서로 인접한 아군 비로얄 2기를 선택하세요.",
     clear_tablecloth: "시체를 먼저, 이동할 인접한 빈 칸을 다음으로 선택하세요.",
     delivered_supper: "시체를 먹을 아군과 2칸 이내의 시체를 선택하세요.",
-    last_supper: "소비할 시체 최대 3개와 민첩을 받을 아군을 선택하세요.",
     frontline: "재배치할 아군과 목적지 빈 칸을 차례로 선택하세요.",
     infiltration: "이동할 아군과 목적지 빈 칸을 선택하세요.",
     extraction: "구출할 아군과 목적지 빈 칸을 선택하세요.",

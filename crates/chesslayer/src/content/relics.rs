@@ -93,10 +93,6 @@ pub(crate) enum RelicTrigger {
 #[derive(Clone, Copy)]
 pub(crate) enum RelicReward {
     Apply(&'static [crate::AbilityEffect]),
-    ChooseAllyAgility {
-        range: i32,
-        amount: u8,
-    },
     ChooseEnemyHunger {
         range: i32,
     },
@@ -134,7 +130,7 @@ impl Relic {
     pub(crate) fn effects(self) -> &'static [RelicEffect] {
         use self::RunRule as Rule;
         use crate::content::statuses::StatusId;
-        use crate::AbilityEffect::{CurrentPlayerResource, GrantStatus, PlayerResources};
+        use crate::AbilityEffect::{CurrentPlayerResource, PlayerResources};
         use crate::AbilityLimit::{OncePerBattle, OncePerTurn, Unlimited};
         use RelicEffect::*;
         use RelicReward::*;
@@ -180,13 +176,10 @@ impl Relic {
                 reward: Apply(&[PlayerResources { draw: 0, mana: 1 }]),
             })],
             Self::GoldenTray => &[Reaction(RelicAbility {
-                id: crate::AbilityId("meal_agility"),
+                id: crate::AbilityId("tray_meal_mana"),
                 trigger: CorpseMeal { number: None },
                 limit: OncePerTurn,
-                reward: ChooseAllyAgility {
-                    range: 1,
-                    amount: 1,
-                },
+                reward: Apply(&[PlayerResources { draw: 0, mana: 1 }]),
             })],
             Self::SmilingMask => &[Reaction(RelicAbility {
                 id: crate::AbilityId("meal_hunger"),
@@ -218,10 +211,10 @@ impl Relic {
                 reward: Apply(&[CurrentPlayerResource(1)]),
             })],
             Self::Silencer => &[Reaction(RelicAbility {
-                id: crate::AbilityId("first_hit_agility"),
+                id: crate::AbilityId("first_hit_mana"),
                 trigger: UnblockedAlliedShotHit,
                 limit: OncePerBattle,
-                reward: Apply(&[GrantStatus(StatusId::Agility, 1)]),
+                reward: Apply(&[PlayerResources { draw: 0, mana: 1 }]),
             })],
             Self::StrawberryIceCream => &[RunRule(Rule::CarryHealth)],
             Self::BlueberryIceCream => &[RunRule(Rule::CarryAttack)],
@@ -424,13 +417,13 @@ impl Relic {
             Self::EmptyGoblet => "턴마다 아군의 첫 시체 포획 시 마나 1을 회복합니다.",
             Self::TornMenu => "전투 시작 시 무작위 적 비로얄 하나에 공복을 부여합니다.",
             Self::LastPlate => "전투 종료 시 허기가 악화될 아군 하나를 선택해 이번 악화를 막습니다.",
-            Self::GoldenTray => "턴당 한 번, 아군이 시체를 포획하면 인접한 다른 아군 하나에 민첩 1을 부여합니다.",
+            Self::GoldenTray => "턴마다 아군의 첫 시체 포획 시 마나 1을 얻습니다.",
             Self::SmilingMask => "전투당 한 번, 아군의 시체 포획 시 적 비로얄 하나의 허기를 한 단계 악화합니다.",
             Self::EternalFeastBell => "전투당 한 번, 아군의 세 번째 시체 포획 시 카드 두 장을 뽑고 마나 1을 회복합니다.",
             Self::FireControl => "아군의 사격 명중률이 10%p 증가합니다. 탄약은 창고에 저장되며 턴마다 회복되지 않습니다.",
             Self::BallisticComputer => "기물별로 한 전투에서 두 번째 사격부터 명중률이 10%p 증가합니다.",
             Self::ReconScope => "아군 사격 명중률이 15%p 증가합니다.",
-            Self::Silencer => "전투당 첫 사격 명중 시 사수에게 민첩 1을 부여합니다.",
+            Self::Silencer => "전투마다 아군의 첫 막히지 않은 사격 명중 시 마나 1을 얻습니다.",
             Self::RecruitmentOffice => "매 전투 시작 시 후방 빈칸에 임시 예비 폰 하나를 배치합니다.",
             Self::WarBonds => "한 전투에서 정규 아군 기물 3기가 적에게 포획당할 때마다 카드 1장을 뽑습니다.",
             Self::AmmunitionLine => "한 턴에 아군 사격이 2회 명중하면 마나 1을 회복합니다. 턴당 한 번입니다.",
@@ -494,5 +487,3 @@ pub const ALEKHINE_MUZZLE: [(i32, i32); 16] = [
     (7, 6),
 ];
 pub use crate::modes::avenger::content::RELIC_POOL as AVENGER_RELICS;
-
-pub(crate) const GOLDEN_TRAY_PROMPT: &str = "금박 쟁반: 민첩을 받을 아군 선택";

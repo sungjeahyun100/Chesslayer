@@ -22,12 +22,12 @@ const firstPlan = (before: Snapshot, after: Snapshot) => combatPresentationSteps
 test("status feedback follows actual simultaneous changes, not piece movement", () => {
   const before = state([piece(1, "king", 52), { ...piece(2, "king", 4, true), statuses: [status("madness"), status("guilt", 2)] }]);
   const after = { ...state([piece(1, "king", 44), { ...piece(2, "king", 12), ward: false,
-    statuses: [status("madness", 2), status("agility")] }]), combat_events: [{ kind: "status_triggered" as const,
+    statuses: [status("madness", 2), status("blessing")] }]), combat_events: [{ kind: "status_triggered" as const,
       piece_id: 2, cell: 12, status: "ward" as const }] };
   expect(statusChanges(before, after)).toEqual([
     { pieceId: 2, cell: 12, kind: "ward", event: "trigger" },
+    { pieceId: 2, cell: 12, kind: "blessing", event: "apply" },
     { pieceId: 2, cell: 12, kind: "madness", event: "stack" },
-    { pieceId: 2, cell: 12, kind: "agility", event: "apply" },
     { pieceId: 2, cell: 12, kind: "guilt", event: "remove" },
   ]);
   expect(statusChanges(before, state([{ ...before.pieces[0], cell: 44 }, before.pieces[1]]))).toEqual([]);

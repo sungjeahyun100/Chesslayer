@@ -217,7 +217,7 @@ pub(super) const TOAST_LORD_TOAST: PassivePresentation = PassivePresentation::ne
     "toast_lord_toast",
     "➜",
     "축배의 군주",
-    "전투당 1회 세 칸 이내 아군의 시체 포획 시 카드 1장과 민첩 1을 얻습니다.",
+    "전투당 1회 세 칸 이내 아군의 시체 포획 시 카드 1장을 얻습니다.",
     Some("전투당 1회"),
 );
 
@@ -225,6 +225,6 @@ pub(super) const ECSTATIC_LORD_TOAST: PassivePresentation = PassivePresentation:
     "ecstatic_lord_toast",
     "✦",
     "열락의 만찬",
-    "전투당 1회 아군의 시체 포획 시 카드 1장, 민첩 1, 마나 1을 얻습니다.",
+    "전투당 1회 아군의 시체 포획 시 카드 1장과 마나 1을 얻습니다.",
     Some("전투당 1회"),
 );

@@ -38,11 +38,13 @@ test("전투 스냅샷 Worker의 추천과 행동 예고가 메인 스레드와 
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
     const game = WebGame.start_simulator(JSON.stringify({
-      squad: "avenger", encounter: 0, seed: 19, deck: ["pawn_order"],
+      squad: "avenger", encounter: 19, seed: 17, deck: ["pawn_order"],
       relics: ["strawberry_ice_cream"], upgrades: [],
     }));
     const worker = new Worker("/src/enemyWorker.ts", { type: "module" });
     try {
+      game.dispatch('{"type":"end_turn"}');
+      game.dispatch('{"type":"enemy_step_selected","from":11,"index":0}');
       const announced = JSON.parse(game.snapshot()).enemy_intents;
       const before = game.dispatch('{"type":"end_turn"}');
       const request = game.battle_search_request(9007199254740993n);
@@ -77,10 +79,34 @@ test("전투 스냅샷 Worker의 추천과 행동 예고가 메인 스레드와 
   expect(result.requestKeys).toEqual(["battle", "remaining_intents", "ticket", "tier", "victory_revives_roster"]);
   expect(result.battleEvents).toEqual([]);
   expect(result.relics).toContain("strawberry_ice_cream");
-  expect(result.announcedIntents.length).toBeGreaterThan(0);
+  expect(result.announcedIntents).toHaveLength(5);
+  expect(result.announcedIntents.slice(1)).toEqual(Array(4).fill({ type: "move", ability: null }));
   expect(result.sentIntents).toEqual(result.announcedIntents);
   expect(result.ticket.request_id).toBe("9007199254740993");
   expect(result.liveRecommendation).not.toBeNull();
   expect(result.response).toEqual({ ticket: result.ticket, recommendation: result.liveRecommendation });
   expect(result.after).toBe(result.before);
+});
+
+test("축복받은 적의 시체 포획 뒤 추가 행마가 행동 예고에 표시된다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    const postMessage = Worker.prototype.postMessage;
+    let first = true;
+    Worker.prototype.postMessage = function (request: string) {
+      if (!first) return postMessage.call(this, request);
+      first = false;
+      const { ticket } = JSON.parse(request);
+      this.dispatchEvent(new MessageEvent("message", {
+        data: { ticket, recommendation: { type: "enemy_step_selected", from: 11, index: 0 } },
+      }));
+    };
+  });
+  await startSimulator(page, { encounter: 19, seed: 17, deck: ["pawn_order"], relics: [] });
+  const slots = page.getByTestId("enemy-intent").getByRole("listitem");
+  await expect(slots).toHaveCount(1);
+  await page.getByRole("button", { name: "턴 종료", exact: true }).click();
+  await expect(slots).toHaveCount(5);
+  await expect(page.getByTestId("turn")).toContainText("나의 턴");
+  await expect(slots.filter({ hasText: "행마" })).toHaveCount(4);
 });

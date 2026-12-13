@@ -394,13 +394,6 @@ impl Battle {
         {
             self.boss = None;
         }
-        self.mechanics.pending_agility.retain(|id, _| {
-            self.board
-                .cells()
-                .iter()
-                .flatten()
-                .any(|p| p.id == *id && p.kind != pieces::CORPSE)
-        });
         let previous: Vec<_> = self.players.iter().map(|p| p.position).collect();
         for p in &mut self.players {
             p.position = None;

@@ -77,11 +77,6 @@ impl Battle {
         };
         if bonus.ward {
             self.grant_setup_status(piece.id, StatusId::Ward, 1);
-        }
-        if bonus.agility > 0 {
-            self.grant_setup_status(piece.id, StatusId::Agility, bonus.agility);
-        }
-        if bonus.ward || bonus.agility > 0 {
             self.kind_passives.insert(piece.id, bonus);
         }
     }

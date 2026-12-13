@@ -77,7 +77,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   expect(saves.campaign).toBe("untouched-campaign");
   const openingSave = JSON.parse(JSON.parse(saves.debugger!).run);
   expect(openingSave).toMatchObject({
-    header: { schema_version: 1 },
+    header: { schema_version: 2, ruleset_id: "chesslayer-r3" },
     current: { session: { type: "debugger" } },
   });
 
@@ -101,7 +101,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   await page.locator('.board [data-square="a4"]').click();
   const liveDialog = page.getByRole("dialog", { name: /상태이상 실시간 편집/ });
   await expect(liveDialog).toBeVisible();
-  await liveDialog.getByRole("button", { name: "민첩 증가" }).click();
+  await liveDialog.getByRole("button", { name: "광기 증가" }).click();
   await liveDialog.getByRole("searchbox", { name: "상태이상 검색" }).fill("다음 턴 사망");
   await liveDialog.getByRole("button", { name: "다음 턴 사망 부여" }).click();
   const combatSave = await page.evaluate(() =>
@@ -119,7 +119,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   await liveDialog.getByRole("button", { name: "다음 턴 사망 해제" }).click();
   await expect(liveDialog.getByRole("button", { name: "다음 턴 사망 부여" })).toBeVisible();
   await liveDialog.getByRole("button", { name: "상태이상 편집 닫기" }).click();
-  await expect(page.locator('.piece[data-cell="32"] .board-status[data-status="agility"]')).toBeVisible();
+  await expect(page.locator('.piece[data-cell="32"] .board-status[data-status="madness"]')).toBeVisible();
 
   // 편집 모드를 끄고 전투에서 기물 드래그 앤 드롭이 정상 동작하는지 확인한다.
   await page.locator(".ed-edit-mode-pill").getByRole("button", { name: "끄기" }).click();

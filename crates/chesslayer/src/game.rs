@@ -1081,7 +1081,7 @@ mod final_boss_tests {
         game.plan_enemy_turn();
         for (round, slot) in [SHOOT, WAIT, SHOOT, WAIT, SHOOT].into_iter().enumerate() {
             assert_eq!(game.round, round as u32 + 1);
-            assert_eq!(game.remaining_enemy_intents(), &[slot]);
+            assert_eq!(game.remaining_enemy_intents().as_ref(), &[slot]);
             game.dispatch(Command::EndTurn).unwrap();
             assert!(game.enemy_battle_recommendation().unwrap().is_none());
             game.enemy_step().unwrap();
@@ -1150,7 +1150,7 @@ mod final_boss_tests {
         assert_eq!(no_target.battle.turn, ENEMY);
         assert_eq!(no_target.battle.actions_left, 1);
         assert_eq!(
-            no_target.remaining_enemy_intents(),
+            no_target.remaining_enemy_intents().as_ref(),
             &[EnemyIntent::Move.into()]
         );
     }

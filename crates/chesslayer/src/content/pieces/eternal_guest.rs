@@ -1,16 +1,14 @@
 use super::PieceDefinition;
 use crate::content::pieces::{PassivePresentation, PiecePresentation};
-use crate::{AbilityEffect, PieceType, StatusId};
+use crate::PieceType;
 
 pub const ETERNAL_GUEST: PieceType = 68;
 
 // One banquet serves its side, regardless of the number of guests on the board.
-pub(crate) fn meal_reward(meals: u32) -> &'static [AbilityEffect] {
-    if meals <= 3 {
-        &[AbilityEffect::GrantStatus(StatusId::Agility, 1)]
-    } else {
-        &[]
-    }
+pub(crate) const REWARDED_MEALS: u8 = 3;
+
+pub(crate) fn rewards_meal(meals: u32) -> bool {
+    meals <= u32::from(REWARDED_MEALS)
 }
 
 pub(crate) const MARK_ROUNDS: [u32; 2] = [2, 5];
@@ -32,7 +30,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
                 "eternal_banquet",
                 "♬",
                 "영원한 만찬",
-                "아군의 첫 세 시체 포획에 민첩 1을 추가하고 3수·6수에 만찬의 종소리를 울려 표적의 허기를 악화합니다.",
+                "같은 진영의 첫 세 시체 포획마다 플레이어는 즉시 마나 1을 얻고, 적이면 다음 적 턴의 행마 예고가 1개 늘어납니다. 3수·6수에는 만찬의 종소리를 울려 표적의 허기를 악화합니다.",
                 Some("전투 중 지속"),
             ),
         ],
@@ -42,7 +40,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     passive_abilities: &[super::PassiveAbility::IngredientAura, super::PassiveAbility::BlessAlliesAtStart, super::PassiveAbility::EternalBanquet],
     follower_jump: Some(super::toast_lord::FOLLOWER_JUMP),
     value: 110,
-    description: "로얄. 양 진영에 식재료, 아군에 황충의 축복을 부여합니다. 아군의 첫 세 시체 포획에 민첩 1을 추가하고 3수·6수에 표적의 허기를 악화합니다.",
+    description: "로얄. 양 진영에 식재료, 아군에 황충의 축복을 부여합니다. 같은 진영의 첫 세 시체 포획마다 플레이어는 즉시 마나 1을 얻고, 적이면 다음 적 턴의 행마 예고가 1개 늘어납니다. 3수·6수에는 표적의 허기를 악화합니다.",
     ..PieceDefinition::new(ETERNAL_GUEST, "eternal_guest", "영원한 주빈", movement)
 };
 

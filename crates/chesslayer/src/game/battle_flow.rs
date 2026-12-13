@@ -122,7 +122,7 @@ impl Game {
         }
         if options.actions_per_turn > 1 {
             self.log(format!(
-                "민첩성: 턴마다 최대 {}회 이동합니다.",
+                "턴마다 최대 {}회 이동합니다.",
                 options.actions_per_turn
             ));
         }

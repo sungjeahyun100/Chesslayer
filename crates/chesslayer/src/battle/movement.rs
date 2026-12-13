@@ -295,7 +295,6 @@ impl Battle {
             return Ok(vec![]);
         }
         let action_budget_exhausted = self.normal_actions_used >= self.side_actions(piece.owner)
-            && self.agility(piece.id) == 0
             && !self.limiter.contains_key(&piece.id);
         if enforce_turn
             && !(self.uses_move_rights() && self.turn == PLAYER)
@@ -315,8 +314,7 @@ impl Battle {
             && !(self.uses_move_rights() && self.turn == PLAYER)
             && self.limiter_turn
             && !self.limiter.contains_key(&piece.id)
-            && self.agility(piece.id) == 0
-            && self.normal_actions_used >= self.actions_per_turn
+            && self.normal_actions_used >= self.side_actions(piece.owner)
         {
             return Ok(vec![]);
         }

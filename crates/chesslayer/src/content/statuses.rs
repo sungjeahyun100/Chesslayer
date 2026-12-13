@@ -51,7 +51,6 @@ pub(crate) enum Duration {
     UntilCleared,
     UntilConsumed,
     UntilTriggered,
-    OwnerTurn,
     OwnerCombatStatsEnd,
     OwnerTurnsAfterGrant,
     TurnEndCountdown,
@@ -73,7 +72,6 @@ pub(crate) enum Trigger {
     CorpseMeal,
     HungerRestrictionAndMeal,
     Conscience(u8),
-    ActionBudget,
     ActionRestriction,
     MoveRightsReset,
     AttackIncrease,
@@ -131,7 +129,6 @@ statuses! {
     SpiritBomb: Unique, UntilCleared, MoveRightsReset, BattleOnly, true;
     Excited: Unique, UntilCleared, AttackIncrease, BattleOnly, true;
     CorpseBags: Add(u8::MAX), UntilConsumed, AbilityCost, BattleOnly, true;
-    Agility: Add(u8::MAX), OwnerTurn, ActionBudget, BattleOnly, true;
     Weakness: Add(u8::MAX), UntilTriggered, Phase(StatusPhase::OwnerTurnStart, Battle::resolve_weakness), BattleOnly, true;
     Dining: Unique, NextAction, AbilityRestriction, BattleOnly, true;
     DeathThreshold: Unique, UntilTriggered, Phase(StatusPhase::BattleStart, Battle::trigger_death_thresholds), Expedition("death_threshold"), true;

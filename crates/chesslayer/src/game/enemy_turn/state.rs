@@ -8,7 +8,7 @@ pub struct EnemyTurnSave {
     pub enemy_policy: EnemyPolicySave,
     #[serde(deserialize_with = "crate::save::required")]
     pub enemy_intent_policy: Option<IntentPolicyRef>,
-    pub enemy_intents: Vec<IntentSlotSave>,
+    pub base_intents: Vec<IntentSlotSave>,
     pub enemy_intent_step: u32,
     #[serde(with = "crate::save::map")]
     pub enemy_ability_rounds: Map<ActiveKey, u32>,
@@ -53,7 +53,7 @@ impl Game {
             enemy_intent_policy: self.enemy_intent_source.map(|kind| IntentPolicyRef {
                 opening_royal_kind: piece_key(kind),
             }),
-            enemy_intents: self
+            base_intents: self
                 .enemy_intents
                 .iter()
                 .map(IntentSlot::export_state)
@@ -92,11 +92,11 @@ impl Game {
         self.enemy_intent_policy = policy;
         self.enemy_intent_source = source;
         self.enemy_intents = state
-            .enemy_intents
+            .base_intents
             .into_iter()
             .enumerate()
             .map(|(index, slot)| {
-                IntentSlot::restore_state(slot, &ctx.field("enemy_intents").index(index))
+                IntentSlot::restore_state(slot, &ctx.field("base_intents").index(index))
             })
             .collect::<Result<_, _>>()?;
         self.enemy_intent_step = state.enemy_intent_step as usize;
@@ -135,12 +135,7 @@ impl Game {
             );
         }
         let remaining_intents = self
-            .enemy_intents
-            .get(self.enemy_intent_step..)
-            .ok_or_else(|| {
-                ctx.field("remaining_intents")
-                    .invalid("intent cursor is out of range")
-            })?
+            .remaining_enemy_intents()
             .iter()
             .map(IntentSlot::export_state)
             .collect();

@@ -6,8 +6,6 @@ use serde::{Deserialize, Serialize};
 pub struct MechanicsSave {
     #[serde(with = "crate::save::map")]
     pub statuses: Map<PieceId, PieceStatusSave>,
-    #[serde(with = "crate::save::map")]
-    pub pending_agility: Map<PieceId, u8>,
     pub rng: RngSave,
     pub relics: Vec<RelicKey>,
     #[serde(with = "crate::save::set")]
@@ -22,6 +20,9 @@ pub struct MechanicsSave {
     pub ammo: u32,
     pub player_artillery: bool,
     pub enemy_actions: u8,
+    pub pending_enemy_blessing: bool,
+    pub pending_enemy_guest_moves: u8,
+    pub enemy_bonus_moves: u8,
     pub rounds: u32,
     #[serde(with = "crate::save::map")]
     pub cell_effects: Map<Cell, Vec<CellEffectSave>>,
@@ -63,7 +64,6 @@ pub struct PieceStatusSave {
     pub spirit_bomb: bool,
     pub excited: bool,
     pub corpse_bags: u8,
-    pub agility: u8,
     pub weakness: u8,
     pub dining: bool,
     pub death_threshold: bool,
@@ -125,7 +125,6 @@ impl PieceStatus {
             spirit_bomb: self.spirit_bomb,
             excited: self.excited,
             corpse_bags: self.corpse_bags,
-            agility: self.agility,
             weakness: self.weakness,
             dining: self.dining,
             death_threshold: self.death_threshold,
@@ -148,7 +147,6 @@ impl PieceStatus {
             spirit_bomb: state.spirit_bomb,
             excited: state.excited,
             corpse_bags: state.corpse_bags,
-            agility: state.agility,
             weakness: state.weakness,
             dining: state.dining,
             death_threshold: state.death_threshold,
@@ -222,11 +220,6 @@ impl Mechanics {
                 .iter()
                 .map(|(&id, status)| (id, status.export_state()))
                 .collect(),
-            pending_agility: self
-                .pending_agility
-                .iter()
-                .map(|(&id, &value)| (id, value))
-                .collect(),
             rng: self.rng.export_state(),
             relics: self
                 .relics
@@ -251,6 +244,9 @@ impl Mechanics {
             ammo: self.ammo,
             player_artillery: self.player_artillery,
             enemy_actions: self.enemy_actions,
+            pending_enemy_blessing: self.pending_enemy_blessing,
+            pending_enemy_guest_moves: self.pending_enemy_guest_moves,
+            enemy_bonus_moves: self.enemy_bonus_moves,
             rounds: self.rounds,
             cell_effects: self
                 .cell_effects
@@ -318,6 +314,21 @@ impl Mechanics {
         cells: usize,
         ctx: &RestoreContext,
     ) -> Result<Self, SaveError> {
+        let max_guest_moves = crate::content::pieces::eternal_guest::REWARDED_MEALS;
+        if state.pending_enemy_guest_moves > max_guest_moves
+            || u32::from(state.pending_enemy_guest_moves)
+                > state.corpse_eaten[usize::from(crate::ENEMY)]
+        {
+            return Err(ctx
+                .field("pending_enemy_guest_moves")
+                .invalid("invalid number of reserved guest moves"));
+        }
+        let max_bonus = (max_guest_moves + Self::BLESSING_MOVES).min(u8::MAX - state.enemy_actions);
+        if state.enemy_bonus_moves > max_bonus {
+            return Err(ctx
+                .field("enemy_bonus_moves")
+                .invalid("invalid enemy move allocation"));
+        }
         let restore_choices = |choices: Vec<PendingChoiceSave>, ctx: &RestoreContext| {
             choices
                 .into_iter()
@@ -360,7 +371,6 @@ impl Mechanics {
                 .into_iter()
                 .map(|(id, status)| (id, PieceStatus::restore_state(status)))
                 .collect(),
-            pending_agility: state.pending_agility.into_iter().collect(),
             rng: Rng::restore_state(state.rng),
             relics: state
                 .relics
@@ -378,6 +388,9 @@ impl Mechanics {
             ammo: state.ammo,
             player_artillery: state.player_artillery,
             enemy_actions: state.enemy_actions,
+            pending_enemy_blessing: state.pending_enemy_blessing,
+            pending_enemy_guest_moves: state.pending_enemy_guest_moves,
+            enemy_bonus_moves: state.enemy_bonus_moves,
             rounds: state.rounds,
             cell_effects,
             next_cell_effect_sequence: state.next_cell_effect_sequence,

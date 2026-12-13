@@ -13,7 +13,7 @@ export type StatusCatalogEntry = {
 // Only states that the current game can grant are listed. Keep the battle
 // badge names and icons in statusVisuals; adding a new badge needs one entry here.
 const activeBadgeKinds: StatusKind[] = [
-  "ingredient", "blessing", "madness", "guilt", "agility",
+  "ingredient", "blessing", "madness", "guilt",
   "incapacitated", "pest", "corpse_bags", "spirit_bomb", "death_threshold", "bell", "temporary", "ward",
   "excited", "movement_god", "explosive",
 ];
@@ -23,7 +23,6 @@ const badgeRules: Partial<Record<StatusKind, Pick<StatusCatalogEntry, "duration"
   blessing: { duration: "살아남은 아군은 다음 전투에도 지닙니다.", stacking: "다시 부여해도 효과가 늘어나지 않습니다.", removal: "SCP-500으로 해제할 수 있습니다." },
   madness: { duration: "살아남은 아군은 다음 전투에도 지닙니다.", stacking: "시체를 먹을 때 쌓이며, 3중첩에서 발동하고 수치가 사라집니다.", removal: "3중첩 발동 또는 SCP-500 사용 시 사라집니다." },
   guilt: { duration: "살아남은 아군은 다음 전투에도 지닙니다.", stacking: "시체를 먹을 때 쌓이며, 2중첩에서 발동하고 수치가 사라집니다.", removal: "2중첩 발동 또는 SCP-500 사용 시 사라집니다." },
-  agility: { duration: "해당 기물의 진영 턴이 끝날 때 남은 수치가 사라집니다.", stacking: "여러 번 얻으면 수치가 합쳐집니다.", removal: "추가 행동에 사용하거나 해당 진영 턴이 끝나면 사라집니다." },
   incapacitated: { duration: "현재 층을 벗어날 때까지 전투 사이에도 유지됩니다.", stacking: "중첩 수만큼 자기 턴이 끝날 때 1씩 감소합니다.", removal: "중첩이 0이 되거나 층을 벗어나면 해제됩니다." },
   pest: { duration: "중첩이 0이 될 때까지 유지됩니다.", stacking: "감염 시 페스트 3이 됩니다.", removal: "0이 되면 기물이 사망합니다." },
   corpse_bags: { duration: "이번 전투 동안 기물이 보유합니다.", stacking: "시체 포획마다 1 증가합니다.", removal: "특수능력 사용 시 1 감소합니다." },

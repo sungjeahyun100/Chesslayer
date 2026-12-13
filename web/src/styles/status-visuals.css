@@ -26,7 +26,6 @@
 .board-status-hunger { --status-color: #922f31; }
 .board-status-madness { --status-color: #7e4b9c; }
 .board-status-guilt { --status-color: #454056; }
-.board-status-agility { --status-color: #218b91; }
 .board-status-weakness { --status-color: #8d6149; }
 .board-status-incapacitated { --status-color: #783e43; }
 .board-status-dining { --status-color: #727c38; }
@@ -62,7 +61,6 @@
 .status-effect-hunger { --effect-color: #b13e48; }
 .status-effect-madness { --effect-color: #bf75ed; }
 .status-effect-guilt { --effect-color: #514a72; }
-.status-effect-agility { --effect-color: #67e8e2; }
 .status-effect-weakness, .status-effect-incapacitated { --effect-color: #ad6e6e; }
 .status-effect-dining { --effect-color: #b5c270; }
 .status-effect-death_threshold { --effect-color: #ef444e; }
@@ -76,7 +74,6 @@
 .status-effect-arbiter { --effect-color: #7ea3c9; }
 .status-effect-madness .status-effect-ring { border-style: dashed; animation: status-madness .42s ease-out both; }
 .status-effect-guilt .status-effect-core { inset: 10%; background: #242033; filter: blur(6px); }
-.status-effect-agility .status-effect-ring { border-radius: 2px; border-left: 0; border-right: 0; transform: skewX(-28deg); }
 .status-effect-hunger .status-effect-ring { border-width: 4px; animation: status-hunger .42s ease-out both; }
 .status-effect-death_threshold .status-effect-ring { border-radius: 20%; border-style: dashed; transform: rotate(28deg); }
 .status-effect-ward .status-effect-core { inset: 12%; background: transparent; filter: none; }

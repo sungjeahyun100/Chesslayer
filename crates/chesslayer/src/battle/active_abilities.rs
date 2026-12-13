@@ -822,6 +822,13 @@ impl Battle {
     }
 
     fn ability_enabled(&self, actor: Piece, definition: &ActiveAbilityDefinition) -> bool {
+        if self.turn == ENEMY
+            && actor.owner == ENEMY
+            && self.mechanics.enemy_bonus_moves > 0
+            && self.actions_left <= self.mechanics.enemy_bonus_moves
+        {
+            return false;
+        }
         let condition = match definition.condition {
             Condition::Available => true,
             Condition::OncePerTurn => !self
@@ -1104,7 +1111,6 @@ impl Battle {
                     || (self.turn == PLAYER && self.time_stop().is_some())))
             || (!self.player_uses_mana_movement()
                 && self.normal_actions_used >= self.side_actions(actor.owner)
-                && self.agility(actor.id) == 0
                 && !self.limiter.contains_key(&actor.id))
             || self
                 .limiter
@@ -1112,8 +1118,7 @@ impl Battle {
                 .is_some_and(|s| s.moves_left == 0)
             || (self.limiter_turn
                 && !self.limiter.contains_key(&actor.id)
-                && self.agility(actor.id) == 0
-                && self.normal_actions_used >= self.actions_per_turn)
+                && self.normal_actions_used >= self.side_actions(actor.owner))
         {
             return vec![];
         }

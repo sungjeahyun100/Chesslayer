@@ -242,11 +242,7 @@ impl<'policy> Search<'policy> {
         intent: Option<usize>,
     ) -> Result<Option<i32>, Error> {
         let mut next = battle.clone();
-        if let Some(slot) = intent.and_then(|index| {
-            self.intents
-                .get(index)
-                .filter(|slot| slot.boss_movement.is_some() || index + 1 < self.intents.len())
-        }) {
+        if let Some(slot) = intent.and_then(|index| self.intents.get(index)) {
             next.forfeit_enemy_action(slot.boss_movement)?;
             if intent.is_some_and(|index| index + 1 == self.intents.len())
                 && next.turn == battle.turn

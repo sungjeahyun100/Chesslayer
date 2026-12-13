@@ -91,7 +91,7 @@ struct UpgradeKey(String);
 
 ### 형식과 호환성 판정
 
-1. 현재 상태 형식은 `schema_version = 1`, 규칙 식별자는 `ruleset_id = "chesslayer-r2"`이다. 두 값이 각각 엔진 상수와 정확히 같을 때만 호환된다. 먼저 스키마, 다음으로 규칙을 검사한다. JSON 경계에서는 본문 해석 전에 헤더를 읽고, 타입을 직접 받는 두 복원 API도 같은 검사를 한다. 헤더 없는 입력은 `Decode`다.
+1. 현재 상태 형식은 `schema_version = 2`, 규칙 식별자는 `ruleset_id = "chesslayer-r3"`이다. 두 값이 각각 엔진 상수와 정확히 같을 때만 호환된다. 먼저 스키마, 다음으로 규칙을 검사한다. JSON 경계에서는 본문 해석 전에 헤더를 읽고, 타입을 직접 받는 두 복원 API도 같은 검사를 한다. 헤더 없는 입력은 `Decode`다.
 2. 필수 필드의 추가·삭제, 태그 구조, 값의 인코딩 등 직렬화 형식 계약을 바꾸면 `SCHEMA_VERSION`을 올린다. 현재 디코더는 알 수 없는 필드도 거부하므로 `Option` 필드를 새로 추가하는 경우에도 적용한다. 같은 형식으로 기존 상태를 해석·복원하는 방식이나 이후 명령 결과를 바꾸는 규칙·정의·ID 의미·후보 순서·RNG 변경은 `RULESET_ID`를 새 값으로 갱신한다. 예를 들어 조우를 기존 추첨 풀에 추가해 다음 층의 추첨 결과가 달라지면 규칙 변경이다. 두 계약이 모두 바뀌면 두 상수를 함께 갱신한다. 현재 저장의 해석과 전이에 영향이 없는 독립 콘텐츠 등록, 표시 변경, 배포 버전 변경은 두 상수의 값을 유지한다. `game_version`은 진단용 배포 버전이다. [엔진 상수와 헤더 검사](../../crates/chesslayer/src/save.rs)
 3. `game_mode`는 부대 ID(`avenger`, `hero`)다. 등록 여부와 본문·중첩 전투의 소유자 일치는 데이터 검증에 속한다. 미등록 모드는 `MissingDefinition`, 등록된 다른 부대의 본문이나 잘못된 슬롯 종류는 `InvalidState`다. `RunMode`와 세션 종류는 별도 값이다.
 4. 각 저장 타입은 값을 소유하고 `Serialize + Deserialize`를 구현한다. JSON은 필드명과 명시적으로 고정한 snake_case 태그를 쓴다. enum은 `type`으로 구분하고 내용이 있을 때만 `data`를 둔다. 키 타입은 문자열 하나로 표현한다. 모든 구조체 필드는 필수이며 `Option`의 없음은 명시적 `null`이다. 알 수 없는 필드·태그, 중복 키, 필수 필드 누락, 범위를 벗어난 정수를 묵인하지 않는다.
@@ -422,7 +422,7 @@ struct StatsSave {
     disarmed: bool, name: Option<String>, score_bonus: i32, score_multiplier: i32,
     temporary_health: i32, temporary_attack: i32, dies_next_turn: bool,
 }
-struct PassiveSave { agility: u8, ward: bool }
+struct PassiveSave { ward: bool }
 struct LimiterSave { owner: PlayerId, moves_left: u8 }
 struct TurnSave {
     turn: PlayerId, phase: Phase, result: BattleResult,
@@ -469,11 +469,12 @@ struct SubspaceSave { actor_id: PieceId, remaining: u8, owner: PlayerId, casting
 struct TimeStopSave { actor_id: PieceId, remaining: u8 }
 struct MechanicsSave {
     statuses: Map<PieceId, PieceStatusSave>,
-    pending_agility: Map<PieceId, u8>, rng: RngSave, relics: Vec<RelicKey>,
+    rng: RngSave, relics: Vec<RelicKey>,
     used: Set<AbilityUseSave>, turn_used: Set<AbilityUseSave>,
     corpse_eaten: [u32; 2], bell_targets: [Option<PieceId>; 2],
     pending_draw: u32, pending_mana: i32, pending_ammo: i32, ammo: u32,
     player_artillery: bool, enemy_actions: u8, rounds: u32,
+    pending_enemy_blessing: bool, pending_enemy_guest_moves: u8, enemy_bonus_moves: u8,
     cell_effects: Map<Cell, Vec<CellEffectSave>>, next_cell_effect_sequence: u64,
     finished: bool, initial_allies: u32, last_stand: bool, killed_this_turn: bool,
     endless: bool, choices: Vec<PendingChoiceSave>, time_stop_choices: Vec<PendingChoiceSave>,
@@ -486,7 +487,7 @@ struct PieceStatusSave {
     hatch_turns_remaining: u8, ingredient: bool, blessing: bool,
     hunger: u8, madness: u8, guilt: u8, incapacitated: u8, incapacitated_fresh: bool,
     pest: u8, spirit_bomb: bool, excited: bool, corpse_bags: u8,
-    agility: u8, weakness: u8, dining: bool, death_threshold: bool,
+    weakness: u8, dining: bool, death_threshold: bool,
     explosive: bool, arbiter: bool,
 }
 enum AbilityUseSave {
@@ -543,7 +544,7 @@ struct EnemyTurnSave {
     round: u32,
     enemy_policy: EnemyPolicySave,
     enemy_intent_policy: Option<IntentPolicyRef>,
-    enemy_intents: Vec<IntentSlotSave>,
+    base_intents: Vec<IntentSlotSave>,
     enemy_intent_step: u32,
     enemy_ability_rounds: Map<ActiveKey, u32>,
 }
@@ -565,11 +566,11 @@ struct SearchTicket { session_id: u64, revision: u64, request_id: u64 }
 
 **원정의 적 턴.** [전투 진입](../../crates/chesslayer/src/game/battle_flow.rs) 때 확정한 정책과 예고표 출처를 `game::enemy_turn`이 보존한다. `Some`이면 당시 배치한 주 로얄 종류로 그 정의의 `enemy_intents`를 찾는다. 표·가중치·조건 함수는 등록부가 소유한다. `None`은 명시적 정책이 없는 경우다. 현재 변신한 종류·노드 티어로 재선정하지 않는다. [내부 슬롯](../../crates/chesslayer/src/ai/intent.rs)의 `boss_movement`는 일반(`None`), 이동(`Some(true)`), 특수(`Some(false)`)를 구별한다.
 
-`enemy_intent_step <= enemy_intents.len()`을 먼저 검사한다. 이미 쓴 슬롯과 남은 슬롯, 능력별 마지막 실행 라운드를 복원한다. 대상이 없어져 실행 불가능해진 예고도 유효하다. 다음 계획은 원래 계획 시점에만 시드·층·현재 노드 ID·재연결한 조우 핸들·완료 단계·라운드·능력 이력으로 생성한다.
+기본 예고(`base_intents`)와 `MechanicsSave`의 추가 행마 상태를 복원해 전체 슬롯을 구성한다. 축복 예약 여부와 주빈의 추가 행마 예약 수는 다음 적 턴에 소비한다. 현재 턴에 배정된 추가 행마 수는 `enemy_bonus_moves`에 보존한다. `enemy_intent_step`이 기본 예고 수 이내인지 확인한다. 현재 턴에 남은 추가 행마 수는 배정량과 남은 행동 예산 중 작은 값이다. 이 값과 기본 예고의 진행 위치로 남은 슬롯을 복원한다. 대상이 없어져 실행 불가능해진 예고도 유효하다. 다음 계획은 원래 계획 시점에만 시드·층·현재 노드 ID·재연결한 조우 핸들·완료 단계·라운드·능력 이력으로 생성한다.
 
 **한 번의 추천.** [추천 경로](../../crates/chesslayer/src/game/enemy_turn.rs)와 [Worker](../../web/src/game/useEnemyTurn.ts)의 계약은 다음과 같다.
 
-1. 발신 Rust가 원정 전투 단계, 활성 판, 적 턴, 일반 선택 대기 없음과 커서를 검사한 뒤 요청을 만든다. `BattleSave`의 `events`는 비워서 보낸다. 확정 `enemy_policy.tier()`, **남은 전체 슬라이스** `enemy_intents[step..]`, `!simulator && current_node.kind == Boss`의 계산 결과를 함께 보낸다. 노드가 없으면 부활은 거짓이다. 독재자의 티어는 Boss다. 티어로 부활 여부를 추론하지 않는다.
+1. 발신 Rust가 원정 전투 단계, 활성 판, 적 턴, 일반 선택 대기 없음과 커서를 검사한 뒤 요청을 만든다. `BattleSave`의 `events`는 비워서 보낸다. 확정 `enemy_policy.tier()`, 기본 예고와 추가 행마를 합친 목록의 **남은 전체 슬롯**, `!simulator && current_node.kind == Boss`의 계산 결과를 함께 보낸다. 노드가 없으면 부활은 거짓이다. 독재자의 티어는 Boss다. 티어로 부활 여부를 추론하지 않는다.
 2. Worker는 헤더·전투·슬롯을 검증해 `BattleSave`를 독립 전투로 복원한다. 기존 `choose_intended`와 공용 합법 행동·적용·평가 경로로 한 번 추천한다. 부대 규칙, 유물, 전투에 적용된 효과와 전투 난수는 복원된 전투에서 읽는다. 원본 전투 RNG는 그대로 유지된다.
 3. 추천 응답은 같은 `ticket`과 명령 또는 `null`을 담는다. 호스트는 게임 설치·재개마다 새 `session_id`, 명령·디버거 조작·재시작 확정마다 증가하는 `revision`, 요청마다 새 `request_id`를 부여한다. 세 값과 현재 Worker가 일치하는 미처리 요청만 한 번 수락한다. 오류는 해당 Worker와 요청 당시 세션·리비전이 여전히 유효할 때 표시한다. 식별값은 세션 실행 중에만 사용한다.
 4. 실제 원정에서 해당 턴과 대기 상태, 현 슬롯, 대상과 합법성을 다시 검사해 기존 적 명령으로 확정한다. 추천 없음도 빈 선택의 적법성을 확인한다. 오류를 빈 선택으로 바꾸지 않는다. 현행 이동 명령의 후보 순번은 이 요청 시점에만 해석하며 영속 정의 키로 쓰지 않는다.

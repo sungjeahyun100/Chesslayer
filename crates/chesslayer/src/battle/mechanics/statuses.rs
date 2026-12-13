@@ -28,7 +28,7 @@ piece_status_fields! {
     flags { Ingredient => ingredient, Blessing => blessing, SpiritBomb => spirit_bomb,
         Excited => excited, Dining => dining, DeathThreshold => death_threshold, Explosive => explosive, Arbiter => arbiter }
     counts { Hunger => hunger, Madness => madness, Guilt => guilt, Incapacitated => incapacitated,
-        Pest => pest, CorpseBags => corpse_bags, Agility => agility, Weakness => weakness }
+        Pest => pest, CorpseBags => corpse_bags, Weakness => weakness }
 }
 
 impl PieceStatus {
@@ -45,7 +45,6 @@ impl PieceStatus {
 impl Battle {
     pub(in crate::battle) fn initialize_statuses(&mut self) {
         self.mechanics.statuses.clear();
-        self.mechanics.pending_agility.clear();
         self.mechanics.player_artillery = self.players.iter().any(|p| {
             p.kind == pieces::WAREHOUSE && p.persistent.get("royal") != Some(&0)
         });
@@ -190,27 +189,10 @@ impl Battle {
                         runtime.incapacitated_fresh = false;
                     }
                 }
-                if matches!(change, StatusChange::Set(StatusId::Agility, _))
-                    && self.piece_position(target).is_some_and(|(_, piece)| piece.owner == self.turn)
+                if matches!(change, StatusChange::Grant(_, _))
+                    && matches!(definition.trigger, Trigger::Conscience(_))
                 {
-                    self.actions_left = self.actions_left
-                        .saturating_add(after.saturating_sub(before))
-                        .saturating_sub(before.saturating_sub(after));
-                }
-                if matches!(change, StatusChange::Grant(_, _)) {
-                    match definition.trigger {
-                        Trigger::ActionBudget => {
-                            if self
-                                .piece_position(target)
-                                .is_some_and(|(_, p)| p.owner == self.turn)
-                            {
-                                self.actions_left =
-                                    self.actions_left.saturating_add(after - before);
-                            }
-                        }
-                        Trigger::Conscience(_) => self.resolve_conscience(target)?,
-                        _ => {}
-                    }
+                    self.resolve_conscience(target)?;
                 }
             }
         }
@@ -240,19 +222,16 @@ impl Battle {
     }
 
     pub(in crate::battle) fn clear_status_effects(&mut self, target: PieceId) -> Result<(), Error> {
-        let had_agility = self.agility(target) > 0;
         for definition in DEFINITIONS.iter().filter(|d| d.cleansable) {
             self.apply_status_change(target, StatusChange::Clear(definition.id))?;
         }
-        self.mechanics.pending_agility.remove(&target);
         self.mechanics.suppressed.remove(&target);
         let limiter = self.limiter.remove(&target);
-        if (had_agility || limiter.is_some())
-            && self
-                .piece_position(target)
-                .is_some_and(|(_, p)| p.owner == self.turn)
+        if limiter.is_some_and(|state| state.owner == self.turn)
+            && !(self.turn == PLAYER && self.time_stop().is_some())
+            && !(self.turn == ENEMY && self.boss.is_some())
         {
-            self.refresh_remaining_turn_budget();
+            self.refresh_limiter_budget();
         }
         if let Some(player) = self.players.iter_mut().find(|p| p.id == target) {
             for definition in DEFINITIONS.iter().filter(|d| d.cleansable) {
@@ -261,16 +240,6 @@ impl Battle {
             player.persistent.remove("hunger_worsened");
         }
         Ok(())
-    }
-    pub(in crate::battle) fn agility(&self, id: PieceId) -> u8 {
-        self.mechanics.statuses.get(&id).map_or(0, |s| s.agility)
-    }
-    pub fn grant_agility(&mut self, id: PieceId, n: u8) {
-        self.execute_effect_follow_up(EffectCommand::ChangeSelectedStatus {
-            target: id,
-            change: StatusChange::Grant(StatusId::Agility, n),
-        })
-        .expect("granting agility only updates the action budget");
     }
     pub(in crate::battle) fn filter_hunger(&self, p: Piece, actions: &mut Vec<BattleAction>) {
         let hunger = self.status(p.id).hunger;
@@ -363,7 +332,6 @@ impl Battle {
             let status = self.mechanics.statuses.entry(id).or_default();
             for definition in DEFINITIONS {
                 match definition.duration {
-                    Duration::OwnerTurn => status.set_count(definition.id, 0),
                     Duration::OwnerTurnsAfterGrant if status.incapacitated_fresh => {
                         status.incapacitated_fresh = false;
                     }
@@ -583,19 +551,6 @@ impl Battle {
         }
         Ok(())
     }
-    pub(in crate::battle) fn ally_near(
-        &self,
-        at: Position,
-        owner: PlayerId,
-        except: PieceId,
-        range: i32,
-    ) -> Option<PieceId> {
-        self.living(owner)
-            .into_iter()
-            .filter(|(pos, p)| p.id != except && distance(*pos, at) <= range)
-            .min_by_key(|(pos, p)| (distance(*pos, at), p.id))
-            .map(|(_, p)| p.id)
-    }
     pub(in crate::battle) fn eat_corpse(&mut self, id: PieceId) -> Result<(), Error> {
         let Some((at, p)) = self.piece_position(id) else {
             return Ok(());
@@ -609,12 +564,15 @@ impl Battle {
             change: StatusChange::Clear(StatusId::Hunger),
         })?;
         if self.status(id).blessing {
-            let pending = self.mechanics.pending_agility.entry(id).or_default();
-            *pending = pending.saturating_add(3);
-            self.events.push(format!(
-                "{} 과흥분: 다음 자기 진영 턴에 민첩 3.",
-                self.piece_name(p.kind)
-            ));
+            if owner == PLAYER {
+                self.grant_meal_mana()?;
+            } else if self.boss.is_none() && !self.mechanics.pending_enemy_blessing {
+                self.mechanics.pending_enemy_blessing = true;
+                self.events.push(format!(
+                    "황충의 축복: 다음 적 턴에 행마 {}회 추가.",
+                    Mechanics::BLESSING_MOVES
+                ));
+            }
         } else if !self.piece_has_passive(p, pieces::PassiveAbility::MealImmunity) {
             let draw = self.mechanics.rng.index(2);
             let selected = self.mechanics.search_random_index.take().unwrap_or(draw) % 2;
@@ -633,13 +591,15 @@ impl Battle {
         let eaten = self.mechanics.corpse_eaten[usize::from(owner)];
         // Keep the captor's side at capture time, including when the meal caused defection.
         self.resolve_battle_event(BattleEvent::CorpseCaptured { captor: p, at })?;
-        if self.side_has_passive(owner, pieces::PassiveAbility::EternalBanquet) {
-            self.apply_ability_effects(
-                owner,
-                pieces::eternal_guest::meal_reward(eaten),
-                id,
-                false,
-            )?;
+        if pieces::eternal_guest::rewards_meal(eaten)
+            && self.side_has_passive(owner, pieces::PassiveAbility::EternalBanquet)
+        {
+            if owner == PLAYER {
+                self.grant_meal_mana()?;
+            } else if self.boss.is_none() {
+                self.mechanics.pending_enemy_guest_moves += 1;
+                self.events.push("영원한 만찬: 다음 적 턴에 행마 1회 추가.".into());
+            }
         }
         if owner == PLAYER {
             self.resolve_relic_event(RelicEvent::CorpseMeal {
@@ -648,11 +608,20 @@ impl Battle {
                 at,
             })?;
             if self.mechanics.endless && !self.is_royal_piece(id) {
-                self.grant_agility(id, 1);
+                self.grant_meal_mana()?;
             }
         }
         Ok(())
     }
+    fn grant_meal_mana(&mut self) -> Result<(), Error> {
+        self.execute_effect_follow_up(EffectCommand::GrantResources {
+            draw: 0,
+            mana: 1,
+            ammo: 0,
+        })?;
+        Ok(())
+    }
+
     pub(in crate::battle) fn resolve_conscience(&mut self, id: PieceId) -> Result<(), Error> {
         let reached = |count, id: StatusId| matches!(id.definition().trigger, Trigger::Conscience(threshold) if count >= threshold);
         let runtime = self.status(id);
@@ -690,14 +659,6 @@ impl Battle {
             }
         }
         if self.status(id).incapacitated > 0 {
-            let lost = self.agility(id);
-            self.mechanics.statuses.entry(id).or_default().agility = 0;
-            if self
-                .piece_position(id)
-                .is_some_and(|(_, p)| p.owner == self.turn)
-            {
-                self.actions_left = self.actions_left.saturating_sub(lost);
-            }
             self.events
                 .push("죄책감: 전투불능. 자기 턴 종료 시 중첩이 1 감소합니다.".into());
         }

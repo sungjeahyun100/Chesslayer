@@ -1,5 +1,6 @@
 //! Policy selection and validated execution of enemy commands.
 use super::*;
+use std::borrow::Cow;
 
 pub(super) enum EnemySelection {
     Indexed { from: Position, index: usize },
@@ -59,7 +60,7 @@ impl Game {
             &self.enemy_ability_rounds,
         )
         .unwrap_or_default();
-        if self.enemy_intents.is_empty() {
+        if self.enemy_intents.is_empty() && self.battle.enemy_bonus_moves() == 0 {
             self.enemy_intents.push(EnemyIntent::Wait.into());
         }
     }
@@ -84,7 +85,7 @@ impl Game {
             .diagnose(
                 &self.battle,
                 self.victory_revives_roster(),
-                self.remaining_enemy_intents(),
+                &self.remaining_enemy_intents(),
             )
             .map_err(engine_error)
     }
@@ -97,7 +98,7 @@ impl Game {
             .choose_intended(
                 &self.battle,
                 self.victory_revives_roster(),
-                self.remaining_enemy_intents(),
+                &self.remaining_enemy_intents(),
             )
             .map_err(engine_error)
     }
@@ -177,14 +178,12 @@ impl Game {
             return Ok(());
         }
 
-        self.enemy_intent_step += usize::from(slot.is_some());
+        self.enemy_intent_step += usize::from(self.enemy_intent_step < self.enemy_intents.len());
         if !acted {
             if slot.is_some_and(|slot| slot.intent != EnemyIntent::Wait) {
                 self.log("예고된 적 행동이 불가능해져 실패했습니다.");
             }
-            if let Some(slot) = slot.filter(|slot| {
-                slot.boss_movement.is_some() || !self.remaining_enemy_intents().is_empty()
-            }) {
+            if let Some(slot) = slot {
                 self.battle
                     .forfeit_enemy_action(slot.boss_movement)
                     .map_err(engine_error)?;
@@ -194,8 +193,15 @@ impl Game {
         self.finish_enemy_intent_turn()
     }
 
-    pub(super) fn remaining_enemy_intents(&self) -> &[IntentSlot] {
-        &self.enemy_intents[self.enemy_intent_step..]
+    pub(super) fn remaining_enemy_intents(&self) -> Cow<'_, [IntentSlot]> {
+        let base = &self.enemy_intents[self.enemy_intent_step..];
+        let bonus = usize::from(self.battle.enemy_bonus_moves());
+        if bonus == 0 {
+            return Cow::Borrowed(base);
+        }
+        let mut remaining = base.to_vec();
+        remaining.resize(remaining.len() + bonus, EnemyIntent::Move.into());
+        Cow::Owned(remaining)
     }
 
     pub(super) fn finish_enemy_intent_turn(&mut self) -> Result<(), String> {

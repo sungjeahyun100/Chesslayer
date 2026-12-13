@@ -162,37 +162,20 @@ fn triple_king_explores_three_steps_and_stops_at_blockers_or_capture() {
 }
 
 #[test]
-fn double_and_triple_kings_only_get_agility_from_external_effects() {
+fn double_and_triple_kings_use_one_action_for_a_multistep_move() {
     for kind in [pieces::DOUBLE_KING, pieces::TRIPLE_KING] {
         let mut battle = setup_battle(kind);
         battle.configure_relics(&[]);
-        assert_eq!(battle.status(1).agility, 0);
         assert_eq!(battle.actions_left, 1);
-        for _ in 0..2 {
-            battle.end_turn().unwrap();
-            battle.end_turn().unwrap();
-            assert_eq!(battle.status(1).agility, 0);
-            assert_eq!(battle.actions_left, 1);
-        }
-        battle.grant_agility(1, 2);
-        assert_eq!(battle.actions_left, 3);
-        for (from, to, remaining) in [
-            (p(4, 7), p(4, 5), 2),
-            (p(4, 5), p(4, 7), 1),
-            (p(4, 7), p(4, 5), 0),
-        ] {
-            let action = battle
-                .legal_actions(from)
-                .unwrap()
-                .into_iter()
-                .find(|a| a.first.move_to == to)
-                .unwrap();
-            battle.apply_piece_action(&action).unwrap();
-            assert_eq!(battle.status(1).agility, remaining);
-            assert_eq!(battle.turn, if remaining > 0 { PLAYER } else { ENEMY });
-        }
+        let action = battle
+            .legal_actions(p(4, 7))
+            .unwrap()
+            .into_iter()
+            .find(|a| a.steps().last().unwrap().move_to == p(4, 5))
+            .unwrap();
+        battle.apply_piece_action(&action).unwrap();
+        assert_eq!(battle.turn, ENEMY);
         battle.end_turn().unwrap();
-        assert_eq!(battle.status(1).agility, 0);
         assert_eq!(battle.actions_left, 1);
     }
 }

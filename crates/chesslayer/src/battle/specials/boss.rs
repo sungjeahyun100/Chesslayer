@@ -534,8 +534,13 @@ mod tests {
     #[test]
     fn boss_fires_then_moves_but_cannot_repeat_a_slot_or_gain_a_third_action() {
         let mut battle = battle(vec![], vec![]);
-        battle.grant_agility(100, 3);
         battle.end_turn().unwrap();
+        battle.execute_effect(EffectCommand::ChangeStatus {
+            target: 100,
+            change: StatusChange::Grant(StatusId::Blessing, 1),
+        }).unwrap();
+        battle.eat_corpse(100).unwrap();
+        assert_eq!(battle.enemy_bonus_moves(), 0);
         assert_eq!(battle.actions_left, 2);
         let shot = shotgun(&battle, p(4, 4), p(4, 3));
         battle.apply_piece_action(&shot).unwrap();
@@ -550,10 +555,12 @@ mod tests {
         assert!(battle.apply_piece_action_unchecked(&shot).is_err());
         assert_eq!(battle.boss().unwrap().ammo, 1);
         let movement = action_to(&battle, p(4, 4), p(3, 4));
-        battle.grant_agility(100, 2);
         battle.apply_piece_action(&movement).unwrap();
         assert_eq!(battle.turn, PLAYER);
         assert_eq!(battle.piece_position(100).unwrap().0, p(3, 4));
+        assert_eq!(battle.enemy_bonus_moves(), 0);
+        battle.end_turn().unwrap();
+        assert_eq!(battle.actions_left, 2);
     }
 
     #[test]

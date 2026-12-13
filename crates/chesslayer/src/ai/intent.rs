@@ -131,6 +131,9 @@ pub(crate) fn announce(
     let Some(projected) = enemy_opening(battle)? else {
         return Ok(vec![EnemyIntent::Wait.into()]);
     };
+    // Reserved moves follow the base plan. The game derives them from the battle's
+    // allocation so a reservation can also be reflected after the plan is drawn.
+    let base_slots = projected.actions_left.saturating_sub(projected.enemy_bonus_moves());
     if policy.is_none()
         && !projected.board.cells().iter().flatten().any(|piece| {
             piece.owner == ENEMY && !projected.piece_active_abilities(*piece).is_empty()
@@ -138,7 +141,7 @@ pub(crate) fn announce(
     {
         return Ok(vec![
             EnemyIntent::Move.into();
-            usize::from(projected.actions_left)
+            usize::from(base_slots)
         ]);
     }
 
@@ -179,8 +182,8 @@ pub(crate) fn announce(
     }
 
     let mut special_available = boss.is_some_and(|boss| !boss.special_used);
-    let mut plan = Vec::with_capacity(usize::from(projected.actions_left));
-    for slot_index in 0..projected.actions_left {
+    let mut plan = Vec::with_capacity(usize::from(base_slots));
+    for slot_index in 0..base_slots {
         let mut slot = draw(&weights, &mut seed.rng_for_slot(slot_index));
         if boss.is_some() {
             // Waiting also consumes a slot. Reserve the stationary slot first if no action was drawn.
