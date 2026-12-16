@@ -124,7 +124,7 @@ impl Game {
         &self,
         ticket: SearchTicket,
     ) -> Result<BattleSearchRequest, SaveError> {
-        let ctx = SaveHeader::new(self.mode_id()).context("search", self.simulator)?;
+        let ctx = SaveHeader::new().context("search", self.simulator || self.expedition_debugger)?;
         if self.phase != RunPhase::Combat
             || self.battle.phase != Phase::Active
             || self.battle.turn != crate::ENEMY

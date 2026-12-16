@@ -93,11 +93,11 @@ impl Battle {
         actor: Piece,
         definition: &ActiveAbilityDefinition,
     ) -> Result<Option<u32>, Error> {
-        let mode_cost = self.ability_mana_cost(actor, definition.id);
+        let rule_cost = self.ability_mana_cost(actor, definition.id);
         if actor.owner != PLAYER || definition.mana_cost == 0 {
-            Ok(mode_cost)
+            Ok(rule_cost)
         } else {
-            definition.mana_cost.checked_add(mode_cost.unwrap_or_default())
+            definition.mana_cost.checked_add(rule_cost.unwrap_or_default())
                 .map(Some)
                 .ok_or(Error::IllegalAction)
         }
@@ -341,14 +341,6 @@ impl Battle {
                     || self.pending_choice().is_some()
                     || self.is_time_stopped(self.turn)))
             || (!self.player_uses_mana_movement()
-                && self.normal_actions_used >= self.side_actions(actor.owner)
-                && !self.limiter.contains_key(&actor.id))
-            || self
-                .limiter
-                .get(&actor.id)
-                .is_some_and(|s| s.moves_left == 0)
-            || (self.limiter_turn
-                && !self.limiter.contains_key(&actor.id)
                 && self.normal_actions_used >= self.side_actions(actor.owner))
         {
             return vec![];

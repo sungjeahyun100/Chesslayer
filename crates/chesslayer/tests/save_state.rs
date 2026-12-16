@@ -1,14 +1,12 @@
-use chesslayer::cards::CardKind;
 use chesslayer::content::{
     encounters::{EncounterTier, ENCOUNTERS},
     pieces, Relic,
 };
 use chesslayer::game::{
     BattleSpec, Command, DebugResources, DebugStatus, EventKind, ExpeditionDebugConfig,
-    ExpeditionDebugOp, Game, HeroEventKind, NodeSpec, Progress, RunMode, RunPhase, SimulatorConfig,
+    ExpeditionDebugOp, Game, NodeSpec, RunPhase, SimulatorConfig,
 };
 use chesslayer::map::NodeKind;
-use chesslayer::modes;
 use chesslayer::save::{BattleSave, GameSave, SaveError};
 use chesslayer::{ActiveAbilityId, Battle, StatusId, ENEMY, PLAYER};
 use serde_json::{json, Value};
@@ -58,8 +56,8 @@ fn next(game: &mut Game, command: Command) {
     apply_both(game, &mut restored, command);
 }
 
-fn debug(squad: &str, config: Value) -> Game {
-    let mut setup = json!({ "squad": squad, "seed": 41, "floor": 1, "gold": 1000 });
+fn debug(config: Value) -> Game {
+    let mut setup = json!({ "seed": 41, "floor": 1, "gold": 1000 });
     setup
         .as_object_mut()
         .unwrap()
@@ -73,10 +71,8 @@ fn enter(game: &mut Game, kind: NodeKind, spec: Option<NodeSpec>) {
         .unwrap();
 }
 
-fn tier_index(squad: &str, tier: EncounterTier) -> usize {
-    modes::definition(squad)
-        .unwrap()
-        .campaign_encounters()
+fn tier_index(tier: EncounterTier) -> usize {
+    chesslayer::content::encounters::campaign_definitions()
         .find(|definition| definition.floor == 1 && definition.tier == tier)
         .unwrap()
         .index
@@ -84,10 +80,8 @@ fn tier_index(squad: &str, tier: EncounterTier) -> usize {
 
 fn simulator(encounter: usize, seed: u32) -> Game {
     Game::new_simulator(&SimulatorConfig {
-        squad: "avenger".into(),
         encounter,
         seed,
-        deck: vec![CardKind::PawnOrder; 12],
         relics: vec![Relic::IceCream],
         upgrades: vec![],
     })
@@ -116,8 +110,8 @@ fn enemy_ability(from: usize, ability: ActiveAbilityId) -> Command {
 
 #[test]
 fn start_and_combat_restore_follow_live_commands_and_status_rules() {
-    for squad in ["avenger", "hero"] {
-        let mut game = Game::new_run(squad, 31, 1, Progress::default()).unwrap();
+    {
+        let mut game = Game::new(31).unwrap();
         let node = game.available_nodes()[0];
         next(&mut game, Command::SelectNode { id: node });
         assert_eq!(game.phase, RunPhase::Combat);
@@ -129,8 +123,8 @@ fn start_and_combat_restore_follow_live_commands_and_status_rules() {
 }
 
 #[test]
-fn hero_promotion_spends_the_source_cost_then_uses_the_new_kind_after_restore() {
-    let mut game = debug("hero", json!({
+fn promotion_spends_the_source_cost_then_uses_the_new_kind_after_restore() {
+    let mut game = debug(json!({
         "roster": {
             "replace_all": true, "king_id": 4,
             "upsert": [{ "id": 4, "kind": pieces::PAWN, "position": { "file": 0, "rank": 1 } }]
@@ -140,7 +134,7 @@ fn hero_promotion_spends_the_source_cost_then_uses_the_new_kind_after_restore() 
         &mut game,
         NodeKind::Elite,
         Some(NodeSpec::Battle(BattleSpec {
-            encounter: Some(tier_index("hero", EncounterTier::Elite)),
+            encounter: Some(tier_index(EncounterTier::Elite)),
             ..BattleSpec::default()
         })),
     );
@@ -260,130 +254,20 @@ fn timed_battles_keep_intents_extra_cells_and_time_stop() {
 }
 
 #[test]
-fn ambush_reservation_has_identical_fight_and_bypass_branches() {
-    let mut game = debug("avenger", json!({ "deck": ["pawn_order", "pawn_order"] }));
-    event(&mut game, EventKind::Ambush);
-    let original = game.export_state();
-    assert!(original.current.nodes.event.ambush_rng_after_draw.is_some());
-
-    let mut fight = game.clone();
-    let command = choice(&fight, "fight");
-    next(&mut fight, command);
-    assert_eq!(fight.phase, RunPhase::Combat);
-    assert_ne!(fight.export_state().current.rng, original.current.rng);
-    fight.debug_finish_battle(PLAYER).unwrap();
-    next(&mut fight, Command::ContinueReward);
-
-    let command = choice(&game, "bypass");
-    next(&mut game, command);
-    assert_eq!(game.phase, RunPhase::Map);
-    assert_eq!(game.export_state().current.rng, original.current.rng);
-}
-
-#[test]
-fn double_burn_restores_mid_selection_and_commits_once() {
-    let mut game = debug(
-        "avenger",
-        json!({ "deck": ["pawn_order", "pawn_order", "pawn_order"] }),
-    );
-    event(&mut game, EventKind::DoubleBurn);
-    let command = choice(&game, "1");
-    next(&mut game, command);
-    assert_eq!(game.card_state().unwrap().deck.len(), 3);
-    let mut restored = round_trip(&game);
-
-    let rejected = choice(&game, "1");
-    let original = game.export_state();
-    assert_eq!(game.dispatch(rejected.clone()), restored.dispatch(rejected));
-    assert_eq!(game.export_state(), original);
-    let command = choice(&game, "2");
-    apply_both(&mut game, &mut restored, command);
-    assert_eq!(game.card_state().unwrap().deck.len(), 1);
-    let command = choice(&game, "continue");
-    next(&mut game, command);
-}
-
-#[test]
-fn rest_and_reward_upgrade_history_is_persistent_and_ordered() {
-    let mut game = Game::new("avenger", 41).unwrap();
-    let id = game
-        .battle
-        .player_pieces()
-        .iter()
-        .find(|piece| piece.kind == pieces::BISHOP)
-        .unwrap()
-        .id;
-    game.debug_enter_node(
-        NodeKind::Combat,
-        Some(tier_index("avenger", EncounterTier::Normal)),
-    )
-    .unwrap();
-    game.debug_finish_battle(PLAYER).unwrap();
-    game.dispatch(Command::ContinueReward).unwrap();
-    game.debug_enter_node(NodeKind::Rest, None).unwrap();
-    let illegal = Command::RestUpgrade {
-        id,
-        target: pieces::KING,
-    };
-    assert!(game.dispatch(illegal).is_err());
-    assert!(game.upgrade_history().is_empty());
-    next(
-        &mut game,
-        Command::RestUpgrade {
-            id,
-            target: pieces::RIFLEMAN,
-        },
-    );
-    game.debug_enter_node(
-        NodeKind::Elite,
-        Some(tier_index("avenger", EncounterTier::Elite)),
-    )
-    .unwrap();
-    game.debug_finish_battle(PLAYER).unwrap();
-    assert!(game.snapshot().can_claim_upgrade);
-    next(
-        &mut game,
-        Command::ClaimUpgrade {
-            id,
-            target: pieces::SNIPER,
-        },
-    );
-    let restored = round_trip(&game);
-    let snapshot = restored.snapshot();
-    let rest = snapshot.upgrade_history;
-    let both = snapshot.reward_upgrade_history;
-    assert_eq!(
-        rest.iter()
-            .map(|view| (view.id, view.target))
-            .collect::<Vec<_>>(),
-        [(id, pieces::RIFLEMAN)]
-    );
-    assert_eq!(
-        both.iter()
-            .map(|view| (view.id, view.target))
-            .collect::<Vec<_>>(),
-        [(id, pieces::RIFLEMAN), (id, pieces::SNIPER)]
-    );
-}
-
-#[test]
-fn hero_shop_rest_and_rewards_preserve_inventory_stock_and_cursors() {
-    let mut game = debug("hero", json!({}));
+fn shop_rest_and_rewards_preserve_inventory_stock_and_cursors() {
+    let mut game = debug(json!({}));
     enter(&mut game, NodeKind::Rest, None);
     let rest = serde_json::to_value(game.export_state()).unwrap();
-    assert!(!rest["current"]["nodes"]["hero_rest"]["recruit_offers"]
+    assert!(!rest["current"]["nodes"]["rest"]["recruit_offers"]
         .as_array()
         .unwrap()
         .is_empty());
     next(
         &mut game,
-        Command::Mode {
-            game_mode: "hero".into(),
-            command: json!({ "type": "rest_recruit", "offer_index": 0, "cell": 48, "replace_id": null }),
-        },
+        Command::RestRecruit { offer_index: 0, cell: 48, replace_id: None },
     );
     next(&mut game, Command::RestSkip);
-    event(&mut game, EventKind::Hero(HeroEventKind::HeroShop));
+    event(&mut game, EventKind::Shop);
     let item = game
         .shop_products()
         .into_iter()
@@ -402,8 +286,7 @@ fn hero_shop_rest_and_rewards_preserve_inventory_stock_and_cursors() {
     game.debug_finish_battle(PLAYER).unwrap();
     let rewards = serde_json::to_value(game.export_state()).unwrap();
     let reward = &rewards["current"]["nodes"]["reward"]["offers"][0]["reward"];
-    assert_eq!(reward["type"], "hero");
-    assert_eq!(reward["data"]["type"], "growth_item");
+    assert_eq!(reward["type"], "item");
     let id = game.reward_offers()[0].id;
     next(&mut game, Command::ClaimRewardOffer { id });
     assert!(game.reward_offers()[0].is_claimed());
@@ -414,18 +297,16 @@ fn hero_shop_rest_and_rewards_preserve_inventory_stock_and_cursors() {
 }
 
 #[test]
-fn hero_duel_restores_both_boards_and_resolves_the_original_visit() {
-    let mut game = debug("hero", json!({}));
-    event(&mut game, EventKind::Hero(HeroEventKind::HeroAmbush));
+fn duel_restores_both_boards_and_resolves_the_original_visit() {
+    let mut game = debug(json!({}));
+    event(&mut game, EventKind::Ambush);
     assert_eq!(game.phase, RunPhase::Combat);
     let mut saved = serde_json::to_value(game.export_state()).unwrap();
     let nodes = &mut saved["current"]["nodes"];
-    assert_eq!(nodes["event"]["active"]["body"]["type"], "hero");
-    assert_eq!(nodes["duel"]["finish"]["type"], "hero_ambush");
-    nodes["duel"]["finish"]["data"]["instance_id"] = json!(0);
+    nodes["duel"]["instance_id"] = json!(0);
     let invalid = GameSave::from_json(&saved.to_string()).unwrap();
     assert!(
-        matches!(Game::restore_state(invalid), Err(SaveError::InvalidReference { path, .. }) if path.ends_with("nodes.duel.finish"))
+        matches!(Game::restore_state(invalid), Err(SaveError::InvalidReference { path, .. }) if path.ends_with("nodes.duel.instance_id"))
     );
     let restored = round_trip(&game);
     for winner in [PLAYER, ENEMY] {
@@ -455,8 +336,8 @@ fn hero_duel_restores_both_boards_and_resolves_the_original_visit() {
     apply_both(&mut game, &mut loaded, Command::EnemyStep);
     assert_eq!(game.phase, RunPhase::Event);
     assert!(matches!(
-        game.snapshot().event.unwrap().hero.unwrap().service,
-        chesslayer::game::HeroService::Duel {
+        game.snapshot().event.unwrap().service,
+        chesslayer::game::EventService::Duel {
             won: Some(false),
             ..
         }
@@ -465,12 +346,11 @@ fn hero_duel_restores_both_boards_and_resolves_the_original_visit() {
 
 #[test]
 fn boss_reward_and_floor_transition_keep_progress_and_next_map() {
-    for mode in [RunMode::Campaign, RunMode::Endless] {
-        let mut game =
-            Game::new_run_with_mode("avenger", 41, 1, Progress::default(), mode).unwrap();
+    {
+        let mut game = Game::new(41).unwrap();
         game.debug_enter_node(
             NodeKind::Boss,
-            Some(tier_index("avenger", EncounterTier::Boss)),
+            Some(tier_index(EncounterTier::Boss)),
         )
         .unwrap();
         game.debug_finish_battle(PLAYER).unwrap();
@@ -484,11 +364,8 @@ fn boss_reward_and_floor_transition_keep_progress_and_next_map() {
 
 #[test]
 fn debugger_checkpoint_restores_authored_map_and_diagnostics() {
-    let encounter = tier_index("hero", EncounterTier::Normal);
-    let mut game = debug(
-        "hero",
-        json!({
-            "mode_state": { "counter": 5 },
+    let encounter = tier_index(EncounterTier::Normal);
+    let mut game = debug(json!({
             "inventory": { "imperfect_evolution_stone": 2 },
             "statuses": [{ "id": 5, "status": "pest", "stacks": 2 }],
             "map": {
@@ -528,7 +405,7 @@ fn debugger_checkpoint_restores_authored_map_and_diagnostics() {
 
 #[test]
 fn header_validation_precedes_the_body_and_applies_to_nested_battles() {
-    let game = Game::new("avenger", 41).unwrap();
+    let game = Game::new(41).unwrap();
     let mut state = game.export_state();
     let correct = state.header.clone();
     state.header.game_version = "diagnostic-only".into();
@@ -560,7 +437,7 @@ fn header_validation_precedes_the_body_and_applies_to_nested_battles() {
 
 #[test]
 fn rejects_missing_or_inconsistent_state_without_mutating_the_live_game() {
-    let game = Game::new("avenger", 41).unwrap();
+    let game = Game::new(41).unwrap();
     let original = game.export_state();
     let mut wrong = original.clone();
     wrong.current.map.nodes[0].encounter.as_mut().unwrap().0 = "missing-encounter".into();
@@ -682,7 +559,7 @@ fn boss_search_request_preserves_remaining_slots_and_revival_context() {
                     .any(|piece| piece.kind == pieces::TRIBAL_DICTATOR)
         })
         .unwrap();
-    let mut run = Game::new_run("avenger", 17, 3, Progress::default()).unwrap();
+    let mut run = Game::new_run(17, 3).unwrap();
     run.debug_enter_node(NodeKind::Boss, Some(encounter.index))
         .unwrap();
     let simulator = simulator(encounter.index, 17);
@@ -835,7 +712,7 @@ fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
 
 #[test]
 fn status_rng_and_resources_match_during_the_next_combat_command() {
-    let mut game = debug("avenger", json!({ "deck": ["pawn_order", "pawn_order"] }));
+    let mut game = debug(json!({}));
     enter(&mut game, NodeKind::Combat, None);
     let id = game.battle.king_id();
     game.debug_apply(ExpeditionDebugOp::SetStatus(DebugStatus {
@@ -856,19 +733,17 @@ fn status_rng_and_resources_match_during_the_next_combat_command() {
 }
 
 #[test]
-fn hero_service_revision_and_random_growth_survive_resume() {
-    let mut game = debug(
-        "hero",
-        json!({ "inventory": { "imperfect_evolution_stone": 3 } }),
+fn event_service_revision_and_random_growth_survive_resume() {
+    let mut game = debug(json!({ "inventory": { "imperfect_evolution_stone": 3 } }),
     );
-    event(&mut game, EventKind::Hero(HeroEventKind::HeroBlacksmith));
+    event(&mut game, EventKind::Blacksmith);
     let instance_id = game.snapshot().event.unwrap().instance_id;
-    let evolve = |revision| Command::Mode {
-        game_mode: "hero".into(),
-        command: json!({
-            "type": "event", "instance_id": instance_id, "revision": revision,
-            "action": { "type": "evolve", "piece_id": 4, "target": pieces::TEMPEST_QUEEN, "stone": "imperfect", "count": 1 }
-        }),
+    let evolve = |revision| Command::EventAction {
+        instance_id, revision,
+        action: chesslayer::game::EventAction::Evolve {
+            piece_id: 4, target: pieces::TEMPEST_QUEEN,
+            stone: chesslayer::game::EvolutionStoneKind::Imperfect, count: 1,
+        },
     };
     let before = game.export_state();
     next(&mut game, evolve(0));
@@ -884,47 +759,10 @@ fn hero_service_revision_and_random_growth_survive_resume() {
 }
 
 #[test]
-fn treasure_and_explicit_json_null_round_trip() {
-    let mut game = Game::new("avenger", 41).unwrap();
+fn treasure_round_trips() {
+    let mut game = Game::new(41).unwrap();
     game.debug_enter_node(NodeKind::Treasure, None).unwrap();
     next(&mut game, Command::ClaimTreasure);
 
-    let mut config: ExpeditionDebugConfig = serde_json::from_value(json!({
-        "squad": "hero", "seed": 41, "floor": 1
-    }))
-    .unwrap();
-    config.mode_state = Some(Value::Null);
-    let game = Game::new_expedition_debugger(&config).unwrap();
-    let saved = serde_json::to_value(game.export_state()).unwrap();
-    assert_eq!(
-        saved["current"]["mode_state"],
-        json!({"type": "hero", "data": {"type": "present", "data": null}}),
-    );
-    assert_eq!(round_trip(&game).mode_state(), Some(&Value::Null));
-}
-
-#[test]
-fn avenger_visits_preserve_entry_draws_and_resolved_offers() {
-    for kind in [
-        EventKind::Roulette,
-        EventKind::LuckyDay,
-        EventKind::UnluckyDay,
-        EventKind::Hidden,
-        EventKind::Supplies,
-        EventKind::Disposal,
-        EventKind::RandomBurn,
-        EventKind::Restaurant,
-    ] {
-        let mut game = debug("avenger", json!({ "deck": ["pawn_order", "pawn_order"] }));
-        event(&mut game, kind);
-        let visit = game.snapshot().event.unwrap();
-        let selection = visit
-            .choices
-            .into_iter()
-            .find(|choice| !choice.disabled)
-            .unwrap();
-        let command = choice(&game, selection.id);
-        next(&mut game, command);
-        round_trip(&game);
-    }
+    round_trip(&game);
 }

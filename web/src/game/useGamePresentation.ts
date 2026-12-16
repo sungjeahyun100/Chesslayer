@@ -14,7 +14,7 @@ function combatImpactSnapshot(step: CombatPresentationStep): Snapshot {
   if (step.before.phase !== "combat" || step.after.phase === "combat") {
     return step.after;
   }
-  if (step.after.event?.kind === "hero_ambush") {
+  if (step.after.event?.kind === "ambush") {
     const removedIds = new Set<number>();
     if (step.plan.victim) removedIds.add(step.plan.victim.id);
     for (const victim of step.plan.victims ?? []) removedIds.add(victim.id);
@@ -99,7 +99,7 @@ export function useGamePresentation(onEnterGame: () => void) {
     }
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const changesFloor = typeof source !== "string" && ["continue_reward", "advance_floor"].includes(source.type)
-      && (before?.floor !== next.floor || before?.final_battle !== next.final_battle) && next.phase === "map";
+      && before?.floor !== next.floor && next.phase === "map";
     const steps = before && typeof source !== "string" && !reducedMotion
       ? combatPresentationSteps(before, next) : [];
     if (directDrag && steps[0] && ["move", "return"].includes(steps[0].plan.kind)) {

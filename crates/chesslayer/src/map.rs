@@ -3,7 +3,7 @@ use crate::content::{
     encounters::{self, EncounterDefinition, EncounterTier, StartRule},
     Relic, Rng,
 };
-use crate::modes::avenger::floors;
+use crate::content::encounters::FloorPool;
 use serde::{Deserialize, Serialize};
 
 pub const MAP_ROWS: usize = 15;
@@ -63,20 +63,20 @@ impl MapNode {
         }
         match self.kind {
             NodeKind::Combat => {
-                "적 로얄을 쓰러뜨리고 카드·유물 보상 3개 중 하나를 선택합니다.".into()
+                "적 로얄을 쓰러뜨리고 강화석과 영입 기회를 얻습니다.".into()
             }
-            NodeKind::Elite => "승리하면 카드 보상과 기물 강화 기회 1회를 얻습니다.".into(),
+            NodeKind::Elite => "승리하면 금화, 강화 재료와 영입 기회를 얻습니다.".into(),
             NodeKind::Rest => {
-                "생존 아군 기물 하나 강화 또는 사망 기물 하나 부활. 점유된 초기 칸에는 부활할 수 없습니다."
+                "기물을 강화·부활시키거나 영입해 진형을 정비합니다."
                     .into()
             }
             NodeKind::Treasure => self.relic.map_or_else(
                 || "보물방을 탐색합니다.".into(),
-                |relic| format!("{}을 얻습니다. 이미 가진 유물이면 가호 카드 1장을 얻습니다.", relic.name()),
+                |relic| format!("{}을 얻습니다. ", relic.name()),
             ),
-            NodeKind::Boss => "격파하면 다음 층과 보스 부대를 해금하고 이번 런을 마칩니다.".into(),
+            NodeKind::Boss => "격파하면 다음 층으로 이동하거나 원정을 완료합니다.".into(),
             NodeKind::Event => "뜻밖의 보상이나 위험이 기다립니다. 진입 후 사건과 선택지를 확인하세요.".into(),
-            NodeKind::Shop => "금화로 부대 전용 카드를 구입하거나 덱의 카드를 소각합니다.".into(),
+            NodeKind::Shop => "금화로 기물과 소모품을 구입합니다.".into(),
         }
     }
 }
@@ -89,27 +89,10 @@ impl ActMap {
     pub fn generate(seed: u32) -> Self {
         Self::generate_for_floor(seed, 1)
     }
-    pub fn generate_endless(seed: u32, floor: u32) -> Self {
-        floors::endless(seed, floor)
-    }
-
-    pub(crate) fn single_boss(encounter: usize) -> Self {
-        Self {
-            rows: 1,
-            nodes: vec![MapNode {
-                id: 0,
-                row: 0,
-                lane: 2,
-                kind: NodeKind::Boss,
-                encounter: Some(encounter),
-                relic: None,
-                next: vec![],
-            }],
-        }
-    }
-
     pub fn generate_for_floor(seed: u32, floor: u8) -> Self {
-        floors::original_map(seed, floor)
+        FloorPool::campaign_for_floor(floor)
+            .generate(seed, floor, &[])
+            .expect("campaign floors have complete encounter pools")
     }
 
     pub(crate) fn generate_floor(
@@ -119,7 +102,7 @@ impl ActMap {
         boss: usize,
         relic_pool: &[Relic],
     ) -> Self {
-        // Map creation never consumes the combat/deck RNG stream.
+        // Map creation never consumes the combat RNG stream.
         let mut rng = Rng::new(seed ^ 0x41c7_9e35 ^ (u32::from(floor - 1) << 24));
         let mut elite_rng = Rng::new(seed ^ 0xe11e_0001 ^ (u32::from(floor - 1) << 24));
         let mut occupied = [[false; MAP_LANES]; MAP_ROWS];

@@ -150,7 +150,6 @@ impl Battle {
             .filter(|state| state.frozen_owner == self.turn)
         {
             if self.turn == PLAYER {
-                self.mechanics.pending_draw = 0;
             }
             state.remaining -= 1;
             if state.remaining == 0 {

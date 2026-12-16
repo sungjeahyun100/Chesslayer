@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { nodeTypes } from "../ActMap";
-import { CardArt, ItemIcon, RelicIcon } from "../ContentArt";
+import { ItemIcon, RelicIcon } from "../ContentArt";
 import type { EncounterEntry } from "../encounters";
 import { PieceImage } from "../PieceImage";
 import { floorLabel } from "../progress";
 import type { EventKind, NodeKind } from "../types";
 import type {
-  DebugModeCatalog,
+  DebugCatalog,
   DebugPieceEntry,
   EditorBattleSpec,
   EditorMapNode,
@@ -30,7 +30,7 @@ function defaultBattleSpec(): EditorBattleSpec {
 export function NodeInspectorDrawer({
   node,
   allNodes,
-  modeCatalog,
+  debugCatalog,
   encounters,
   pieceCatalog,
   roster,
@@ -46,7 +46,7 @@ export function NodeInspectorDrawer({
 }: {
   node: EditorMapNode;
   allNodes: EditorMapNode[];
-  modeCatalog: DebugModeCatalog;
+  debugCatalog: DebugCatalog;
   encounters: EncounterEntry[];
   pieceCatalog: DebugPieceEntry[];
   roster: EditorRosterPiece[];
@@ -60,24 +60,20 @@ export function NodeInspectorDrawer({
   onDeleteNode: () => void;
   onClose: () => void;
 }) {
-  const [rewardTypeToAdd, setRewardTypeToAdd] = useState<"card" | "relic" | "item">("card");
-  const [shopTypeToAdd, setShopTypeToAdd] = useState<"card" | "relic" | "item" | "upgrade">("card");
+  const [rewardTypeToAdd, setRewardTypeToAdd] = useState<"relic" | "item">("item");
+  const [shopTypeToAdd, setShopTypeToAdd] = useState<"relic" | "item" | "upgrade">("item");
 
   const pieceMap = useMemo(
     () => new Map(pieceCatalog.map((entry) => [entry.kind, entry])),
     [pieceCatalog],
   );
-  const cardMap = useMemo(
-    () => new Map(modeCatalog.cards.map((card) => [card.kind, card])),
-    [modeCatalog.cards],
-  );
   const relicMap = useMemo(
-    () => new Map(modeCatalog.relics.map((relic) => [relic.kind, relic])),
-    [modeCatalog.relics],
+    () => new Map(debugCatalog.relics.map((relic) => [relic.kind, relic])),
+    [debugCatalog.relics],
   );
   const itemMap = useMemo(
-    () => new Map(modeCatalog.items.map((item) => [item.id, item])),
-    [modeCatalog.items],
+    () => new Map(debugCatalog.items.map((item) => [item.id, item])),
+    [debugCatalog.items],
   );
 
   const upperNodes = useMemo(
@@ -127,7 +123,7 @@ export function NodeInspectorDrawer({
       <div className="ed-drawer-section">
         <h4>지점 종류</h4>
         <div className="ed-node-kind-grid">
-          {modeCatalog.nodes.map((kind) => {
+          {debugCatalog.nodes.map((kind) => {
             const blockedBoss = kind === "boss" && hasPeerInRow && node.kind !== "boss";
             return (
               <button
@@ -144,7 +140,7 @@ export function NodeInspectorDrawer({
             );
           })}
         </div>
-        {hasPeerInRow && node.kind !== "boss" && modeCatalog.nodes.includes("boss") && (
+        {hasPeerInRow && node.kind !== "boss" && debugCatalog.nodes.includes("boss") && (
           <p className="ed-inline-hint">같은 단계에 다른 지점이 있으면 보스로 바꿀 수 없어요.</p>
         )}
       </div>
@@ -242,12 +238,6 @@ export function NodeInspectorDrawer({
               <div className="ed-custom-offers">
                 {battleSpec.rewards.map((reward, index) => (
                   <div key={index} className="ed-offer-row">
-                    {reward.type === "card" && (
-                      <>
-                        <CardArt kind={reward.kind} name={cardMap.get(reward.kind)?.name ?? reward.kind} />
-                        <span>카드 · {cardMap.get(reward.kind)?.name ?? reward.kind}</span>
-                      </>
-                    )}
                     {reward.type === "relic" && (
                       <>
                         <RelicIcon id={reward.relic} name={relicMap.get(reward.relic)?.name ?? reward.relic} />
@@ -289,24 +279,17 @@ export function NodeInspectorDrawer({
 
                 <div className="ed-add-offer-bar">
                   <div className="ed-chip-tabs">
-                    {modeCatalog.cards.length > 0 && <button type="button" className={rewardTypeToAdd === "card" ? "is-active" : ""} onClick={() => setRewardTypeToAdd("card")}>카드</button>}
-                    {modeCatalog.relics.length > 0 && <button type="button" className={rewardTypeToAdd === "relic" ? "is-active" : ""} onClick={() => setRewardTypeToAdd("relic")}>유물</button>}
-                    {modeCatalog.items.length > 0 && <button type="button" className={rewardTypeToAdd === "item" ? "is-active" : ""} onClick={() => setRewardTypeToAdd("item")}>소모품</button>}
+                    {debugCatalog.relics.length > 0 && <button type="button" className={rewardTypeToAdd === "relic" ? "is-active" : ""} onClick={() => setRewardTypeToAdd("relic")}>유물</button>}
+                    {debugCatalog.items.length > 0 && <button type="button" className={rewardTypeToAdd === "item" ? "is-active" : ""} onClick={() => setRewardTypeToAdd("item")}>소모품</button>}
                   </div>
                   <div className="ed-mini-picker-grid">
-                    {rewardTypeToAdd === "card" && modeCatalog.cards.map((card) => (
-                      <button key={card.kind} type="button" className="ed-mini-pick" onClick={() => addReward({ type: "card", kind: card.kind })}>
-                        <CardArt kind={card.kind} name={card.name} />
-                        <span>{card.name}</span>
-                      </button>
-                    ))}
-                    {rewardTypeToAdd === "relic" && modeCatalog.relics.map((relic) => (
+                    {rewardTypeToAdd === "relic" && debugCatalog.relics.map((relic) => (
                       <button key={relic.kind} type="button" className="ed-mini-pick" onClick={() => addReward({ type: "relic", relic: relic.kind })}>
                         <RelicIcon id={relic.kind} name={relic.name} />
                         <span>{relic.name}</span>
                       </button>
                     ))}
-                    {rewardTypeToAdd === "item" && modeCatalog.items.map((item) => (
+                    {rewardTypeToAdd === "item" && debugCatalog.items.map((item) => (
                       <button key={item.id} type="button" className="ed-mini-pick" onClick={() => addReward({ type: "item", id: item.id, quantity: 1 })}>
                         <ItemIcon image={item.image} />
                         <span>{item.name}</span>
@@ -353,9 +336,9 @@ export function NodeInspectorDrawer({
               onClick={() => onChangeSpec(null)}
             >
               <strong>무작위 이벤트</strong>
-              <small>부대에 등록된 이벤트 중 하나가 무작위로 등장합니다.</small>
+              <small>등록된 이벤트 중 하나가 무작위로 등장합니다.</small>
             </button>
-            {modeCatalog.events.map((ev) => {
+            {debugCatalog.events.map((ev) => {
               const selected = node.spec?.type === "event" && node.spec.kind === ev.id;
               return (
                 <button
@@ -391,9 +374,6 @@ export function NodeInspectorDrawer({
               {shopOffers.map((offer, index) => (
                 <div key={index} className="ed-offer-row">
                   <div className="ed-offer-label">
-                    {offer.product.type === "card" && (
-                      <><CardArt kind={offer.product.kind} name={cardMap.get(offer.product.kind)?.name ?? offer.product.kind} /><span>{cardMap.get(offer.product.kind)?.name ?? offer.product.kind}</span></>
-                    )}
                     {offer.product.type === "relic" && (
                       <><RelicIcon id={offer.product.relic} name={relicMap.get(offer.product.relic)?.name ?? offer.product.relic} /><span>{relicMap.get(offer.product.relic)?.name ?? offer.product.relic}</span></>
                     )}
@@ -430,23 +410,17 @@ export function NodeInspectorDrawer({
 
               <div className="ed-add-offer-bar">
                 <div className="ed-chip-tabs">
-                  {modeCatalog.cards.length > 0 && <button type="button" className={shopTypeToAdd === "card" ? "is-active" : ""} onClick={() => setShopTypeToAdd("card")}>카드</button>}
-                  {modeCatalog.relics.length > 0 && <button type="button" className={shopTypeToAdd === "relic" ? "is-active" : ""} onClick={() => setShopTypeToAdd("relic")}>유물</button>}
-                  {modeCatalog.items.length > 0 && <button type="button" className={shopTypeToAdd === "item" ? "is-active" : ""} onClick={() => setShopTypeToAdd("item")}>소모품</button>}
+                  {debugCatalog.relics.length > 0 && <button type="button" className={shopTypeToAdd === "relic" ? "is-active" : ""} onClick={() => setShopTypeToAdd("relic")}>유물</button>}
+                  {debugCatalog.items.length > 0 && <button type="button" className={shopTypeToAdd === "item" ? "is-active" : ""} onClick={() => setShopTypeToAdd("item")}>소모품</button>}
                   {roster.length > 0 && <button type="button" className={shopTypeToAdd === "upgrade" ? "is-active" : ""} onClick={() => setShopTypeToAdd("upgrade")}>기물 강화</button>}
                 </div>
                 <div className="ed-mini-picker-grid">
-                  {shopTypeToAdd === "card" && modeCatalog.cards.map((card) => (
-                    <button key={card.kind} type="button" className="ed-mini-pick" onClick={() => addShopOffer({ type: "card", kind: card.kind })}>
-                      <CardArt kind={card.kind} name={card.name} /><span>{card.name}</span>
-                    </button>
-                  ))}
-                  {shopTypeToAdd === "relic" && modeCatalog.relics.map((relic) => (
+                  {shopTypeToAdd === "relic" && debugCatalog.relics.map((relic) => (
                     <button key={relic.kind} type="button" className="ed-mini-pick" onClick={() => addShopOffer({ type: "relic", relic: relic.kind })}>
                       <RelicIcon id={relic.kind} name={relic.name} /><span>{relic.name}</span>
                     </button>
                   ))}
-                  {shopTypeToAdd === "item" && modeCatalog.items.map((item) => (
+                  {shopTypeToAdd === "item" && debugCatalog.items.map((item) => (
                     <button key={item.id} type="button" className="ed-mini-pick" onClick={() => addShopOffer({ type: "item", id: item.id, quantity: 1 })}>
                       <ItemIcon image={item.image} /><span>{item.name}</span>
                     </button>
@@ -474,8 +448,8 @@ export function NodeInspectorDrawer({
       {node.kind === "treasure" && (
         <div className="ed-drawer-section">
           <h4>보물 유물</h4>
-          {modeCatalog.relics.length === 0 ? (
-            <p className="ed-empty-note">이 부대에는 유물 보상이 없어 빈 상자가 열립니다.</p>
+          {debugCatalog.relics.length === 0 ? (
+            <p className="ed-empty-note">설정된 유물이 없어 빈 상자가 열립니다.</p>
           ) : (
             <div className="ed-encounter-list">
               <button
@@ -486,7 +460,7 @@ export function NodeInspectorDrawer({
                 <strong>무작위 유물</strong>
                 <small>아직 얻지 않은 유물 중 하나가 등장합니다.</small>
               </button>
-              {modeCatalog.relics.map((relic) => {
+              {debugCatalog.relics.map((relic) => {
                 const selected = node.spec?.type === "treasure" && node.spec.relic === relic.kind;
                 return (
                   <button

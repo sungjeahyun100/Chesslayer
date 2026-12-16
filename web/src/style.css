@@ -12,12 +12,11 @@
 @import "./styles/map.css";
 @import "./styles/pieces.css";
 @import "./styles/combat-layout.css";
-@import "./styles/card-management.css";
 @import "./styles/combat-effects.css";
 @import "./styles/floor-one-effects.css";
 @import "./styles/status-visuals.css";
 @import "./styles/rest.css";
-@import "./styles/hero-rest.css";
+@import "./styles/expedition-rest.css";
 @import "./styles/promotion.css";
 @import "./styles/upgrade-tree.css";
 @import "./styles/upgrade-panels.css";
@@ -29,8 +28,7 @@
 @import "./styles/rarity.css";
 @import "./styles/drag-drop.css";
 @import "./styles/piece-inspection.css";
-@import "./styles/events.css";
-@import "./styles/hero-events.css";
+@import "./styles/expedition-events.css";
 
 .build-info-bar { position: sticky; top: 76px; z-index: 83; padding: 3px 5%; border-bottom: 1px solid var(--line); background: #faf9f4; }
 .build-info { display: inline-flex; flex-wrap: wrap; gap: 3px 10px; max-width: 100%; color: #687967; font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }

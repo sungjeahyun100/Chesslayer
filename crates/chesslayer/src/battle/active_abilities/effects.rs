@@ -80,19 +80,12 @@ impl Battle {
                 self.events
                     .push("고기다!: 주변 황충의 축복 아군에 행마권 1.".into());
             }
-            ActiveAbilityEffect::Sacrifice { draw, hunger } => {
+            ActiveAbilityEffect::Sacrifice { hunger } => {
                 if self.execute_effect(EffectCommand::MakeCorpse { at })? == EffectOutcome::Prevented {
                     return Ok(ActionImpact::new(ActionResult::Hit));
                 }
                 impact.result = ActionResult::Corpse;
                 impact.area.push(at);
-                if draw && actor.owner == PLAYER {
-                    self.execute_effect(EffectCommand::GrantResources {
-                        draw: 1,
-                        mana: 0,
-                        ammo: 0,
-                    })?;
-                }
                 if hunger {
                     self.hunger_near(from, actor.owner, 8)?;
                 }

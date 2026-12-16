@@ -77,7 +77,7 @@ function EncounterDetail({ encounter, encounterStatuses }: { encounter: Encounte
         {targets.length > 0 && <p className="muted">★ 승리 목표</p>}
         <p className="muted">{encounter.authored_formation
           ? "지정된 진형으로 시작합니다."
-          : "선택한 부대의 기본 진형을 기준으로 표시합니다."}</p>
+          : "원정의 기본 진형을 기준으로 표시합니다."}</p>
       </div>
       <div>
         <h4>구성 기물 · {formation.pieces.length}기</h4>

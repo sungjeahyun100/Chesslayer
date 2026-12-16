@@ -2,7 +2,7 @@ use super::PieceDefinition;
 use crate::content::pieces::PiecePresentation;
 use crate::PieceType;
 
-use crate::AbilityEffect;
+use crate::{AbilityDefinition, AbilityEffect};
 
 pub const ECSTATIC_LORD: PieceType = 46;
 
@@ -18,12 +18,17 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     royal: true,
     passive_abilities: &[super::PassiveAbility::IngredientAura],
     follower_jump: Some(super::toast_lord::FOLLOWER_JUMP),
-    abilities: &[super::smiling_king::toast(8, &[
-        AbilityEffect::PlayerResources { draw: 1, mana: 0 },
-        AbilityEffect::PlayerResources { draw: 0, mana: 1 },
-    ]).with_presentation(super::presentation::ECSTATIC_LORD_TOAST)],
+    abilities: &[AbilityDefinition {
+        id: crate::AbilityId("royal_corpse_toast"),
+        trigger: crate::AbilityTrigger::AfterAlliedCorpseCapture,
+        condition: crate::AbilityCondition::WithinSourceRange(8),
+        target: crate::AbilityTargeting::Actor,
+        effects: &[AbilityEffect::PlayerResources { mana: 1 }],
+        limit: crate::AbilityLimit::OncePerBattle,
+        presentation: Some(super::presentation::ECSTATIC_LORD_TOAST),
+    }],
     value: 100,
-    description: "로얄. 양 진영의 모든 기물에 식재료를 부여합니다. 전투당 1회 아군의 시체 포획 시 카드 1장과 마나 1을 얻습니다.",
+    description: "로얄. 양 진영의 모든 기물에 식재료를 부여합니다. 전투당 1회 아군의 시체 포획 시 마나 1을 얻습니다.",
     ..PieceDefinition::new(ECSTATIC_LORD, "ecstatic_lord", "환희의 군주", movement)
 };
 

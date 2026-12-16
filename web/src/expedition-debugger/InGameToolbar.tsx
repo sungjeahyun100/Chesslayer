@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ItemIcon } from "../ContentArt";
 import type { Snapshot } from "../types";
-import type { DebugModeCatalog } from "./types";
+import type { DebugCatalog } from "./types";
 
 export function InGameToolbar({
   snapshot,
-  modeCatalog,
+  debugCatalog,
   isDarkPhase,
   canRestartNode,
   statusEditMode,
@@ -19,7 +19,7 @@ export function InGameToolbar({
   onReturnToSetup,
 }: {
   snapshot: Snapshot;
-  modeCatalog: DebugModeCatalog | null;
+  debugCatalog: DebugCatalog | null;
   isDarkPhase: boolean;
   canRestartNode: boolean;
   statusEditMode: boolean;
@@ -35,7 +35,7 @@ export function InGameToolbar({
   const rootRef = useRef<HTMLDivElement>(null);
   const inCombat = snapshot.phase === "combat";
   const hasMana = inCombat && snapshot.resources.mana !== null;
-  const items = modeCatalog?.items ?? [];
+  const items = debugCatalog?.items ?? [];
 
   useEffect(() => {
     if (!open) return;

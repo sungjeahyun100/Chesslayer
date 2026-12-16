@@ -88,7 +88,7 @@ export function FormationBoard({
         <div className="board-stage">
           <ChessBoard
             role="group"
-            aria-label="부대 편성 체스판"
+            aria-label="아군 편성 체스판"
             className={brushPiece ? "is-brush-active" : ""}
             renderSquare={(cell) => {
               const file = cell % 8;

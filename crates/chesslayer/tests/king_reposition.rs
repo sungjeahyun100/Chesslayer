@@ -54,7 +54,7 @@ fn king_tree_has_requested_branches_and_royal_kinds() {
         (pieces::ROYAL_KNIGHT, pieces::DOUBLE_KING),
         (pieces::DOUBLE_KING, pieces::TRIPLE_KING),
     ];
-    let tree = chesslayer::modes::definition("avenger").unwrap().upgrades();
+    let tree = chesslayer::content::upgrades::upgrade_tree();
     for (parent, child) in edges {
         assert!(tree.permanent_from(parent).any(|edge| edge.to == child));
         assert!(pieces::is_royal(child));
@@ -249,7 +249,7 @@ fn commanders_are_nonroyal_and_eternal_guest_blesses_its_own_side() {
     assert!(!is_royal(SPECIAL_COMMANDER));
     assert!(!is_royal(SHADOW_COMMANDER));
     assert!(is_royal(ETERNAL_GUEST));
-    let mut game = chesslayer::game::Game::new("avenger", 9).unwrap();
+    let mut game = chesslayer::game::Game::new(9).unwrap();
     let queen = game
         .battle
         .outcome()

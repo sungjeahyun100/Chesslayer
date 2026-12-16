@@ -12,14 +12,12 @@ export function PieceConfigPopover({
   statusCatalog,
   carriedHealth,
   carriedAttack,
-  isPpongtta,
   onToggleAlive,
   onMakeRoyal,
   onRemove,
   onSetStatus,
   onSetCarriedHealth,
   onSetCarriedAttack,
-  onTogglePpongtta,
   onClose,
 }: {
   piece: EditorRosterPiece;
@@ -30,14 +28,12 @@ export function PieceConfigPopover({
   statusCatalog: DebugStatusEntry[];
   carriedHealth: [number, number] | undefined;
   carriedAttack: number | undefined;
-  isPpongtta: boolean;
   onToggleAlive: () => void;
   onMakeRoyal: () => void;
   onRemove: () => void;
   onSetStatus: (statusId: string, stacks: number) => void;
   onSetCarriedHealth: (next: [number, number] | undefined) => void;
   onSetCarriedAttack: (next: number | undefined) => void;
-  onTogglePpongtta: () => void;
   onClose: () => void;
 }) {
   const cell = piece.rank * 8 + piece.file;
@@ -151,17 +147,6 @@ export function PieceConfigPopover({
             </div>
           </div>
 
-          <div className="ed-growth-row">
-            <span>뽕따맛 아이스크림 대상</span>
-            <button
-              type="button"
-              className={`ed-toggle-pill${isPpongtta ? " is-on" : ""}`}
-              aria-pressed={isPpongtta}
-              onClick={onTogglePpongtta}
-            >
-              {isPpongtta ? "적용 중" : "미적용"}
-            </button>
-          </div>
         </div>
       </details>
     </aside>

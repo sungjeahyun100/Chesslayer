@@ -2,10 +2,8 @@ import type { ReactNode } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import type { Snapshot } from "../types";
 import type { GameInput } from "../game/useGameInput";
-import type { BoardDrag } from "../game/useBoardDrag";
 import { BattleHeading, TurnPill } from "../components/BattleHeading";
 import { ActionHint } from "../components/ActionHint";
-import { CardHand } from "../components/CardHand";
 import { CombatResources } from "../components/CombatResources";
 import { InventoryPanel } from "../components/InventoryPanel";
 import { EnemyIntentPanel } from "../components/EnemyIntentPanel";
@@ -13,9 +11,8 @@ import { PieceInspector } from "../components/PieceInspector";
 import { RelicList } from "../components/RelicList";
 import { PieceImage } from "../PieceImage";
 
-export function BattleScreen({ state, cardState, cardMovement, input, drag, board, battleNotice = null, compendiumPieces = [] }: { state: Snapshot; cardState: Snapshot;
-  cardMovement: { sequence: number; before: Snapshot; next: Snapshot } | null; input: GameInput; drag: BoardDrag; board: ReactNode; battleNotice?: string | null; compendiumPieces?: CompendiumPiece[]; }) {
-  const { enemyInspection, selected, activeAbility, targetCard } = input;
+export function BattleScreen({ state, input, board, battleNotice = null, compendiumPieces = [] }: { state: Snapshot; input: GameInput; board: ReactNode; battleNotice?: string | null; compendiumPieces?: CompendiumPiece[]; }) {
+  const { enemyInspection, selected, activeAbility } = input;
   const inspectedEnemy = state.phase === "combat" ? state.pieces.find((piece) => piece.id === enemyInspection?.piece_id && piece.cell === enemyInspection?.cell) : undefined;
   const selectedPiece = inspectedEnemy || state.pieces.find((piece) => piece.cell === selected);
   const selectedAbilities = state.abilities?.filter((ability) => ability.piece_id === selectedPiece?.id) ?? [];
@@ -23,18 +20,16 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
   const corpseCount = state.pieces.filter((piece) => piece.key === "corpse").length;
   const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
   const concealedEnemies = state.phase === "combat" ? (state.concealed_enemies ?? []) : [];
-  const cardResources = state.mode_state?.cards;
   const mana = state.resources.mana;
-  const manaAmount = mana?.amount ?? cardResources?.mana ?? null;
+  const manaAmount = mana?.amount ?? null;
   const recovery = mana?.policy.turn_start;
-  const manaRule = cardResources?.mana_rule ?? (recovery && (recovery.kind === "add"
+  const manaRule = (recovery && (recovery.kind === "add"
     ? `내 턴 시작 시 남은 마나에 ${recovery.amount}를 더합니다.`
     : `내 턴 시작 시 마나가 ${recovery.amount}로 회복됩니다.`));
   return <>
     <aside className="battle-hud-left">
       <div className="battle-hud-left-top">
         <BattleHeading state={state} compactCombat />
-        {state.endless_scaling && <p className="endless-modifiers">{state.endless_scaling.stage}단계 · {state.endless_scaling.special} · {state.endless_scaling.modifiers.join(" / ") || "특수 강화 없음"}</p>}
         {state.relics.some(r => r.id === "omnipotence") && <p className="battle-rule-note">전능: 적 로얄의 1랭크 도착을 막으세요.</p>}
         <EnemyIntentPanel state={state} />
       </div>
@@ -68,7 +63,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         {state.phase === "combat" && <InventoryPanel state={state} input={input} />}
         {selectedPiece && <PieceInspector piece={selectedPiece} enemy={!!inspectedEnemy} abilities={selectedAbilities}
           activeAbility={activeAbility} canUseAbility={state.turn === 0} inputEnabled={input.policy.act} onAbility={input.chooseAbility}
-          usesMoveRights={state.capabilities.uses_move_rights} usesManaMovement={state.capabilities.uses_mana_movement}
+          usesMoveRights={false} usesManaMovement={!!mana?.pays_for_movement}
           compendiumPieces={compendiumPieces}
           boss={state.boss} initiativeRemaining={initiativeRemaining} enemyEffects={inspectedEnemy ? enemyInspection?.effects : undefined}
           subspace={state.subspace} timeStop={state.time_stop} corpseCount={corpseCount} />}
@@ -90,7 +85,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
           </section>
         ))}
       </div>
-      {state.phase === "combat" && state.capabilities.can_end_turn && (
+      {state.phase === "combat" && state.can_end_turn && (
         <div className="battle-hud-right-actions" data-time-stop={state.time_stop?.frozen_owner === 0 ? "active" : undefined}>
           <button
             className="primary turn-end-button"
@@ -102,7 +97,5 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         </div>
       )}
     </aside>
-    {state.phase === "combat" && cardState.capabilities.has_cards && <CardHand state={cardState} movement={cardMovement} selectedCardId={targetCard?.id} selectedCount={input.stagedCount}
-      onChoose={input.chooseCard} onDragStart={drag.startCard} draggingCard={drag.drag} disabled={!input.policy.act} />}
   </>;
 }

@@ -5,20 +5,18 @@
 | 주제 | 현재 문서 |
 | --- | --- |
 | 기물과 테크트리 | [기물 등록, 행마, 테크트리와 승격](adding-pieces.md) |
-| 카드와 부대 | [카드 정의와 효과](adding-cards.md), [부대 모드, 로스터, 상점과 보상](adding-characters.md) |
 | 유물과 상태 | [유물, 기물 상태이상과 칸 효과](relics-and-statuses.md) |
 | 원정 진행 | [지도와 층 진행](ACT_MAP.md), [몬스터 편성과 출현 경로](encounters.md) |
-| 이벤트 | [복수귀 이벤트](EVENTS.md), [영웅 이벤트와 UI 연동](HERO_EVENTS.md) |
-| 최종 결전 | [부족의 독재자](final-boss.md) |
+| 이벤트 | [원정 이벤트와 휴식](EVENTS.md) |
+| 디버거 조우 | [부족의 독재자](final-boss.md) |
 
 ## 콘텐츠 추가 최소 수정 체크리스트
 
 | 작업 | 최소 수정 범위 | 기본 계약 검증 |
 | --- | --- | --- |
-| **부대 추가** | `modes/<squad>/mod.rs` 작성 → `modes/mod.rs`의 `MODES` 등록(필요 시 `tech_tree.rs`·`encounters`·`starting_mode_state`·`shop: ShopRules`·`BattleRules` 설정). 공용 UI는 `capabilities`·자원·인벤토리·보상 필드로 자동 구동 | `cargo test -p chesslayer --test content_contracts`, 필요 시 `tests/mode-capabilities.spec.ts` |
-| **기물 + 테크트리 추가** | `content/pieces/<piece>.rs` 작성(`presentation` 포함) → `content/pieces/mod.rs` 등록 → [영웅 부대 행마 비용표](../../crates/chesslayer/src/modes/hero/movement_costs.rs)에 비용 등록 → `web/src/assets/pieces/<image_key>-{white,black}.svg` + `provenance.json` → 부대 `tech_tree`에 `UpgradeEdge` 추가 | `cargo test -p chesslayer --test content_contracts`, `cargo test -p chesslayer --test content` |
-| **몬스터 + 조우 추가** | 신규 몬스터면 `content/pieces/<monster>.rs` 등록 + SVG → `modes/<squad>/content/encounters/<의미_있는_이름>.rs` 작성(`floor`·`tier` 지정) → 같은 폴더 `mod.rs`의 `ENCOUNTERS` 끝에 추가(`FloorPool::for_floor` 자동 편입) | `cargo test -p chesslayer --test content_contracts`, `cargo test -p chesslayer --test simulator` |
+| **기물 + 테크트리 추가** | `content/pieces/<piece>.rs` 작성(`presentation` 포함) → `content/pieces/mod.rs` 등록 → [행마 비용표](../../crates/chesslayer/src/battle/movement_costs.rs)에 비용 등록 → `web/src/assets/pieces/<image_key>-{white,black}.svg` + `provenance.json` → `content/upgrades.rs`에 `UpgradeEdge` 추가 | `cargo test -p chesslayer --test content_contracts`, `cargo test -p chesslayer --test content` |
+| **몬스터 + 조우 추가** | 신규 몬스터면 `content/pieces/<monster>.rs` 등록 + SVG → `content/encounters/<의미_있는_이름>.rs` 작성(`floor`·`tier` 지정) → 같은 폴더 `mod.rs`의 `ENCOUNTERS` 끝에 추가(`FloorPool::campaign_for_floor` 자동 편입) | `cargo test -p chesslayer --test content_contracts`, `cargo test -p chesslayer --test simulator` |
 
-모든 기물은 [`content/pieces/`](../../crates/chesslayer/src/content/pieces/mod.rs) 전역 레지스트리에 1회 정의하며, 표시 메타데이터는 [`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs)가 단일 진실 원천(SSOT)이다. 부대별 성장 연결도는 [`modes/tech_tree.rs`](../../crates/chesslayer/src/modes/tech_tree.rs)의 `UpgradeEdge`로 각 모드에 독립 선언한다. 보드 구조·턴 규칙·고유 상태를 건드리는 예외 기믹만 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)에 격리한다. `Battle`은 보드·행동 비용·상태이상·칸 효과·승패를, `Game`은 전투 진입·보상·영구 상태를 관리하며 실전·시뮬레이터·AI는 같은 전투 규칙을 사용한다. [콘텐츠 정의 모듈](../../crates/chesslayer/src/content/mod.rs) · [엔진 아키텍처](../architecture/ARCHITECTURE.md)
+모든 기물은 [`content/pieces/`](../../crates/chesslayer/src/content/pieces/mod.rs) 전역 레지스트리에 1회 정의하며, 표시 메타데이터는 [`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs)가 단일 진실 원천(SSOT)이다. 성장 연결도는 [`content/upgrades.rs`](../../crates/chesslayer/src/content/upgrades.rs)의 `UpgradeEdge`로 선언한다. 보드 구조·턴 규칙·고유 상태를 건드리는 예외 기믹만 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)에 격리한다. `Battle`은 보드·행동 비용·상태이상·칸 효과·승패를, `Game`은 전투 진입·보상·영구 상태를 관리하며 실전·시뮬레이터·AI는 같은 전투 규칙을 사용한다. [콘텐츠 정의 모듈](../../crates/chesslayer/src/content/mod.rs) · [엔진 아키텍처](../architecture/ARCHITECTURE.md)
 
 신규 콘텐츠는 기존 저장 타입과 등록부를 사용한다. 보존할 고유 상태가 생기면 해당 상태의 소유 모듈에서 내보내기·복원·검증을 구현하고 왕복 사례를 추가한다. 기존 정의의 저장 키, 보상 후보나 편성 순서처럼 복원과 이후 명령 결과에 영향을 주는 변경은 `ruleset_id`의 갱신 기준을 적용한다. 신규 콘텐츠에서 과거 명령 재생 호환성은 요구하지 않는다. [저장 계약](../roadmap/SAVE_STATE_DESIGN.md#형식과-호환성-판정) · [왕복 테스트 정책](../development/TESTING.md#저장-변경의-왕복-검증)

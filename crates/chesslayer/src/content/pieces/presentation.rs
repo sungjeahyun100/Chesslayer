@@ -185,7 +185,7 @@ pub(super) const BUTCHER_SUPPLIES: PassivePresentation = PassivePresentation::ne
     "butcher_supplies",
     "▣",
     "전장 보급",
-    "시체 포획 시 카드 1장을 뽑고 마나 1을 얻습니다.",
+    "시체 포획 시 마나 1을 얻습니다.",
     Some("시체 포획 시"),
 );
 
@@ -205,26 +205,10 @@ pub(super) const INGREDIENT_AURA: PassivePresentation = PassivePresentation::new
     Some("전투 중 상시"),
 );
 
-pub(super) const SMILING_KING_TOAST: PassivePresentation = PassivePresentation::new(
-    "smiling_king_toast",
-    "▤",
-    "미소의 건배",
-    "전투당 1회 두 칸 이내 아군의 시체 포획 시 카드 1장을 뽑습니다.",
-    Some("전투당 1회"),
-);
-
-pub(super) const TOAST_LORD_TOAST: PassivePresentation = PassivePresentation::new(
-    "toast_lord_toast",
-    "➜",
-    "축배의 군주",
-    "전투당 1회 세 칸 이내 아군의 시체 포획 시 카드 1장을 얻습니다.",
-    Some("전투당 1회"),
-);
-
 pub(super) const ECSTATIC_LORD_TOAST: PassivePresentation = PassivePresentation::new(
     "ecstatic_lord_toast",
     "✦",
     "열락의 만찬",
-    "전투당 1회 아군의 시체 포획 시 카드 1장과 마나 1을 얻습니다.",
+    "전투당 1회 아군의 시체 포획 시 마나 1을 얻습니다.",
     Some("전투당 1회"),
 );

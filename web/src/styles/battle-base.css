@@ -92,7 +92,6 @@
 .square.last-enemy-move.dark { background: #d9bf52; }
 .square.last-enemy-move.selected { background: #d1bf68; }
 .square.last-enemy-move.targetable { background: #b4bc81; }
-.square.last-enemy-move.card-staged { background: #e7c76a; }
 .square:hover:not(:disabled) {
   box-shadow: inset 0 0 0 4px #fbf5ac80;
 }
@@ -110,23 +109,10 @@
   box-shadow: inset 0 0 0 4px #d1a854;
   background: #b4bc81;
 }
-.square.card-staged {
+.square.target-staged {
   box-shadow: inset 0 0 0 5px #d89324;
   background: #e7c76a;
 }
-.limiter-mark {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  border-radius: 50%;
-  padding: 1px 4px;
-  background: #9e3929;
-  color: white;
-  font-size: 10px;
-  font-weight: bold;
-}
-.staged-upgrades { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-.staged-upgrades button { font-size: 11px; }
 .square.legal {
   cursor: crosshair;
 }
@@ -351,7 +337,7 @@
   line-height: 1.8;
   margin-top: 4px;
 }
-.playing-card {
+.reward-tile {
   border: 1px solid #d3d9c9;
   border-radius: 6px;
   background: #fffef8;
@@ -366,30 +352,25 @@
   position: relative;
   box-shadow: 0 2px 4px #34462b06;
 }
-.playing-card:hover:not(:disabled) {
+.reward-tile:hover:not(:disabled) {
   transform: translateY(-4px);
   border-color: #7c9b6a;
   box-shadow: 0 6px 12px #243b2310;
 }
-.playing-card:disabled {
+.reward-tile:disabled {
   background: #eeeee6;
   color: #7b8572;
 }
-.playing-card.active-card {
-  border: 2px solid #b99b4f;
-  padding: 12px 13px 13px;
-  background: #fff8de;
-}
-.playing-card.relic-reward {
+.reward-tile.relic-reward {
   border-color: #b89b64;
   background: #fff7e5;
 }
-.relic-reward .card-top {
+.relic-reward .reward-tile-top {
   color: #80622e;
   min-height: 26px;
   font-weight: 700;
 }
-.card-top {
+.reward-tile-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -410,7 +391,7 @@
     17px Georgia,
     serif;
 }
-.card-symbol {
+.reward-tile-art {
   font-family: "DejaVu Sans", serif;
   height: 46px;
   display: grid;
@@ -422,12 +403,12 @@
   border-bottom: 1px solid #e8ebdf;
   background: linear-gradient(0deg, #f4f5e9, transparent);
 }
-.playing-card h3 {
+.reward-tile h3 {
   font-size: 13px;
   font-weight: 700;
   margin-bottom: 10px;
 }
-.playing-card p {
+.reward-tile p {
   font-size: 11px;
   line-height: 1.85;
   color: #8d9681;
@@ -446,10 +427,4 @@
   font-size: 8px;
   color: #82916e;
   border-radius: 2px;
-}
-.card-unavailable {
-  display: block;
-  font-size: 8px;
-  color: #a4a992;
-  margin-top: 7px;
 }

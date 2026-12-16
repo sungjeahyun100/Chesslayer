@@ -35,12 +35,6 @@ impl Battle {
         }
         let deferred = std::mem::take(&mut self.mechanics.time_stop_choices);
         for mut choice in deferred {
-            choice.view.targets = match choice.effect {
-                ChoiceEffect::ReservePawn => self.friendly_empty_cells(false),
-                ChoiceEffect::Revenge(enemy) => self.counterattack_candidates(enemy, false),
-                ChoiceEffect::LastDefense(enemy) => self.counterattack_candidates(enemy, true),
-                _ => choice.view.targets,
-            };
             if !choice.view.targets.is_empty() {
                 // An earlier choice can still change targets queued before a
                 // freeze, so the player must be able to dismiss a stale choice.
@@ -51,15 +45,6 @@ impl Battle {
     }
     pub(in crate::battle) fn clear_time_stop_choices(&mut self) {
         self.mechanics.time_stop_choices.clear();
-    }
-    pub(in crate::battle) fn queue_formation(&mut self) {
-        let targets = self.living(PLAYER).into_iter().map(|(_, p)| p.id).collect();
-        self.enqueue(
-            ChoicePrompt::Formation,
-            targets,
-            ChoiceEffect::Formation,
-            true,
-        );
     }
     pub fn resolve_choice(&mut self, target: PieceId) -> Result<(), String> {
         self.transact(|battle| battle.apply_choice(target))
@@ -94,86 +79,6 @@ impl Battle {
                 ChoiceEffect::Ability { actor, source, ability, .. } => {
                     self.resolve_queued_ability_target(actor, source, ability, target)
                         .map_err(|e| format!("{e:?}"))?;
-                }
-                ChoiceEffect::Relocate(id) => {
-                    let (from, _) = self.piece_position(id).ok_or("기물이 없습니다.")?;
-                    let cell = target.checked_sub(10000).ok_or("빈 칸을 선택하세요.")?;
-                    let to = Position::new((cell % 8) as i32, (cell / 8) as i32);
-                    if self.board.piece_at(to).ok().flatten().is_some() {
-                        return Err("빈 칸을 선택하세요.".into());
-                    }
-                    self.relocate_pieces_with_cell_effects(&[(from, to)])
-                        .map_err(|e| format!("{e:?}"))?;
-                    if matches!(choice.effect, ChoiceEffect::Relocate(_)) {
-                        self.queue_formation();
-                    }
-                }
-                ChoiceEffect::Formation => {
-                    let targets = self
-                        .board
-                        .base_cells()
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, p)| p.is_none())
-                        .map(|(i, _)| 10000 + i as u32)
-                        .collect();
-                    self.enqueue(
-                        ChoicePrompt::Relocate,
-                        targets,
-                        ChoiceEffect::Relocate(target),
-                        false,
-                    );
-                }
-                ChoiceEffect::ReservePawn => {
-                    let cell = target.checked_sub(10000).ok_or("빈 칸을 선택하세요.")?;
-                    let at = Position::new((cell % 8) as i32, (cell / 8) as i32);
-                    self.execute_effect(EffectCommand::SummonReservePawn { at })
-                        .map_err(|e| match e {
-                            Error::IllegalAction => "아군 진영의 빈칸을 선택하세요.".into(),
-                            Error::Board(e) => format!("{e:?}"),
-                            e => format!("{e:?}"),
-                        })?;
-                }
-                ChoiceEffect::Revenge(enemy_id) => {
-                    self.free_counterattack(target, enemy_id, false)?;
-                }
-                ChoiceEffect::LastDefense(enemy_id) => {
-                    self.free_counterattack(target, enemy_id, true)?;
-                }
-                ChoiceEffect::ExtraMove => {
-                    let (from, _) = self.piece_position(target).ok_or("기물이 없습니다.")?;
-                    let destinations: Vec<_> = self
-                        .battle_actions_from(from, false)
-                        .map_err(|e| format!("{e:?}"))?
-                        .into_iter()
-                        .filter(BattleAction::starts_with_movement)
-                        .filter_map(|action| {
-                            self.board
-                                .index(action.destination())
-                                .map(|i| 10000 + i as u32)
-                        })
-                        .collect();
-                    self.enqueue(
-                        ChoicePrompt::ExtraMoveDestination,
-                        destinations,
-                        ChoiceEffect::ExtraMoveDestination(target),
-                        false,
-                    );
-                }
-                ChoiceEffect::ExtraMoveDestination(id) => {
-                    let (from, _) = self.piece_position(id).ok_or("기물이 없습니다.")?;
-                    let cell = target.checked_sub(10000).ok_or("이동할 칸을 선택하세요.")?;
-                    let at = Position::new((cell % 8) as i32, (cell / 8) as i32);
-                    let action = self
-                        .battle_actions_from(from, false)
-                        .map_err(|e| format!("{e:?}"))?
-                        .into_iter()
-                        .find(|action| at != from && action.destination() == at)
-                        .ok_or("합법적인 이동을 선택하세요.")?;
-                    self.mechanics.wave_movers.insert(id);
-                    self.apply_battle_action_effect_only(&action)
-                        .map_err(|e| format!("{e:?}"))?;
-                    self.moved_ids.insert(id);
                 }
             }
         }

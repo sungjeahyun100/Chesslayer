@@ -1,25 +1,7 @@
+import type { GrowthView, RecruitPlacement, RestHubView } from "./expedition/expeditionView";
+
 export type Phase =
   "map" | "combat" | "reward" | "treasure" | "rest" | "event" | "shop" | "victory" | "defeat";
-export type RunMode = "campaign" | "endless";
-export type GameModeId = string;
-export interface Progress {
-  // Kept to read earlier browser saves; ordinary floor progression ignores both.
-  highest_floor: number;
-  unlocked_squads: string[];
-  final_unlocked: boolean;
-  final_defeated: boolean;
-}
-export interface Character {
-  id: GameModeId;
-  name: string;
-  title: string;
-  description: string;
-  relic?: string | null;
-  unlock_floor: number;
-  supports_endless?: boolean;
-  campaign_floors?: number;
-  tactics?: string;
-}
 export interface PieceStatus {
   id: string;
   stacks: number;
@@ -53,8 +35,7 @@ export interface PiecePresentation {
 }
 export interface Piece {
   boss?: BossState;
-  stats?: { health: number; max_health: number; attack: number; move_rights: number; disarmed: boolean; name: string | null;
-    dies_next_turn?: boolean };
+  stats?: { health: number; max_health: number; attack: number; move_rights: number; disarmed: boolean; name: string | null };
   class?: "pawn" | "minor" | "major" | "other";
   score?: number;
   id: number;
@@ -77,8 +58,6 @@ export interface Piece {
   royal: boolean;
   ward: boolean;
   self_defense: boolean;
-  temporary_upgrade: boolean;
-  limiter: { active: boolean; moves_left: number } | null;
   absorbed_moves: string[];
   absorbed_move_kinds?: number[];
   statuses: PieceStatus[];
@@ -160,32 +139,6 @@ export type CombatEvent =
   | { kind: "chain_pull"; boss_id: number; boss_cell: number; piece_id: number; from: number; to: number }
   | { kind: "status_triggered"; piece_id: number; cell: number; status: "death_threshold" | "ward" };
 export type Rarity = "common" | "rare" | "epic" | "legendary";
-export interface CardDefinition {
-  rarity?: Rarity;
-  kind: string;
-  name: string;
-  cost: number;
-  description: string;
-  targeted: boolean;
-  selection_mode: "none" | "single" | "multiple" | "upgrade";
-  cost_per_target: boolean;
-  exhaust: boolean;
-  retain: boolean;
-  innate: boolean;
-  ethereal: boolean;
-  expedition_only?: string;
-}
-export interface Card {
-  id: number;
-  definition: CardDefinition;
-  targets: number[];
-  upgrade_options: { id: number; target: number }[];
-  disabled_reason: string | null;
-}
-export interface PileCard {
-  id: number;
-  definition: CardDefinition;
-}
 export type RelicId = string;
 export interface Relic {
   id: RelicId;
@@ -195,18 +148,11 @@ export interface Relic {
   status: string | null;
 }
 export type Reward =
-  | { type: "card"; definition: CardDefinition }
-  | { type: "relic"; definition: Relic };
+  | { type: "relic"; definition: Relic }
+  | { type: "item"; id: string; name: string; description: string; image: string; quantity: number }
+  | { type: "recruit"; kind: number; name: string; description: string; image: string };
 
-export type RewardOffer = {
-  id: number;
-  claimed: boolean;
-  can_claim: boolean;
-  reward: Reward | {
-    type: "custom";
-    definition: { kind: string; name: string; description: string; image?: string; data: unknown };
-  };
-};
+export type RewardOffer = { id: number; claimed: boolean; can_claim: boolean; reward: Reward };
 
 export type ItemTarget =
   | { type: "none" }
@@ -232,18 +178,8 @@ export interface ManaResource {
   };
 }
 
-export type HeroEventKind = "hero_rescue" | "hero_enhancement" | "hero_prayer" | "hero_shop"
-  | "hero_sacrifice" | "hero_blacksmith" | "hero_ambush" | "hero_minefield";
-export type EventKind = AvengerEventKind | HeroEventKind;
-export type AvengerEventKind = "ambush" | "roulette" | "lucky_day" | "unlucky_day" | "hidden"
-  | "supplies" | "disposal" | "random_burn" | "double_burn" | "restaurant";
-export type HiddenSubtype = "hidden_warehouse" | "suspicious_contract" | "secret_weapon" | "twist_of_fate";
+export type EventKind = "rescue" | "enhancement" | "prayer" | "shop" | "sacrifice" | "blacksmith" | "ambush" | "minefield";
 export type EventStage = "choosing" | "resolved" | "completed";
-export type RouletteOutcome = "success" | "failure";
-export type EventEntryDraw =
-  | { kind: "cards"; candidates: CardDefinition[]; selected: CardDefinition[] }
-  | { kind: "hidden_subtype"; candidates: HiddenSubtype[]; selected: HiddenSubtype }
-  | { kind: "card_burn"; candidates: PileCard[]; selected: PileCard | null };
 export interface EventPieceKind {
   kind: number;
   key: string;
@@ -253,59 +189,18 @@ export interface EventPiece extends EventPieceKind {
   id: number;
   cell: number | null;
 }
-export interface EventBattleView {
-  id: string;
-  index: number;
-  name: string;
-  description: string;
-  floor: number;
-  tier: "normal" | "elite" | "boss";
-  victory_gold: number;
-  card_min_rarity: Rarity;
-  max_card_offers: number;
-}
-export interface EventBurnProgress {
-  selected: PileCard[];
-  remaining: number;
-}
-export type EventOffer = { conditional: boolean } & (
-  | { kind: "battle" }
-  | { kind: "gold"; delta: number }
-  | { kind: "card_gain"; cards: CardDefinition[] }
-  | { kind: "card_burn"; cards: PileCard[] }
-  | { kind: "relic_gain"; relics: Relic[] }
-  | { kind: "piece_loss"; pieces: EventPiece[] }
-  | { kind: "hunger_clear"; pieces: EventPiece[] }
-  | { kind: "piece_upgrade"; pieces: { piece: EventPiece; upgrades: EventPieceKind[] }[] }
-  | { kind: "piece_status"; status: "death_threshold"; pieces: EventPiece[]; stacks: number }
-  | { kind: "next_battle_penalty"; mana_delta: number; hand_delta: number }
-);
-export type EventEffect =
-  | { kind: "battle_started"; encounter_id: string }
-  | { kind: "gold"; before: number; after: number; requested_delta: number }
-  | { kind: "card_gain"; card: PileCard }
-  | { kind: "card_burn"; card: PileCard }
-  | { kind: "relic_gain"; relic: Relic }
-  | { kind: "piece_loss"; before: EventPiece; after: EventPiece }
-  | { kind: "piece_upgrade"; before: EventPiece; after: EventPiece }
-  | { kind: "piece_status"; status: "death_threshold" | "hunger"; piece: EventPiece; before: number; after: number }
-  | { kind: "next_battle_penalty"; before: boolean; after: boolean; mana_delta: number; hand_delta: number };
+export type EventEffect = { kind: "piece_loss"; before: EventPiece; after: EventPiece };
 export interface EventChoiceView {
   id: string;
   label: string;
   disabled: boolean;
-  card: CardDefinition | null;
-  card_id: number | null;
-  offers: EventOffer[];
 }
 export interface EventResult {
   choice_id: string | null;
   message: string;
-  roulette: RouletteOutcome | null;
-  offers: EventOffer[];
   effects: EventEffect[];
 }
-export type HeroEventView = { category: "positive" | "neutral" | "negative"; revision: number } & (
+type EventService = (
   | { service: "recruit"; offers: EventPieceKind[]; placements: { cell: number; replace_id: number | null }[]; recruited_id: number | null }
   | { service: "enhance"; stones_gained: number; targets: number[] }
   | { service: "revive"; remaining: number; cost: number; targets: number[]; revived: number[] }
@@ -314,47 +209,36 @@ export type HeroEventView = { category: "positive" | "neutral" | "negative"; rev
   | { service: "duel"; participant: EventPiece; start_cell: number; enemy: EventPiece; won: boolean | null }
   | { service: "minefield"; target: EventPiece }
 );
-export type HeroGrowthAction =
+export type GrowthAction =
   | { type: "evolve"; piece_id: number; target: number; stone: "imperfect" | "perfect"; count: number }
   | { type: "use_item"; id: string; target: ItemTarget };
-export type HeroEventAction = HeroGrowthAction
+export type EventAction = GrowthAction
   | { type: "recruit"; offer_index: number; cell: number; replace_id: number | null }
   | { type: "revive"; piece_id: number }
   | { type: "sacrifice"; piece_ids: number[] };
-export type HeroEventCommand = ModeCommand<{
-  type: "event"; instance_id: number; revision: number; action: HeroEventAction;
-}>;
+export type EventCommand = {
+  type: "event_action"; instance_id: number; revision: number; action: EventAction;
+};
 
-export type EventView = (
-  | { kind: AvengerEventKind; hero?: never }
-  | { kind: HeroEventKind; hero: HeroEventView }
-) & {
+export type EventView = EventService & {
+  kind: EventKind;
   instance_id: number;
-  subtype: HiddenSubtype | null;
+  revision: number;
+  category: "positive" | "neutral" | "negative";
   stage: EventStage;
   title: string;
   description: string;
   grade: "common" | "danger" | "rare";
   choices: EventChoiceView[];
-  entry_draw: EventEntryDraw | null;
-  burn: EventBurnProgress | null;
-  battle: EventBattleView | null;
   result: EventResult | null;
-}
+};
 
 export interface Snapshot {
-  game_mode: GameModeId;
-  capabilities: {
-    has_cards: boolean;
-    can_end_turn: boolean;
-    uses_mana_movement: boolean;
-    uses_move_rights: boolean;
-    has_inventory: boolean;
-  };
-  mode_state?: { cards?: CardModeState; custom?: unknown };
-  relic_exchange_available?: boolean;
-  bosses_defeated?: number;
-  endless_scaling?: { stage: number; extra_pieces: number; health: number; attack: number; modifiers: string[]; special: string } | null;
+  can_end_turn: boolean;
+  rest: RestHubView | null;
+  growth: GrowthView | null;
+  recruit_placements: RecruitPlacement[];
+  campaign_last_floor?: number;
   event: EventView | null;
   boss: BossState | null;
   enemy_intents: EnemyIntent[];
@@ -374,39 +258,22 @@ export interface Snapshot {
   node_kind: NodeKind | null;
   node_reward: Relic | null;
   encounter: string;
-  character: string;
   turn: number;
   round: number;
   actions_left: number;
   mana: number;
-  mana_rule: string;
   resources: { mana: ManaResource | null };
   initiative_turns_left: number;
   enemy_initiative_turns_left: number;
   pieces: Piece[];
   moves: { from: number; to: number; promotion: Promotion | null; mana_cost: number | null }[];
-  hand: Card[];
-  draw_count: number;
-  discard_count: number;
-  exhausted_count: number;
-  draw_pile: PileCard[];
-  discard_pile: PileCard[];
-  exhausted_pile: PileCard[];
-  deck_count: number;
-  deck: PileCard[];
   next_battle_pieces: Piece[];
   relics: Relic[];
   log: string[];
-  reward_choice: number | null;
   upgrade_history: { id: number; target: number }[];
-  reward_upgrade_history: { id: number; target: number }[];
-  upgrade_claimed: boolean;
-  rewards: Reward[];
   reward_offers: RewardOffer[];
   can_continue_reward: boolean;
-  reward_continuation: "map" | "next_floor" | "finale" | "victory" | null;
-  can_claim_upgrade: boolean;
-  reward_upgrades_claimed: number;
+  reward_continuation: "map" | "next_floor" | "victory" | null;
   inventory: InventoryItem[];
   rest_options: RestOption[];
   upgrade_paths: UpgradePath[];
@@ -414,21 +281,13 @@ export interface Snapshot {
   royal_names: string[];
   seed: number;
   floor: number;
-  mode: RunMode;
   cleared_stages: number;
-  squad_id: string;
-  progress: Progress;
-  final_battle: boolean;
   gold: number;
-  burn_cost: number;
-  shop_offers: CardDefinition[];
-  shop_bought: number[];
   shop_products?: ShopOffer[];
   shop_roster?: { has_free_slot: boolean; incineration: ShopIncineration[] };
   shop_reroll_cost?: number;
   reinforcement_options: RestOption[];
   hunger_protection_options: RestOption[];
-  ppongtta_options: RestOption[];
   ammo: number | null;
   ammo_capacity: number | null;
   abilities: Ability[];
@@ -445,7 +304,6 @@ export interface ShopOffer {
   upgrade_level: number | null;
   product:
     | { type: "piece"; kind: number }
-    | { type: "card"; kind: CardDefinition["kind"] }
     | { type: "item"; id: string; quantity: number }
     | { type: "relic"; relic: RelicId }
     | { type: "upgrade"; id: number; target: number };
@@ -458,23 +316,13 @@ export interface ShopIncineration {
   origin: number;
   refund: number;
 }
-export type CardModeState = Pick<Snapshot,
-  | "mana" | "mana_rule" | "hand" | "draw_count" | "discard_count" | "exhausted_count"
-  | "draw_pile" | "discard_pile" | "exhausted_pile" | "deck_count" | "deck"
-  | "burn_cost" | "shop_offers" | "shop_bought"
->;
-
-export type AvengerCommand =
-  | { type: "play_card"; id: number; target?: number }
-  | { type: "play_card_selection"; id: number; targets?: number[]; upgrades?: { id: number; target: number }[] };
-
-export type ModeCommand<Payload = unknown> = { type: "mode"; game_mode: GameModeId; command: Payload };
-
 export type Command =
-  | ModeCommand
-  | AvengerCommand
-  | { type: "rest_burn"; id: number }
-  | { type: "rest_replace_relic"; relic: string }
+  | EventCommand
+  | GrowthAction
+  | { type: "recruit"; offer_id: number; cell: number; replace_id: number | null }
+  | { type: "rest_recruit"; offer_index: number; cell: number; replace_id: number | null }
+  | { type: "rest_skip_recruit" }
+  | { type: "rest_clear_slot"; piece_id: number }
   | { type: "select_node"; id: number }
   | { type: "move"; from: number; to: number; promotion?: number }
   | { type: "end_turn" | "enemy_step" | "claim_treasure" | "skip_treasure" | "rest_skip" }
@@ -483,20 +331,16 @@ export type Command =
   | { type: "enemy_ability_selected"; from: number; ability: Ability["id"]; targets: number[]; copied_kind?: number | null }
   | { type: "claim_reward_offer"; id: number }
   | { type: "use_item"; id: string; target: ItemTarget }
-  | { type: "continue_reward" | "advance_floor" }
-  | { type: "claim_upgrade"; id: number; target: number }
-  | { type: "rest_upgrade"; id: number; target: number }
+  | { type: "continue_reward" }
   | { type: "developer_set_upgrade"; id: number; target: number }
-  | { type: "rest_revive" | "rest_confess" | "rest_supply" | "reinforce"; id: number }
+  | { type: "rest_revive" | "reinforce"; id: number }
   | { type: "event_choice"; instance_id: number; choice: string }
   | { type: "shop_buy"; index: number }
-  | { type: "shop_burn"; id: number }
   | { type: "shop_incinerate"; id: number }
   | { type: "shop_reroll" }
   | { type: "shop_leave" }
   | { type: "use_ability"; from: number; ability: Ability["id"]; targets: number[]; copied_kind?: number | null }
   | { type: "protect_hunger"; id: number }
-  | { type: "choose_ppongtta_piece"; id: number }
   | { type: "resolve_effect"; target: number };
 
 export type EnemyCommand = Extract<Command, { type: "enemy_step_selected" | "enemy_piece_step_selected" | "enemy_ability_selected" }>;

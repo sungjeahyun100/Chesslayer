@@ -24,7 +24,7 @@ impl NodeDefinition for TreasureNode {
             status: game
                 .relics
                 .contains(&relic)
-                .then(|| "이미 가진 유물입니다. 대신 부대 전용 카드 1장을 얻습니다.".into()),
+                .then(|| "이미 가진 유물입니다. 대신 금화 50을 얻습니다.".into()),
             name: relic.name(),
             description: relic.description(),
         });

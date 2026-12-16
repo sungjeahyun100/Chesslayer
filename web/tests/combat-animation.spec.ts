@@ -2,12 +2,11 @@ import { expect, test } from "@playwright/test";
 import { combatPresentationSteps } from "../src/game/combatPlan";
 import { statusChanges } from "../src/game/statusVisuals";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
-import { startSimulator } from "./helpers/uiRuns";
+import { startAtNode, startSimulator } from "./helpers/uiRuns";
 
 const piece = (id: number, key: string, cell: number, ward = false): Piece => ({
   id, key, cell, ward, kind: id, owner: id === 1 ? 0 : 1,
-  name: key, description: "", square: "", royal: false, self_defense: false,
-  temporary_upgrade: false, limiter: null, absorbed_moves: [], statuses: [], dice_roll: null,
+  name: key, description: "", square: "", royal: false, self_defense: false, absorbed_moves: [], statuses: [], dice_roll: null,
 });
 const state = (pieces: Piece[], combat_events: CombatEvent[] = [], log: string[] = []): Snapshot =>
   ({ phase: "combat", pieces, log, combat_events } as Snapshot);
@@ -109,12 +108,10 @@ test("a real hit and automatic hook play in order without revealing the pulled s
 });
 
 test("행마 애니메이션 중에는 입력이 잠기고 끝나면 확정된 칸이 표시된다", async ({ page }) => {
-  await startSimulator(page, { deck: ["pawn_order"], relics: [] });
-  const pawn = page.locator('.board [data-square="a2"]');
-  await page.locator(".hand [data-card-id]").click();
-  await pawn.click();
-  await pawn.click();
-  const destination = page.locator('.board [data-square="a3"]');
+  await startSimulator(page, { encounter: 0 });
+  const queen = page.locator('.board [data-square="d1"]');
+  await queen.click();
+  const destination = page.locator('.board [data-square="d2"]');
   await expect(destination).toHaveAttribute("data-legal", "true");
   await page.clock.install();
   await page.clock.pauseAt(new Date());
@@ -123,33 +120,45 @@ test("행마 애니메이션 중에는 입력이 잠기고 끝나면 확정된 �
   await expect(page.locator(".board .square:enabled")).toHaveCount(0);
   await page.clock.runFor(1000);
   await expect(page.locator(".combat-moving-piece")).toHaveCount(0);
-  await expect(destination).toHaveAccessibleName(/백 폰/);
+  await expect(destination).toHaveAccessibleName(/백 퀸/);
   await expect(destination).toBeEnabled();
 });
 
 test("적 Worker가 선택한 소총 사격이 탄도 애니메이션으로 표시된다", async ({ page }) => {
-  await page.addInitScript(() => {
-    const randomValues = crypto.getRandomValues.bind(crypto);
-    crypto.getRandomValues = (array) => {
-      if (array instanceof Uint32Array && array.length === 1) {
-        array[0] = 1;
-        return array;
+  await page.goto("/expedition-debugger.html");
+  await page.evaluate(async () => {
+    const { default: init, WebGame, expedition_debug_piece_catalog } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const pieces = JSON.parse(expedition_debug_piece_catalog()) as { key: string; kind: number }[];
+    const pawn = { file: 4, rank: 2 };
+    for (let seed = 1; seed <= 16; seed++) {
+      const game = WebGame.start_expedition_debugger(JSON.stringify({
+        floor: 1, seed,
+        roster: { upsert: [{ id: 200, kind: pieces.find((piece) => piece.key === "pawn")!.kind, origin: pawn, position: pawn }] },
+      }));
+      try {
+        const state = JSON.parse(game.debug_enter_node("combat", 23)) as Snapshot;
+        if (state.enemy_intents.some((intent) => intent.type === "ability" && intent.ability === "shoot")) {
+          localStorage.setItem("chesslayer.expedition-debugger.run.v2", game.export_state());
+          return;
+        }
+      } finally {
+        game.free();
       }
-      return randomValues(array);
-    };
+    }
+    throw new Error("소총 사격을 예고하는 시작 전투를 찾지 못했습니다.");
   });
-  await startSimulator(page, { encounter: 23, deck: [], relics: [] });
+  await page.reload();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
   await page.getByRole("button", { name: "턴 종료", exact: true }).click();
   await expect(page.locator(".combat-effects .combat-projectiles")).toBeVisible();
   await expect(page.getByTestId("turn")).toContainText("나의 턴");
 });
 
 test("실전 전투에서 능력 대상으로 표시된 칸을 선택해 자폭한다", async ({ page }) => {
-  await startSimulator(page, { deck: ["major_order"], relics: [], upgrades: { 2: 72 } });
+  await startAtNode(page, "combat", { encounter: 0, pieces: [{ key: "drone", file: 1, rank: 7 }] });
   const from = page.locator('.board [data-square="b1"]');
   await expect(from).toHaveAccessibleName(/수류탄 드론/);
-  await page.locator(".hand [data-card-id]").click();
-  await from.click();
   await from.click();
 
   await page.getByRole("button", { name: /십자포화 자폭/ }).click();

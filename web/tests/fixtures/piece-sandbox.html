@@ -11,14 +11,13 @@
     import { createElement } from "react";
     import { createRoot } from "react-dom/client";
     import { PieceSandbox } from "/src/PieceSandbox.tsx";
-    import init, { catalog, compendium } from "/src/wasm/chesslayer_web.js";
+    import init, { compendium } from "/src/wasm/chesslayer_web.js";
     import "/src/style.css";
 
     await init();
     const root = createRoot(document.getElementById("root"));
     root.render(createElement(PieceSandbox, {
-      choices: JSON.parse(catalog()),
-      entries: JSON.parse(compendium()),
+      pieces: JSON.parse(compendium()),
       onBack: () => root.unmount(),
     }));
   </script>

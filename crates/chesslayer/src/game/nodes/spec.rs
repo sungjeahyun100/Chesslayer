@@ -7,9 +7,9 @@ pub struct BattleSpec {
     pub encounter: Option<usize>,
     #[serde(default)]
     pub rewards: Option<Vec<DebugReward>>,
-    /// Evaluates mode opening policies as if this node were on the specified floor.
+    /// Evaluates opening policies as if this node were on the specified floor.
     pub rules_floor: Option<u8>,
-    /// Overrides the mode's Arbiter setting for this node.
+    /// Overrides the Arbiter setting for this node.
     #[serde(default)]
     pub arbiter: Option<bool>,
 }
@@ -17,7 +17,6 @@ pub struct BattleSpec {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DebugReward {
-    Card { kind: CardKind },
     Relic { relic: Relic },
     Item { id: String, quantity: u32 },
 }
@@ -25,26 +24,19 @@ pub enum DebugReward {
 impl DebugReward {
     pub(in crate::game) fn resolve(&self, game: &Game) -> Result<Reward, String> {
         Ok(match self {
-            Self::Card { kind } => {
-                Game::validate_config(game.definition, &[*kind], &[])?;
-                Reward::Card(*kind)
-            }
-            Self::Relic { relic } => {
-                Game::validate_config(game.definition, &[], &[*relic])?;
-                Reward::Relic(*relic)
-            }
+            Self::Relic { relic } => Reward::Relic(*relic),
             Self::Item { id, quantity } => {
                 let item = game
                     .item_definition(id)
                     .filter(|_| *quantity > 0)
                     .ok_or("유효한 아이템과 수량이 필요합니다.")?;
-                Reward::Custom(CustomReward {
-                    kind: "item",
+                Reward::Item {
+                    id: item.id,
                     name: item.name,
                     description: item.description,
-                    image: Some(item.image),
-                    data: serde_json::json!({ "item": item.id, "quantity": quantity }),
-                })
+                    image: item.image,
+                    quantity: *quantity,
+                }
             }
         })
     }
@@ -60,7 +52,6 @@ pub struct DebugShopOffer {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DebugShopProduct {
-    Card { kind: CardKind },
     Item { id: String, quantity: u32 },
     Relic { relic: Relic },
     Upgrade { id: PieceId, target: PieceType },
@@ -69,10 +60,6 @@ pub enum DebugShopProduct {
 impl DebugShopOffer {
     pub(super) fn resolve(&self, game: &Game) -> Result<ShopOffer, String> {
         let product = match &self.product {
-            DebugShopProduct::Card { kind } => {
-                Game::validate_config(game.definition, &[*kind], &[])?;
-                ShopProduct::Card { kind: *kind }
-            }
             DebugShopProduct::Item { id, quantity } => {
                 let item = game
                     .item_definition(id)
@@ -84,12 +71,11 @@ impl DebugShopOffer {
                 }
             }
             DebugShopProduct::Relic { relic } => {
-                Game::validate_config(game.definition, &[], &[*relic])?;
+                Game::validate_relics(&[*relic])?;
                 ShopProduct::Relic { relic: *relic }
             }
             DebugShopProduct::Upgrade { id, target } => {
-                game.definition
-                    .piece_catalog()
+                pieces::registry()
                     .definition(*target)
                     .ok_or("등록되지 않은 강화 대상입니다.")?;
                 ShopProduct::Upgrade {
@@ -233,8 +219,8 @@ pub(in crate::game) fn node_content(
     spec: Option<&NodeSpec>,
     rng: &mut Rng,
 ) -> Result<(Option<usize>, Option<Relic>), String> {
-    if !game.definition.nodes.supported().contains(&kind) {
-        return Err(format!("이 부대에서 지원하지 않는 노드입니다: {kind:?}"));
+    if !SUPPORTED_NODES.contains(&kind) {
+        return Err(format!("지원하지 않는 노드입니다: {kind:?}"));
     }
     Ok(match (kind, spec) {
         (
@@ -250,9 +236,7 @@ pub(in crate::game) fn node_content(
                     .filter(|encounter| NodeKind::from(encounter.tier) == kind)
                     .ok_or("노드 종류와 전투 상대 등급이 다르거나 조우가 등록되지 않았습니다.")?
             } else {
-                let choices: Vec<_> = game
-                    .definition
-                    .campaign_encounters()
+                let choices: Vec<_> = content::encounters::campaign_definitions()
                     .filter(|encounter| {
                         NodeKind::from(encounter.tier) == kind
                             && u32::from(encounter.floor) == game.floor
@@ -265,9 +249,9 @@ pub(in crate::game) fn node_content(
             };
             if battle
                 .and_then(|battle| battle.rules_floor)
-                .is_some_and(|floor| !(1..=game.campaign_last_floor()).contains(&floor))
+                .is_some_and(|floor| !(1..=crate::game::CAMPAIGN_FLOORS).contains(&floor))
             {
-                return Err("전투 규칙의 층이 현재 부대의 캠페인 범위를 벗어났습니다.".into());
+                return Err("전투 규칙의 층이 캠페인 범위를 벗어났습니다.".into());
             }
             if let Some(rewards) = battle.and_then(|battle| battle.rewards.as_ref()) {
                 for reward in rewards {
@@ -276,35 +260,17 @@ pub(in crate::game) fn node_content(
             }
             (Some(encounter.index), None)
         }
-        (NodeKind::Rest, None | Some(NodeSpec::Rest)) | (NodeKind::Event, None) => (None, None),
-        (NodeKind::Event, Some(NodeSpec::Event { kind })) => {
-            if game
-                .definition
-                .route
-                .event
-                .as_ref()
-                .is_none_or(|events| !(events.kinds)().contains(kind))
-            {
-                return Err("이 부대에 등록되지 않은 이벤트입니다.".into());
-            }
-            (None, None)
-        }
-        (NodeKind::Shop, None) => (None, None),
+        (NodeKind::Rest, None | Some(NodeSpec::Rest))
+        | (NodeKind::Event, None | Some(NodeSpec::Event { .. }))
+        | (NodeKind::Shop | NodeKind::Treasure, None) => (None, None),
         (NodeKind::Shop, Some(NodeSpec::Shop { offers })) => {
             for offer in offers {
                 offer.resolve(game)?;
             }
             (None, None)
         }
-        (NodeKind::Treasure, None) => {
-            let pool = game.relic_pool();
-            (
-                None,
-                (!pool.is_empty()).then(|| pool[rng.index(pool.len())]),
-            )
-        }
         (NodeKind::Treasure, Some(NodeSpec::Treasure { relic })) => {
-            Game::validate_config(game.definition, &[], &[*relic])?;
+            Game::validate_relics(&[*relic])?;
             (None, Some(*relic))
         }
         _ => return Err("노드 종류와 spec의 type이 일치하지 않습니다.".into()),

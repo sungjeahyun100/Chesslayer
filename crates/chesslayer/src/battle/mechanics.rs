@@ -4,6 +4,7 @@ mod combat;
 pub(in crate::battle) use choices::state::ChoicePrompt;
 mod piece_rules;
 mod relics;
+use std::collections::BTreeSet;
 use relics::RelicEvent;
 mod shooting;
 mod status_view;
@@ -30,13 +31,6 @@ pub(in crate::battle) enum ChoiceEffect {
         ability: &'static AbilityDefinition,
         source_layer: LayerId,
     },
-    Formation,
-    Relocate(PieceId),
-    ReservePawn,
-    Revenge(PieceId),
-    LastDefense(PieceId),
-    ExtraMove,
-    ExtraMoveDestination(PieceId),
 }
 #[derive(Clone)]
 struct PendingChoice {
@@ -64,7 +58,6 @@ pub struct PieceStatus {
     pub incapacitated: u8,
     pub incapacitated_fresh: bool,
     pub pest: u8,
-    pub spirit_bomb: bool,
     pub excited: bool,
     pub corpse_bags: u8,
     pub weakness: u8,
@@ -82,7 +75,6 @@ pub(super) struct Mechanics {
     pub(super) turn_used: BTreeSet<AbilityUse>,
     pub(super) reacting: BTreeSet<(PieceType, AbilityId)>,
     corpse_eaten: [u32; 2],
-    pub(super) pending_draw: u32,
     pub(super) pending_mana: i32,
     pub(super) pending_ammo: i32,
     pub player_artillery: bool,
@@ -95,10 +87,6 @@ pub(super) struct Mechanics {
     pub(super) next_cell_effect_sequence: u64,
     bell_targets: [Option<PieceId>; 2],
     finished: bool,
-    initial_allies: usize,
-    last_stand: bool,
-    pub(super) killed_this_turn: bool,
-    endless: bool,
     pub(super) ammo: u32,
     choices: VecDeque<PendingChoice>,
     time_stop_choices: VecDeque<PendingChoice>,
@@ -108,23 +96,8 @@ pub(super) struct Mechanics {
     search_random_index: Option<usize>,
     search_random_arity: Option<usize>,
     pub(super) temporary_pieces: HashSet<PieceId>,
-    mobilization_left: u8,
-    revenge_ready: bool,
-    relief_ready: bool,
-    human_wave_left: u8,
-    wave_movers: HashSet<PieceId>,
-    last_defense_ready: bool,
-    pub(super) reckless: HashSet<PieceId>,
-    aimed: HashMap<PieceId, u8>,
-    propellant: HashMap<PieceId, u8>,
-    fire_data_sharing: bool,
-    shared_target: Option<PieceId>,
-    entrenched_pending: HashSet<PieceId>,
-    entrenched_ready: HashSet<PieceId>,
-    pub(super) suppressed: HashSet<PieceId>,
     shot_counts: HashMap<PieceId, u32>,
     shot_hits_this_turn: u8,
-    regular_losses: u8,
     pub(super) turn_moved: HashSet<PieceId>,
 }
 impl Mechanics {
@@ -164,25 +137,17 @@ impl Mechanics {
         serde_json::json!({
             "statuses": statuses, "used": self.used, "turn_used": self.turn_used,
             "corpse_eaten": self.corpse_eaten,
-            "pending_draw": self.pending_draw, "pending_mana": self.pending_mana,
+            "pending_mana": self.pending_mana,
             "pending_ammo": self.pending_ammo,
             "player_artillery": self.player_artillery, "enemy_actions": self.enemy_actions,
             "enemy_move_budget": enemy_move_budget,
             "rounds": self.rounds, "cell_effects": self.cell_effects,
             "bell_targets": self.bell_targets, "finished": self.finished,
-            "initial_allies": self.initial_allies, "last_stand": self.last_stand,
-            "killed_this_turn": self.killed_this_turn, "endless": self.endless,
+
             "ammo": self.ammo, "pending_choices": self.choices.iter().map(|choice| &choice.view).collect::<Vec<_>>(),
             "temporary_pieces": ids(&self.temporary_pieces),
-            "mobilization_left": self.mobilization_left, "revenge_ready": self.revenge_ready,
-            "relief_ready": self.relief_ready, "human_wave_left": self.human_wave_left,
-            "wave_movers": ids(&self.wave_movers), "last_defense_ready": self.last_defense_ready,
-            "reckless": ids(&self.reckless), "aimed": self.aimed,
-            "propellant": self.propellant, "fire_data_sharing": self.fire_data_sharing,
-            "shared_target": self.shared_target, "entrenched_pending": ids(&self.entrenched_pending),
-            "entrenched_ready": ids(&self.entrenched_ready), "suppressed": ids(&self.suppressed),
+
             "shot_counts": self.shot_counts, "shot_hits_this_turn": self.shot_hits_this_turn,
-            "regular_losses": self.regular_losses, "revived_once": false,
             "turn_moved": ids(&self.turn_moved),
         })
     }
@@ -198,22 +163,10 @@ impl Mechanics {
         self.bell_targets.hash(h);
         self.player_artillery.hash(h);
         self.corpse_eaten.hash(h);
-        self.pending_draw.hash(h);
         self.pending_mana.hash(h);
         self.pending_ammo.hash(h);
-        self.killed_this_turn.hash(h);
-        self.endless.hash(h);
-        self.last_stand.hash(h);
         self.relics.hash(h);
-        self.mobilization_left.hash(h);
-        self.revenge_ready.hash(h);
-        self.relief_ready.hash(h);
-        self.human_wave_left.hash(h);
-        self.last_defense_ready.hash(h);
-        self.fire_data_sharing.hash(h);
-        self.shared_target.hash(h);
         self.shot_hits_this_turn.hash(h);
-        self.regular_losses.hash(h);
         for choice in &self.time_stop_choices {
             choice.view.name.hash(h);
             choice.view.targets.hash(h);
@@ -221,23 +174,9 @@ impl Mechanics {
         let mut moved: Vec<_> = self.turn_moved.iter().collect();
         moved.sort();
         moved.hash(h);
-        for set in [
-            &self.temporary_pieces,
-            &self.reckless,
-            &self.entrenched_pending,
-            &self.entrenched_ready,
-            &self.suppressed,
-            &self.wave_movers,
-        ] {
-            let mut ids: Vec<_> = set.iter().collect();
-            ids.sort();
-            ids.hash(h);
-        }
-        for map in [&self.aimed, &self.propellant] {
-            let mut values: Vec<_> = map.iter().collect();
-            values.sort_by_key(|(id, _)| **id);
-            values.hash(h);
-        }
+        let mut temporary: Vec<_> = self.temporary_pieces.iter().collect();
+        temporary.sort_unstable();
+        temporary.hash(h);
         let mut counts: Vec<_> = self.shot_counts.iter().collect();
         counts.sort_by_key(|(id, _)| **id);
         counts.hash(h);
@@ -297,7 +236,6 @@ impl Mechanics {
             turn_used: BTreeSet::new(),
             reacting: BTreeSet::new(),
             corpse_eaten: [0, 0],
-            pending_draw: 0,
             pending_mana: 0,
             pending_ammo: 0,
             player_artillery: false,
@@ -310,10 +248,6 @@ impl Mechanics {
             next_cell_effect_sequence: 0,
             bell_targets: [None; 2],
             finished: false,
-            initial_allies: 0,
-            last_stand: false,
-            killed_this_turn: false,
-            endless: false,
             ammo: 400,
             choices: VecDeque::new(),
             time_stop_choices: VecDeque::new(),
@@ -323,23 +257,8 @@ impl Mechanics {
             search_random_index: None,
             search_random_arity: None,
             temporary_pieces: HashSet::new(),
-            mobilization_left: 0,
-            revenge_ready: false,
-            relief_ready: false,
-            human_wave_left: 0,
-            wave_movers: HashSet::new(),
-            last_defense_ready: false,
-            reckless: HashSet::new(),
-            aimed: HashMap::new(),
-            propellant: HashMap::new(),
-            fire_data_sharing: false,
-            shared_target: None,
-            entrenched_pending: HashSet::new(),
-            entrenched_ready: HashSet::new(),
-            suppressed: HashSet::new(),
             shot_counts: HashMap::new(),
             shot_hits_this_turn: 0,
-            regular_losses: 0,
             turn_moved: HashSet::new(),
         }
     }
@@ -369,23 +288,21 @@ fn penetration_chance(initial: u8, decay: u8, successful_hits: u8) -> u8 {
 }
 impl Battle {
     pub(super) fn sandbox_ally_added(&mut self) {
-        self.mechanics.initial_allies = self.mechanics.initial_allies.saturating_add(1);
     }
     pub fn set_ammunition(&mut self, amount: u32) {
         self.mechanics.ammo = amount;
     }
     pub(crate) fn adjust_ammunition_stock(&mut self, owner: PlayerId, ammo: i32) -> Result<bool, Error> {
-        // Only the expedition squad has a shared stock. Boss magazines are per piece.
+        // Only the expedition player has a shared stock. Boss magazines are per piece.
         if owner != PLAYER {
             return Ok(false);
         }
-        self.execute_effect_follow_up(EffectCommand::GrantResources { draw: 0, mana: 0, ammo })?;
+        self.execute_effect_follow_up(EffectCommand::GrantResources { mana: 0, ammo })?;
         Ok(true)
     }
 
-    pub fn take_resource_effects(&mut self) -> (u32, i32, i32) {
+    pub fn take_resource_effects(&mut self) -> (i32, i32) {
         (
-            std::mem::take(&mut self.mechanics.pending_draw),
             std::mem::take(&mut self.mechanics.pending_mana),
             std::mem::take(&mut self.mechanics.pending_ammo),
         )

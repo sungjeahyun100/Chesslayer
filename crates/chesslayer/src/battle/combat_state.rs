@@ -20,10 +20,6 @@ pub struct CombatStats {
     pub disarmed: bool,
     pub name: Option<String>,
     pub score_bonus: i32,
-    pub score_multiplier: i32,
-    pub(crate) temporary_health: i32,
-    pub(crate) temporary_attack: i32,
-    pub(crate) dies_next_turn: bool,
 }
 impl Default for CombatStats {
     fn default() -> Self {
@@ -35,17 +31,13 @@ impl Default for CombatStats {
             disarmed: false,
             name: None,
             score_bonus: 0,
-            score_multiplier: 1,
-            temporary_health: 0,
-            temporary_attack: 0,
-            dies_next_turn: false,
         }
     }
 }
 
 impl CombatStats {
     pub(crate) fn carried_health(&self) -> (i32, i32) {
-        let max_health = self.max_health.saturating_sub(self.temporary_health).max(1);
+        let max_health = self.max_health.max(1);
         (self.health.clamp(1, max_health), max_health)
     }
 }
@@ -158,22 +150,13 @@ impl Battle {
         }
         s.attack = attack;
     }
-    pub(crate) fn set_ppongtta_piece(&mut self, id: PieceId) {
-        self.ppongtta_piece = Some(id);
-    }
-    pub(super) fn uses_movement_god(&self, piece: Piece) -> bool {
-        self.movement_god_this_turn && piece.owner == PLAYER && !self.is_royal_piece(piece.id)
-    }
     pub fn stats_mut(&mut self, id: PieceId) -> &mut CombatStats {
         self.combat_stats.entry(id).or_default()
-    }
-    pub fn card_movement(&self) -> bool {
-        self.uses_move_rights()
     }
     pub fn uses_move_rights(&self) -> bool {
         matches!(self.rules.player_movement, PlayerMovement::MoveRights)
     }
-    pub fn enable_card_movement(&mut self) {
+    pub fn enable_move_rights(&mut self) {
         self.rules.player_movement = PlayerMovement::MoveRights;
     }
     pub fn player_controls(&self, piece: Piece) -> bool {
@@ -194,7 +177,6 @@ impl Battle {
                 self.classify_kind(p.kind)
                     .1
                     .saturating_add(s.score_bonus)
-                    .saturating_mul(s.score_multiplier)
             })
             .unwrap_or(0)
     }
@@ -331,10 +313,9 @@ impl Battle {
                 .find(|p| p.id == old)
                 .ok_or(Error::IllegalAction)?
                 .origin;
-            let base_kind = self.temporary_upgrades.get(&id).copied().unwrap_or(p.kind);
             self.players.push(PlayerPiece {
                 id,
-                kind: base_kind,
+                kind: p.kind,
                 origin,
                 position: self.piece_position(id).map(|(at, _)| at),
                 moved: true,
@@ -348,7 +329,6 @@ impl Battle {
         }
         self.force_remove_batch(&[old], false)?;
         self.players.retain(|p| p.id != old);
-        self.temporary_upgrades.remove(&old);
         Ok(())
     }
     pub(crate) fn enemy_royal_candidates(&self) -> Vec<PieceId> {
@@ -374,30 +354,8 @@ impl Battle {
         let mut expiring = vec![];
         for (&id, s) in &mut self.combat_stats {
             if self.turn == PLAYER {
-                if self.ppongtta_piece != Some(id)
-                    && !self
-                        .mechanics
-                        .statuses
-                        .get(&id)
-                        .is_some_and(|status| status.spirit_bomb)
-                {
-                    s.move_rights = 0;
-                }
+                s.move_rights = 0;
                 s.name = None;
-                s.max_health -= s.temporary_health;
-                if let Some(boss) = self.bosses.get_mut(&id) {
-                    s.max_health = s.max_health.max(boss.max_health - s.temporary_health);
-                    if s.temporary_health > 0 {
-                        boss.hp = boss.hp.min(s.max_health);
-                    }
-                    boss.max_health = s.max_health;
-                    s.health = boss.hp;
-                    s.max_health = s.max_health.max(boss.hp);
-                }
-                s.health = s.health.min(s.max_health);
-                s.attack = s.attack.saturating_sub(s.temporary_attack).max(0);
-                s.temporary_health = 0;
-                s.temporary_attack = 0;
                 if s.health <= 0
                     && self
                         .board
@@ -427,33 +385,9 @@ impl Battle {
                 crate::content::statuses::Duration::OwnerCombatStatsEnd,
             )?;
         }
-        if self.turn == PLAYER {
-            self.movement_god_this_turn = false;
-            self.limited_cards_played_this_turn.clear();
-        }
         self.with_capture_origin(CaptureOrigin::unattributed(CaptureCause::Status), |battle| {
             battle.force_remove_batch(&dead, false)
         })?;
-        Ok(())
-    }
-    pub(super) fn start_stats_turn(&mut self) -> Result<(), Error> {
-        if self.turn == PLAYER {
-            crate::content::statuses::resolve_phase(
-                self,
-                crate::content::statuses::StatusPhase::PlayerTurnStart,
-            )?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn resolve_next_turn_deaths(&mut self) -> Result<(), Error> {
-        let dead: Vec<_> = self
-            .combat_stats
-            .iter()
-            .filter(|(_, s)| s.dies_next_turn)
-            .map(|(&id, _)| id)
-            .collect();
-        self.execute_effect_follow_up(EffectCommand::ForceRemove { targets: &dead })?;
         Ok(())
     }
 }

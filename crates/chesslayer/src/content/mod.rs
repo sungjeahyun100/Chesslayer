@@ -1,20 +1,15 @@
-//! Replaceable prototype content and provisional rules, not final game design.
-pub mod cards;
+//! Game content definitions and deterministic helpers.
 pub(crate) mod cell_effects;
-pub mod characters;
 pub mod compendium;
 pub mod encounters;
-pub mod endless;
 pub mod pieces;
 pub mod relics;
 pub(crate) mod statuses;
-pub use characters::{characters, Character};
+pub mod upgrades;
 pub use encounters::{encounter, ENCOUNTERS};
-pub use relics::{Relic, INITIATIVE_TURNS, RELIC_REWARD_POOL};
+pub use relics::{Rarity, Relic, INITIATIVE_TURNS, RELIC_REWARD_POOL};
 
 pub const BASE_MANA: u32 = 3;
-pub const DRAW_PER_TURN: usize = 1;
-pub const HAND_LIMIT: usize = 10;
 pub const HASTE_ACTIONS: u8 = 2;
 /// Small deterministic generator: the same seed and commands yield the same run, including WASM.
 #[derive(Clone, Hash)]

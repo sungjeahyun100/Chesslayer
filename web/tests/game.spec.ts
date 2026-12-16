@@ -4,20 +4,19 @@ import { startSimulator } from "./helpers/uiRuns";
 test("새 원정에서 전투에 진입하고 저장된 전투를 이어한다", { tag: "@smoke" }, async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "새 게임 시작" }).click();
-  const launch = page.getByRole("button", { name: "런 시작" });
-  await expect(launch).toBeDisabled();
-  await page.locator('button.character[data-squad-id="avenger"]').click();
-  await launch.click();
   await page.getByRole("button", { name: "층 전환 연출 건너뛰기" }).click();
   await page.locator('.map-node:enabled[data-kind="combat"]').first().click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
-  const card = page.locator(".hand [data-card-id]").first();
-  await expect(card).toBeVisible();
-  const firstCardId = await card.getAttribute("data-card-id");
+  const mana = page.getByTestId("mana-readout");
+  await expect(mana).toHaveText("4/4");
+  await page.locator('.board [data-square="d1"].square').click();
+  await page.locator('.board [data-square="d2"].square').click();
+  await expect(mana).toHaveText("1/4");
   await page.reload();
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
-  await expect(card).toHaveAttribute("data-card-id", firstCardId!);
+  await expect(mana).toHaveText("1/4");
+  await expect(page.locator('.piece.owner-0[data-cell="51"]')).toBeVisible();
   await expect(page.locator(".floor-transition")).toHaveCount(0);
 });
 

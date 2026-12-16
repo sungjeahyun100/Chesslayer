@@ -1,6 +1,6 @@
 //! Deterministic baseline probe, not a substitute for player balance testing.
 use chesslayer::{
-    content::{self, endless::defend_normal},
+    content::{self, encounters::defend_normal},
     game::{Command, Game, RunPhase},
     *,
 };
@@ -12,7 +12,7 @@ fn main() {
             (0, 0, 0, 0, 0, 0);
         for floor in 1..=4 {
             for &index in content::encounters::floor_normals(floor) {
-                let mut g = Game::new("guardian", 2026).unwrap();
+                let mut g = Game::new(2026).unwrap();
                 g.dispatch(Command::SelectNode {
                     id: g.available_nodes()[0],
                 })
@@ -34,7 +34,7 @@ fn main() {
                     if g.battle.turn == PLAYER {
                         rounds += 1;
                         let state = g.snapshot();
-                        let royal = g.battle.piece_position(g.battle.royal_id).map(|(p, _)| p);
+                        let royal = g.battle.piece_position(g.battle.royal_id()).map(|(p, _)| p);
                         let best = state.moves.iter().max_by_key(|m| {
                             let at = Position::new(m.to as i32 % 8, m.to as i32 / 8);
                             let victim = g.battle.board.piece_at(at).ok().flatten();

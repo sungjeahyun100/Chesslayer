@@ -1,25 +1,11 @@
 //! An unsaved battle board for trying the real piece rules without an expedition.
 use crate::{
-    cards::{self, Card, CardCombat, CardResourceView, CardResources},
-    content::{
-        cards::{CardDefinition, CardKind, CardSelection},
-        pieces, Rng, BASE_MANA, HAND_LIMIT,
-    },
-    game::{AbilityView, CardUpgradeChoice, CellEffectView},
-    modes,
-    AbilityAction, ActiveAbilityId, Battle, BattleAction, BattleRules, CombatStats, Effect,
-    ManaPolicy, ManaRecovery, PieceId, PieceType, PlayerId, PlayerMovement, Position, ENEMY, PLAYER,
+    content::{pieces, upgrades},
+    game::{AbilityView, CellEffectView},
+    AbilityAction, ActiveAbilityId, Battle, BattleAction, CombatStats, Effect,
+    PieceId, PieceType, PlayerId, Position, ENEMY, PLAYER,
 };
 use serde::Serialize;
-
-const SANDBOX_RULES: BattleRules = BattleRules {
-    player_movement: PlayerMovement::ActionBudget,
-    ability_mana_cost: None,
-    mana: Some(ManaPolicy {
-        initial: BASE_MANA,
-        turn_start: ManaRecovery::Reset(BASE_MANA),
-    }),
-};
 
 fn position(cell: usize) -> Result<Position, String> {
     if cell >= 64 {
@@ -95,11 +81,6 @@ pub struct SandboxSnapshot {
     pub actions_left: u8,
     pub choice: Option<SandboxChoice>,
     pub events: Vec<String>,
-    pub deck: Vec<SandboxDeckCard>,
-    pub hand: Vec<SandboxHandCard>,
-    pub draw_count: usize,
-    pub discard_count: usize,
-    pub exhausted_count: usize,
     pub mana: u32,
     pub ammo: u32,
     pub relics: Vec<crate::content::Relic>,
@@ -115,57 +96,28 @@ pub struct SandboxFallout {
     pub cell: usize,
     pub remaining: u32,
 }
-#[derive(Serialize)]
-pub struct SandboxDeckCard {
-    pub id: u32,
-    pub definition: CardDefinition,
-}
-#[derive(Serialize)]
-pub struct SandboxHandCard {
-    pub id: u32,
-    pub definition: CardDefinition,
-    pub targets: Vec<u32>,
-    pub upgrade_options: Vec<CardUpgradeChoice>,
-    pub disabled_reason: Option<&'static str>,
-}
-
 #[derive(Clone)]
 pub struct Sandbox {
     battle: Battle,
     next_id: u32,
-    deck: Vec<Card>,
-    cards: CardCombat,
     ammo: u32,
-    rng: Rng,
-    next_card_id: u32,
 }
 impl Sandbox {
     pub fn new() -> Result<Self, String> {
-        let mode = modes::MODES.first().ok_or("등록된 부대가 없습니다.")?;
-        Self::for_mode(mode.character.id)
-    }
-
-    pub fn for_mode(mode_id: &str) -> Result<Self, String> {
-        let mode = modes::definition(mode_id).ok_or("등록되지 않은 부대입니다.")?;
-        let mut rng = Rng::new(0);
-        let cards = CardCombat::start(&[], &mut rng);
-        let mut battle = Battle::sandbox_with_catalog(mode.piece_catalog(), mode.upgrades(), SANDBOX_RULES)
-            .map_err(battle_error)?;
+        let mut battle = Battle::sandbox_with_catalog(
+            pieces::registry(), upgrades::upgrade_tree(), crate::battle::movement_costs::expedition_rules(),
+        ).map_err(battle_error)?;
         battle.set_ammunition(10);
         Ok(Self {
             battle,
             next_id: 1,
-            deck: vec![],
-            cards,
             ammo: 10,
-            rng,
-            next_card_id: 1,
         })
     }
     pub fn clear(&mut self) -> Result<(), String> {
         let mana = self.battle.mana().expect("sandbox mana");
         let catalog = self.battle.piece_catalog();
-        self.battle = Battle::sandbox_with_catalog(catalog, self.battle.upgrade_tree(), SANDBOX_RULES)
+        self.battle = Battle::sandbox_with_catalog(catalog, self.battle.upgrade_tree(), crate::battle::movement_costs::expedition_rules())
             .map_err(battle_error)?;
         self.battle.set_mana(mana).map_err(battle_error)?;
         self.ammo = 10;
@@ -196,10 +148,7 @@ impl Sandbox {
         let mut next = self.clone();
         let turn = next.battle.turn;
         next.battle.resolve_choice(target)?;
-        if turn == PLAYER && next.battle.turn == ENEMY {
-            next.cards.end_turn();
-        }
-        next.finish_card_step(turn)?;
+        next.finish_action(turn)?;
         *self = next;
         Ok(())
     }
@@ -240,119 +189,26 @@ impl Sandbox {
         self.use_ability(from, ActiveAbilityId::SelfDestruct, vec![from])
     }
     pub fn progress_effects(&mut self) -> Result<(), String> {
-        let frozen = self.battle.is_time_stopped(PLAYER);
-        self.battle
-            .sandbox_progress_effects()
-            .map_err(battle_error)?;
-        if !frozen {
-            self.cards.end_turn();
-        }
-        self.battle.recover_mana(ManaRecovery::Reset(BASE_MANA));
-        if !self.battle.is_time_stopped(PLAYER) {
-            self.cards.begin_turn(&mut self.rng);
+        self.battle.sandbox_progress_effects().map_err(battle_error)?;
+        if let Some(policy) = self.battle.mana_policy() {
+            self.battle.recover_mana(policy.turn_start);
         }
         self.resource_effects();
         Ok(())
     }
+
     fn resource_effects(&mut self) {
-        let (draw, mana, ammo) = self.battle.take_resource_effects();
-        if !self.battle.is_time_stopped(PLAYER) {
-            self.cards.draw_cards(draw as usize, &mut self.rng);
-        }
+        let (mana, ammo) = self.battle.take_resource_effects();
         self.battle.adjust_mana(mana).expect("sandbox mana");
         self.ammo = self.ammo.saturating_add_signed(ammo).min(10);
         self.battle.set_ammunition(self.ammo);
     }
-    pub fn add_card(&mut self, kind: CardKind) {
-        let card = Card {
-            id: self.next_card_id,
-            kind,
-        };
-        self.next_card_id += 1;
-        self.deck.push(card.clone());
-        self.cards.draw.push(card);
-    }
-    pub fn remove_card(&mut self, id: u32) -> Result<(), String> {
-        let index = self
-            .deck
-            .iter()
-            .position(|card| card.id == id)
-            .ok_or("덱에 없는 카드입니다.")?;
-        self.deck.remove(index);
-        for pile in [
-            &mut self.cards.draw,
-            &mut self.cards.hand,
-            &mut self.cards.discard,
-            &mut self.cards.exhausted,
-        ] {
-            pile.retain(|card| card.id != id);
-        }
-        Ok(())
-    }
-    pub fn clear_deck(&mut self) {
-        self.deck.clear();
-        self.cards = CardCombat::start(&[], &mut self.rng);
-        self.battle.recover_mana(ManaRecovery::Reset(BASE_MANA));
-    }
-    pub fn reset_cards(&mut self) {
-        self.cards = CardCombat::start(&self.deck, &mut self.rng);
-        self.battle.recover_mana(ManaRecovery::Reset(BASE_MANA));
-    }
-    pub fn draw_card(&mut self) -> Result<(), String> {
-        let before = self.cards.hand.len();
-        self.cards.draw_cards(1, &mut self.rng);
-        if self.cards.hand.len() == before {
-            return Err("뽑을 카드가 없거나 손패가 가득 찼습니다.".into());
-        }
-        Ok(())
-    }
-    pub fn redraw_hand(&mut self) {
-        for card in std::mem::take(&mut self.cards.hand) {
-            if card.kind.definition().ethereal {
-                self.cards.exhausted.push(card);
-            } else {
-                self.cards.discard.push(card);
-            }
-        }
-        self.cards.draw_cards(HAND_LIMIT, &mut self.rng);
-    }
-    pub fn add_to_hand(&mut self, kind: CardKind) {
-        self.cards.hand.push(Card {
-            id: self.next_card_id,
-            kind,
-        });
-        self.next_card_id += 1;
-    }
+
     pub fn set_mana(&mut self, amount: u32) {
         self.battle.set_mana(amount).expect("sandbox mana");
     }
-    pub fn play_card(&mut self, id: u32, selection: CardSelection) -> Result<(), String> {
-        if self.battle.pending_choice().is_some() {
-            return Err("먼저 발동한 효과의 대상을 선택하세요.".into());
-        }
-        if self.battle.turn != PLAYER {
-            return Err("플레이어의 전투 턴에만 사용할 수 있습니다.".into());
-        }
-        let mut next = self.clone();
-        let result = cards::resolve_selection(
-            &mut next.battle,
-            &mut next.cards,
-            &mut CardResources {
-                rng: &mut next.rng,
-                gold: None,
-                ammo: Some(&mut next.ammo),
-            },
-            id,
-            &selection,
-        )?;
-        let log = format!("{} 사용 · 마나 −{}", result.name, result.cost);
-        result.finish_turn(&mut next.battle, &mut next.cards)?;
-        next.battle.events.push(log);
-        next.finish_card_step(PLAYER)?;
-        *self = next;
-        Ok(())
-    }
-    fn finish_card_step(&mut self, previous_turn: PlayerId) -> Result<(), String> {
+
+    fn finish_action(&mut self, previous_turn: PlayerId) -> Result<(), String> {
         self.resource_effects();
         // The editor has no enemy AI. A forced turn still advances both sides' effects.
         let mut begin_player_turn = previous_turn == ENEMY && self.battle.turn == PLAYER;
@@ -361,8 +217,9 @@ impl Sandbox {
             begin_player_turn = self.battle.turn == PLAYER;
         }
         if begin_player_turn {
-            self.battle.recover_mana(ManaRecovery::Reset(BASE_MANA));
-            self.cards.begin_turn(&mut self.rng);
+            if let Some(policy) = self.battle.mana_policy() {
+                self.battle.recover_mana(policy.turn_start);
+            }
             self.resource_effects();
         }
         Ok(())
@@ -499,58 +356,6 @@ impl Sandbox {
             targets: view.targets,
             can_finish: view.can_finish,
         });
-        let deck = self
-            .deck
-            .iter()
-            .map(|card| SandboxDeckCard {
-                id: card.id,
-                definition: card.kind.definition(),
-            })
-            .collect();
-        let hand = self
-            .cards
-            .hand
-            .iter()
-            .map(|card| {
-                let definition = self.cards.effective_definition(card);
-                let (targets, disabled_reason) = if self.battle.pending_choice().is_some() {
-                    (vec![], Some("발동 효과의 대상을 먼저 선택하세요."))
-                } else if self.battle.turn != PLAYER {
-                    (vec![], Some("내 턴을 기다리세요."))
-                } else {
-                    cards::card_preview(
-                        &self.battle,
-                        CardResourceView {
-                            ammo: Some(self.ammo),
-                            ..CardResourceView::default()
-                        },
-                        &definition,
-                    )
-                };
-                let upgrade_options =
-                    if definition.selection_mode == crate::content::cards::SelectionMode::Upgrade {
-                        targets
-                            .iter()
-                            .copied()
-                            .flat_map(|id| {
-                                self.battle
-                                    .temporary_upgrade_options(id)
-                                    .into_iter()
-                                    .map(move |target| CardUpgradeChoice { id, target })
-                            })
-                            .collect()
-                    } else {
-                        vec![]
-                    };
-                SandboxHandCard {
-                    id: card.id,
-                    definition,
-                    targets,
-                    upgrade_options,
-                    disabled_reason,
-                }
-            })
-            .collect();
         SandboxSnapshot {
             pieces,
             actions,
@@ -570,11 +375,6 @@ impl Sandbox {
             actions_left: self.battle.actions_left,
             choice,
             events: self.battle.events.clone(),
-            deck,
-            hand,
-            draw_count: self.cards.draw.len(),
-            discard_count: self.cards.discard.len(),
-            exhausted_count: self.cards.exhausted.len(),
             mana: self.battle.mana().expect("sandbox mana"),
             ammo: self.ammo,
             relics: self.battle.sandbox_relics().to_vec(),
@@ -597,15 +397,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sandbox_preserves_the_global_registry_and_mode_tree_on_clear() {
-        let mut sandbox = Sandbox::for_mode("cardless_test").unwrap();
+    fn sandbox_preserves_the_global_registry_and_upgrade_tree_on_clear() {
+        let mut sandbox = Sandbox::new().unwrap();
         for _ in 0..2 {
             assert!(std::ptr::eq(sandbox.battle.piece_catalog(), pieces::registry()));
             sandbox.place(pieces::ROOK, PLAYER, 36).unwrap();
             sandbox.place(pieces::PAWN, PLAYER, 35).unwrap();
             let view = sandbox.snapshot(Some(35));
-            let pawn = view.pieces.iter().find(|piece| piece.kind == pieces::PAWN).unwrap();
-            assert_eq!(sandbox.battle.temporary_upgrade_options(pawn.id), [pieces::AMAZON]);
+            assert_eq!(sandbox.battle.upgrade_tree().edges().map(|edge| edge.key).collect::<Vec<_>>(), upgrades::upgrade_tree().edges().map(|edge| edge.key).collect::<Vec<_>>());
             assert!(!view.actions.is_empty());
             sandbox.clear().unwrap();
         }
@@ -718,81 +517,4 @@ mod tests {
         assert!(!sandbox.snapshot(Some(56)).actions.is_empty());
     }
 
-    #[test]
-    fn pawn_order_allows_en_passant_and_spends_the_move_right() {
-        let mut sandbox = Sandbox::new().unwrap();
-        sandbox.place(pieces::PAWN, PLAYER, 27).unwrap(); // d5
-        sandbox.place(pieces::PAWN, ENEMY, 12).unwrap(); // e7
-        let advance = sandbox
-            .snapshot(Some(12))
-            .actions
-            .into_iter()
-            .find(|action| action.target == 28)
-            .unwrap();
-        sandbox.act(12, advance.index).unwrap(); // e5
-        assert!(!sandbox
-            .snapshot(Some(27))
-            .actions
-            .iter()
-            .any(|a| a.target == 20));
-
-        sandbox.add_to_hand(CardKind::PawnOrder);
-        sandbox
-            .play_card(1, CardSelection::single(Some(1)))
-            .unwrap();
-        assert_eq!(sandbox.battle.stats(1).move_rights, 1);
-        let capture = sandbox
-            .snapshot(Some(27))
-            .actions
-            .into_iter()
-            .find(|action| action.target == 20)
-            .unwrap();
-        sandbox.act(27, capture.index).unwrap(); // e6
-        assert_eq!(sandbox.battle.stats(1).move_rights, 0);
-        let snapshot = sandbox.snapshot(None);
-        assert_eq!(snapshot.pieces.len(), 1);
-        assert_eq!(snapshot.pieces[0].cell, 20);
-        assert_eq!(snapshot.pieces[0].id, 1);
-    }
-
-    #[test]
-    fn sandbox_card_resources_and_expedition_restrictions_use_the_shared_rules() {
-        let mut sandbox = Sandbox::new().unwrap();
-        sandbox.place(pieces::PAWN, PLAYER, 48).unwrap();
-        sandbox.add_card(CardKind::PawnOrder);
-        sandbox.add_to_hand(CardKind::Bounty);
-        sandbox.add_to_hand(CardKind::PotOfGreed);
-
-        let before = sandbox.snapshot(None);
-        let reason = CardKind::Bounty.definition().expedition_only.unwrap();
-        assert_eq!(before.hand[0].disabled_reason, Some(reason));
-        assert_eq!(
-            sandbox.play_card(2, CardSelection::single(Some(1))),
-            Err(reason.into())
-        );
-        assert_eq!(
-            serde_json::to_value(sandbox.snapshot(None)).unwrap(),
-            serde_json::to_value(before).unwrap()
-        );
-
-        sandbox.play_card(3, CardSelection::default()).unwrap();
-        let after = sandbox.snapshot(None);
-        assert!(after.hand.iter().any(|card| card.id == 1));
-        assert_eq!(after.draw_count, 0);
-        assert_eq!(after.discard_count, 1);
-        assert_eq!(after.mana, crate::content::BASE_MANA);
-
-        sandbox.ammo = 7;
-        sandbox.battle.set_ammunition(sandbox.ammo);
-        sandbox.add_to_hand(CardKind::SupplySupport);
-        assert!(sandbox
-            .snapshot(None)
-            .hand
-            .last()
-            .unwrap()
-            .disabled_reason
-            .is_none());
-        sandbox.play_card(4, CardSelection::default()).unwrap();
-        assert_eq!(sandbox.snapshot(None).ammo, 9);
-    }
 }

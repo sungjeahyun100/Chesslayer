@@ -6,7 +6,6 @@ pub struct SaveHeader {
     pub schema_version: u32,
     pub game_version: String,
     pub ruleset_id: String,
-    pub game_mode: String,
 }
 pub use crate::ai::intent::state::{IntentSave, IntentSlotSave};
 pub use crate::ai::state::{BattleSearchRequest, BattleSearchResponse, SearchTicket};
@@ -14,72 +13,62 @@ pub use crate::battle::capture::state::CaptureSave;
 pub use crate::battle::cell_effects::state::{CellEffectSave, CellSourceSave};
 pub use crate::battle::combat_state::state::StatsSave;
 pub use crate::battle::mechanics::choices::state::{
-    AbilityRef, ChoiceEffectSave, ChoiceTarget, PendingChoiceSave, StatusChangeSave,
+    AbilityRef, ChoiceEffectSave, PendingChoiceSave, StatusChangeSave,
 };
 pub use crate::battle::mechanics::state::{
     AbilityUseSave, MechanicsSave, PieceStatusSave, ShootingSave,
 };
 pub use crate::battle::specials::boss::state::BossSave;
 pub use crate::battle::state::{
-    BattleRulesSave, BattleSave, BattleStateSave, BoardSave, LimiterSave, ManaProfile,
+    BattleRulesSave, BattleSave, BattleStateSave, BoardSave, ManaProfile,
     ObjectivesSave, PassiveSave, PieceCombatSave, PieceSave, PlayerPieceSave, RulesProfile,
     TurnSave,
 };
 pub use crate::battle::timed_effects::state::{SubspaceSave, TimeStopSave, TimedEffectsSave};
-pub use crate::cards::state::{CardCombatSave, CardSave};
-pub use crate::content::endless::state::{ModifierKey, ScalingSave, SpecialKey};
 pub use crate::game::debugger::state::{DebugEventSave, DebugSave, DebugStatusSave};
 pub use crate::game::enemy_turn::state::{EnemyPolicySave, EnemyTurnSave, IntentPolicyRef, Tier};
 pub use crate::game::inventory::state::InventorySave;
 pub use crate::game::nodes::event::state::{
-    EventChoiceSave, EventEffectSave, EventOfferSave, EventPieceSave, EventResultSave,
-    EventStateSave, OfferKindSave, UpgradeCandidateSave, VisitSave, VisitStage,
+    EventChoiceSave, EventEffectSave, EventPieceSave, EventResultSave,
+    EventStateSave, EventServiceSave, VisitSave, VisitStage,
 };
 pub use crate::game::nodes::spec::state::{
     BattleSpecSave, CustomMapSave, CustomNodeSave, NodeSpecSave,
 };
+pub use crate::game::nodes::rest::state::RestSave;
 pub use crate::game::nodes::state::{DuelSave, NodeStatesSave};
 pub use crate::game::progression::state::TraversalSave;
 pub use crate::game::rewards::state::{
-    ItemStack, RewardOfferSave, RewardSave,
+    ItemStack, RewardOfferSave, RewardSave, RewardValue,
 };
 pub use crate::game::shop::state::{ProductSave, ShopOfferSave, ShopSave};
 pub use crate::game::state::{
-    CardRunSave, GameSave, GameStateSave, ProgressSave, ResourcesSave,
-    RouteSave, RunHistorySave, SessionSave, UpgradeRecord, UpgradeSource,
+    GameSave, GameStateSave, ResourcesSave, RunHistorySave, SessionSave,
 };
 pub use crate::map::state::{ActMapSave, MapNodeSave};
-pub use crate::modes::avenger::events::state::{AmbushBattleSave, AvengerEventSave, BurnSave, EntryDrawSave};
-pub use crate::modes::hero::events::state::{HeroEventSave, HeroServiceSave};
-pub use crate::modes::hero::rest::state::HeroRestSave;
-pub use crate::modes::hero::rewards::HeroRewardSave;
-pub use crate::modes::state::{CustomState, DuelFinish, ModeRestSave, ModeSave, RewardValue, VisitBody};
 
 pub use crate::{
     battle::{CaptureCause, Phase},
-    cards::CardTurnRule,
-    content::{cards::Rarity, RngSave},
-    game::{CustomBossPolicy, HiddenSubtype, RouletteOutcome, RunMode, RunPhase},
+    content::{Rarity, RngSave},
+    game::{CustomBossPolicy, RunPhase},
     map::NodeKind,
     GameResult as BattleResult, ResultReason,
 };
 pub(crate) type Map<K, V> = std::collections::BTreeMap<K, V>;
 pub(crate) type Set<T> = std::collections::BTreeSet<T>;
 pub(crate) type NodeId = u32;
-pub(crate) type CardId = u32;
 pub(crate) type Cell = u8;
 pub(crate) use crate::{content::pieces::LayerId, PieceId, PlayerId};
 pub(crate) use serde_json::Value;
 
 use crate::{
     content::{encounters::EncounterDefinition, pieces::PieceDefinition, Relic},
-    modes::{self, ModeDefinition},
     ActiveAbilityId, PieceType, StatusId,
 };
 use std::fmt;
 
-pub const SCHEMA_VERSION: u32 = 3;
-pub const RULESET_ID: &str = "chesslayer-r7";
+pub const SCHEMA_VERSION: u32 = 4;
+pub const RULESET_ID: &str = "chesslayer-r8";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {
@@ -152,57 +141,53 @@ impl fmt::Display for SaveError {
 impl std::error::Error for SaveError {}
 
 impl SaveHeader {
-    pub(crate) fn new(game_mode: &str) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             ruleset_id: RULESET_ID.into(),
             game_version: env!("CARGO_PKG_VERSION").into(),
-            game_mode: game_mode.into(),
         }
     }
 
     pub fn validate(&self) -> Result<(), SaveError> {
-        if self.schema_version != SCHEMA_VERSION {
-            return Err(SaveError::UnsupportedSchema {
-                found: self.schema_version,
-                expected: SCHEMA_VERSION,
-            });
-        }
-        if self.ruleset_id != RULESET_ID {
-            return Err(SaveError::RulesetMismatch {
-                found: self.ruleset_id.clone(),
-                expected: RULESET_ID.into(),
-            });
-        }
-        Ok(())
+        validate_version(self.schema_version, &self.ruleset_id)
     }
 
-    pub(crate) fn context(&self, path: &str, simulator: bool) -> Result<RestoreContext, SaveError> {
+    pub(crate) fn context(&self, path: &str, tools: bool) -> Result<RestoreContext, SaveError> {
         self.validate()?;
-        let mode =
-            modes::definition(&self.game_mode).ok_or_else(|| SaveError::MissingDefinition {
-                path: format!("{path}.header.game_mode"),
-                registry: "modes".into(),
-                id: self.game_mode.clone(),
-            })?;
         Ok(RestoreContext {
-            mode,
             path: path.into(),
-            simulator,
+            tools,
         })
     }
+}
+
+fn validate_version(schema_version: u32, ruleset_id: &str) -> Result<(), SaveError> {
+    if schema_version != SCHEMA_VERSION {
+        return Err(SaveError::UnsupportedSchema { found: schema_version, expected: SCHEMA_VERSION });
+    }
+    if ruleset_id != RULESET_ID {
+        return Err(SaveError::RulesetMismatch { found: ruleset_id.into(), expected: RULESET_ID.into() });
+    }
+    Ok(())
 }
 
 pub(crate) fn decode_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, SaveError> {
     #[derive(Deserialize)]
     struct Envelope {
-        header: SaveHeader,
+        header: HeaderVersion,
+    }
+    #[derive(Deserialize)]
+    struct HeaderVersion {
+        schema_version: u32,
+        ruleset_id: String,
     }
     let envelope: Envelope = serde_json::from_str(json).map_err(|err| SaveError::Decode {
         path: "header".into(),
         reason: err.to_string(),
     })?;
-    envelope.header.context("save", false)?;
+    let HeaderVersion { schema_version, ruleset_id } = envelope.header;
+    validate_version(schema_version, &ruleset_id)?;
     serde_json::from_str(json).map_err(|err| {
         if err.to_string().starts_with("invalid saved RNG") {
             SaveError::InvalidRng {
@@ -231,7 +216,6 @@ macro_rules! keys {
 keys!(
     PieceKey,
     EncounterKey,
-    CardKey,
     RelicKey,
     ItemKey,
     StatusKey,
@@ -260,8 +244,7 @@ pub(crate) fn piece_key(kind: PieceType) -> PieceKey {
 
 #[derive(Clone)]
 pub(crate) struct RestoreContext {
-    pub(crate) mode: &'static ModeDefinition,
-    pub(crate) simulator: bool,
+    pub(crate) tools: bool,
     pub(crate) path: String,
 }
 
@@ -324,8 +307,7 @@ impl RestoreContext {
     }
 
     pub(crate) fn definition(&self, key: &PieceKey) -> Result<&'static PieceDefinition, SaveError> {
-        self.mode
-            .piece_catalog()
+        crate::content::pieces::registry()
             .definition_for_key(&key.0)
             .ok_or_else(|| self.missing("pieces", &key.0))
     }
@@ -338,7 +320,9 @@ impl RestoreContext {
         &self,
         key: &EncounterKey,
     ) -> Result<&'static EncounterDefinition, SaveError> {
-        self.mode.encounter_for_key(&key.0, self.simulator, self)
+        let definitions = crate::content::encounters::ENCOUNTERS.iter()
+            .chain(self.tools.then(crate::content::encounters::extra_simulator_definitions).into_iter().flatten());
+        self.unique(definitions.filter(|definition| definition.id == key.0), &key.0, "encounters")
     }
 
     pub(crate) fn enum_definition<T: serde::de::DeserializeOwned>(
@@ -350,20 +334,8 @@ impl RestoreContext {
             .map_err(|_| self.missing(registry, key))
     }
 
-    pub(crate) fn card(&self, key: &CardKey) -> Result<crate::cards::CardKind, SaveError> {
-        let kind = self.enum_definition(&key.0, "cards")?;
-        if self.mode.cards.is_none() {
-            return Err(self.missing(format!("{}.cards", self.mode.character.id), &key.0));
-        }
-        Ok(kind)
-    }
-
     pub(crate) fn relic(&self, key: &RelicKey) -> Result<Relic, SaveError> {
-        let relic = self.enum_definition(&key.0, "relics")?;
-        if !self.mode.supports_saved_relic(relic) {
-            return Err(self.missing(format!("{}.relics", self.mode.character.id), &key.0));
-        }
-        Ok(relic)
+        self.enum_definition(&key.0, "relics")
     }
 
     pub(crate) fn status(&self, key: &StatusKey) -> Result<StatusId, SaveError> {
@@ -373,7 +345,7 @@ impl RestoreContext {
     pub(crate) fn active(&self, key: &ActiveKey) -> Result<ActiveAbilityId, SaveError> {
         let id: ActiveAbilityId = self.enum_definition(&key.0, "active_abilities")?;
         if id.is_custom()
-            && !self.mode.piece_catalog().battle_definitions().any(|piece| {
+            && !crate::content::pieces::registry().battle_definitions().any(|piece| {
                 piece
                     .active_abilities
                     .iter()
@@ -396,24 +368,14 @@ impl RestoreContext {
         key: &ItemKey,
     ) -> Result<&'static crate::game::ItemDefinition, SaveError> {
         self.unique(
-            self.mode.items().iter().filter(|item| item.id == key.0),
+            crate::game::growth::ITEMS.iter().filter(|item| item.id == key.0),
             &key.0,
             "items",
         )
     }
 
     pub(crate) fn event(&self, key: &EventKey) -> Result<crate::game::EventKind, SaveError> {
-        let kind = self.enum_definition(&key.0, "events")?;
-        if !self
-            .mode
-            .route
-            .event
-            .as_ref()
-            .is_some_and(|events| (events.kinds)().contains(&kind))
-        {
-            return Err(self.missing(format!("{}.events", self.mode.character.id), &key.0));
-        }
-        Ok(kind)
+        self.enum_definition(&key.0, "events")
     }
 
     pub(crate) fn check_side(&self, side: PlayerId) -> Result<(), SaveError> {

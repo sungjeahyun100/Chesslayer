@@ -1,26 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import init, {
   WebGame,
-  catalog,
+  campaign_floors,
   compendium,
-  encounter_catalog_for_mode,
+  encounter_catalog,
   encounter_status_catalog,
-  expedition_debug_mode_catalog,
+  expedition_debug_catalog,
   expedition_debug_piece_catalog,
   expedition_debug_status_catalog,
   simulator_catalog,
 } from "../wasm/chesslayer_web";
 import { FloorOverlay } from "../app/FloorOverlay";
-import type { CompendiumSquad } from "../Compendium";
+import type { CompendiumPiece } from "../Compendium";
 import type { EncounterEntry } from "../encounters";
-import { emptyEndlessRecord } from "../endless";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
 import { localRunSaves } from "../game/runSaveAdapter";
 import { useEnemyTurn } from "../game/useEnemyTurn";
 import { useGamePresentation } from "../game/useGamePresentation";
 import { floorLabel } from "../progress";
 import { GameScreen } from "../screens/GameScreen";
-import type { Character, Command, EnemyInspection, Snapshot } from "../types";
+import type { Command, EnemyInspection, Snapshot } from "../types";
 import {
   allocatePieceId,
   createDefaultMapNodes,
@@ -44,12 +43,12 @@ import {
 } from "./presets";
 import { ResourcePanel } from "./ResourcePanel";
 import type {
-  DebugModeCatalog,
+  DebugCatalog,
   DebugPieceEntry,
   DebugStatusEntry,
   ScenarioPreset,
   ScenarioState,
-  StarterSquad,
+  StarterPiece,
 } from "./types";
 
 export function ExpeditionDebugger() {
@@ -62,15 +61,15 @@ export function ExpeditionDebugger() {
   const [activeTab, setActiveTab] = useState<"formation" | "map">("formation");
   const [presetDrawerOpen, setPresetDrawerOpen] = useState(false);
 
-  const [characters, setCharacters] = useState<Character[]>([]);
-  const [squads, setSquads] = useState<StarterSquad[]>([]);
-  const [entries, setEntries] = useState<CompendiumSquad[]>([]);
+  const [entries, setEntries] = useState<CompendiumPiece[]>([]);
   const [encounterStatuses, setEncounterStatuses] = useState<StatusCatalogEntry[]>([]);
   const [pieceCatalog, setPieceCatalog] = useState<DebugPieceEntry[]>([]);
   const [statusCatalog, setStatusCatalog] = useState<DebugStatusEntry[]>([]);
-  const [modeCatalogs, setModeCatalogs] = useState<Record<string, DebugModeCatalog>>({});
-  const [encountersByMode, setEncountersByMode] = useState<Record<string, EncounterEntry[]>>({});
 
+  const [starters, setStarters] = useState<StarterPiece[]>([]);
+  const [debugCatalog, setDebugCatalog] = useState<DebugCatalog | null>(null);
+  const [activeEncounters, setEncounters] = useState<EncounterEntry[]>([]);
+  const [maxFloors, setMaxFloors] = useState(1);
   const [scenario, setScenario] = useState<ScenarioState | null>(null);
   const [presets, setPresets] = useState<ScenarioPreset[]>(() => loadPresets());
   const [hasSavedRun, setHasSavedRun] = useState(false);
@@ -81,7 +80,7 @@ export function ExpeditionDebugger() {
 
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [revision, setRevision] = useState(0);
-  const [cardMovement, setCardMovement] = useState<{ sequence: number; before: Snapshot; next: Snapshot } | null>(null);
+  const [lastDispatch, setLastDispatch] = useState<{ sequence: number; before: Snapshot; next: Snapshot } | null>(null);
   const [hasEnteredNode, setHasEnteredNode] = useState(false);
   const [statusEditMode, setStatusEditMode] = useState(false);
   const [liveStatusTarget, setLiveStatusTarget] = useState<{ pieceId: number; anchorRect: DOMRect | null } | null>(null);
@@ -90,56 +89,27 @@ export function ExpeditionDebugger() {
   const presentation = useGamePresentation(enterRun);
   const { present } = presentation;
 
-  const ensureModeData = useCallback((modeId: string): { modeCatalog: DebugModeCatalog; encounters: EncounterEntry[] } => {
-    const modeCatalog = JSON.parse(expedition_debug_mode_catalog(modeId)) as DebugModeCatalog;
-    const encounters = JSON.parse(encounter_catalog_for_mode(modeId)) as EncounterEntry[];
-    setModeCatalogs((current) => ({ ...current, [modeId]: modeCatalog }));
-    setEncountersByMode((current) => ({ ...current, [modeId]: encounters }));
-    return { modeCatalog, encounters };
-  }, []);
-
   useEffect(() => {
     let active = true;
     init()
       .then(async () => {
         if (!active) return;
-        const chars = JSON.parse(catalog()) as Character[];
-        const simCatalog = JSON.parse(simulator_catalog()) as { squads: StarterSquad[] };
-        const compEntries = JSON.parse(compendium()) as CompendiumSquad[];
+        const simCatalog = JSON.parse(simulator_catalog()) as { pieces: StarterPiece[] };
+        const compEntries = JSON.parse(compendium()) as CompendiumPiece[];
+        const catalog: DebugCatalog = JSON.parse(expedition_debug_catalog());
         const encStatuses = JSON.parse(encounter_status_catalog()) as StatusCatalogEntry[];
         const pieces = JSON.parse(expedition_debug_piece_catalog()) as DebugPieceEntry[];
         const statuses = JSON.parse(expedition_debug_status_catalog()) as DebugStatusEntry[];
 
-        const draft = loadDraft();
-        const defaultSquadId =
-          draft && simCatalog.squads.some((s) => s.id === draft.squadId)
-            ? draft.squadId
-            : simCatalog.squads[0]?.id ?? chars[0]?.id ?? "avenger";
-
-        const nextModeCatalogs: Record<string, DebugModeCatalog> = {};
-        const nextEncounters: Record<string, EncounterEntry[]> = {};
-        for (const sq of simCatalog.squads) {
-          nextModeCatalogs[sq.id] = JSON.parse(expedition_debug_mode_catalog(sq.id)) as DebugModeCatalog;
-          nextEncounters[sq.id] = JSON.parse(encounter_catalog_for_mode(sq.id)) as EncounterEntry[];
-        }
-
-        const initialSquad = simCatalog.squads.find((s) => s.id === defaultSquadId) ?? simCatalog.squads[0];
-        const initialCatalog = nextModeCatalogs[initialSquad.id];
-
-        setCharacters(chars);
-        setSquads(simCatalog.squads);
+        setStarters(simCatalog.pieces);
         setEntries(compEntries);
         setEncounterStatuses(encStatuses);
         setPieceCatalog(pieces);
         setStatusCatalog(statuses);
-        setModeCatalogs(nextModeCatalogs);
-        setEncountersByMode(nextEncounters);
-
-        if (draft && draft.squadId === initialSquad.id && Array.isArray(draft.roster) && draft.roster.length > 0) {
-          setScenario(draft);
-        } else {
-          setScenario(createDefaultScenario(initialSquad, pieces, initialCatalog));
-        }
+        setDebugCatalog(catalog);
+        setEncounters(JSON.parse(encounter_catalog()));
+        setMaxFloors(campaign_floors());
+        setScenario(loadDraft() ?? createDefaultScenario(simCatalog.pieces, pieces, catalog));
         try {
           const saved = await localRunSaves.load("debugger");
           if (!active) return;
@@ -181,16 +151,6 @@ export function ExpeditionDebugger() {
     }
   }, [liveStatusTarget, snapshot]);
 
-  const activeModeCatalog = scenario ? modeCatalogs[scenario.squadId] ?? null : null;
-  const activeEncounters = scenario ? encountersByMode[scenario.squadId] ?? [] : [];
-  const activeCharacter = scenario ? characters.find((c) => c.id === scenario.squadId) ?? null : null;
-  const maxFloors = activeCharacter?.campaign_floors ?? 3;
-
-  const runModeCatalog = useMemo(() => {
-    if (!snapshot) return activeModeCatalog;
-    return modeCatalogs[snapshot.game_mode] ?? activeModeCatalog;
-  }, [snapshot, modeCatalogs, activeModeCatalog]);
-
   const mapValidation = useMemo(
     () => (scenario?.useCustomMap ? validateEditorMap(scenario.mapNodes) : null),
     [scenario],
@@ -208,7 +168,7 @@ export function ExpeditionDebugger() {
     engine.current = game;
     const currentSnapshot = JSON.parse(game.snapshot()) as Snapshot;
     setSnapshot(currentSnapshot);
-    setCardMovement(null);
+    setLastDispatch(null);
     setHasEnteredNode(currentSnapshot.phase !== "map" || currentSnapshot.map.current !== null);
     setStatusEditMode(false);
     setLiveStatusTarget(null);
@@ -227,7 +187,7 @@ export function ExpeditionDebugger() {
       try {
         const next = JSON.parse(game.dispatch(JSON.stringify(command))) as Snapshot;
         setSnapshot(next);
-        setCardMovement({ sequence: ++sequence.current, before, next });
+        setLastDispatch({ sequence: ++sequence.current, before, next });
         present(next, before, command, directDrag);
         if (next.phase !== "map" || next.map.current !== null) {
           setHasEnteredNode(true);
@@ -251,7 +211,7 @@ export function ExpeditionDebugger() {
       try {
         const next = JSON.parse(game.debug_dispatch(JSON.stringify(op))) as Snapshot;
         setSnapshot(next);
-        setCardMovement({ sequence: ++sequence.current, before, next });
+        setLastDispatch({ sequence: ++sequence.current, before, next });
         present(next, before, "resume");
         if (next.phase !== "map" || next.map.current !== null) {
           setHasEnteredNode(true);
@@ -276,7 +236,7 @@ export function ExpeditionDebugger() {
   );
 
   function startRun() {
-    if (!scenario || !activeModeCatalog) return;
+    if (!scenario || !debugCatalog) return;
     if (scenario.useCustomMap && mapValidation && !mapValidation.valid) {
       setError(mapValidation.messages[0] ?? "원정 경로를 먼저 완성해 주세요.");
       setActiveTab("map");
@@ -285,7 +245,7 @@ export function ExpeditionDebugger() {
     try {
       const cfg = buildExpeditionDebugConfig(
         scenario,
-        activeModeCatalog,
+        debugCatalog,
         statusCatalog,
         pieceCatalog,
         activeEncounters,
@@ -313,24 +273,11 @@ export function ExpeditionDebugger() {
         setSaveNotice(`${String(cause)} 저장 데이터는 보존됩니다.`);
         return;
       }
-      const snap = JSON.parse(game.snapshot()) as Snapshot;
-      if (!modeCatalogs[snap.game_mode]) {
-        ensureModeData(snap.game_mode);
-      }
       setSaveNotice("");
       installGame(game, "resume");
     } catch (cause) {
       setError(`저장된 원정을 불러오지 못했습니다. ${String(cause)}`);
     }
-  }
-
-  function switchSquad(nextSquadId: string) {
-    const squad = squads.find((item) => item.id === nextSquadId);
-    const nextCatalog = modeCatalogs[nextSquadId] ?? ensureModeData(nextSquadId).modeCatalog;
-    if (!squad || !nextCatalog) return;
-    setSelectedPieceId(null);
-    setBrushKind(null);
-    setScenario(createDefaultScenario(squad, pieceCatalog, nextCatalog));
   }
 
   function updateScenario(updater: (current: ScenarioState) => ScenarioState) {
@@ -355,7 +302,7 @@ export function ExpeditionDebugger() {
     screen === "run" &&
     (presentation.displayState?.phase === "combat" || presentation.displayState?.phase === "event");
 
-  if (!ready || !scenario || !activeModeCatalog) {
+  if (!ready || !scenario || !debugCatalog) {
     return (
       <main className="ed-loading">
         <p className="eyebrow">CHESSLAYER · CUSTOM EXPEDITION</p>
@@ -396,7 +343,7 @@ export function ExpeditionDebugger() {
           debuggerMode={false}
           snapshot={snapshot}
           displayState={displayState}
-          cardMovement={cardMovement}
+          lastDispatch={lastDispatch}
           send={send}
           inspectEnemy={(cell): EnemyInspection | null => {
             try {
@@ -421,19 +368,14 @@ export function ExpeditionDebugger() {
           battleNotice={presentation.battleNotice}
           eventPresentation={presentation.eventPresentation}
           onSkipEventPresentation={presentation.skipAnimation}
-          endlessBest={emptyEndlessRecord}
-          endlessRunBest={emptyEndlessRecord}
-          compendiumPieces={
-            entries.find((item) => item.id === snapshot.game_mode)?.pieces ?? entries[0]?.pieces
-          }
+          compendiumPieces={entries}
           encounterStatuses={encounterStatuses}
-          encounters={encountersByMode[snapshot.game_mode] ?? activeEncounters}
           debugStatusEdit={statusEditHook}
         />
 
         <InGameToolbar
           snapshot={snapshot}
-          modeCatalog={runModeCatalog}
+          debugCatalog={debugCatalog}
           isDarkPhase={isDarkPhase}
           canRestartNode={hasEnteredNode}
           statusEditMode={statusEditMode}
@@ -514,26 +456,7 @@ export function ExpeditionDebugger() {
         </div>
       )}
 
-      <section className="ed-squad-strip" aria-label="부대 및 출발 환경">
-        <div className="ed-squad-cards">
-          {characters.map((character) => {
-            const active = scenario.squadId === character.id;
-            return (
-              <button
-                key={character.id}
-                type="button"
-                className={`ed-squad-card${active ? " is-selected" : ""}`}
-                aria-pressed={active}
-                onClick={() => switchSquad(character.id)}
-              >
-                <span className="eyebrow">{character.title}</span>
-                <strong>{character.name}</strong>
-                <small>{character.tactics ?? character.description}</small>
-              </button>
-            );
-          })}
-        </div>
-
+      <section className="ed-start-settings" aria-label="출발 환경">
         <div className="ed-env-controls">
           <div className="ed-env-item">
             <span>출발 층</span>
@@ -585,7 +508,7 @@ export function ExpeditionDebugger() {
           aria-selected={activeTab === "formation"}
           onClick={() => setActiveTab("formation")}
         >
-          <span>1. 부대 편성 보드</span>
+          <span>1. 아군 편성 보드</span>
           <small>{scenario.roster.filter((p) => p.alive).length}기 배치 · 금화 {scenario.gold}</small>
         </button>
         <button
@@ -657,9 +580,7 @@ export function ExpeditionDebugger() {
                 }));
               }}
               onResetDefault={() => {
-                const sq = squads.find((s) => s.id === scenario.squadId);
-                if (!sq) return;
-                const { roster, kingId } = createDefaultRoster(sq, pieceCatalog);
+                const { roster, kingId } = createDefaultRoster(starters, pieceCatalog);
                 updateScenario((cur) => ({
                   ...cur,
                   roster,
@@ -667,7 +588,6 @@ export function ExpeditionDebugger() {
                   statuses: {},
                   carriedHealth: {},
                   carriedAttack: {},
-                  ppongttaPiece: null,
                 }));
                 setSelectedPieceId(null);
               }}
@@ -699,7 +619,6 @@ export function ExpeditionDebugger() {
                 statusCatalog={statusCatalog}
                 carriedHealth={scenario.carriedHealth[selectedEditorPiece.id]}
                 carriedAttack={scenario.carriedAttack[selectedEditorPiece.id]}
-                isPpongtta={scenario.ppongttaPiece === selectedEditorPiece.id}
                 onToggleAlive={() => {
                   if (scenario.kingId === selectedEditorPiece.id && selectedEditorPiece.alive) return;
                   updateScenario((cur) => ({
@@ -732,7 +651,6 @@ export function ExpeditionDebugger() {
                       statuses: restStatuses,
                       carriedHealth: restHealth,
                       carriedAttack: restAttack,
-                      ppongttaPiece: cur.ppongttaPiece === selectedEditorPiece.id ? null : cur.ppongttaPiece,
                     };
                   });
                   setSelectedPieceId(null);
@@ -767,29 +685,20 @@ export function ExpeditionDebugger() {
                     return { ...cur, carriedAttack: copy };
                   });
                 }}
-                onTogglePpongtta={() => {
-                  updateScenario((cur) => ({
-                    ...cur,
-                    ppongttaPiece:
-                      cur.ppongttaPiece === selectedEditorPiece.id ? null : selectedEditorPiece.id,
-                  }));
-                }}
                 onClose={() => setSelectedPieceId(null)}
               />
             )}
           </div>
 
           <ResourcePanel
-            modeCatalog={activeModeCatalog}
+            debugCatalog={debugCatalog}
             gold={scenario.gold}
             ammo={scenario.ammo}
-            deck={scenario.deck}
             relics={scenario.relics}
             inventory={scenario.inventory}
             flags={scenario.flags}
             onChangeGold={(gold) => updateScenario((cur) => ({ ...cur, gold }))}
             onChangeAmmo={(ammo) => updateScenario((cur) => ({ ...cur, ammo }))}
-            onChangeDeck={(deck) => updateScenario((cur) => ({ ...cur, deck }))}
             onChangeRelics={(relics) => updateScenario((cur) => ({ ...cur, relics }))}
             onChangeInventory={(id, qty) =>
               updateScenario((cur) => {
@@ -810,7 +719,7 @@ export function ExpeditionDebugger() {
           mapRows={scenario.mapRows}
           bossPolicy={scenario.bossPolicy}
           nodes={scenario.mapNodes}
-          modeCatalog={activeModeCatalog}
+          debugCatalog={debugCatalog}
           encounters={activeEncounters}
           pieceCatalog={pieceCatalog}
           roster={scenario.roster}
@@ -821,7 +730,7 @@ export function ExpeditionDebugger() {
               useCustomMap,
               mapNodes:
                 useCustomMap && cur.mapNodes.length === 0
-                  ? createDefaultMapNodes(activeModeCatalog.nodes)
+                  ? createDefaultMapNodes(debugCatalog.nodes)
                   : cur.mapNodes,
             }))
           }
@@ -835,7 +744,6 @@ export function ExpeditionDebugger() {
         <PresetDrawer
           presets={presets}
           currentState={scenario}
-          characters={characters}
           pieceCatalog={pieceCatalog}
           onSavePreset={(name) => {
             const created: ScenarioPreset = {
@@ -850,7 +758,6 @@ export function ExpeditionDebugger() {
           }}
           onLoadPreset={(preset) => {
             const loaded = JSON.parse(JSON.stringify(preset.state)) as ScenarioState;
-            if (!modeCatalogs[loaded.squadId]) ensureModeData(loaded.squadId);
             setSelectedPieceId(null);
             setBrushKind(null);
             setScenario(loaded);

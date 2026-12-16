@@ -9,7 +9,6 @@ export type FactionKey = "ally" | "enemy" | "neutral";
 export interface UpgradeTierInfo {
   depth: number;
   label: string;
-  temporary: boolean;
 }
 
 export interface InspectedAbility {
@@ -189,23 +188,8 @@ function computeUpgradeTier(
   const depth = Number.isFinite(minDepth) ? minDepth : 0;
   const inUpgradeTree = depth > 0 || outgoing.has(piece.kind);
 
-  if (inUpgradeTree) {
-    if (depth === 0 && !piece.temporary_upgrade) {
-      return { depth: 0, label: "기본 단계", temporary: false };
-    }
-    if (depth > 0) {
-      return {
-        depth,
-        label: piece.temporary_upgrade ? `${depth}단계 · 일시 강화` : `${depth}단계 강화`,
-        temporary: piece.temporary_upgrade,
-      };
-    }
-  }
-
-  if (piece.temporary_upgrade) {
-    return { depth: 0, label: "일시 강화", temporary: true };
-  }
-  return null;
+  if (!inUpgradeTree) return null;
+  return { depth, label: depth === 0 ? "기본 단계" : `${depth}단계 강화` };
 }
 
 function resolveDicePiece(
@@ -281,7 +265,7 @@ export function buildPieceInspectionData({
   const moveManaCost = resolvePieceMoveManaCost(
     piece,
     compendiumPieces,
-    state.capabilities.uses_mana_movement,
+    Boolean(state.resources.mana?.pays_for_movement),
   );
 
   const boss: BossState | null = piece.boss ?? (state.boss?.actor_id === piece.id ? state.boss : null);
@@ -429,19 +413,6 @@ export function buildPieceInspectionData({
     });
   }
 
-  if (piece.limiter) {
-    statuses.push({
-      id: "mod:limiter",
-      icon: "⚡",
-      name: "리미터 해제",
-      description: "남은 이동 횟수가 0이 되면 즉시 사망하고 턴이 종료됩니다.",
-      stackLabel: `${piece.limiter.moves_left}회`,
-      remaining: `남은 이동 ${piece.limiter.moves_left}회`,
-      permanent: false,
-      harmful: true,
-    });
-  }
-
   if (typeof piece.hatch_turns_remaining === "number") {
     statuses.push({
       id: "mod:hatch",
@@ -460,7 +431,7 @@ export function buildPieceInspectionData({
       icon: "⬚",
       name: inSubspace ? "아공간 체류" : "아공간 전개",
       description: inSubspace
-        ? "보드 외곽 아공간에 머무르고 있어 상대의 이동·포획·사격·카드 대상이 되지 않습니다."
+        ? "보드 외곽 아공간에 머무르고 있어 상대의 이동·포획·사격 대상이 되지 않습니다."
         : "보드 외곽 아공간 36칸이 개방되어 있습니다.",
       remaining: `남은 ${state.subspace.remaining}수`,
       permanent: false,
@@ -473,7 +444,7 @@ export function buildPieceInspectionData({
       id: "mod:time_stop",
       icon: "◷",
       name: "시간정지 활성",
-      description: "상대는 턴 종료만 할 수 있으며, 카드 부대라면 드로우와 턴 종료 손패 처리도 정지합니다.",
+      description: "상대는 턴 종료만 할 수 있으며,",
       remaining: `남은 ${state.time_stop.remaining}수`,
       permanent: false,
       harmful: false,

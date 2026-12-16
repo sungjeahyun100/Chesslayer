@@ -5,21 +5,9 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct PendingChoiceSave {
     pub prompt_id: String,
-    pub targets: Vec<ChoiceTarget>,
+    pub targets: Vec<PieceId>,
     pub can_finish: bool,
     pub effect: ChoiceEffectSave,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(
-    deny_unknown_fields,
-    rename_all = "snake_case",
-    tag = "type",
-    content = "data"
-)]
-pub enum ChoiceTarget {
-    Piece(PieceId),
-    Cell(Cell),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,13 +24,6 @@ pub enum ChoiceEffectSave {
         source: PieceSave,
         ability: AbilityRef,
     },
-    Formation,
-    Relocate(PieceId),
-    ReservePawn,
-    Revenge(PieceId),
-    LastDefense(PieceId),
-    ExtraMove,
-    ExtraMoveDestination(PieceId),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -74,13 +55,6 @@ use crate::AbilityTargeting;
 pub(in crate::battle) enum ChoicePrompt {
     Ability,
     Hunger,
-    Formation,
-    Relocate,
-    ReservePawn,
-    Revenge,
-    LastDefense,
-    ExtraMove,
-    ExtraMoveDestination,
 }
 
 impl ChoicePrompt {
@@ -88,13 +62,6 @@ impl ChoicePrompt {
         match self {
             Self::Ability => "ability",
             Self::Hunger => "hunger",
-            Self::Formation => "formation",
-            Self::Relocate => "relocate",
-            Self::ReservePawn => "reserve_pawn",
-            Self::Revenge => "revenge",
-            Self::LastDefense => "last_defense",
-            Self::ExtraMove => "extra_move",
-            Self::ExtraMoveDestination => "extra_move_destination",
         }
     }
 
@@ -109,17 +76,6 @@ impl ChoicePrompt {
                 Self::Hunger,
                 ChoiceEffect::Status(StatusChange::Grant(crate::StatusId::Hunger, _)),
             ) => "허기를 악화시킬 적 선택",
-            (Self::Formation, ChoiceEffect::Formation) => {
-                "전선잡기: 재배치할 기물 선택 (완료 가능)"
-            }
-            (Self::Relocate, ChoiceEffect::Relocate(_)) => "전선잡기: 이동할 빈 칸 선택",
-            (Self::ReservePawn, ChoiceEffect::ReservePawn) => "교대 병력: 예비 폰을 배치할 칸 선택",
-            (Self::Revenge, ChoiceEffect::Revenge(_)) => "전우의 복수: 반격할 아군 선택",
-            (Self::LastDefense, ChoiceEffect::LastDefense(_)) => "최후의 방어선: 반격할 사수 선택",
-            (Self::ExtraMove, ChoiceEffect::ExtraMove) => "인해전술: 추가 이동할 아군 선택",
-            (Self::ExtraMoveDestination, ChoiceEffect::ExtraMoveDestination(_)) => {
-                "인해전술: 이동할 칸 선택"
-            }
             _ => return None,
         })
     }
@@ -129,25 +85,11 @@ impl ChoicePrompt {
             ChoiceEffect::Ability { .. } => Self::Ability,
             ChoiceEffect::Status(StatusChange::Grant(crate::StatusId::Hunger, _)) => Self::Hunger,
             ChoiceEffect::Status(_) => return None,
-            ChoiceEffect::Formation => Self::Formation,
-            ChoiceEffect::Relocate(_) => Self::Relocate,
-            ChoiceEffect::ReservePawn => Self::ReservePawn,
-            ChoiceEffect::Revenge(_) => Self::Revenge,
-            ChoiceEffect::LastDefense(_) => Self::LastDefense,
-            ChoiceEffect::ExtraMove => Self::ExtraMove,
-            ChoiceEffect::ExtraMoveDestination(_) => Self::ExtraMoveDestination,
         })
     }
 }
 
 impl ChoiceEffect {
-    fn uses_cells(&self) -> bool {
-        matches!(
-            self,
-            Self::Relocate(_) | Self::ReservePawn | Self::ExtraMoveDestination(_)
-        )
-    }
-
     fn export_state(&self) -> ChoiceEffectSave {
         match *self {
             Self::Status(change) => ChoiceEffectSave::Status(change.export_state()),
@@ -165,13 +107,6 @@ impl ChoiceEffect {
                     id: ability.id.0.into(),
                 },
             },
-            Self::Formation => ChoiceEffectSave::Formation,
-            Self::Relocate(id) => ChoiceEffectSave::Relocate(id),
-            Self::ReservePawn => ChoiceEffectSave::ReservePawn,
-            Self::Revenge(id) => ChoiceEffectSave::Revenge(id),
-            Self::LastDefense(id) => ChoiceEffectSave::LastDefense(id),
-            Self::ExtraMove => ChoiceEffectSave::ExtraMove,
-            Self::ExtraMoveDestination(id) => ChoiceEffectSave::ExtraMoveDestination(id),
         }
     }
 
@@ -209,13 +144,6 @@ impl ChoiceEffect {
                     ability: registered,
                 }
             }
-            ChoiceEffectSave::Formation => Self::Formation,
-            ChoiceEffectSave::Relocate(id) => Self::Relocate(id),
-            ChoiceEffectSave::ReservePawn => Self::ReservePawn,
-            ChoiceEffectSave::Revenge(id) => Self::Revenge(id),
-            ChoiceEffectSave::LastDefense(id) => Self::LastDefense(id),
-            ChoiceEffectSave::ExtraMove => Self::ExtraMove,
-            ChoiceEffectSave::ExtraMoveDestination(id) => Self::ExtraMoveDestination(id),
         })
     }
 }
@@ -224,18 +152,7 @@ impl PendingChoice {
     pub(in crate::battle::mechanics) fn export_state(&self) -> PendingChoiceSave {
         PendingChoiceSave {
             prompt_id: self.prompt.id().into(),
-            targets: self
-                .view
-                .targets
-                .iter()
-                .map(|&id| {
-                    if self.effect.uses_cells() {
-                        ChoiceTarget::Cell((id - 10000) as u8)
-                    } else {
-                        ChoiceTarget::Piece(id)
-                    }
-                })
-                .collect(),
+            targets: self.view.targets.clone(),
             can_finish: self.view.can_finish,
             effect: self.effect.export_state(),
         }
@@ -258,27 +175,11 @@ impl PendingChoice {
         if state.targets.is_empty() {
             return Err(ctx.field("targets").invalid("empty pending choice"));
         }
-        let targets = state
-            .targets
-            .into_iter()
-            .enumerate()
-            .map(|(index, target)| {
-                let ctx = ctx.field("targets").index(index);
-                match target {
-                    ChoiceTarget::Cell(cell) if effect.uses_cells() => {
-                        ctx.position(cell, 100)?;
-                        Ok(10000 + u32::from(cell))
-                    }
-                    ChoiceTarget::Piece(id) if !effect.uses_cells() => Ok(id),
-                    _ => Err(ctx.invalid("choice target has the wrong tag")),
-                }
-            })
-            .collect::<Result<_, _>>()?;
         Ok(Self {
             prompt,
             view: EffectChoice {
                 name: name.into(),
-                targets,
+                targets: state.targets,
                 can_finish: state.can_finish,
             },
             effect,

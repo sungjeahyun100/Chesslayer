@@ -121,7 +121,6 @@ impl Battle {
         for &pos in &cells {
             if let Some(piece) = self.board.piece_at(pos)? {
                 if piece.owner == ENEMY && self.turn == PLAYER {
-                    self.mechanics.killed_this_turn = true;
                 }
                 let cause = if self.capture_origin_or(CaptureCause::FollowUp).cause == CaptureCause::SelfDestruct {
                     CaptureCause::SelfDestruct
@@ -244,7 +243,6 @@ impl Battle {
             return None;
         }
         let p = self.board.piece_at(from).ok().flatten()?;
-        let entrenched = self.mechanics.entrenched_ready.contains(&p.id);
         let base_chance = profile.base_chance(
             &self.board,
             p,
@@ -253,19 +251,9 @@ impl Battle {
             profile
                 .movement_kind()
                 .and_then(|kind| self.programs.get(&(kind, None))),
-            p.owner == PLAYER && entrenched,
+            false,
         )?;
-        let bonus = self.relic_shot_bonus(p)
-            + i32::from(*self.mechanics.aimed.get(&p.id).unwrap_or(&0))
-            + if entrenched { 15 } else { 0 }
-            + if self.mechanics.fire_data_sharing
-                && self.mechanics.shared_target
-                    == self.board.piece_at(to).ok().flatten().map(|p| p.id)
-            {
-                15
-            } else {
-                0
-            };
+        let bonus = self.relic_shot_bonus(p);
         Some((i32::from(base_chance) + bonus).clamp(0, 100) as u8)
     }
 
@@ -284,7 +272,6 @@ impl Battle {
         let chance = self
             .shot_hit_chance(from, to, profile)
             .ok_or(Error::IllegalAction)?;
-        let mut penetration_bonus = 0;
         if actor.owner == PLAYER {
             let cost = profile.ammo_cost;
             if self.mechanics.ammo < cost {
@@ -293,11 +280,6 @@ impl Battle {
             self.mechanics.ammo -= cost;
             self.mechanics.pending_ammo -= cost as i32;
             *self.mechanics.shot_counts.entry(actor.id).or_default() += 1;
-            self.mechanics.aimed.remove(&actor.id);
-            penetration_bonus = self.mechanics.propellant.remove(&actor.id).unwrap_or(0);
-            if self.mechanics.fire_data_sharing && self.mechanics.shared_target == Some(victim.id) {
-                self.mechanics.shared_target = None;
-            }
         }
         let impact = if self.roll_shot(chance) {
             self.events.push(format!(
@@ -305,7 +287,7 @@ impl Battle {
                 self.piece_name(actor.kind),
                 chance
             ));
-            self.resolve_shot_hit(actor, victim, from, to, profile.impact, penetration_bonus)?
+            self.resolve_shot_hit(actor, victim, from, to, profile.impact)?
         } else {
             self.events.push(format!(
                 "{} 사격 빗나감 (명중률 {}%).",
@@ -326,12 +308,8 @@ impl Battle {
         from: Position,
         to: Position,
         impact: ShotImpact,
-        penetration_bonus: u8,
     ) -> Result<ActionImpact, Error> {
         if actor.owner == PLAYER {
-            if self.mechanics.fire_data_sharing {
-                self.mechanics.shared_target = Some(victim.id);
-            }
             self.mechanics.shot_hits_this_turn =
                 self.mechanics.shot_hits_this_turn.saturating_add(1);
             self.resolve_relic_event(RelicEvent::AlliedShotHit {
@@ -404,7 +382,7 @@ impl Battle {
             } => self.penetrate_paths(
                 to,
                 &penetration_directions(from, to, offsets),
-                initial.saturating_add(penetration_bonus).min(100),
+                initial,
                 decay,
                 None,
                 actor,
@@ -454,7 +432,6 @@ mod tests {
             .sandbox_place(3, pieces::PAWN, ENEMY, target)
             .unwrap();
         battle.set_ammunition(2);
-        battle.mechanics.aimed.insert(1, 7);
 
         let action = battle
             .ability_candidates(from)
@@ -466,7 +443,7 @@ mod tests {
             .unwrap()
             .action(vec![target]);
         let (chance, _, _) = battle.ability_preview(&action);
-        assert_eq!(chance, Some(87));
+        assert_eq!(chance, Some(80));
         battle.force_search_shot(false);
         battle
             .apply_battle_action(&BattleAction::Ability(action))
@@ -475,7 +452,7 @@ mod tests {
         assert!(battle
             .events
             .iter()
-            .any(|event| event.contains("사격 빗나감 (명중률 87%)")));
+            .any(|event| event.contains("사격 빗나감 (명중률 80%)")));
         assert!(matches!(
             battle.combat_events.last(),
             Some(CombatEvent::ActionResolved {
@@ -488,7 +465,7 @@ mod tests {
                 ..
             }) if targets == &[(target, Some(3))] && *landed == from && area.is_empty()
         ));
-        assert_eq!(battle.take_resource_effects().2, -2);
+        assert_eq!(battle.take_resource_effects().1, -2);
         assert_eq!(battle.piece_position(3).unwrap().0, target);
     }
 

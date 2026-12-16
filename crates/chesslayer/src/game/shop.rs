@@ -1,12 +1,14 @@
-//! Shop stock and purchases are owned by the expedition.
+//! Shop stock, piece incineration, rerolls, and purchases are owned by the expedition.
+use super::economy::{get_incinerate_refund, get_item_price, get_piece_price, get_shop_reroll_cost};
+use super::growth::ITEMS;
 use super::*;
-use economy::get_incinerate_refund;
+
+const PIECE_SLOTS: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ShopProduct {
     Piece { kind: PieceType },
-    Card { kind: CardKind },
     Item { id: &'static str, quantity: u32 },
     Relic { relic: Relic },
     Upgrade { id: PieceId, target: PieceType },
@@ -54,45 +56,38 @@ pub(crate) struct ShopState {
     pub(super) rerolls: Option<u32>,
 }
 
-impl ShopState {
-    pub(super) fn card_stock_view(&self) -> (Vec<CardKind>, Vec<usize>) {
-        let cards: Option<Vec<_>> = self
-            .offers
-            .iter()
-            .map(|offer| match offer.product {
-                ShopProduct::Card { kind } => Some(kind),
-                _ => None,
-            })
-            .collect();
-        cards.map_or_else(Default::default, |cards| {
-            (cards, self.bought.clone())
+fn default_shop_offers(game: &mut Game, rerolls: u32) -> Vec<ShopOffer> {
+    let mut kinds: Vec<_> = pieces::registry()
+        .battle_definitions()
+        .map(|piece| piece.kind)
+        .collect();
+    kinds.sort_unstable();
+    // Sample a separate stock generator so shop stock does not advance the expedition's RNG.
+    let stock_seed = game.rng.clone().index(u32::MAX as usize) as u32;
+    Rng::new(stock_seed.wrapping_add(rerolls)).shuffle(&mut kinds);
+    let piece_offers = kinds.into_iter().take(PIECE_SLOTS).map(|kind| ShopOffer {
+        product: ShopProduct::Piece { kind },
+        price: get_piece_price(game.piece_pricing(kind).expect("registered shop piece")),
+    });
+    let item_offers = ITEMS.iter().filter_map(|item| {
+        Some(ShopOffer {
+            product: ShopProduct::Item {
+                id: item.id,
+                quantity: 1,
+            },
+            price: get_item_price(item.id)?,
         })
-    }
+    });
+    piece_offers.chain(item_offers).collect()
 }
 
 impl Game {
     pub(super) fn generate_shop_offers(&mut self) {
         self.nodes.shop = ShopState {
-            offers: (self.definition.shop.offers)(self, 0),
+            offers: default_shop_offers(self, 0),
             bought: vec![],
             rerolls: Some(0),
         };
-    }
-
-    /// Draw unique card stock for the Avenger shop.
-    pub(crate) fn card_shop_stock(&mut self, count: usize, price: u32) -> Vec<ShopOffer> {
-        let mut cards = self.card_pool().to_vec();
-        cards.sort_unstable();
-        cards.dedup();
-        self.rng.shuffle(&mut cards);
-        cards.truncate(count);
-        cards
-            .into_iter()
-            .map(|kind| ShopOffer {
-                product: ShopProduct::Card { kind },
-                price,
-            })
-            .collect()
     }
 
     pub fn shop_products(&self) -> Vec<ShopOfferView> {
@@ -104,10 +99,6 @@ impl Game {
             .enumerate()
             .map(|(index, offer)| {
                 let (name, description, image) = match offer.product {
-                    ShopProduct::Card { kind } => {
-                        let card = kind.definition();
-                        (card.name, card.description, None)
-                    }
                     ShopProduct::Piece { kind } | ShopProduct::Upgrade { target: kind, .. } => {
                         let piece = self
                             .battle
@@ -140,10 +131,7 @@ impl Game {
             .collect()
     }
 
-    pub(super) fn shop_roster_view(&self) -> Option<ShopRosterView> {
-        if !self.definition.shop.incinerates_pieces {
-            return None;
-        }
+    pub(super) fn shop_roster_view(&self) -> ShopRosterView {
         let incineration = self
             .battle
             .player_pieces()
@@ -163,15 +151,17 @@ impl Game {
                 })
             })
             .collect();
-        Some(ShopRosterView {
+        ShopRosterView {
             has_free_slot: self.free_recruit_origin().is_some(),
             incineration,
-        })
+        }
     }
 
     pub(super) fn shop_reroll_cost(&self) -> Option<u32> {
-        let cost = self.definition.shop.reroll_cost?;
-        Some(cost(self.floor, self.nodes.shop.rerolls?))
+        Some(get_shop_reroll_cost(
+            self.floor,
+            self.nodes.shop.rerolls?,
+        ))
     }
 
     pub(super) fn reroll_shop(&mut self) -> Result<(), String> {
@@ -187,7 +177,7 @@ impl Game {
             .rerolls
             .expect("rerollable stock")
             .saturating_add(1);
-        self.nodes.shop.offers = (self.definition.shop.offers)(self, rerolls);
+        self.nodes.shop.offers = default_shop_offers(self, rerolls);
         self.nodes.shop.bought.clear();
         self.nodes.shop.rerolls = Some(rerolls);
         self.gold -= cost;
@@ -196,8 +186,8 @@ impl Game {
     }
 
     pub(super) fn incinerate_shop_piece(&mut self, id: PieceId) -> Result<(), String> {
-        if !self.definition.shop.incinerates_pieces {
-            return Err("이 상점에서는 기물을 소각할 수 없습니다.".into());
+        if self.phase != RunPhase::Shop {
+            return Err("상점에 있지 않습니다.".into());
         }
         if self.battle.is_royal_piece(id) {
             return Err("로얄 기물은 소각할 수 없습니다.".into());
@@ -224,14 +214,13 @@ impl Game {
         Ok(())
     }
 
-    pub(super) fn card_shop_view(&self) -> (Vec<CardKind>, Vec<usize>) { self.nodes.shop.card_stock_view() }
-
     pub(super) fn buy_shop_offer(&mut self, index: usize) -> Result<(), String> {
         if self.phase != RunPhase::Shop || self.nodes.shop.bought.contains(&index) {
             return Err("구입할 수 없는 상품입니다.".into());
         }
         let &offer = self
-            .nodes.shop
+            .nodes
+            .shop
             .offers
             .get(index)
             .ok_or("상품이 없습니다.")?;
@@ -245,13 +234,6 @@ impl Game {
                     .ok_or("아군 진형에 빈 칸이 없습니다.")?;
                 self.recruit_piece(kind, origin, None)?;
                 self.battle.piece_name(kind)
-            }
-            ShopProduct::Card { kind } => {
-                if self.card_state().is_none() {
-                    return Err("카드를 사용할 수 없는 부대입니다.".into());
-                }
-                self.add_card(kind);
-                kind.definition().name
             }
             ShopProduct::Item { id, quantity } => {
                 let item = self
@@ -277,101 +259,41 @@ impl Game {
         self.log(format!("상점: {name} 구입 · 금화 {}", offer.price));
         Ok(())
     }
-
-    pub(super) fn burn_shop_card(&mut self, id: u32) -> Result<(), String> {
-        if self.phase != RunPhase::Shop {
-            return Err("상점에 있지 않습니다.".into());
-        }
-        let cost = self
-            .shop_burn_cost()
-            .ok_or("이 상점에서는 카드를 소각할 수 없습니다.")?;
-        if !self.deck().iter().any(|card| card.id == id) {
-            return Err("소각할 카드가 없습니다.".into());
-        }
-        if self.gold < cost {
-            return Err("금화가 부족합니다.".into());
-        }
-        let card = self.burn_card(id)?;
-        self.gold -= cost;
-        let state = self.card_state_mut().expect("burning requires a card");
-        state.cards_burned = state.cards_burned.saturating_add(1);
-        self.log(format!(
-            "상점: {} 소각 · 금화 {cost}",
-            card.kind.definition().name
-        ));
-        Ok(())
-    }
-
-    /// Remove one card instance from the expedition and every active combat pile.
-    pub(crate) fn burn_card(&mut self, id: u32) -> Result<Card, String> {
-        let state = self.card_state_mut().ok_or("소각할 카드가 없습니다.")?;
-        let index = state
-            .deck
-            .iter()
-            .position(|card| card.id == id)
-            .ok_or("소각할 카드가 없습니다.")?;
-        let card = state.deck.remove(index);
-        state.combat.hand.retain(|other| other.id != id);
-        state.combat.draw.retain(|other| other.id != id);
-        state.combat.discard.retain(|other| other.id != id);
-        state.combat.exhausted.retain(|other| other.id != id);
-        state.combat.cost_overrides.remove(&id);
-        Ok(card)
-    }
-    pub fn next_burn_cost(&self) -> u32 {
-        self.shop_burn_cost().unwrap_or(0)
-    }
-
-    pub(super) fn shop_burn_cost(&self) -> Option<u32> {
-        let price = self.definition.shop.card_burn_cost?;
-        Some(price(self.card_state()?.cards_burned))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::economy::IMPERFECT_EVOLUTION;
     use serde_json::to_value;
 
     #[test]
-    fn cardless_shop_purchases_are_atomic() {
-        let new_game = || Game::new_run("inventory_test", 17, 1, Progress::default()).unwrap();
-        let mut game = new_game();
-        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
-        game.dispatch(Command::Move {
-                from: 60,
-                to: 52,
-                promotion: None,
-            },
-        )
-        .unwrap();
-        let rewards: Vec<_> = game.reward_offers().iter().map(|offer| offer.id).collect();
-        for id in rewards {
-            game.dispatch(Command::ClaimRewardOffer { id }).unwrap();
-        }
-        game.dispatch(Command::ContinueReward).unwrap();
-        game.dispatch(Command::SelectNode { id: 2 }).unwrap();
+    fn shop_purchases_and_reroll_are_atomic() {
+        let mut game = Game::new(17).unwrap();
+        game.gold = 200;
+        game.debug_enter_node(NodeKind::Shop, None).unwrap();
         assert_eq!(game.phase, RunPhase::Shop);
         let in_shop = game.snapshot();
-        assert_eq!(in_shop.shop_products.len(), 3);
-        assert!(in_shop.shop_offers.is_empty());
-        assert!(game.card_state().is_none());
+        assert_eq!(in_shop.shop_products.len(), 8);
+        assert!(in_shop.shop_reroll_cost.is_some());
 
-        let unchanged = to_value(&in_shop).unwrap();
-        assert!(game.dispatch(Command::ShopBuy { index: 2 }).is_err());
-        assert!(game.dispatch(Command::ShopBurn { id: 1 }).is_err());
+        let item_index = in_shop
+            .shop_products
+            .iter()
+            .position(|offer| matches!(offer.offer.product, ShopProduct::Item { id, .. } if id == IMPERFECT_EVOLUTION))
+            .unwrap();
+        let price = in_shop.shop_products[item_index].offer.price;
+        game.dispatch(Command::ShopBuy { index: item_index }).unwrap();
+        assert_eq!(game.inventory().quantity(IMPERFECT_EVOLUTION), 1);
+        assert_eq!(game.gold, 200 - price);
+        assert!(game.snapshot().shop_products[item_index].purchased);
+
+        let unchanged = to_value(game.snapshot()).unwrap();
+        assert!(game.dispatch(Command::ShopBuy { index: item_index }).is_err());
+        assert!(game.dispatch(Command::ShopBuy { index: 999 }).is_err());
         assert_eq!(to_value(game.snapshot()).unwrap(), unchanged);
-
-        game.dispatch(Command::ShopBuy { index: 0 }).unwrap();
-        game.dispatch(Command::ShopBuy { index: 1 }).unwrap();
-        assert_eq!(game.inventory().quantity(TEST_ITEM.id), 5);
-        assert_eq!(game.relics, [Relic::Haste]);
-        assert_eq!(game.gold, 1);
-        assert!(game.snapshot().shop_products[0].purchased);
-        assert!(game.dispatch(Command::ShopBuy { index: 0 }).is_err());
-        assert!(game.dispatch(Command::ShopBuy { index: 2 }).is_err());
         game.dispatch(Command::ShopLeave).unwrap();
-
+        assert_eq!(game.phase, RunPhase::Map);
     }
 }
 

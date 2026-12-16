@@ -62,7 +62,6 @@ pub(crate) enum StatusPhase {
     BattleStart,
     TurnEnd,
     OwnerTurnStart,
-    PlayerTurnStart,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -73,7 +72,6 @@ pub(crate) enum Trigger {
     HungerRestrictionAndMeal,
     Conscience(u8),
     ActionRestriction,
-    MoveRightsReset,
     AttackIncrease,
     AbilityCost,
     AbilityRestriction,
@@ -126,7 +124,6 @@ statuses! {
     Guilt: Add(u8::MAX), UntilTriggered, Conscience(2), Expedition("guilt"), true;
     Incapacitated: Add(u8::MAX), OwnerTurnsAfterGrant, ActionRestriction, Floor("incapacitated"), true;
     Pest: Refresh(3), TurnEndCountdown, Phase(StatusPhase::TurnEnd, Battle::advance_pest), BattleOnly, true;
-    SpiritBomb: Unique, UntilCleared, MoveRightsReset, BattleOnly, true;
     Excited: Unique, UntilCleared, AttackIncrease, BattleOnly, true;
     CorpseBags: Add(u8::MAX), UntilConsumed, AbilityCost, BattleOnly, true;
     Weakness: Add(u8::MAX), UntilTriggered, Phase(StatusPhase::OwnerTurnStart, Battle::resolve_weakness), BattleOnly, true;
@@ -134,7 +131,6 @@ statuses! {
     DeathThreshold: Unique, UntilTriggered, Phase(StatusPhase::BattleStart, Battle::trigger_death_thresholds), Expedition("death_threshold"), true;
     Ward: Unique, UntilConsumed, IncomingHit, BattleOnly, false;
     Disarmed: Unique, OwnerCombatStatsEnd, CaptureRestriction, BattleOnly, true;
-    DiesNextTurn: Unique, UntilTriggered, Phase(StatusPhase::PlayerTurnStart, Battle::resolve_next_turn_deaths), BattleOnly, true;
     Explosive: Unique, UntilConsumed, Ignition, BattleOnly, true;
     Arbiter: Unique, UntilCleared, EndTurnAfterMove, BattleOnly, false;
 }

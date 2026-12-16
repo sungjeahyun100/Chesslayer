@@ -78,14 +78,14 @@ mod smoke {
         battle.resolve_choice(101).unwrap();
         battle.eat_corpse(1).unwrap();
         assert!(battle.pending_choice().is_none());
-        assert_eq!(battle.take_resource_effects(), (0, 4, 0));
+        assert_eq!(battle.take_resource_effects(), (4, 0));
         assert_eq!(battle.status(101).hunger, 2);
 
         battle.end_turn().unwrap();
         battle.end_turn().unwrap();
         battle.eat_corpse(1).unwrap();
         assert!(battle.pending_choice().is_none());
-        assert_eq!(battle.take_resource_effects(), (0, 3, 0));
+        assert_eq!(battle.take_resource_effects(), (3, 0));
         assert_eq!(battle.status(101).hunger, 2);
     }
 
@@ -380,56 +380,14 @@ mod smoke {
         battle.sandbox_apply_battle_action(&repeated_use).unwrap();
     }
     #[test]
-    fn spirit_bomb_carries_move_rights_across_turns() {
-        use crate::{
-            cards::{resolve_selection, Card, CardCombat, CardResources},
-            content::cards::CardSelection,
-        };
-
-        let mut b = fixture(pieces::ROOK);
-        b.enable_card_movement();
-        b.configure_mana(ManaPolicy {
-            initial: CardKind::SpiritBomb.definition().cost,
-            turn_start: ManaRecovery::Reset(crate::content::BASE_MANA),
-        });
-        b.grant_move_rights(1, 2).unwrap();
-        let mut cards = CardCombat {
-            hand: vec![Card {
-                id: 1,
-                kind: CardKind::SpiritBomb,
-            }],
-            ..CardCombat::default()
-        };
-        let mut resources = CardResources {
-            rng: &mut Rng::new(0),
-            gold: None,
-            ammo: None,
-        };
-        resolve_selection(
-            &mut b,
-            &mut cards,
-            &mut resources,
-            1,
-            &CardSelection::default(),
-        )
-        .unwrap()
-        .finish_turn(&mut b, &mut cards)
-        .unwrap();
-        b.end_turn().unwrap();
-        b.end_turn().unwrap();
-        assert_eq!(b.stats(1).move_rights, 2);
-    }
-    #[test]
-    fn removals_preserve_the_current_action_budget_and_their_limiter_rules() {
+    fn removals_preserve_the_current_action_budget() {
         let mut battle = fixture(ROOK);
-        battle.grant_limiter(1).unwrap();
         battle.grant_ward(1).unwrap();
         battle.set_health(1, 5, 5);
         let actions_left = battle.actions_left;
 
         let mut area = battle.clone();
         assert_eq!(area.remove_nonroyals(&[1]), Ok(1));
-        assert!(!area.limiter.contains_key(&1));
         assert_eq!(area.actions_left, actions_left);
 
         assert_eq!(
@@ -438,34 +396,7 @@ mod smoke {
         );
         assert!(battle.piece_position(1).is_none());
         assert!(!battle.has_ward(1));
-        assert_eq!(battle.limiter.get(&1).unwrap().moves_left, 3);
         assert_eq!(battle.actions_left, actions_left);
-    }
-    #[test]
-    fn cleansing_recounts_only_remaining_actions_of_the_active_side() {
-        let mut b = fixture(ROOK);
-        b.grant_limiter(1).unwrap();
-        b.grant_limiter(101).unwrap();
-        let king_at = b.piece_position(5).unwrap().0;
-        let step = b
-            .legal_actions(king_at)
-            .unwrap()
-            .into_iter()
-            .next()
-            .unwrap();
-        b.apply_piece_action(&step).unwrap();
-        b.mechanics.pending_enemy_blessing = true;
-        assert_eq!(b.actions_left, 3);
-
-        for (target, remaining, has_limiter) in [(101, 3, true), (1, 0, false), (5, 0, false)] {
-            b.execute_effect(EffectCommand::ClearStatuses { target })
-                .unwrap();
-            assert_eq!(b.actions_left, remaining);
-            assert_eq!(b.limiter_turn, has_limiter);
-            assert_eq!(b.normal_actions_used, 1);
-            assert_eq!(b.turn, PLAYER);
-            assert!(b.mechanics.pending_enemy_blessing);
-        }
     }
     #[test]
     fn follower_last_rank_chooses_a_nonroyal_enemy_to_remove() {
@@ -636,7 +567,7 @@ mod smoke {
         }
         b.eat_corpse(1).unwrap();
         b.eat_corpse(1).unwrap();
-        assert_eq!(b.take_resource_effects(), (0, 2, 0));
+        assert_eq!(b.take_resource_effects(), (2, 0));
         assert_eq!(b.actions_left, 1);
         b.end_turn().unwrap();
         b.eat_corpse(101).unwrap();
@@ -749,7 +680,7 @@ mod smoke {
         b.set_ammunition(1);
         b.apply_piece_action(&shot).unwrap();
         assert_eq!(b.board.piece_at(from).unwrap().unwrap().id, 1);
-        assert_eq!(b.take_resource_effects().2, -1);
+        assert_eq!(b.take_resource_effects().1, -1);
         assert!(matches!(
             b.combat_events.last(),
             Some(CombatEvent::ActionResolved {
@@ -766,7 +697,7 @@ mod smoke {
         );
     }
     #[test]
-    fn weakness_follows_the_recorded_cross_squad_upgrade_path() {
+    fn weakness_follows_the_recorded_upgrade_path() {
         let mut battle = fixture(pieces::SNIPER);
         battle
             .players
@@ -817,7 +748,7 @@ mod smoke {
             for n in 1..=4 {
                 battle.eat_corpse(guest).unwrap();
                 if owner == PLAYER {
-                    assert_eq!(battle.take_resource_effects(), (0, if n <= 3 { 2 } else { 1 }, 0));
+                    assert_eq!(battle.take_resource_effects(), (if n <= 3 { 2 } else { 1 }, 0));
                 } else {
                     assert!(battle.mechanics.pending_enemy_blessing);
                     assert_eq!(battle.mechanics.pending_enemy_guest_moves, n.min(3));
@@ -825,220 +756,6 @@ mod smoke {
             }
         }
     }
-    #[test]
-    fn arbiter_ends_only_successful_moves_after_follow_up_choices_in_live_play_and_search() {
-        let from = Position::new(0, 4);
-        let target = Position::new(0, 6);
-        let royal = Position::new(4, 0);
-        let mut battle = Battle::with_options(
-            BattleStart {
-                players: Battle::standard_roster(),
-                encounter: Encounter {
-                    enemies: vec![
-                        EnemyPiece {
-                            id: 100,
-                            kind: pieces::TYPHOON_KING,
-                            position: royal,
-                        },
-                        EnemyPiece {
-                            id: 101,
-                            kind: ROOK,
-                            position: from,
-                        },
-                    ],
-                    royal_id: 100,
-                    additional_royal_ids: vec![],
-                },
-            },
-            BattleOptions {
-                actions_per_turn: 3,
-                arbiter: true,
-                ..BattleOptions::default()
-            },
-            &mut Rng::new(19),
-        )
-        .unwrap();
-        assert!(battle.status(100).arbiter && battle.status(101).arbiter);
-        assert!(battle.status(5).arbiter);
-
-        let mut ally = battle.clone();
-        ally.enable_card_movement();
-        let ally_at = Position::new(1, 5);
-        let ally_id = ally.spawn_pawn(ally_at).unwrap();
-        assert!(ally.status(ally_id).arbiter);
-        ally.grant_move_rights(ally_id, 2).unwrap();
-        let quiet = ally
-            .generated_battle_actions(ally_at)
-            .unwrap()
-            .into_iter()
-            .find(|candidate| candidate.action().destination() == Position::new(1, 4))
-            .unwrap();
-        let projected = quiet.project(None, None, 0).unwrap();
-        let mut live = ally.clone();
-        live.apply_battle_action(&quiet.into_action()).unwrap();
-        assert_eq!(live.turn, ENEMY);
-        assert_eq!(live.search_hash(), projected.search_hash());
-
-        let mut winning = ally.clone();
-        let royal_target = Position::new(2, 4);
-        winning
-            .relocate_pieces_with_cell_effects(&[(royal, royal_target)])
-            .unwrap();
-        let win = winning
-            .generated_battle_actions(ally_at)
-            .unwrap()
-            .into_iter()
-            .find(|candidate| candidate.action().destination() == royal_target)
-            .unwrap()
-            .into_action();
-        winning.apply_battle_action(&win).unwrap();
-        assert_eq!((winning.phase, winning.turn), (Phase::Finished, PLAYER));
-
-        ally.mechanics.human_wave_left = 1;
-        let capture = ally
-            .generated_battle_actions(ally_at)
-            .unwrap()
-            .into_iter()
-            .find(|candidate| candidate.action().destination() == from)
-            .unwrap();
-        let mut projected = capture.project(None, None, 0).unwrap();
-        ally.apply_battle_action(&capture.into_action()).unwrap();
-        assert!(ally.piece_position(101).is_none());
-        assert_eq!((ally.turn, ally.stats(ally_id).move_rights), (PLAYER, 1));
-        for after_choice in [PLAYER, ENEMY] {
-            let choice = ally.pending_choice().unwrap();
-            assert!(!choice.can_finish);
-            ally.resolve_choice(choice.targets[0]).unwrap();
-            projected.resolve_choice(choice.targets[0]).unwrap();
-            assert_eq!(ally.turn, after_choice);
-            assert_eq!(ally.search_hash(), projected.search_hash());
-        }
-        assert!(ally.pending_choice().is_none());
-
-        let summon_at = Position::new(7, 3);
-        let summoned = Piece {
-            id: 102,
-            kind: PAWN,
-            owner: ENEMY,
-        };
-        battle.place_new_piece(summon_at, summoned).unwrap();
-        battle
-            .execute_effect(EffectCommand::ClearStatuses {
-                target: summoned.id,
-            })
-            .unwrap();
-        let statuses = battle.visible_statuses(summoned.id);
-        assert_eq!(statuses.len(), 1);
-        assert_eq!(statuses[0].id, VisibleStatusId::Status(StatusId::Arbiter));
-        assert_eq!(statuses[0].stacks, 1);
-
-        battle.end_turn().unwrap();
-        let budget = battle.actions_left;
-        assert!(budget > 1);
-        assert_eq!(
-            battle.apply_piece_action(&DefaultAction::one(ActionStep::new(
-                from,
-                Position::new(1, 5),
-                Position::new(1, 5),
-                Effect::Move,
-            ))),
-            Err(Error::IllegalAction)
-        );
-        assert_eq!((battle.turn, battle.actions_left), (ENEMY, budget));
-        assert!(battle
-            .select_and_apply_battle_action(|_| Ok(None))
-            .unwrap()
-            .is_none());
-        assert_eq!((battle.turn, battle.actions_left), (ENEMY, budget));
-
-        let quiet = battle
-            .generated_battle_actions(summon_at)
-            .unwrap()
-            .into_iter()
-            .find(|candidate| matches!(candidate.action(), BattleAction::Move(_)))
-            .unwrap();
-        let projected = quiet.project(None, None, 0).unwrap();
-        let move_action = quiet.into_action();
-        let mut live = battle.clone();
-        live.apply_battle_action(&move_action).unwrap();
-        assert_eq!(live.turn, PLAYER);
-        assert!(live.status(summoned.id).arbiter);
-        assert_eq!(live.search_hash(), projected.search_hash());
-
-        let mut relocated = battle.clone();
-        let forced_destination = Position::new(7, 4);
-        relocated
-            .relocate_pieces_with_cell_effects(&[(summon_at, forced_destination)])
-            .unwrap();
-        assert_eq!(
-            relocated.piece_position(summoned.id).unwrap().0,
-            forced_destination
-        );
-        assert_eq!((relocated.turn, relocated.actions_left), (ENEMY, budget));
-
-        let mut special = battle.clone();
-        let ability = special
-            .generated_battle_actions(royal)
-            .unwrap()
-            .into_iter()
-            .find(|candidate| {
-                matches!(candidate.action(), BattleAction::Ability(a)
-                if a.id == ActiveAbilityId::KingReposition)
-            })
-            .unwrap()
-            .into_action();
-        special.apply_battle_action(&ability).unwrap();
-        assert_eq!((special.turn, special.actions_left), (ENEMY, budget - 1));
-
-        let victim = battle.board.piece_at(target).unwrap().unwrap();
-        let mut warded = battle.clone();
-        warded.grant_ward(victim.id).unwrap();
-        let capture = battle
-            .generated_battle_actions(from)
-            .unwrap()
-            .into_iter()
-            .find(|candidate| candidate.action().destination() == target)
-            .unwrap()
-            .into_action();
-        warded.apply_battle_action(&capture).unwrap();
-        assert_eq!((warded.turn, warded.actions_left), (ENEMY, budget - 1));
-        assert!(warded.piece_position(victim.id).is_some());
-
-        let mut survived = battle.clone();
-        survived.stats_mut(victim.id).health = 3;
-        survived.apply_battle_action(&capture).unwrap();
-        assert_eq!((survived.turn, survived.actions_left), (ENEMY, budget - 1));
-        assert!(survived.piece_position(victim.id).is_some());
-
-        battle.mechanics.relief_ready = true;
-        let candidate = battle
-            .generated_battle_actions(from)
-            .unwrap()
-            .into_iter()
-            .find(|candidate| candidate.action() == &capture)
-            .unwrap();
-        let mut projected = candidate.project(None, None, 0).unwrap();
-        battle.apply_battle_action(&capture).unwrap();
-        assert_eq!(battle.search_hash(), projected.search_hash());
-        assert!(battle.piece_position(victim.id).is_none());
-        assert_eq!((battle.turn, battle.actions_left), (ENEMY, budget - 1));
-
-        let choice = battle.pending_choice().unwrap();
-        assert!(!choice.can_finish);
-        assert!(battle.resolve_choice(0).is_err());
-        assert_eq!(battle.turn, ENEMY);
-        battle.resolve_choice(choice.targets[0]).unwrap();
-        projected.resolve_choice(choice.targets[0]).unwrap();
-        assert_eq!(battle.turn, PLAYER);
-        assert!(battle.pending_choice().is_none());
-        let reserve_cell = (choice.targets[0] - 10000) as usize;
-        let reserve_at = battle.board.position(reserve_cell).unwrap();
-        let reserve = battle.board.piece_at(reserve_at).unwrap().unwrap();
-        assert_eq!(reserve.owner, PLAYER);
-        assert!(battle.status(reserve.id).arbiter);
-        assert_eq!(battle.search_hash(), projected.search_hash());
-    }
-
     #[test]
     fn missed_shot_ends_turn_despite_remaining_actions() {
         let mut b = fixture(pieces::RIFLEMAN);
@@ -1059,7 +776,7 @@ mod smoke {
         );
     }
     #[test]
-    fn card_shot_and_card_corpse_capture_end_turn() {
+    fn resolved_shot_and_corpse_capture_end_turn() {
         let mut shot = fixture(pieces::RIFLEMAN);
         shot.set_ammunition(1);
         shot.actions_left = 3;
@@ -1084,14 +801,13 @@ mod smoke {
             .unwrap();
         corpse.actions_left = 3;
         let action = DefaultAction::one(ActionStep::new(from, to, to, Effect::Take));
-        corpse.apply_resolved_card_effect(&action).unwrap();
+        corpse.apply_resolved_effect(&action).unwrap();
         corpse.finish_forced_turn().unwrap();
         assert_eq!(corpse.turn, ENEMY);
     }
     #[test]
     fn death_threshold_persists_then_triggers_once_before_next_action() {
         let mut first = fixture(ROOK);
-        first.grant_limiter(1).unwrap();
         first.grant_death_threshold(1).unwrap();
         assert!(first.piece_position(1).is_some());
         assert!(first.status(1).death_threshold);

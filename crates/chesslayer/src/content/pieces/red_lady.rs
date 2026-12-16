@@ -10,7 +10,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ..PiecePresentation::new("퀸")
     },
     follower_jump: Some(super::masked_lady::FOLLOWER_JUMP),
-    active_abilities: &[ActiveAbilityDefinition::sacrifice(false, false, false)],
+    active_abilities: &[ActiveAbilityDefinition::sacrifice(false, false)],
     value: 100,
     description:
         "퀸 행마. 턴당 1회 묻지마 살해로 주변 8칸의 양측 비로얄 하나를 제자리에서 시체로 만듭니다.",

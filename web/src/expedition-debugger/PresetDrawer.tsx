@@ -1,13 +1,11 @@
 import { useMemo, useState } from "react";
 import { PieceImage } from "../PieceImage";
 import { floorLabel } from "../progress";
-import type { Character } from "../types";
 import type { DebugPieceEntry, ScenarioPreset, ScenarioState } from "./types";
 
 export function PresetDrawer({
   presets,
   currentState,
-  characters,
   pieceCatalog,
   onSavePreset,
   onLoadPreset,
@@ -17,7 +15,6 @@ export function PresetDrawer({
 }: {
   presets: ScenarioPreset[];
   currentState: ScenarioState;
-  characters: Character[];
   pieceCatalog: DebugPieceEntry[];
   onSavePreset: (name: string) => void;
   onLoadPreset: (preset: ScenarioPreset) => void;
@@ -26,17 +23,13 @@ export function PresetDrawer({
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
-  const charMap = useMemo(
-    () => new Map(characters.map((character) => [character.id, character.name])),
-    [characters],
-  );
   const pieceMap = useMemo(
     () => new Map(pieceCatalog.map((piece) => [piece.kind, piece])),
     [pieceCatalog],
   );
 
   function handleSave() {
-    const trimmed = name.trim() || `${charMap.get(currentState.squadId) ?? "원정"} · ${floorLabel(currentState.floor)}`;
+    const trimmed = name.trim() || `원정 · ${floorLabel(currentState.floor)}`;
     onSavePreset(trimmed);
     setName("");
   }
@@ -47,7 +40,7 @@ export function PresetDrawer({
         <div className="ed-modal-head">
           <div>
             <h3>시나리오 프리셋</h3>
-            <p>편성한 부대와 원정 경로를 이름으로 저장해 두고 언제든 다시 불러올 수 있습니다.</p>
+            <p>편성한 로스터와 원정 경로를 이름으로 저장해 두고 언제든 다시 불러올 수 있습니다.</p>
           </div>
           <button type="button" className="ed-close-btn" aria-label="프리셋 창 닫기" onClick={onClose}>✕</button>
         </div>
@@ -78,14 +71,12 @@ export function PresetDrawer({
           ) : (
             presets.map((preset) => {
               const { state } = preset;
-              const squadName = charMap.get(state.squadId) ?? state.squadId;
               const previewPieces = state.roster.slice(0, 5);
               return (
                 <article key={preset.id} className="ed-preset-card">
                   <div className="ed-preset-meta">
                     <strong>{preset.name}</strong>
                     <div className="ed-preset-tags">
-                      <span>{squadName}</span>
                       <span>{floorLabel(state.floor)}</span>
                       <span>금화 {state.gold}</span>
                       <span>{state.useCustomMap ? `커스텀 경로 ${state.mapNodes.length}지점` : "자동 지도"}</span>

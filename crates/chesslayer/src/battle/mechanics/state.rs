@@ -14,7 +14,6 @@ pub struct MechanicsSave {
     pub turn_used: Set<AbilityUseSave>,
     pub corpse_eaten: [u32; 2],
     pub bell_targets: [Option<PieceId>; 2],
-    pub pending_draw: u32,
     pub pending_mana: i32,
     pub pending_ammo: i32,
     pub ammo: u32,
@@ -29,23 +28,12 @@ pub struct MechanicsSave {
     #[serde(with = "crate::save::u64_string")]
     pub next_cell_effect_sequence: u64,
     pub finished: bool,
-    pub initial_allies: u32,
-    pub last_stand: bool,
-    pub killed_this_turn: bool,
-    pub endless: bool,
     pub choices: Vec<PendingChoiceSave>,
     pub time_stop_choices: Vec<PendingChoiceSave>,
     #[serde(with = "crate::save::set")]
     pub temporary_pieces: Set<PieceId>,
     #[serde(with = "crate::save::set")]
     pub turn_moved: Set<PieceId>,
-    pub mobilization_left: u8,
-    pub revenge_ready: bool,
-    pub relief_ready: bool,
-    pub human_wave_left: u8,
-    #[serde(with = "crate::save::set")]
-    pub wave_movers: Set<PieceId>,
-    pub last_defense_ready: bool,
     pub shooting: ShootingSave,
 }
 
@@ -61,7 +49,6 @@ pub struct PieceStatusSave {
     pub incapacitated: u8,
     pub incapacitated_fresh: bool,
     pub pest: u8,
-    pub spirit_bomb: bool,
     pub excited: bool,
     pub corpse_bags: u8,
     pub weakness: u8,
@@ -74,25 +61,9 @@ pub struct PieceStatusSave {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShootingSave {
-    #[serde(with = "crate::save::set")]
-    pub reckless: Set<PieceId>,
-    #[serde(with = "crate::save::map")]
-    pub aimed: Map<PieceId, u8>,
-    #[serde(with = "crate::save::map")]
-    pub propellant: Map<PieceId, u8>,
-    pub fire_data_sharing: bool,
-    #[serde(deserialize_with = "crate::save::required")]
-    pub shared_target: Option<PieceId>,
-    #[serde(with = "crate::save::set")]
-    pub entrenched_pending: Set<PieceId>,
-    #[serde(with = "crate::save::set")]
-    pub entrenched_ready: Set<PieceId>,
-    #[serde(with = "crate::save::set")]
-    pub suppressed: Set<PieceId>,
     #[serde(with = "crate::save::map")]
     pub shot_counts: Map<PieceId, u32>,
     pub shot_hits_this_turn: u8,
-    pub regular_losses: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -122,7 +93,6 @@ impl PieceStatus {
             incapacitated: self.incapacitated,
             incapacitated_fresh: self.incapacitated_fresh,
             pest: self.pest,
-            spirit_bomb: self.spirit_bomb,
             excited: self.excited,
             corpse_bags: self.corpse_bags,
             weakness: self.weakness,
@@ -144,7 +114,6 @@ impl PieceStatus {
             incapacitated: state.incapacitated,
             incapacitated_fresh: state.incapacitated_fresh,
             pest: state.pest,
-            spirit_bomb: state.spirit_bomb,
             excited: state.excited,
             corpse_bags: state.corpse_bags,
             weakness: state.weakness,
@@ -173,9 +142,7 @@ impl AbilityUse {
     fn restore_state(state: AbilityUseSave, ctx: &RestoreContext) -> Result<Self, SaveError> {
         Ok(match state {
             AbilityUseSave::Piece(id, key) => {
-                let ability = ctx
-                    .mode
-                    .piece_catalog()
+                let ability = crate::content::pieces::registry()
                     .battle_definitions()
                     .find_map(|piece| {
                         piece
@@ -238,7 +205,6 @@ impl Mechanics {
                 .collect(),
             corpse_eaten: self.corpse_eaten,
             bell_targets: self.bell_targets,
-            pending_draw: self.pending_draw,
             pending_mana: self.pending_mana,
             pending_ammo: self.pending_ammo,
             ammo: self.ammo,
@@ -263,10 +229,6 @@ impl Mechanics {
                 .collect(),
             next_cell_effect_sequence: self.next_cell_effect_sequence,
             finished: self.finished,
-            initial_allies: self.initial_allies as u32,
-            last_stand: self.last_stand,
-            killed_this_turn: self.killed_this_turn,
-            endless: self.endless,
             choices: self
                 .choices
                 .iter()
@@ -279,32 +241,13 @@ impl Mechanics {
                 .collect(),
             temporary_pieces: self.temporary_pieces.iter().copied().collect(),
             turn_moved: self.turn_moved.iter().copied().collect(),
-            mobilization_left: self.mobilization_left,
-            revenge_ready: self.revenge_ready,
-            relief_ready: self.relief_ready,
-            human_wave_left: self.human_wave_left,
-            wave_movers: self.wave_movers.iter().copied().collect(),
-            last_defense_ready: self.last_defense_ready,
             shooting: ShootingSave {
-                reckless: self.reckless.iter().copied().collect(),
-                aimed: self.aimed.iter().map(|(&id, &value)| (id, value)).collect(),
-                propellant: self
-                    .propellant
-                    .iter()
-                    .map(|(&id, &value)| (id, value))
-                    .collect(),
-                fire_data_sharing: self.fire_data_sharing,
-                shared_target: self.shared_target,
-                entrenched_pending: self.entrenched_pending.iter().copied().collect(),
-                entrenched_ready: self.entrenched_ready.iter().copied().collect(),
-                suppressed: self.suppressed.iter().copied().collect(),
                 shot_counts: self
                     .shot_counts
                     .iter()
                     .map(|(&id, &value)| (id, value))
                     .collect(),
                 shot_hits_this_turn: self.shot_hits_this_turn,
-                regular_losses: self.regular_losses,
             },
         }
     }
@@ -382,7 +325,6 @@ impl Mechanics {
             turn_used: restore_uses(state.turn_used, &ctx.field("turn_used"))?,
             corpse_eaten: state.corpse_eaten,
             bell_targets: state.bell_targets,
-            pending_draw: state.pending_draw,
             pending_mana: state.pending_mana,
             pending_ammo: state.pending_ammo,
             ammo: state.ammo,
@@ -395,10 +337,6 @@ impl Mechanics {
             cell_effects,
             next_cell_effect_sequence: state.next_cell_effect_sequence,
             finished: state.finished,
-            initial_allies: state.initial_allies as usize,
-            last_stand: state.last_stand,
-            killed_this_turn: state.killed_this_turn,
-            endless: state.endless,
             choices: restore_choices(state.choices, &ctx.field("choices"))?,
             time_stop_choices: restore_choices(
                 state.time_stop_choices,
@@ -406,23 +344,8 @@ impl Mechanics {
             )?,
             temporary_pieces: state.temporary_pieces.into_iter().collect(),
             turn_moved: state.turn_moved.into_iter().collect(),
-            mobilization_left: state.mobilization_left,
-            revenge_ready: state.revenge_ready,
-            relief_ready: state.relief_ready,
-            human_wave_left: state.human_wave_left,
-            wave_movers: state.wave_movers.into_iter().collect(),
-            last_defense_ready: state.last_defense_ready,
-            reckless: state.shooting.reckless.into_iter().collect(),
-            aimed: state.shooting.aimed.into_iter().collect(),
-            propellant: state.shooting.propellant.into_iter().collect(),
-            fire_data_sharing: state.shooting.fire_data_sharing,
-            shared_target: state.shooting.shared_target,
-            entrenched_pending: state.shooting.entrenched_pending.into_iter().collect(),
-            entrenched_ready: state.shooting.entrenched_ready.into_iter().collect(),
-            suppressed: state.shooting.suppressed.into_iter().collect(),
             shot_counts: state.shooting.shot_counts.into_iter().collect(),
             shot_hits_this_turn: state.shooting.shot_hits_this_turn,
-            regular_losses: state.shooting.regular_losses,
             reacting: Set::new(),
             search_shot_outcome: None,
             search_boss_shots: None,

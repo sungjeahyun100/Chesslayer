@@ -1,91 +1,15 @@
 import {
-  buildHeroEventPresentationPlan,
-  pendingHeroEventDisplaySnapshot,
-  type HeroEventPresentationStep,
-} from "../hero/heroEventPresentation";
-import type {
-  CardDefinition,
-  EventEffect,
-  EventKind,
-  EventPiece,
-  HiddenSubtype,
-  Relic,
-  RouletteOutcome,
-  Snapshot,
-} from "../types";
-import {
-  buildExpeditionEventPresentationPlan,
-  pendingExpeditionEventDisplaySnapshot,
-} from "./expeditionEventPresentation";
-
-export interface DrawCandidateItem {
-  id: string;
-  label: string;
-  sublabel?: string;
-  kind: "piece" | "card" | "relic" | "gold" | "status" | "penalty" | "upgrade";
-  pieceKey?: string;
-  card?: CardDefinition;
-  cardInstanceId?: number;
-  relic?: Relic;
-  goldDelta?: number;
-  tone?: "good" | "bad" | "neutral";
-}
-
-export type EventPresentationStep =
-  | {
-      kind: "card_deal";
-      cards: CardDefinition[];
-      durationMs: number;
-    }
-  | {
-      kind: "roulette_spin";
-      outcome: RouletteOutcome;
-      durationMs: number;
-    }
-  | {
-      kind: "container_open";
-      style: "crate" | "vault";
-      label: string;
-      durationMs: number;
-    }
-  | {
-      kind: "fate_category_draw";
-      heading: string;
-      candidates: DrawCandidateItem[];
-      winnerIndex: number;
-      durationMs: number;
-    }
-  | {
-      kind: "target_draw";
-      subject: "piece" | "card" | "relic" | "upgrade";
-      heading: string;
-      candidates: DrawCandidateItem[];
-      winnerIndex: number;
-      durationMs: number;
-    }
-  | {
-      kind: "meal_scene";
-      hungryPieces: EventPiece[];
-      durationMs: number;
-    }
-  | {
-      kind: "effect";
-      effect: EventEffect;
-      durationMs: number;
-    }
-  | {
-      kind: "effect_batch";
-      batchKind: "card_burn" | "hunger_clear";
-      effects: EventEffect[];
-      durationMs: number;
-    }
-  | HeroEventPresentationStep;
+  buildEventPresentationPlan as buildExpeditionPlan,
+  pendingEventDisplaySnapshot as pendingExpeditionSnapshot,
+  type EventPresentationStep,
+} from "../expedition/expeditionEventPresentation";
+export type { EventPresentationStep } from "../expedition/expeditionEventPresentation";
+import type { EventKind, Snapshot } from "../types";
 
 export interface EventPresentationPlan {
   sequence: number;
   instanceId: number;
   eventKind: EventKind;
-  subtype: HiddenSubtype | null;
   mode: "entry" | "resolve";
   beforeSnapshot: Snapshot;
   committedSnapshot: Snapshot;
@@ -161,22 +85,9 @@ export function buildEventPresentationPlan(
     return null;
   }
 
-  return next.event.hero
-    ? buildHeroEventPresentationPlan(before, next, sequence)
-    : buildExpeditionEventPresentationPlan(before, next, sequence);
+  return buildExpeditionPlan(before, next, sequence);
 }
 
-export function pendingEventDisplaySnapshot(
-  before: Snapshot,
-  next: Snapshot,
-  planOrMode: EventPresentationPlan | "entry" | "resolve",
-): Snapshot {
-  if (typeof planOrMode === "string") {
-    return pendingExpeditionEventDisplaySnapshot(before, next, planOrMode);
-  }
-
-  return (
-    pendingHeroEventDisplaySnapshot(before, next, planOrMode) ??
-    pendingExpeditionEventDisplaySnapshot(before, next, planOrMode.mode)
-  );
+export function pendingEventDisplaySnapshot(before: Snapshot, next: Snapshot, plan: EventPresentationPlan): Snapshot {
+  return pendingExpeditionSnapshot(before, next, plan) ?? next;
 }

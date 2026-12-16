@@ -1,4 +1,4 @@
-import type { CardDefinition, EventKind, NodeKind } from "../types";
+import type { EventKind, NodeKind } from "../types";
 
 export interface DebugPieceEntry {
   kind: number;
@@ -21,32 +21,30 @@ export interface DebugStatusEntry {
   };
 }
 
-export interface DebugModeEvent {
+export interface DebugEvent {
   id: EventKind;
   name: string;
   description: string;
 }
 
-export interface DebugModeItem {
+export interface DebugItem {
   id: string;
   name: string;
   description: string;
   image: string;
 }
 
-export interface DebugModeRelic {
+export interface DebugRelic {
   kind: string;
   name: string;
   description: string;
 }
 
-export interface DebugModeCatalog {
-  mode: string;
+export interface DebugCatalog {
   nodes: NodeKind[];
-  events: DebugModeEvent[];
-  items: DebugModeItem[];
-  cards: CardDefinition[];
-  relics: DebugModeRelic[];
+  events: DebugEvent[];
+  items: DebugItem[];
+  relics: DebugRelic[];
 }
 
 export interface StarterPiece {
@@ -55,13 +53,6 @@ export interface StarterPiece {
   key: string;
   name: string;
   cell: number;
-}
-
-export interface StarterSquad {
-  id: string;
-  deck: string[];
-  relics: string[];
-  pieces: StarterPiece[];
 }
 
 export interface EditorRosterPiece {
@@ -73,12 +64,10 @@ export interface EditorRosterPiece {
 }
 
 export type EditorRewardSpec =
-  | { type: "card"; kind: string }
   | { type: "relic"; relic: string }
   | { type: "item"; id: string; quantity: number };
 
 export type EditorShopProduct =
-  | { type: "card"; kind: string }
   | { type: "relic"; relic: string }
   | { type: "item"; id: string; quantity: number }
   | { type: "upgrade"; id: number; target: number };
@@ -117,21 +106,16 @@ export type BossPolicy = "victory" | "follow_edges";
 export interface EditorFlags {
   clearedStages: number;
   bossesDefeated: number;
-  cardsBurned: number;
   reinforcementUsed: boolean;
   hungerProtectionUsed: boolean;
-  nextBattlePenalty: boolean;
-  ambushed: boolean;
   lastEvent: EventKind | null;
 }
 
 export interface ScenarioState {
-  squadId: string;
   floor: number;
   seed: number;
   gold: number;
   ammo: number | null;
-  deck: string[];
   relics: string[];
   inventory: Record<string, number>;
   roster: EditorRosterPiece[];
@@ -139,7 +123,6 @@ export interface ScenarioState {
   statuses: Record<number, Record<string, number>>;
   carriedHealth: Record<number, [number, number]>;
   carriedAttack: Record<number, number>;
-  ppongttaPiece: number | null;
   flags: EditorFlags;
   useCustomMap: boolean;
   mapRows: number;

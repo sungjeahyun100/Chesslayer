@@ -1,6 +1,6 @@
 # 최종 보스 부족의 독재자
 
-복수귀 캠페인은 3층 보상 뒤 최종 결전으로 진입한다. 이전 4층 캠페인 저장은 4층 보상 뒤에 진입한다. 적으로 e8에 독재자 한 기가 배치되며 독재자의 HP가 0이 되면 전투에서 승리한다. [편성 정의](../../crates/chesslayer/src/modes/avenger/content/encounters/final_boss.rs)
+전투 시뮬레이터와 원정 디버거에서 최종 결전 편성을 열 수 있다. 적으로 e8에 부족의 독재자 한 기가 배치되며 독재자의 HP가 0이 되면 전투에서 승리한다. [편성 정의](../../crates/chesslayer/src/content/encounters/final_boss.rs)
 
 ## 전투 규칙
 

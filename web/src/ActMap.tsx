@@ -113,12 +113,12 @@ export function ActMap({
   const chartHeight = 58 + (map.rows - 1) * rowGap + 92;
   const choose = (id: number) => send({ type: "select_node", id });
   return (
-    <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-game-mode={state.game_mode} data-floor={state.floor} ref={top}>
+    <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-floor={state.floor} ref={top}>
       <div className="map-heading">
         <div>
-          <p className="eyebrow">{state.final_battle ? floorName(0) : `${state.floor}층`} / {state.character}</p>
-          <h1>{state.mode === "endless" ? "무한 원정" : state.final_battle ? "부족의 독재자" : floorName(state.floor)}</h1>
-          <p>{state.mode === "endless" ? `누적 ${state.cleared_stages}단계 클리어` : state.final_battle ? "최후의 로얄을 향한 결전." : "하나의 원정, 당신이 고르는 길."} · 금화 {state.gold}</p>
+          <p className="eyebrow">{state.floor}층</p>
+          <h1>{floorName(state.floor)}</h1>
+          <p>하나의 원정, 당신이 고르는 길. · 금화 {state.gold}</p>
         </div>
         <div className="map-progress">
           <strong>{map.nodes.filter((n) => n.visited).length}</strong>
@@ -132,7 +132,7 @@ export function ActMap({
       </div>
       {inventory}
       <div className="map-content">
-        <section className="map-chart" aria-label={`${floorLabel(state.floor, state.final_battle, state.mode)} 전체 경로`} style={{ height: chartHeight }}>
+        <section className="map-chart" aria-label={`${floorLabel(state.floor)} 전체 경로`} style={{ height: chartHeight }}>
           <div className="map-direction">보스를 향해 ↑</div>
           <svg
             className="map-connections"

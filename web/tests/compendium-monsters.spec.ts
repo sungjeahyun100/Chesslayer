@@ -20,7 +20,7 @@ test("the monster guide lists every encounter and filters by floor, tier, and na
   const floor = page.getByLabel("층", { exact: true });
   const tier = page.getByLabel("등급", { exact: true });
   const search = page.getByRole("searchbox", { name: "몬스터 찾기" });
-  await expect(floor.locator("option")).toHaveText(["모든 층", "1층 · 오프닝", "2층 · 미들", "3층 · 엔드", "최종 결전"]);
+  await expect(floor.locator("option")).toHaveText(["모든 층", "1층 · 오프닝", "2층 · 미들", "3층 · 엔드"]);
   await expect(page.locator(".compendium-monsters")).not.toContainText("1층 베타");
 
   await floor.selectOption("1");
@@ -49,6 +49,4 @@ test("the monster guide lists every encounter and filters by floor, tier, and na
   await expect(page.locator(".compendium-monster-meta")).toContainText("3층 · 엔드");
   await expect(page.locator(".compendium-monster-detail")).toContainText("구성 기물 · 1기");
 
-  await floor.selectOption("final");
-  await expect(list.locator("strong")).toHaveText(["부족의 독재자"]);
 });

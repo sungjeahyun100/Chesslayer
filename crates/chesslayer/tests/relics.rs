@@ -117,7 +117,7 @@ fn initiative_ends_only_on_successful_piece_capture_not_ward_or_card_removal() {
     b.remove_nonroyals(&[101]).unwrap();
     assert_eq!(b.initiative_turns_left(), 10);
     let mut b = original;
-    b.apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
+    b.apply_resolved_effect(&DefaultAction::one(ActionStep::new(
         at("a4"),
         at("e4"),
         at("e4"),
@@ -129,7 +129,7 @@ fn initiative_ends_only_on_successful_piece_capture_not_ward_or_card_removal() {
 
 #[test]
 fn battle_end_restores_survivors_home_and_next_battle_does_not_restore_last_square() {
-    let mut g = Game::new("avenger", 33).unwrap();
+    let mut g = Game::new(33).unwrap();
     start(&mut g, 0);
     end_scene(&mut g, "c8", "e8");
     let roster = g.battle.outcome();
@@ -153,9 +153,9 @@ fn battle_end_restores_survivors_home_and_next_battle_does_not_restore_last_squa
 
 #[test]
 fn map_preview_matches_next_battle_and_does_not_advance_rng() {
-    let mut game = Game::new("avenger", 91).unwrap();
+    let mut game = Game::new(91).unwrap();
     game.relics.push(Relic::QueensIndian);
-    let mut roster = game.battle.outcome();
+    let mut roster = Battle::standard_roster();
     roster[0].position = None;
     roster[8].kind = TEMPEST_PAWN;
     roster[8].upgrades.push("tempest".into());

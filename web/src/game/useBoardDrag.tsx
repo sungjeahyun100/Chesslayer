@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { Card, Piece, Snapshot } from "../types";
+import type { Piece, Snapshot } from "../types";
 import type { GameInput } from "./useGameInput";
 import { PieceImage } from "../PieceImage";
 import { SUBSPACE_RING, type SubspaceCellCoord } from "../board/boardCoords";
 
 const threshold = 7;
-type Source = { kind: "card"; card: Card } | { kind: "piece"; piece: Piece };
+type Source = { piece: Piece };
 type Pending = Source & { pointerId: number; x: number; y: number; rect: DOMRect; active: boolean };
 type Drag = Source & { x: number; y: number; offsetX: number; offsetY: number; width: number; height: number;
-  originX: number; originY: number; cell: number | null; valid: boolean; returning?: boolean };
+  cell: number | null; valid: boolean; returning?: boolean };
 
 function boardCell(
   board: HTMLDivElement | null,
@@ -55,8 +55,8 @@ export function useBoardDrag(state: Snapshot, input: GameInput, boardRef: RefObj
   }
   function start(event: PointerEvent<HTMLElement>, source: Source) {
     if (event.button !== 0 || pending.current || !latest.current.input.policy.act) return;
-    if (source.kind === "piece" && latest.current.input.input.mode !== "idle" && latest.current.input.input.mode !== "piece") return;
-    if (source.kind === "piece" && (source.piece.owner !== 0 || !state.moves.some((move) => move.from === source.piece.cell))) return;
+    if (latest.current.input.input.mode !== "idle" && latest.current.input.input.mode !== "piece") return;
+    if ((source.piece.owner !== 0 || !state.moves.some((move) => move.from === source.piece.cell))) return;
     cancelledPointer.current = null;
     const rect = event.currentTarget.getBoundingClientRect();
     pending.current = { ...source, pointerId: event.pointerId, x: event.clientX, y: event.clientY, rect, active: false };
@@ -65,11 +65,7 @@ export function useBoardDrag(state: Snapshot, input: GameInput, boardRef: RefObj
     if (cell === null) return false;
     const { state: current, input: controller } = latest.current;
     if (!controller.policy.act) return false;
-    if (source.kind === "piece") return cell !== source.piece.cell && current.moves.some((move) => move.from === source.piece.cell && move.to === cell);
-    if (source.card.disabled_reason || !current.hand.some((card) => card.id === source.card.id)) return false;
-    if (!source.card.definition.targeted) return true;
-    const piece = current.pieces.find((entry) => entry.cell === cell);
-    return source.card.targets.includes(piece?.id ?? 10000 + cell);
+    return cell !== source.piece.cell && current.moves.some((move) => move.from === source.piece.cell && move.to === cell);
   }
   useEffect(() => {
     const move = (event: globalThis.PointerEvent) => {
@@ -79,11 +75,9 @@ export function useBoardDrag(state: Snapshot, input: GameInput, boardRef: RefObj
       candidate.active = true;
       event.preventDefault();
       const cell = boardCell(boardRef.current, event.clientX, event.clientY, latest.current.state.subspace?.cells);
-      setDrag({ kind: candidate.kind, ...(candidate.kind === "card" ? { card: candidate.card } : { piece: candidate.piece }),
+      setDrag({ piece: candidate.piece,
         x: event.clientX, y: event.clientY, offsetX: candidate.x - candidate.rect.left,
         offsetY: candidate.y - candidate.rect.top, width: candidate.rect.width, height: candidate.rect.height,
-        originX: candidate.rect.left + candidate.rect.width / 2,
-        originY: candidate.rect.top + candidate.rect.height / 2,
         cell, valid: validAt(candidate, cell) } as Drag);
     };
     const up = (event: globalThis.PointerEvent) => {
@@ -102,11 +96,9 @@ export function useBoardDrag(state: Snapshot, input: GameInput, boardRef: RefObj
       const valid = validAt(candidate, cell);
       if (valid && cell !== null) {
         const { input: controller } = latest.current;
-        const accepted = candidate.kind === "card" ? controller.dropCard(candidate.card, cell)
-          : controller.dropPiece(candidate.piece.cell, cell);
+        const accepted = controller.dropPiece(candidate.piece.cell, cell);
         if (accepted) { cancel(); return; }
       }
-      if (candidate.kind === "card") latest.current.input.cancelCard();
       cancel(true);
     };
     const pointerCancel = (event: globalThis.PointerEvent) => {
@@ -145,23 +137,13 @@ export function useBoardDrag(state: Snapshot, input: GameInput, boardRef: RefObj
   useEffect(() => { cancel(); }, [state]);
   useEffect(() => () => { if (returnTimer.current !== null) window.clearTimeout(returnTimer.current); }, []);
 
-  const overlay = drag && createPortal(drag.kind === "piece"
-    ? <div className={`board-drag-visual piece ${drag.valid ? "valid" : "invalid"} ${drag.returning ? "returning" : ""}`}
+  const overlay = drag && createPortal(<div className={`board-drag-visual piece ${drag.valid ? "valid" : "invalid"} ${drag.returning ? "returning" : ""}`}
         style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY, width: drag.width, height: drag.height }} aria-hidden="true">
         <PieceImage pieceKey={drag.piece.image_key ?? drag.piece.key} owner={drag.piece.owner} />
       </div>
-    : drag.card.definition.targeted && !drag.returning
-      ? <svg className={`card-drag-arrow ${drag.cell === null ? "pending" : drag.valid ? "valid" : "invalid"}`}
-          viewBox={`0 0 ${window.innerWidth} ${window.innerHeight}`} preserveAspectRatio="none" aria-hidden="true">
-          <defs><marker id="card-drag-arrowhead" markerWidth="12" markerHeight="12" refX="10" refY="6"
-            viewBox="0 0 12 12" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0 0 L 12 6 L 0 12 Z" /></marker></defs>
-          <path d={`M ${drag.originX} ${drag.originY} C ${drag.originX} ${Math.min(drag.originY, drag.y) - 35}, ${drag.x} ${Math.min(drag.originY, drag.y) - 35}, ${drag.x} ${drag.y}`}
-            markerEnd="url(#card-drag-arrowhead)" />
-        </svg>
-      : null, document.body);
+    , document.body);
   return { drag, overlay,
-    startCard: (event: PointerEvent<HTMLElement>, card: Card) => start(event, { kind: "card", card }),
-    startPiece: (event: PointerEvent<HTMLElement>, piece: Piece) => start(event, { kind: "piece", piece }) };
+    startPiece: (event: PointerEvent<HTMLElement>, piece: Piece) => start(event, { piece }) };
 }
 
 export type BoardDrag = ReturnType<typeof useBoardDrag>;

@@ -4,11 +4,11 @@
 
 | 디렉터리 | 역할 | 주요 문서 |
 | --- | --- | --- |
-| `architecture/` | 엔진·전투·웹·AI의 책임과 실행 흐름 | [전체 및 Rust 구조](architecture/ARCHITECTURE.md), [게임 모드와 영웅 모드 접점](architecture/ARCHITECTURE.md#게임-모드와-원정-형식), [전투 행동과 효과](architecture/BATTLE_ENGINE.md), [프론트엔드](architecture/FRONTEND-ARCHITECTURE.md), [AI 탐색](architecture/AI_SEARCH.md) |
+| `architecture/` | 엔진·전투·웹·AI의 책임과 실행 흐름 | [전체 및 Rust 구조](architecture/ARCHITECTURE.md), [전투 행동과 효과](architecture/BATTLE_ENGINE.md), [프론트엔드](architecture/FRONTEND-ARCHITECTURE.md), [AI 탐색](architecture/AI_SEARCH.md) |
 | `reference/` | 체섬블리 문법과 구현 대조, 행마 예제, 에셋 출처 | [체섬블리](reference/CHESSEMBLY.md), [구현 대조](reference/CHESSEMBLY-NOTES.md), [고급 행마 예제 기록](reference/ADVANCED_MOVEMENT.md), [에셋과 출처](reference/ASSETS.md) |
-| `game-design/` | 현행 게임 규칙, 등록 소스와 콘텐츠 개발 진입점 | [콘텐츠 인덱스](game-design/README.md), [원정 지도](game-design/ACT_MAP.md), [영웅 이벤트와 UI 연동](game-design/HERO_EVENTS.md), [기물](game-design/adding-pieces.md), [카드](game-design/adding-cards.md), [부대](game-design/adding-characters.md), [유물과 상태이상](game-design/relics-and-statuses.md), [몬스터 편성](game-design/encounters.md), [최종 결전](game-design/final-boss.md) |
+| `game-design/` | 현행 게임 규칙, 등록 소스와 콘텐츠 개발 진입점 | [콘텐츠 인덱스](game-design/README.md), [원정 지도](game-design/ACT_MAP.md), [이벤트와 휴식](game-design/EVENTS.md), [기물](game-design/adding-pieces.md), [유물과 상태이상](game-design/relics-and-statuses.md), [몬스터 편성](game-design/encounters.md), [디버거 조우의 부족의 독재자](game-design/final-boss.md) |
 | `development/` | 개발·검증·빌드·배포 절차와 온보딩 | [테스트 정책](development/TESTING.md), [빌드와 배포](development/experimental-deployment.md), [AI 온보딩과 주요 결정](development/AI_ONBOARDING.md) |
-| `roadmap/` | 개편 계약 현황과 검토 중인 설계 | [정규 원정 개편 기준](roadmap/FLOOR_MONSTER_TEMPLATE.md#정규-원정-개편-기준), [2층 상세 명세](roadmap/FLOOR_TWO_MONSTER_CONTRACT.md), [모노피스형 몬스터 화면 계약](roadmap/FLOOR_ONE_BETA_CONTRACT.md), [상태 저장 타입과 복원 계약](roadmap/SAVE_STATE_DESIGN.md) |
+| `roadmap/` | 개편 계약 현황과 검토 중인 설계 | [v1.0.0 전면개편 설계](roadmap/V1_0_0_REDESIGN.md), [정규 원정 개편 기준](roadmap/FLOOR_MONSTER_TEMPLATE.md#정규-원정-개편-기준), [2층 상세 명세](roadmap/FLOOR_TWO_MONSTER_CONTRACT.md), [모노피스형 몬스터 화면 계약](roadmap/FLOOR_ONE_BETA_CONTRACT.md), [상태 저장 타입과 복원 계약](roadmap/SAVE_STATE_DESIGN.md) |
 | `archive/` | 완료된 작업, 이전 규칙과 폐기된 플레이어 콘텐츠, 당시 검증 기록 | [아카이브 목록과 분류](archive/README.md) |
 
 Codex와 Antigravity CLI(`agy`)에서 작업하는 네온은 `AGENTS.md`의 공통 개발 지침을 따른다. 네온의 역할과 리뷰 방식은 `GEMINI.md`에 있으며, `agy` 실행과 지침 인식 확인 절차는 AI 온보딩에 있다. [공통 개발 지침](../AGENTS.md) · [네온 지침](../GEMINI.md) · [Antigravity CLI 시작](development/AI_ONBOARDING.md#antigravity-cli-시작)

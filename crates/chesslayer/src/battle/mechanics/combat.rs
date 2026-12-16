@@ -2,43 +2,7 @@
 use super::*;
 
 impl Battle {
-    pub(in crate::battle) fn counterattack_candidates(
-        &self,
-        enemy_id: PieceId,
-        shooting: bool,
-    ) -> Vec<PieceId> {
-        let Some((enemy_at, _)) = self.piece_position(enemy_id) else {
-            return vec![];
-        };
-        self.living(PLAYER)
-            .into_iter()
-            .filter(|(from, actor)| {
-                self.can_act(*actor)
-                    && if shooting {
-                        self.raw_battle_abilities(*actor, *from).any(|action| {
-                            action.id == ActiveAbilityId::Shoot && action.targets == [enemy_at]
-                        })
-                    } else {
-                        self.battle_actions_from(*from, false)
-                            .ok()
-                            .is_some_and(|actions| {
-                                actions.iter().any(|action| match action {
-                                    BattleAction::Move(action) => action.steps().any(|step| {
-                                        step.take == enemy_at
-                                            && step.move_to != *from
-                                            && !matches!(step.effect, Effect::Move | Effect::Shift)
-                                    }),
-                                    BattleAction::Ability(ability) => {
-                                        ability.moves_on_board()
-                                            && ability.affected_square() == Some(enemy_at)
-                                    }
-                                })
-                            })
-                    }
-            })
-            .map(|(_, p)| p.id)
-            .collect()
-    }
+    #[cfg(test)]
     pub(in crate::battle) fn free_counterattack(
         &mut self,
         ally_id: PieceId,
@@ -197,82 +161,10 @@ impl Battle {
         victim: Piece,
     ) -> Result<(), Error> {
         if captor.owner == PLAYER && victim.owner == ENEMY {
-            self.mechanics.killed_this_turn = true;
             self.initiative_turns_left = 0;
         }
         if captor.owner == ENEMY && victim.owner == PLAYER {
             self.enemy_initiative_turns_left = 0;
-        }
-        if captor.owner == ENEMY
-            && victim.owner == PLAYER
-            && !self.mechanics.temporary_pieces.contains(&victim.id)
-        {
-            if self.mechanics.mobilization_left > 0 {
-                self.mechanics.mobilization_left -= 1;
-                self.mechanics.pending_mana += 1;
-            }
-            self.mechanics.regular_losses = self.mechanics.regular_losses.saturating_add(1);
-            self.resolve_relic_event(RelicEvent::RegularLoss {
-                count: self.mechanics.regular_losses,
-                victim: victim.id,
-            })?;
-            if self.turn == ENEMY && self.mechanics.reckless.remove(&victim.id) {
-                self.mechanics.pending_mana -= 1;
-            }
-            if self.mechanics.relief_ready {
-                self.mechanics.relief_ready = false;
-                let cells = self.friendly_empty_cells(false);
-                self.enqueue(
-                    ChoicePrompt::ReservePawn,
-                    cells,
-                    ChoiceEffect::ReservePawn,
-                    false,
-                );
-            }
-            if self.mechanics.revenge_ready {
-                self.mechanics.revenge_ready = false;
-                let targets = self.counterattack_candidates(captor.id, false);
-                self.enqueue(
-                    ChoicePrompt::Revenge,
-                    targets,
-                    ChoiceEffect::Revenge(captor.id),
-                    false,
-                );
-            }
-            if self.mechanics.last_defense_ready {
-                self.mechanics.last_defense_ready = false;
-                let targets = self.counterattack_candidates(captor.id, true);
-                self.enqueue(
-                    ChoicePrompt::LastDefense,
-                    targets,
-                    ChoiceEffect::LastDefense(captor.id),
-                    false,
-                );
-            }
-        }
-        if captor.owner == PLAYER && victim.owner == ENEMY && self.mechanics.human_wave_left > 0 {
-            self.mechanics.human_wave_left -= 1;
-            let targets = self
-                .living(PLAYER)
-                .into_iter()
-                .filter(|(from, p)| {
-                    p.id != captor.id
-                        && !self.mechanics.wave_movers.contains(&p.id)
-                        && self
-                            .battle_actions_from(*from, false)
-                            .ok()
-                            .is_some_and(|actions| {
-                                actions.iter().any(BattleAction::starts_with_movement)
-                            })
-                })
-                .map(|(_, p)| p.id)
-                .collect();
-            self.enqueue(
-                ChoicePrompt::ExtraMove,
-                targets,
-                ChoiceEffect::ExtraMove,
-                false,
-            );
         }
         Ok(())
     }
@@ -327,7 +219,6 @@ impl Battle {
             self.forced_turn_end = true;
         }
         self.wards.remove(&p.id);
-        self.limiter.remove(&p.id);
         self.resolve_defeat_reaction(p, at)?;
         Ok(true)
     }

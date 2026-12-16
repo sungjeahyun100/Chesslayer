@@ -89,7 +89,7 @@ fn main() {
             .into_iter()
             .next()
             .unwrap();
-        let mut game = Game::new("vanguard", 7).unwrap();
+        let mut game = Game::new(7).unwrap();
         game.battle = board.clone();
         game.phase = RunPhase::Combat;
         let move_command = Command::Move {

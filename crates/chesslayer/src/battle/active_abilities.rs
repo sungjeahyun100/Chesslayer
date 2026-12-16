@@ -316,7 +316,7 @@ pub(super) enum ActiveAbilityEffect {
     SelfDestruct { shape: BlastShape, fallout: bool },
     CorpseThrow,
     Feast,
-    Sacrifice { draw: bool, hunger: bool },
+    Sacrifice { hunger: bool },
     Shift,
     Reposition { shuffle: bool },
     BossShot(ShotProfile),
@@ -379,7 +379,7 @@ pub struct CustomActiveAbility {
     pub icon: &'static str,
     pub presentation_condition: Option<&'static str>,
     pub effect_id: &'static str,
-    /// Cost paid from the allied mana pool in addition to any mode surcharge.
+    /// Cost paid from the allied mana pool in addition to any battle-rule surcharge.
     pub mana_cost: u32,
     pub ends_turn: bool,
     pub target_count: usize,
@@ -461,7 +461,7 @@ impl ActiveAbilityDefinition {
     pub(crate) const TIME_STOP: Self = Self::floor_one(
         FloorOneAbility::TimeStop,
         "시간정지",
-        "상대의 다음 3턴 동안 턴 종료만 허용합니다. 상대가 카드 부대라면 드로우와 손패 처리도 정지합니다.",
+        "상대의 다음 3턴 동안 턴 종료만 허용합니다.",
     );
     pub(crate) const SPACE_ERASURE: Self = Self::floor_one(
         FloorOneAbility::SpaceErasure,
@@ -622,7 +622,7 @@ impl ActiveAbilityDefinition {
         turn_rule: TurnRule::ActionBudget,
     };
 
-    pub(crate) const fn sacrifice(pawn_only: bool, draw: bool, hunger: bool) -> Self {
+    pub(crate) const fn sacrifice(pawn_only: bool, hunger: bool) -> Self {
         Self {
             id: ActiveAbilityId::Sacrifice,
             name: if pawn_only {
@@ -641,7 +641,7 @@ impl ActiveAbilityDefinition {
             targeting: Targeting::AdjacentNonRoyal { pawn_only },
             cost: Cost::None,
             mana_cost: 0,
-            effect: ActiveAbilityEffect::Sacrifice { draw, hunger },
+            effect: ActiveAbilityEffect::Sacrifice { hunger },
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::ActionBudget,
         }

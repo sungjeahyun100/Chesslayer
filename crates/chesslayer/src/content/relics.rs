@@ -2,10 +2,18 @@
 use crate::{PieceId, Position};
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rarity {
+    Common,
+    Rare,
+    Epic,
+    Legendary,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Relic {
-    DesireBag,
     GhostBoots,
     FullyArmed,
     Pride,
@@ -24,7 +32,6 @@ pub enum Relic {
     IceCream,
     Reinforcement,
     CarnivalFlare,
-    SilverCutlery,
     EmptyGoblet,
     TornMenu,
     LastPlate,
@@ -36,12 +43,10 @@ pub enum Relic {
     ReconScope,
     Silencer,
     RecruitmentOffice,
-    WarBonds,
     AmmunitionLine,
     GunMount,
     StrawberryIceCream,
     BlueberryIceCream,
-    PpongttaIceCream,
 }
 
 /// Rules queried at expedition and battle boundaries. These are composed once per
@@ -50,7 +55,6 @@ pub enum Relic {
 pub(crate) struct RelicOpening {
     pub options: crate::BattleOptions,
     pub initial_mana: Option<u32>,
-    pub draw: usize,
     pub random_move_rights: u32,
     pub attack: i32,
     pub score: i32,
@@ -62,7 +66,6 @@ pub(crate) struct RelicOpening {
 pub(crate) enum RunRule {
     CarryHealth,
     CarryAttack,
-    CarrySelectedMoveRights,
     CarryMana,
     Reinforce,
     ProtectHunger,
@@ -85,7 +88,6 @@ pub(crate) enum AccuracyCondition {
 #[derive(Clone, Copy)]
 pub(crate) enum RelicTrigger {
     CorpseMeal { number: Option<u32> },
-    RegularLoss { every: u8 },
     AlliedShotHit { minimum: u8 },
     UnblockedAlliedShotHit,
 }
@@ -113,7 +115,6 @@ pub(crate) enum RelicEffect {
     SelfDefense,
     Initiative,
     InitialMana(u32),
-    OpeningDraw(usize),
     RandomMoveRights(u32),
     AlliedAttack(i32),
     AlliedScore(i32),
@@ -136,7 +137,6 @@ impl Relic {
         use RelicReward::*;
         use RelicTrigger::*;
         match self {
-            Self::DesireBag => &[OpeningDraw(2)],
             Self::GhostBoots => &[RandomMoveRights(2)],
             Self::FullyArmed => &[AlliedAttack(1)],
             Self::Pride => &[AlliedScore(2)],
@@ -163,23 +163,17 @@ impl Relic {
                 1,
             )],
             Self::LastPlate => &[RunRule(Rule::ProtectHunger)],
-            Self::SilverCutlery => &[Reaction(RelicAbility {
-                id: crate::AbilityId("first_meal_draw"),
-                trigger: CorpseMeal { number: Some(1) },
-                limit: Unlimited,
-                reward: Apply(&[PlayerResources { draw: 1, mana: 0 }]),
-            })],
             Self::EmptyGoblet => &[Reaction(RelicAbility {
                 id: crate::AbilityId("meal_mana"),
                 trigger: CorpseMeal { number: None },
                 limit: OncePerTurn,
-                reward: Apply(&[PlayerResources { draw: 0, mana: 1 }]),
+                reward: Apply(&[PlayerResources { mana: 1 }]),
             })],
             Self::GoldenTray => &[Reaction(RelicAbility {
                 id: crate::AbilityId("tray_meal_mana"),
                 trigger: CorpseMeal { number: None },
                 limit: OncePerTurn,
-                reward: Apply(&[PlayerResources { draw: 0, mana: 1 }]),
+                reward: Apply(&[PlayerResources { mana: 1 }]),
             })],
             Self::SmilingMask => &[Reaction(RelicAbility {
                 id: crate::AbilityId("meal_hunger"),
@@ -191,19 +185,13 @@ impl Relic {
                 id: crate::AbilityId("third_meal_supplies"),
                 trigger: CorpseMeal { number: Some(3) },
                 limit: Unlimited,
-                reward: Apply(&[PlayerResources { draw: 2, mana: 1 }]),
+                reward: Apply(&[PlayerResources { mana: 1 }]),
             })],
             Self::FireControl => &[ShotAccuracy(AccuracyCondition::Allied, 10)],
             Self::ReconScope => &[ShotAccuracy(AccuracyCondition::Allied, 15)],
             Self::BallisticComputer => &[ShotAccuracy(AccuracyCondition::HasFired, 10)],
             Self::GunMount => &[ShotAccuracy(AccuracyCondition::Stationary, 15)],
             Self::RecruitmentOffice => &[RecruitRearPawn],
-            Self::WarBonds => &[Reaction(RelicAbility {
-                id: crate::AbilityId("regular_loss_draw"),
-                trigger: RegularLoss { every: 3 },
-                limit: Unlimited,
-                reward: Apply(&[PlayerResources { draw: 1, mana: 0 }]),
-            })],
             Self::AmmunitionLine => &[Reaction(RelicAbility {
                 id: crate::AbilityId("hit_supplies"),
                 trigger: AlliedShotHit { minimum: 2 },
@@ -214,11 +202,10 @@ impl Relic {
                 id: crate::AbilityId("first_hit_mana"),
                 trigger: UnblockedAlliedShotHit,
                 limit: OncePerBattle,
-                reward: Apply(&[PlayerResources { draw: 0, mana: 1 }]),
+                reward: Apply(&[PlayerResources { mana: 1 }]),
             })],
             Self::StrawberryIceCream => &[RunRule(Rule::CarryHealth)],
             Self::BlueberryIceCream => &[RunRule(Rule::CarryAttack)],
-            Self::PpongttaIceCream => &[RunRule(Rule::CarrySelectedMoveRights)],
         }
     }
 
@@ -250,7 +237,6 @@ impl RelicOpening {
                 SelfDefense => opening.options.self_defense = true,
                 Initiative => opening.options.initiative = true,
                 InitialMana(n) => opening.initial_mana = Some(n),
-                OpeningDraw(n) => opening.draw += n,
                 RandomMoveRights(n) => opening.random_move_rights += n,
                 AlliedAttack(n) => opening.attack += n,
                 AlliedScore(n) => opening.score += n,
@@ -331,10 +317,9 @@ pub const HEDGEHOG: [(i32, i32); 16] = [
 ];
 
 impl Relic {
-    pub fn rarity(self) -> crate::content::cards::Rarity {
-        use crate::content::cards::Rarity::*;
+    pub fn rarity(self) -> Rarity {
+        use Rarity::*;
         match self {
-            Self::DesireBag => Common,
             Self::GhostBoots => Rare,
             Self::FullyArmed => Rare,
             Self::Pride => Rare,
@@ -346,15 +331,13 @@ impl Relic {
             Self::IceCream
             | Self::Initiative
             | Self::StrawberryIceCream
-            | Self::BlueberryIceCream
-            | Self::PpongttaIceCream => Legendary,
+            | Self::BlueberryIceCream => Legendary,
             _ => Common,
         }
     }
     pub fn name(self) -> &'static str {
         match self {
             Self::Haste => "민첩성",
-            Self::DesireBag => "욕망의 가방",
             Self::GhostBoots => "유체화 신발",
             Self::FullyArmed => "완전무장",
             Self::Pride => "오만함",
@@ -372,7 +355,6 @@ impl Relic {
             Self::IceCream => "아이스크림",
             Self::Reinforcement => "충원",
             Self::CarnivalFlare => "카니발의 신호탄",
-            Self::SilverCutlery => "은제 식기",
             Self::EmptyGoblet => "빈 술잔",
             Self::TornMenu => "찢어진 메뉴판",
             Self::LastPlate => "마지막 접시",
@@ -384,18 +366,15 @@ impl Relic {
             Self::ReconScope => "정찰 망원경",
             Self::Silencer => "소음기",
             Self::RecruitmentOffice => "징병 사무소",
-            Self::WarBonds => "전쟁 채권",
             Self::AmmunitionLine => "탄약 생산 라인",
             Self::GunMount => "포대 고정 장치",
             Self::StrawberryIceCream => "딸기 아이스크림",
             Self::BlueberryIceCream => "블루베리 아이스크림",
-            Self::PpongttaIceCream => "뽕따맛 아이스크림",
         }
     }
     pub fn description(self) -> &'static str {
         match self {
-            Self::Haste => "아군 부대가 한 턴에 최대 두 번 움직일 수 있습니다.",
-            Self::DesireBag => "전투 시작 시 카드 2장 추가 드로우.",
+            Self::Haste => "아군이 한 턴에 최대 두 번 움직일 수 있습니다.",
             Self::GhostBoots => "전투 시작 시 무작위 아군 하나에 행마권 2.",
             Self::FullyArmed => "모든 아군의 공격력 +1.",
             Self::Pride => "모든 아군의 기물점수 +2.",
@@ -409,28 +388,25 @@ impl Relic {
             Self::KingsIndian => "다음 전투부터 아군을 킹사이드 피앙케토의 KIA 프리셋으로 배치합니다. 가장 최근에 얻은 시작 진형만 적용됩니다.",
             Self::QueensIndian => "다음 전투부터 아군을 백 진영으로 변환한 b파일 피앙케토의 QID 프리셋으로 배치합니다. 가장 최근에 얻은 시작 진형만 적용됩니다.",
             Self::Hedgehog => "다음 전투부터 아군을 백 진영의 헤지호그 프리셋으로 배치합니다. 가장 최근에 얻은 시작 진형만 적용됩니다.",
-            Self::Initiative => "전투마다 적 턴 10회 동안 적의 일반 포획을 막습니다. 아군의 일반 포획이 성공하면 즉시 해제됩니다. 가호로 취소된 포획과 카드 제거는 해제하지 않습니다.",
-            Self::IceCream => "플레이어 턴 시작마다 남은 코스트에 3을 더합니다. 전투 종료 시 누적 코스트가 초기화됩니다.",
+            Self::Initiative => "전투마다 적 턴 10회 동안 적의 일반 포획을 막습니다. 아군의 일반 포획이 성공하면 즉시 해제됩니다. 가호로 취소된 포획과 강제 제거에는 유지됩니다.",
+            Self::IceCream => "플레이어 턴 시작마다 남은 마나에 3을 더합니다. 전투 종료 시 누적 마나가 초기화됩니다.",
             Self::Reinforcement => "전투 종료 후 죽은 기물 중 하나를 선택해 시작 기물과 초기 상태로 부활시킵니다.",
             Self::CarnivalFlare => "매 전투 시작 시 양 진영의 살아 있는 기물에 식재료를, 아군에게 황충의 축복을 부여합니다.",
-            Self::SilverCutlery => "매 전투 아군의 첫 시체 포획 시 카드 한 장을 뽑습니다.",
             Self::EmptyGoblet => "턴마다 아군의 첫 시체 포획 시 마나 1을 회복합니다.",
             Self::TornMenu => "전투 시작 시 무작위 적 비로얄 하나에 공복을 부여합니다.",
             Self::LastPlate => "전투 종료 시 허기가 악화될 아군 하나를 선택해 이번 악화를 막습니다.",
             Self::GoldenTray => "턴마다 아군의 첫 시체 포획 시 마나 1을 얻습니다.",
             Self::SmilingMask => "전투당 한 번, 아군의 시체 포획 시 적 비로얄 하나의 허기를 한 단계 악화합니다.",
-            Self::EternalFeastBell => "전투당 한 번, 아군의 세 번째 시체 포획 시 카드 두 장을 뽑고 마나 1을 회복합니다.",
+            Self::EternalFeastBell => "전투당 한 번, 아군의 세 번째 시체 포획 시 마나 1을 회복합니다.",
             Self::FireControl => "아군의 사격 명중률이 10%p 증가합니다. 탄약은 창고에 저장되며 턴마다 회복되지 않습니다.",
             Self::BallisticComputer => "기물별로 한 전투에서 두 번째 사격부터 명중률이 10%p 증가합니다.",
             Self::ReconScope => "아군 사격 명중률이 15%p 증가합니다.",
             Self::Silencer => "전투마다 아군의 첫 막히지 않은 사격 명중 시 마나 1을 얻습니다.",
             Self::RecruitmentOffice => "매 전투 시작 시 후방 빈칸에 임시 예비 폰 하나를 배치합니다.",
-            Self::WarBonds => "한 전투에서 정규 아군 기물 3기가 적에게 포획당할 때마다 카드 1장을 뽑습니다.",
             Self::AmmunitionLine => "한 턴에 아군 사격이 2회 명중하면 마나 1을 회복합니다. 턴당 한 번입니다.",
             Self::GunMount => "이번 턴 이동하지 않은 아군 기물의 사격 명중률이 15%p 증가합니다.",
             Self::StrawberryIceCream => "살아남은 아군 기물의 체력을 다음 전투에 이월합니다.",
             Self::BlueberryIceCream => "살아남은 아군 기물의 공격력을 다음 전투에 이월합니다.",
-            Self::PpongttaIceCream => "획득 시 아군 기물 하나를 지정합니다. 지정 기물의 남은 행마권은 턴이 지나도 유지됩니다.",
         }
     }
     pub fn formation(self) -> Option<&'static [(i32, i32); 16]> {
@@ -445,10 +421,23 @@ impl Relic {
     }
 }
 
-/// Rewards are private to the selected troop in v0.3.0.
-pub fn reward_pool(character: &str) -> &'static [Relic] {
-    crate::modes::definition(character).map_or(RELIC_REWARD_POOL, |mode| mode.relic_reward_pool())
-}
+pub const CATALOG_RELICS: &[Relic] = &[
+    Relic::Omnipotence,
+    Relic::SelfDefense,
+    Relic::KingsIndian,
+    Relic::QueensIndian,
+    Relic::Hedgehog,
+    Relic::IceCream,
+    Relic::FullyArmed,
+    Relic::Pride,
+    Relic::AlekhineMuzzle,
+    Relic::PalaceFamily,
+    Relic::DevilSugar,
+    Relic::Sugar,
+    Relic::Initiative,
+    Relic::StrawberryIceCream,
+    Relic::BlueberryIceCream,
+];
 
 pub const PALACE_FAMILY: [(i32, i32); 16] = [
     (3, 7),
@@ -486,4 +475,3 @@ pub const ALEKHINE_MUZZLE: [(i32, i32); 16] = [
     (6, 6),
     (7, 6),
 ];
-pub use crate::modes::avenger::content::RELIC_POOL as AVENGER_RELICS;

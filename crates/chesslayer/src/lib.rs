@@ -1,11 +1,9 @@
-//! The authoritative Chesslayer game: battle, cards, content and run progression.
+//! The authoritative Chesslayer game: battle, content and run progression.
 mod ai;
 mod battle;
-pub mod cards;
 pub mod content;
 pub mod game;
 pub mod map;
-pub mod modes;
 pub mod sandbox;
 pub mod save;
 pub use ai::EnemyIntent;

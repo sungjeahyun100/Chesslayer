@@ -63,10 +63,8 @@ impl EnemyPolicy {
     pub(crate) fn for_encounter(
         encounter: &crate::Encounter,
         node: crate::map::NodeKind,
-        scaling: Option<&crate::content::endless::Scaling>,
         catalog: &crate::content::pieces::PieceCatalog,
     ) -> Self {
-        use crate::content::endless::Modifier;
         if let Some(policy) = encounter
             .enemies
             .iter()
@@ -76,14 +74,10 @@ impl EnemyPolicy {
         {
             return policy;
         }
-        let tier = if scaling.is_some_and(|s| s.modifiers.contains(&Modifier::TacticalDoctrine)) {
-            StandardTier::Boss
-        } else {
-            match node {
-                crate::map::NodeKind::Boss => StandardTier::Boss,
-                crate::map::NodeKind::Elite => StandardTier::Elite,
-                _ => StandardTier::Normal,
-            }
+        let tier = match node {
+            crate::map::NodeKind::Boss => StandardTier::Boss,
+            crate::map::NodeKind::Elite => StandardTier::Elite,
+            _ => StandardTier::Normal,
         };
         Self::Standard(tier)
     }

@@ -20,10 +20,6 @@ pub enum StartRule {
     FinalBoss,
     AuthoredFormation,
     Arbiter,
-    /// Avenger's first row uses the encounters marked for its opening.
-    OpeningOnly,
-    OpeningEligible,
-    DoubleEncounterWeight,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {

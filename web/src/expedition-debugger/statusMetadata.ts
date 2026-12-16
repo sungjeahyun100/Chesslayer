@@ -25,12 +25,6 @@ const fallbackStatuses: Record<string, { name: string; icon: string; description
     description: "상대 기물을 포획하는 행동을 할 수 없습니다.",
     color: "#6c5b7b",
   },
-  dies_next_turn: {
-    name: "다음 턴 사망",
-    icon: "⧖",
-    description: "다음 플레이어 턴 시작 시 사망합니다.",
-    color: "#8a2936",
-  },
 };
 
 const statusColors: Record<string, string> = {
@@ -49,7 +43,6 @@ const statusColors: Record<string, string> = {
   death_threshold: "#952d3b",
   ward: "#b18b3c",
   disarmed: "#6c5b7b",
-  dies_next_turn: "#8a2936",
   explosive: "#c83b22",
   arbiter: "#4b5d73",
 };
@@ -78,6 +71,5 @@ export function hungerStageName(stacks: number): string {
 export function readLivePieceStacks(piece: Piece, statusId: string): number {
   if (statusId === "ward") return piece.ward ? 1 : 0;
   if (statusId === "disarmed") return piece.stats?.disarmed ? 1 : 0;
-  if (statusId === "dies_next_turn") return piece.stats?.dies_next_turn ? 1 : 0;
   return piece.statuses.find((status) => status.id === statusId)?.stacks ?? 0;
 }

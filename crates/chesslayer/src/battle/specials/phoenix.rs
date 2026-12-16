@@ -15,8 +15,6 @@ impl Battle {
             .entry(piece.id)
             .or_default()
             .hatch_turns_remaining = divine_egg::HATCH_TURNS;
-        // The body's last limiter action can itself trigger this replacement.
-        self.limiter.remove(&piece.id);
         self.record_phoenix_reaction("nova_phoenix_to_egg", piece.id, at, vec![], vec![]);
         Ok(())
     }
@@ -177,8 +175,8 @@ mod tests {
         assert_eq!(battle.piece_image_key(body), Some("nova_phoenix"));
         assert!(!battle.battle_actions_from(D8, false).unwrap().is_empty());
         assert_eq!(battle.stats(BOSS).health, 3);
-        let card = DefaultAction::one(crate::ActionStep::new(D7, D8, D8, crate::Effect::Take));
-        assert_eq!(battle.apply_resolved_card_effect(&card), Err(Error::ProtectedRoyal));
+        let action = DefaultAction::one(crate::ActionStep::new(D7, D8, D8, crate::Effect::Take));
+        assert_eq!(battle.apply_resolved_effect(&action), Err(Error::ProtectedRoyal));
         assert_eq!(battle.active_layer(body), NOVA_PHOENIX_BODY_LAYER);
         battle.stats_mut(ROOK_ID).attack = 3;
         take(&mut battle, D7, D8);
@@ -385,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn phoenix_shot_and_zero_health_card_resolve_one_form_at_a_time() {
+    fn phoenix_shot_and_zero_health_effect_resolve_one_form_at_a_time() {
         let mut battle = encounter_with_ally(pieces::RIFLEMAN);
         battle.stats_mut(ROOK_ID).attack = 3;
         battle.mechanics.ammo = 1;

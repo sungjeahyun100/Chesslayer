@@ -1,14 +1,3 @@
-.hand .playing-card { user-select: none; transition: transform .16s ease, box-shadow .16s ease, opacity .16s ease; }
-.hand .playing-card:hover:not(.drag-targeted):not(.drag-untargeted):not(.drag-returning) { transform: translateY(var(--hand-hover-lift, -34px)) rotate(0deg) scale(1.06); z-index: 40; box-shadow: 0 18px 34px rgba(0, 0, 0, 0.48); }
-.hand .playing-card[data-unavailable] { background: #dedfd6; color: #6f7968; }
-.hand .playing-card.drag-targeted { transform: translateY(-28px) rotate(0deg) scale(1.04); box-shadow: 0 14px 26px rgba(0, 0, 0, 0.45); z-index: 45; }
-.hand .playing-card.drag-untargeted { box-shadow: 0 14px 24px rgba(0, 0, 0, 0.42); z-index: 45; }
-.hand .playing-card.drag-returning { transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg)); }
-.card-drag-arrow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 119; overflow: visible; pointer-events: none; color: #ddae42; filter: drop-shadow(0 2px 3px #24322388); }
-.card-drag-arrow.valid { color: #80bd71; }
-.card-drag-arrow.invalid { color: #d96b5f; }
-.card-drag-arrow > path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; }
-.card-drag-arrow marker path { fill: currentColor; }
 .board .square { user-select: none; }
 .board .square.drop-valid { box-shadow: inset 0 0 0 5px #e9d871, inset 0 0 18px #fff1aa; z-index: 1; }
 .board .square.drop-invalid { box-shadow: inset 0 0 0 5px #d75d58, inset 0 0 15px #e77b6680; z-index: 1; }
@@ -21,5 +10,4 @@
 .board-drag-visual.returning { transform: translateY(0) scale(1); filter: none; transition: left .2s ease, top .2s ease, transform .2s ease, filter .2s ease; }
 @media (prefers-reduced-motion: reduce) {
   .board-drag-visual.returning { transition: none; }
-  .hand .playing-card { transition: none; }
 }

@@ -1,58 +1,9 @@
 use super::*;
-use content::cards::Rarity;
 
 impl Game {
-    pub(super) fn roll_card_candidates(
-        &mut self,
-        pool: &[CardKind],
-        minimum: Rarity,
-        rarity_for_roll: fn(usize) -> Rarity,
-    ) -> CardKind {
-        let rarity = rarity_for_roll(self.rng.index(100)).max(minimum);
-        let mut candidates: Vec<_> = pool
-            .iter()
-            .copied()
-            .filter(|k| k.definition().rarity == rarity)
-            .collect();
-        if candidates.is_empty() {
-            candidates = pool
-                .iter()
-                .copied()
-                .filter(|k| k.definition().rarity >= minimum)
-                .collect();
-        }
-        if candidates.is_empty() {
-            candidates = pool.to_vec();
-        }
-        candidates[self.rng.index(candidates.len())]
-    }
-    pub(super) fn roll_unique_cards(
-        &mut self,
-        pool: &[CardKind],
-        count: usize,
-        minimum: Rarity,
-        rarity_for_roll: fn(usize) -> Rarity,
-    ) -> Vec<CardKind> {
-        let mut available = pool.to_vec();
-        available.sort_unstable();
-        available.dedup();
-        let mut chosen = Vec::with_capacity(count.min(available.len()));
-        for _ in 0..count.min(available.len()) {
-            let kind = self.roll_card_candidates(&available, minimum, rarity_for_roll);
-            available.retain(|candidate| *candidate != kind);
-            chosen.push(kind);
-        }
-        chosen
-    }
     pub(super) fn configure_expansion(&mut self, opening: &RelicOpening) -> Result<(), String> {
-        if let Some(id) = self.ppongtta_piece {
-            self.battle.set_ppongtta_piece(id);
-        }
         if let Some(mana) = opening.initial_mana.filter(|_| self.battle.mana().is_some()) {
             self.battle.set_mana(mana).map_err(engine_error)?;
-        }
-        if let Some(state) = &mut self.card_state {
-            state.combat.draw_cards(opening.draw, &mut self.rng);
         }
         let allies: Vec<_> = self
             .battle
@@ -135,7 +86,7 @@ impl Game {
                 self.carried_health.insert(piece.id, stats.carried_health());
             }
             if carry_attack {
-                let attack = stats.attack.saturating_sub(stats.temporary_attack).max(0);
+                let attack = stats.attack.max(0);
                 self.carried_attack.insert(piece.id, attack);
             }
         }

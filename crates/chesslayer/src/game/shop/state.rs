@@ -26,7 +26,6 @@ pub struct ShopOfferSave {
 )]
 pub enum ProductSave {
     Piece(PieceKey),
-    Card(CardKey),
     Item(ItemStack),
     Relic(RelicKey),
     Upgrade { id: PieceId, target: PieceKey },
@@ -39,7 +38,6 @@ impl ShopOffer {
         ShopOfferSave {
             product: match self.product {
                 ShopProduct::Piece { kind } => ProductSave::Piece(piece_key(kind)),
-                ShopProduct::Card { kind } => ProductSave::Card(CardKey(enum_key(kind))),
                 ShopProduct::Item { id, quantity } => ProductSave::Item(ItemStack {
                     id: id.into(),
                     quantity,
@@ -62,9 +60,6 @@ impl ShopOffer {
         let product = match state.product {
             ProductSave::Piece(key) => ShopProduct::Piece {
                 kind: ctx.piece(&key)?,
-            },
-            ProductSave::Card(key) => ShopProduct::Card {
-                kind: ctx.card(&key)?,
             },
             ProductSave::Item(stack) => ShopProduct::Item {
                 id: stack.definition(&ctx)?.id,
@@ -121,7 +116,7 @@ impl ShopState {
                 }
                 Ok(slot as usize)
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             offers,
             bought,

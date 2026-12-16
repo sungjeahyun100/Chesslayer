@@ -74,7 +74,7 @@ fn fixed_rows_and_ordinary_nodes_use_their_assigned_kinds() {
                 0 => assert_eq!(node.kind, NodeKind::Combat),
                 8 => {
                     assert_eq!(node.kind, NodeKind::Treasure);
-                    assert!(node.relic.is_some());
+                    assert!(node.relic.is_none());
                 }
                 14 => assert_eq!(node.kind, NodeKind::Rest),
                 MAP_ROWS => assert_eq!(node.kind, NodeKind::Boss),
@@ -86,7 +86,7 @@ fn fixed_rows_and_ordinary_nodes_use_their_assigned_kinds() {
 
 #[test]
 fn floor_encounters_use_their_registered_pools() {
-    for floor in 1..=4 {
+    for floor in 1..=3 {
         let mut saw_combat = false;
         let mut saw_elite = false;
         for seed in 0..32 {
@@ -95,13 +95,13 @@ fn floor_encounters_use_their_registered_pools() {
                 match node.kind {
                     NodeKind::Combat => {
                         let id = node.encounter.unwrap();
-                        assert!(encounters::floor_normals(floor).contains(&id));
+                        assert!(encounters::FloorPool::campaign_for_floor(floor).normals.contains(&id));
                         saw_combat = true;
                     }
                     NodeKind::Elite => {
                         let id = node.encounter.unwrap();
-                        assert!(encounters::floor_elites(floor).contains(&id));
-                        assert!(node.relic.is_some());
+                        assert!(encounters::FloorPool::campaign_for_floor(floor).elites.contains(&id));
+                        assert!(node.relic.is_none());
                         saw_elite = true;
                     }
                     NodeKind::Boss => {
@@ -118,23 +118,14 @@ fn floor_encounters_use_their_registered_pools() {
 }
 
 #[test]
-fn revised_campaign_maps_draw_from_the_new_pools_without_changing_the_graph() {
-    use chesslayer::game::{CampaignRoute, Game, Progress, RunMode};
+fn campaign_maps_draw_from_the_authored_pools() {
+    use chesslayer::game::Game;
 
     for (floor, prefix, pool_sizes) in [(2, "plain-2F-", [5, 10, 1]), (3, "mono-3F-", [5, 4, 1])] {
         let mut seen: [HashSet<usize>; 3] = Default::default();
         for seed in 0..32 {
-            let game = Game::new_run_with_route(
-                "avenger", seed, floor, Progress::default(), RunMode::Campaign,
-                CampaignRoute::Automatic { encounter_count: 63 },
-            ).unwrap();
-            let original = ActMap::generate_for_floor(seed, floor);
-            assert_eq!(game.map.nodes.len(), original.nodes.len());
-            for (node, old) in game.map.nodes.iter().zip(original.nodes) {
-                assert_eq!(
-                    (node.id, node.row, node.lane, node.kind, &node.next),
-                    (old.id, old.row, old.lane, old.kind, &old.next)
-                );
+            let game = Game::new_run(seed, floor).unwrap();
+            for node in &game.map.nodes {
                 let tier = match node.kind {
                     NodeKind::Combat => encounters::EncounterTier::Normal,
                     NodeKind::Elite => encounters::EncounterTier::Elite,
@@ -152,29 +143,5 @@ fn revised_campaign_maps_draw_from_the_new_pools_without_changing_the_graph() {
             }
         }
         assert_eq!(seen.map(|indices| indices.len()), pool_sizes);
-    }
-}
-
-#[test]
-fn endless_keeps_its_original_seeded_pools() {
-    use chesslayer::game::{Game, Progress, RunMode};
-
-    let mut game =
-        Game::new_run_with_mode("avenger", 19, 1, Progress::default(), RunMode::Endless).unwrap();
-    for floor in 1..=5 {
-        assert_eq!(game.floor, floor);
-        assert!(!game.final_battle);
-        let map = ActMap::generate_endless(19, floor);
-        assert_eq!(game.map.nodes.len(), map.nodes.len());
-        for (node, old) in game.map.nodes.iter().zip(map.nodes) {
-            assert_eq!(node.encounter, old.encounter);
-            // The 37 original slots form the endless roster.
-            assert!(node.encounter.is_none_or(|index| index < 37));
-        }
-        let boss = game.map.nodes.last().unwrap().encounter;
-        game.debug_enter_node(NodeKind::Boss, boss).unwrap();
-        game.debug_finish_battle(chesslayer::PLAYER).unwrap();
-        game.dispatch(chesslayer::game::Command::ContinueReward)
-            .unwrap();
     }
 }

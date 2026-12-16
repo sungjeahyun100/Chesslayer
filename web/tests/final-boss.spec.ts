@@ -1,35 +1,28 @@
 import { expect, test } from "@playwright/test";
+import { SIMULATOR_BATTLE_KEY } from "../src/simulator/settings";
 import { startSimulator } from "./helpers/uiRuns";
 
 test("최종 보스는 HP·탄약과 행동 유형만 담은 예고를 전투 시작부터 전달한다", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "새 게임 시작" }).click();
-  await page.getByRole("button", { name: "개발자 모드 켜기" }).click();
-  await page.locator('button.character[data-squad-id="avenger"]').click();
-  await page.locator("button.final-destination").click();
-  await page.getByRole("button", { name: "런 시작" }).click();
-  await expect(page.locator("main")).toHaveAttribute("data-phase", "map");
-  await page.locator('.map-node[data-kind="boss"]').click();
-  await expect(page.locator("main")).toHaveAttribute("data-phase", "combat");
+  await startSimulator(page, { encounter: 22 });
   const panel = page.getByRole("status", { name: "부족의 독재자 상태" });
   await expect(page.getByRole("status", { name: "부족의 독재자 체력", exact: true })).toBeVisible();
   await expect(panel).toContainText("샷건");
   await expect(panel).not.toContainText("다음 행동");
   await expect(panel).not.toContainText("행동 없음");
 
-  const intents = await page.evaluate(async () => {
+  const intents = await page.evaluate(async (saveKey) => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const saved = localStorage.getItem("chesslayer.run.v1");
+    const saved = localStorage.getItem(saveKey);
     if (!saved) throw new Error("Missing saved boss battle");
-    const game = WebGame.restore_slot(JSON.parse(saved).run, "campaign");
+    const game = WebGame.restore_slot(JSON.parse(saved).current, "simulator");
     try {
       const state = JSON.parse(game.snapshot());
       return state.enemy_intents;
     } finally {
       game.free();
     }
-  });
+  }, SIMULATOR_BATTLE_KEY);
   expect(intents.length).toBeGreaterThan(0);
   const expectedLabels: string[] = [];
   for (const intent of intents) {
@@ -61,15 +54,9 @@ test("일반·특수능력 전투에서 행동 예고가 첫 턴부터 표시되
   expect(initialItems.length).toBeGreaterThan(0);
   expect(initialItems).toContain("행마");
 
-  // 카드 선택 및 사용 시 같은 플레이어 턴 동안 기존 행동 예고 유지
-  const playableCard = page.locator(".hand .playing-card:not(:disabled)").first();
-  await playableCard.click();
-  const targetSquare = page.locator(".board .square.targetable").first();
-  if (await targetSquare.count()) {
-    await targetSquare.click();
-  } else {
-    await page.keyboard.press("Escape");
-  }
+  await page.locator('.board [data-square="d1"]').click();
+  await page.locator('.board [data-square="d2"]').click();
+  await expect(page.locator('.board [data-square="d2"]')).toHaveAccessibleName(/백 퀸/);
   await expect(intentPanel.locator(".enemy-intent-name")).toHaveText(initialItems);
 
   // 턴 종료 후 적 턴이 끝나고 다음 플레이어 턴의 행동 예고가 정상 표시됨

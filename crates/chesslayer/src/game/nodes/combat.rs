@@ -1,3 +1,4 @@
+use super::super::roster::recruit_placements;
 use super::*;
 
 pub(super) struct CombatNode;
@@ -6,23 +7,12 @@ impl NodeDefinition for CombatNode {
     fn state<'a>(&self, game: &'a Game) -> NodeState<'a> {
         NodeState::Combat {
             battle: &game.battle,
-            rewards: &game.nodes.reward,
         }
     }
 
     fn snapshot(&self, game: &Game, view: &mut Snapshot) {
-        let NodeState::Combat { rewards, .. } = self.state(game) else {
-            unreachable!()
-        };
         let reward_active = game.reward_is_active();
-        let reward_available = reward_active && !game.ppongtta_choice_pending();
-        view.reward_choice = rewards.claimed_card_or_relic_index();
-        view.upgrade_claimed = game.reward_upgrades_claimed() > 0;
-        view.rewards = rewards
-            .card_and_relic_offers()
-            .filter(|_| reward_active)
-            .map(|offer| RewardView::from_reward(&offer.reward))
-            .collect();
+        let reward_available = reward_active;
         view.reward_offers = game
             .reward_offers()
             .iter()
@@ -34,11 +24,18 @@ impl NodeDefinition for CombatNode {
                 reward: RewardView::from_reward(&offer.reward),
             })
             .collect();
+        view.recruit_placements = if reward_active
+            || game.phase == RunPhase::Rest
+            || game
+                .event_view()
+                .is_some_and(|event| matches!(event.service, EventService::Recruit { .. }))
+        {
+            recruit_placements(game)
+        } else {
+            vec![]
+        };
         view.can_continue_reward = reward_available && game.can_continue_reward();
         view.reward_continuation = game.reward_continuation();
-        view.can_claim_upgrade =
-            reward_available && (game.definition.rewards.can_claim_upgrade)(game);
-        view.reward_upgrades_claimed = game.reward_upgrades_claimed();
     }
 
     fn on_enter(&self, game: &mut Game, spec: Option<&NodeSpec>) -> Result<NodeTransition, String> {
@@ -51,19 +48,22 @@ impl NodeDefinition for CombatNode {
     }
 
     fn available_actions(&self, game: &Game, view: &Snapshot) -> Vec<&'static str> {
-        if !view.ppongtta_options.is_empty() {
-            return vec!["choose_ppongtta_piece"];
-        }
         if game.phase == RunPhase::Reward {
             let mut actions = vec![];
             if view.can_continue_reward {
                 actions.push("continue_reward");
             }
-            if view.can_claim_upgrade {
-                actions.push("claim_upgrade");
-            }
-            if view.reward_offers.iter().any(|offer| offer.can_claim) {
+            if view.reward_offers.iter().any(|offer| {
+                offer.can_claim && !matches!(offer.reward, RewardView::Recruit { .. })
+            }) {
                 actions.push("claim_reward_offer");
+            }
+            if view
+                .reward_offers
+                .iter()
+                .any(|offer| offer.can_claim && matches!(offer.reward, RewardView::Recruit { .. }))
+            {
+                actions.push("recruit");
             }
             if !view.reinforcement_options.is_empty() {
                 actions.push("reinforce");
@@ -73,7 +73,7 @@ impl NodeDefinition for CombatNode {
             }
             return actions;
         }
-        let NodeState::Combat { battle, .. } = self.state(game) else {
+        let NodeState::Combat { battle } = self.state(game) else {
             unreachable!()
         };
         if battle.phase != Phase::Active {
@@ -94,9 +94,6 @@ impl NodeDefinition for CombatNode {
         }
         if !view.abilities.is_empty() {
             actions.push("use_ability");
-        }
-        if view.hand.iter().any(|card| card.disabled_reason.is_none()) {
-            actions.push("play_card");
         }
         actions
     }
@@ -137,21 +134,6 @@ impl NodeDefinition for CombatNode {
                     return Err("합법적인 이동이 아닙니다.".into());
                 }
             }
-            Command::PlayCard { id, target } => {
-                game.play_card(id, content::cards::CardSelection::single(target))?
-            }
-            Command::PlayCardSelection {
-                id,
-                targets,
-                upgrades,
-            } => game.play_card(
-                id,
-                content::cards::CardSelection {
-                    targets,
-                    upgrades: upgrades.into_iter().map(|u| (u.id, u.target)).collect(),
-                    ..Default::default()
-                },
-            )?,
             Command::ResolveEffect { target } => game.resolve_effect(target)?,
             Command::UseAbility {
                 from,
@@ -169,11 +151,11 @@ impl NodeDefinition for CombatNode {
                     return Err("지금은 충원할 수 없습니다.".into());
                 }
                 let mut roster = game.battle.outcome();
-                let baseline = (game.definition.starting_roster)();
+                let baseline = super::super::roster::starting_roster();
                 let base = baseline
                     .iter()
                     .find(|p| p.id == id)
-                    .ok_or("초기 부대 기물만 충원할 수 있습니다.")?;
+                    .ok_or("시작 진형의 기물만 충원할 수 있습니다.")?;
                 if roster.iter().any(|p| p.position == Some(base.origin)) {
                     return Err("초기 칸이 점유되어 있습니다.".into());
                 }
@@ -218,14 +200,10 @@ impl NodeDefinition for CombatNode {
             }
             Command::EndTurn => {
                 game.require_player()?;
-                let frozen = game.battle.is_time_stopped(PLAYER);
                 game.battle.end_turn().map_err(engine_error)?;
                 game.events();
                 game.check_finish()?;
                 if game.phase == RunPhase::Combat {
-                    if let Some(state) = game.card_state.as_mut().filter(|_| !frozen) {
-                        state.combat.end_turn();
-                    }
                     game.log("플레이어가 턴을 마쳤습니다.");
                 }
             }
@@ -251,7 +229,11 @@ impl NodeDefinition for CombatNode {
                 })))?;
             }
             Command::ClaimRewardOffer { id } => game.claim_reward_offer(id)?,
-            Command::ClaimUpgrade { id, target } => game.claim_upgrade(id, target)?,
+            Command::Recruit {
+                offer_id,
+                cell,
+                replace_id,
+            } => game.recruit_reward_offer(offer_id, cell, replace_id)?,
             Command::ContinueReward => return Ok(NodeTransition::ContinueReward),
             _ => return Err("이 노드에서 실행할 수 없는 행동입니다.".into()),
         }
@@ -269,6 +251,7 @@ impl Game {
         }
         Ok(())
     }
+
     pub(in crate::game) fn check_finish(&mut self) -> Result<(), String> {
         if self.phase != RunPhase::Combat {
             return Ok(());
@@ -303,20 +286,13 @@ impl Game {
                 });
                 return Ok(());
             }
-            if let Some(on_battle_finished) = self.definition.on_battle_finished {
-                on_battle_finished(self);
-            }
             self.save_carried_stats();
             self.battle.reset_after_battle().map_err(engine_error)?;
             self.debug_event("roster_reset", None, None, "생존 위치와 전투 상태 정리");
-            if let Some(state) = &mut self.card_state {
-                state.combat = CardCombat::default();
-            }
-            self.debug_event("combat_cards_reset", None, None, "전투 카드 상태 초기화");
             if winner == PLAYER {
                 self.record_node_clear();
                 self.phase = RunPhase::Reward;
-                let gold = (self.definition.rewards.victory_gold)(self);
+                let gold = self.victory_gold();
                 self.gold = self.gold.saturating_add(gold);
                 self.reinforcement_used = false;
                 self.hunger_protection_used = false;
@@ -325,34 +301,15 @@ impl Game {
                     .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Boss)
                 {
                     self.bosses_defeated += 1;
-                    self.unlock_boss();
                 }
                 self.generate_rewards()?;
-                self.debug_event("reward_generated", None, None, "실제 보상 생성 완료");
-                self.nodes.event.ambush_combat = false;
-                self.log(match reason {
-                    ResultReason::SelfDefense => "승리! 호신용품으로 적 로얄이 사망했습니다.",
-                    ResultReason::RacingGoal => "승리! 킹이 상대 진영 끝 랭크에 도달했습니다.",
-                    ResultReason::HillGoal => "승리! 언덕의 왕이 중앙에 도달했습니다.",
-                    _ => "승리! 적 로얄을 직접 포획했습니다.",
-                });
-                self.log("생존 기물이 시작 칸으로 복귀합니다.");
+                self.log(format!("전투 승리 · {reason:?} · 금화 +{gold}"));
+                self.debug_event("battle_end_after", None, None, "전투 승리 및 보상 생성");
             } else {
                 self.phase = RunPhase::Defeat;
-                self.exit_node(NodeExit::Defeated);
-                self.debug_event("run_defeat", None, None, "원정 패배 확정");
-                self.log(match reason {
-                    ResultReason::Counterattack => "역습으로 킹을 잃었습니다. 원정이 끝났습니다.",
-                    ResultReason::RacingGoal => {
-                        "적 킹이 아군 진영 끝 랭크에 도달했습니다. 원정이 끝났습니다."
-                    }
-                    ResultReason::HillGoal => {
-                        "적 언덕의 왕이 중앙에 도달했습니다. 원정이 끝났습니다."
-                    }
-                    _ => "킹이 포획되었습니다. 원정이 끝났습니다.",
-                });
+                self.log(format!("패배 · {reason:?}"));
+                self.debug_event("battle_end_after", None, None, "전투 패배");
             }
-            self.debug_event("battle_end_after", None, None, "전투 종료 처리 완료");
         }
         Ok(())
     }

@@ -1,12 +1,12 @@
 # 기물과 테크트리 추가
 
-모든 부대는 `crates/chesslayer/src/content/pieces/`의 전역 레지스트리를 공유한다. `PieceDefinition`에는 숫자 ID, Chesssembly 키, 표시 메타데이터(`presentation`), 행마, AI 가치와 전투 효과만 1회 작성하며, `upgrades`나 `required_owned` 필드는 갖지 않는다. 각 부대가 `ModeDefinition.tech_tree`에 `UpgradeEdge`로 성장 연결도를 독립 선언한다. [전역 기물 레지스트리](../../crates/chesslayer/src/content/pieces/mod.rs) · [표시 메타데이터 SSOT](../../crates/chesslayer/src/content/pieces/presentation.rs) · [테크트리 타입](../../crates/chesslayer/src/modes/tech_tree.rs) · [복수귀 테크트리](../../crates/chesslayer/src/modes/avenger/tech_tree.rs)
+`PieceDefinition`에 숫자 ID, Chesssembly 키, 표시 메타데이터(`presentation`), 행마, AI 가치와 전투 효과를 정의한다. 강화 연결은 `content/upgrades.rs`의 `UpgradeEdge`로 등록한다. [기물 레지스트리](../../crates/chesslayer/src/content/pieces/mod.rs) · [표시 메타데이터](../../crates/chesslayer/src/content/pieces/presentation.rs) · [강화 연결](../../crates/chesslayer/src/content/upgrades.rs)
 
 ## 진영 독립성 계약
 
 모든 기물은 소유 진영을 바꾸어도 같은 정의와 전투 능력을 사용한다. 행마와 상대 좌표는 보드의 방향을 따르고, 표적·행동 제한·발동 시점·지속시간은 시전자와 대상의 소유자에 상대적으로 정한다. UI 설명에도 자신·아군·상대·소유 진영을 사용한다.
 
-플레이어와 AI는 공용 전투 엔진의 후보에서 행동을 선택한다. 대상 선택 UI, AI 우선순위, 부대 자원, 조우 목표와 원정 보상은 각 담당 모듈에서 결정한다. 종류의 로얄 특성과 편성에서 지정한 전투 목표를 각각 확인한다.
+플레이어와 AI는 공용 전투 엔진의 후보에서 행동을 선택한다. 대상 선택 UI, AI 우선순위, 마나, 조우 목표와 원정 보상은 각 담당 모듈에서 결정한다. 종류의 로얄 특성과 편성에서 지정한 전투 목표를 각각 확인한다.
 
 신규 기물의 양쪽 배치와 180도 회전은 전역 레지스트리를 순회하는 [진영 독립성 테스트](../../crates/chesslayer/src/battle/faction_tests.rs)가 확인한다. 후보를 여는 상태와 대상이 필요한 능력은 그 조건을 테스트에 마련한다. 반응형 효과, 종료 시점이나 고유 상태가 있으면 두 진영에서 실제 행동과 결과를 검증하고 저장 직후와 다음 명령 이후를 비교한다.
 
@@ -14,12 +14,12 @@
 
 - [ ] **기물 정의 작성**: `crates/chesslayer/src/content/pieces/<piece>.rs`에 고유 `kind`·`key`·`movement`·`abilities`/`active_abilities`·`presentation`을 작성한다. 프론트엔드 카탈로그 파일(`pieceAbilityCatalog.ts`는 삭제됨)을 따로 수정할 필요가 없다.
 - [ ] **전역 레지스트리 등록**: `crates/chesslayer/src/content/pieces/mod.rs`에 모듈 선언, `pub use`, 정의를 추가한다. 일반·강화 기물은 `ALL`, 모노피스 조우의 기물은 `MONOPIECE`에 등록한다. 양쪽 진영의 전투 정의 조회는 두 배열을 모두 사용한다.
-- [ ] **영웅 부대 행마 비용 등록**. 모든 종류의 기물에 대해 종류 ID와 명시적 비용을 한 번씩 등록한다. 몬스터 전용 기물도 포함한다. [영웅 부대 행마 비용표](../../crates/chesslayer/src/modes/hero/movement_costs.rs)
+- [ ] **행마 비용 등록**. 몬스터 전용 기물을 포함한 모든 기물의 비용을 등록한다. [행마 비용표](../../crates/chesslayer/src/battle/movement_costs.rs)
 - [ ] **SVG 에셋 추가**: `web/src/assets/pieces/<image_key>-white.svg`와 `<image_key>-black.svg`를 추가하고(레이어가 별도 `image_key`를 쓰면 함께 추가) `web/src/assets/pieces/provenance.json`에 출처를 기록한다.
-- [ ] **부대 테크트리 연결 (강화 기물일 때)**: 해당 부대의 `tech_tree` 슬라이스(예: `modes/avenger/tech_tree.rs`)에 `UpgradeEdge`를 추가한다. 이미 등록된 기물끼리 연결할 때는 테크트리만 수정한다.
+- [ ] **강화 경로 연결**. 강화형이면 `content/upgrades.rs`에 `UpgradeEdge`를 추가한다. 이미 등록된 기물끼리 연결할 때도 같은 테이블을 사용한다.
 - [ ] **계약 검증**. `cargo test -p chesslayer --lib battle::faction_tests`, `cargo test -p chesslayer --test content_contracts`, `cargo test -p chesslayer --test content`를 실행한다.
 
-일반 기물과 능력은 `content/pieces/`에 선언형으로 정의한다. 보드 구조·턴 규칙·기물이나 보스의 고유 상태 자체를 바꾸는 예외적이고 무거운 기믹만 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)(`avenger.rs`, `boss.rs`, `phoenix.rs`, `monopiece.rs`)에 격리한다.
+일반 기물과 능력은 `content/pieces/`에 선언형으로 정의한다. 보드 구조나 턴 규칙을 다루는 예외 기믹은 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)에 둔다.
 
 ## 1. 완전한 정의 파일 만들기
 
@@ -44,7 +44,7 @@ fn movement() -> String {
 }
 ```
 
-`101`은 예시다. 전역 레지스트리에서 사용 가능한 종류 ID와 키를 확인하고 다른 기물과 겹치지 않게 지정한다. 같은 룩을 출발점으로 삼아도 부대마다 서로 다른 강화 연결을 선언할 수 있다. 보드의 `Piece.id`는 배치할 때 따로 배정한다.
+`101`은 예시다. 전역 레지스트리에서 사용 가능한 종류 ID와 키를 확인하고 다른 기물과 겹치지 않게 지정한다. 보드의 `Piece.id`는 배치할 때 따로 배정한다.
 
 ### 기본 속성
 
@@ -62,7 +62,6 @@ fn movement() -> String {
 | 선택 속성 | 기본값 | 설명 |
 | --- | --- | --- |
 | `value: i32` | `10` | AI 기물 가치 산정의 기본값 |
-| `combat_profile: Option<(PieceClass, i32)>` | `None` | 카드가 참조하는 전투 분류와 점수. 비어 있으면 전투 엔진의 기본 분류와 점수를 사용한다. 예를 들어 `Some((PieceClass::Minor, 3))`은 표시 이름과 무관하게 경량 기물 점수 3을 지정한다. |
 | `family: PieceFamily` | `Other` | 나이트·비숍 계열에 해당하면 정의에 분류를 지정한다. |
 | `enemy_policy: Option<EnemyPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 AI 정책. 기본 탐색 예산은 전투 노드 등급을 따른다. |
 | `enemy_intents: Option<IntentPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 행동 예고 정책. 비어 있으면 편성에 공통 기본값을 적용한다. |
@@ -70,7 +69,7 @@ fn movement() -> String {
 | `presentation: PiecePresentation` | `PiecePresentation::EMPTY` | 도감·검사 화면·전투 사이드바에서 공유하는 행마 유형·보조 안내·지속 특성 표시 메타데이터([`presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs) SSOT) |
 | `promotions: &'static [PieceType]` | `&[]` | 최종 랭크 승격 대상. 휴식 강화와 독립적인 목록 |
 | `initial_double_step: bool` | `false` | 기존 폰 첫 두 칸 규칙 재사용. 일반 행마는 별도로 정의 |
-| `royal`, `pawn`, `infantry`, `monster_only` | `false` | 전투 분류와 도감의 기본 역할. 부대가 시작 로스터나 영구 강화에 사용하는 기물은 그 부대의 아군 항목에 표시된다. |
+| `royal`, `pawn`, `infantry`, `monster_only` | `false` | 전투 분류와 도감의 기본 역할. 도감은 `monster_only`로 플레이어블·몬스터 전용 기물을 구분한다. |
 | `can_act: bool` | `true` | 자체 이동·능력을 실행할 수 있는지 지정 |
 | `capture_condition: CaptureCondition` | `Default` | 포획 판정을 기본 규칙 또는 읽기 전용 함수로 정의 |
 | `layers`, `initial_layer` | `&[]`, `0` | 형태별 재정의 목록과 배치 시 초기 레이어 ID |
@@ -94,9 +93,9 @@ pub use dancer::DANCER;
 dancer::DEFINITION,
 ```
 
-모든 부대에서 `pieces::DANCER`로 종류 ID를 참조한다. 전투는 각 정의의 `kind`로 프로그램을 조회한다.
+다른 정의에서 `pieces::DANCER`로 종류 ID를 참조한다. 전투는 각 정의의 `kind`로 프로그램을 조회한다.
 
-영웅 부대의 `COSTS`에 같은 종류 ID와 그 기물의 행마 마나 소비량을 한 줄로 추가한다. 이 값은 기물별로 조정하며, 전투에서 영구 강화나 승격이 적용되면 현재 종류의 항목을 사용한다. `cargo test -p chesslayer --test content compendium_reads_registered_squad_content`는 비용표가 전역 레지스트리와 일대일로 대응하는지 확인한다. [영웅 부대 행마 비용표](../../crates/chesslayer/src/modes/hero/movement_costs.rs)
+`COSTS`에 종류 ID와 행마 마나 소비량을 한 줄로 추가한다. 전투에서 강화나 승격이 적용되면 현재 종류의 비용을 사용한다. `cargo test -p chesslayer --test content compendium_reads_the_registered_piece_catalog_and_upgrades`로 도감 등록을 확인한다. [행마 비용표](../../crates/chesslayer/src/battle/movement_costs.rs)
 
 ### 적 행동 예고 표
 
@@ -139,7 +138,7 @@ fn movement() -> String {
 
 ### 적 편성 — 선택한 전투에 출현시키려면
 
-대상 부대의 조우 정의 파일(신규 조우는 의미 있는 파일명 권장, 기존 복수귀 레거시 조우는 `modes/avenger/content/encounters/floorN/encounter_*.rs`)에서 `EncounterDefinition.placements`에 배치를 추가한다. 예를 들어 다음 항목은 c7에 예시 기물을 배치한다.
+`content/encounters/`에서 출현할 조우의 `EncounterDefinition.placements`에 기물을 추가한다. 다음 항목은 c7에 예시 기물을 배치한다.
 
 ```rust
 Placement::new(DANCER, 2, 1),
@@ -149,11 +148,11 @@ Placement::new(DANCER, 2, 1),
 
 ### 아군 시작 진형 — 필요할 때만
 
-모드에 등록한 `starting_roster`가 원하는 종류와 시작 칸을 반환하도록 구성한다. 시작 진형이 영구 로스터의 ID와 부활 원점을 결정한다. 기존 부대의 진형 변경은 저장 복원에 영향을 준다. [부대 추가](adding-characters.md)
+`game/roster.rs`의 `starting_roster`에서 초기 인스턴스 ID, 시작 칸, 부활 원점과 로얄 지정이 결정된다. 시작 진형을 바꿀 때는 저장 계약을 함께 확인한다. [시작 로스터](../../crates/chesslayer/src/game/roster.rs)
 
 ### 휴식 강화·다른 콘텐츠의 참조 — 필요할 때만
 
-부대의 `tech_tree`에 해당 연결을 등록한다. 다음 예시는 폰에서 무희로 이어지는 강화 하나다.
+`content/upgrades.rs`에 해당 연결을 등록한다. 다음 예시는 폰에서 무희로 이어지는 강화 하나다.
 
 ```rust
 UpgradeEdge {
@@ -166,7 +165,7 @@ UpgradeEdge {
 },
 ```
 
-`key`는 저장되는 강화 이력에 쓰이므로 출시 후 유지한다. 복합 강화는 해당 연결의 `required_owned`에 필요한 종류를 나열한다. 쉼터, 보상, 도감의 강화 정보와 저장 이력은 같은 부대 테크트리에서 읽는다. 최종 랭크 승격은 기물의 `promotions`에 등록한다. [복수귀 테크트리](../../crates/chesslayer/src/modes/avenger/tech_tree.rs)
+`key`는 기물별 저장 강화 이력에서 사용한다. 복합 강화의 `required_owned`에는 필요한 기물 종류를 나열한다. 쉼터, 보상, 도감은 같은 강화 연결을 읽는다. 최종 랭크 승격은 기물의 `promotions`에 등록한다. [강화 연결](../../crates/chesslayer/src/content/upgrades.rs)
 
 ## 5. 특수 능력의 경계
 
@@ -177,7 +176,7 @@ UpgradeEdge {
 - 직접 선택하는 능력은 `active_abilities`에서 후보 생성과 실행 동작을 연결한다. 사격 프로필을 쓰는 기물은 같은 정의에서 프로필을 선택한다. 살아 있는 기물이 제공하는 진영 규칙은 `passive_abilities`에 연결한다. 정찰병의 시작 보너스, 기수의 행마 주사위, 언덕의 왕의 승리 칸, 창고의 폭발에는 각각 `starting_bonuses`, `rolled_movement`, `movement_goal`, `on_defeat`가 있다. [전투 능력과 효과](../architecture/BATTLE_ENGINE.md)
 - 기물 전용 능동 능력은 같은 파일에서 `ActiveAbilityDefinition::custom(CustomActiveAbility { ... })`로 등록할 수 있다. 검사 화면·사이드바·도감의 표시 정보는 Rust의 [`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs)가 단일 진실 원천(SSOT)이므로 `PieceDefinition.presentation` 또는 `PieceLayer.presentation`에 둔다. 반응 효과의 설명은 `AbilityDefinition::with_presentation`으로 등록하고, 도감에 별도 설명을 표시하려면 `PassivePresentation::in_compendium()`을 사용한다.
 - `transition(name)`은 등록된 `key`로 전투 보드의 종류를 변환한다. 최종 랭크 승격은 Battle이 `promotions`를 확인해 같은 효과를 붙인다. 로얄은 전투 중 인스턴스 ID로 추적한다. 다음 전투의 아군 로얄은 영구 `royal` 지정과 로얄 종류 정의로 확인한다.
-- 로얄 포획과 승패는 전투 엔진에서 판정한다. 캐슬링과 앙파상 카드는 전투 엔진의 능력 경로를 사용한다. [카드 정의와 효과](adding-cards.md)
+- 로얄 포획과 승패는 전투 엔진에서 판정한다.
 
 ### 레이어와 포획조건
 
@@ -189,6 +188,6 @@ UpgradeEdge {
 
 ## 6. 확인하기
 
-전역 기물 ID·키와 이미지, 부대별 시작 로스터와 강화 경로는 `cargo test -p chesslayer --test content_contracts`로 확인한다. DSL 파싱과 도감 연결은 `cargo test -p chesslayer --test content`로 확인한다. 행마를 변경했다면 `new_movements`, `variants`, `composite_pieces` 중 해당 통합 테스트를 실행한다. Chesssembly 문법이나 계산기를 변경한 경우 `cargo test -p chessembly`도 실행한다.
+전역 기물 ID·키와 이미지, 시작 로스터와 강화 경로는 `cargo test -p chesslayer --test content_contracts`로 확인한다. DSL 파싱과 도감 연결은 `cargo test -p chesslayer --test content`로 확인한다. 행마를 변경했다면 `new_movements`, `variants`, `composite_pieces` 중 해당 통합 테스트를 실행한다. Chesssembly 변경은 `cargo test -p chessembly`로도 확인한다.
 
 새 행마는 시뮬레이터 또는 기물 테스트장에서 양쪽 진영의 경계·차단·포획을 확인한다. 이미지 변경은 해당 화면에서 확인하고, 자산 등록 방식을 수정했으면 `npm run test:e2e --prefix web -- tests/content-art.spec.ts`로 양측 키의 실제 자산 연결을 검사한다. [작업별 검증과 WASM 준비](../development/TESTING.md)

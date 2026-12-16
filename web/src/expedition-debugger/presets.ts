@@ -1,7 +1,7 @@
 import type { ScenarioPreset, ScenarioState } from "./types";
 
-export const PRESETS_KEY = "chesslayer.expedition-debugger.presets.v1";
-export const DRAFT_KEY = "chesslayer.expedition-debugger.draft.v2";
+export const PRESETS_KEY = "chesslayer.expedition-debugger.presets.v2";
+export const DRAFT_KEY = "chesslayer.expedition-debugger.draft.v3";
 
 export function loadPresets(): ScenarioPreset[] {
   try {
@@ -27,7 +27,7 @@ export function loadDraft(): ScenarioState | null {
     const raw = localStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || typeof parsed.squadId !== "string") return null;
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.roster) || parsed.roster.length === 0) return null;
     return parsed as ScenarioState;
   } catch {
     return null;

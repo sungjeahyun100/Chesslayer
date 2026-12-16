@@ -74,23 +74,3 @@ test("기관총 드론의 행마, 사격과 자폭은 각자의 대상을 표시
   await expect(page.locator(".sandbox-resources")).toContainText("포탄량 9 / 10");
   await expect(drone.locator("img")).toHaveAttribute("data-piece-key", "machine_gun_drone");
 });
-
-test("카드 대상으로 표시된 칸에 실제 전투 효과를 적용하고 원정 전용 카드를 표시한다", async ({ page }) => {
-  await page.goto("/tests/fixtures/piece-sandbox.html");
-  const square = page.locator('.sandbox-v2-board [data-square="d4"]');
-  const query = page.getByRole("searchbox", { name: "카드 검색" });
-  await page.locator(".sandbox-v2-starters button").filter({ hasText: /^폰$/ }).click();
-  await square.click();
-  await query.fill("유산소 운동");
-  await page.getByRole("button", { name: "유산소 운동 손패 추가" }).click();
-  await page.getByRole("button", { name: "유산소 운동 사용" }).click();
-  await expect(square).toHaveClass(/targetable/);
-  await square.click();
-  await expect(page.getByRole("region", { name: "손패" })).toContainText("묘지 1");
-  await square.click();
-  await expect(page.getByText(/체력 2\/2/)).toBeVisible();
-
-  await query.fill("포상금");
-  await expect(page.getByRole("button", { name: "포상금 손패 추가" })).toBeDisabled();
-  await expect(page.locator(".sandbox-v2-unavailable")).toContainText("원정");
-});

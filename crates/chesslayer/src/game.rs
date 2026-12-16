@@ -2,19 +2,17 @@ use crate::content::relics::{enables as relics_enable, RelicOpening, RunRule};
 use crate::{
     ai::{self, EnemyPolicy, IntentPolicy, IntentSlot, StandardTier},
     battle::GeneratedBattleAction,
-    cards::*,
     content::*,
     map::*,
-    modes::{self, ModeDefinition},
     *,
 };
 use serde::{Deserialize, Serialize};
 mod battle_flow;
 pub(crate) mod enemy_turn;
-mod card_play;
 pub(crate) mod debugger;
 pub mod economy;
 mod expansion;
+pub(crate) mod growth;
 pub(crate) mod inventory;
 pub(crate) mod nodes;
 pub(crate) mod progression;
@@ -23,35 +21,23 @@ mod roster;
 pub(crate) mod shop;
 mod snapshot;
 pub use snapshot::*;
-pub use state::UpgradeHistoryView;
 #[cfg(test)]
 mod expansion_tests;
-pub use debugger::{expedition_debug_mode_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog, DebugPosition, DebugResources, DebugRosterEdit, DebugRosterPiece, DebugStatus, ExpeditionDebugConfig, ExpeditionDebugOp};
-pub use nodes::event::*;
-pub use crate::modes::{HeroCategory, HeroEventKind, HeroEventView, HeroService, RecruitPlacement};
-pub use nodes::{BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer, DebugShopProduct, NodeSpec};
-pub(crate) use nodes::NodeDefinitions;
-pub use inventory::{Inventory, InventoryItemView, ItemDefinition, ItemTarget};
-pub use shop::{ShopIncinerationView, ShopOffer, ShopOfferView, ShopProduct, ShopRosterView};
 #[cfg(test)]
-pub(crate) use inventory::TEST_ITEM;
-use std::collections::{BTreeMap, HashSet, VecDeque};
+mod expedition_tests;
+#[cfg(test)]
+mod events_tests;
+pub use debugger::{expedition_debug_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog, DebugPosition, DebugResources, DebugRosterEdit, DebugRosterPiece, DebugStatus, ExpeditionDebugConfig, ExpeditionDebugOp};
+pub use nodes::event::*;
+pub use nodes::{BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer, DebugShopProduct, NodeSpec};
+pub use inventory::{Inventory, InventoryItemView, ItemDefinition, ItemTarget};
+pub use growth::{EvolutionStoneKind, GrowthView};
+pub use nodes::rest::RestHubView;
+pub use roster::{starting_roster, RecruitPlacement};
+pub use shop::{ShopIncinerationView, ShopOffer, ShopOfferView, ShopProduct, ShopRosterView};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RunMode {
-    #[default]
-    Campaign,
-    Endless,
-}
-
-/// The campaign route is fixed at run creation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CampaignRoute {
-    /// Existing entries stay in order. New entries are appended for future runs.
-    Automatic { encounter_count: usize },
-}
+pub const CAMPAIGN_FLOORS: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -66,43 +52,19 @@ pub enum RunPhase {
     Event,
     Shop,
 }
-/// Campaign unlocks are independent of the disposable run and are saved by the host.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Progress {
-    /// Account progress metadata for the host.
-    pub highest_floor: u8,
-    pub unlocked_squads: Vec<String>,
-    pub final_unlocked: bool,
-    pub final_defeated: bool,
-}
-impl Default for Progress {
-    fn default() -> Self {
-        Self {
-            highest_floor: 1,
-            unlocked_squads: vec![modes::DEFAULT_MODE.character.id.into()],
-            final_unlocked: false,
-            final_defeated: false,
-        }
-    }
-}
 pub type RewardId = u64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reward {
-    Card(CardKind),
     Relic(Relic),
-    Custom(CustomReward),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct CustomReward {
-    pub kind: &'static str,
-    pub name: &'static str,
-    pub description: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub image: Option<&'static str>,
-    pub data: serde_json::Value,
+    Item {
+        id: &'static str,
+        name: &'static str,
+        description: &'static str,
+        image: &'static str,
+        quantity: u32,
+    },
+    Recruit { kind: PieceType },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,26 +76,11 @@ pub struct RewardOffer {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
-    Mode {
-        game_mode: String,
-        command: serde_json::Value,
-    },
     Move {
         from: usize,
         to: usize,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         promotion: Option<PieceType>,
-    },
-    PlayCard {
-        id: u32,
-        target: Option<u32>,
-    },
-    PlayCardSelection {
-        id: u32,
-        #[serde(default)]
-        targets: Vec<u32>,
-        #[serde(default)]
-        upgrades: Vec<CardUpgradeChoice>,
     },
     UseAbility {
         from: usize,
@@ -145,20 +92,11 @@ pub enum Command {
     ResolveEffect {
         target: u32,
     },
-    RestConfess {
-        id: u32,
-    },
-    RestSupply {
-        id: u32,
-    },
     Reinforce {
         id: u32,
     },
     ProtectHunger {
         id: u32,
-    },
-    ChoosePpongttaPiece {
-        id: PieceId,
     },
     EventChoice {
         choice: String,
@@ -166,9 +104,6 @@ pub enum Command {
     },
     ShopBuy {
         index: usize,
-    },
-    ShopBurn {
-        id: u32,
     },
     ShopIncinerate {
         id: PieceId,
@@ -199,21 +134,18 @@ pub enum Command {
     ClaimRewardOffer {
         id: RewardId,
     },
-    ClaimUpgrade {
-        id: u32,
-        target: PieceType,
-    },
+    Recruit { offer_id: RewardId, cell: usize, replace_id: Option<PieceId> },
     ContinueReward,
-    AdvanceFloor,
+    EventAction { instance_id: u32, revision: u32, action: EventAction },
+    Evolve { piece_id: PieceId, target: PieceType, stone: EvolutionStoneKind, count: u32 },
+    RestRecruit { offer_index: usize, cell: usize, replace_id: Option<PieceId> },
+    RestSkipRecruit,
+    RestClearSlot { piece_id: PieceId },
     SelectNode {
         id: usize,
     },
     ClaimTreasure,
     SkipTreasure,
-    RestUpgrade {
-        id: u32,
-        target: PieceType,
-    },
     DeveloperSetUpgrade {
         id: u32,
         target: PieceType,
@@ -222,16 +154,10 @@ pub enum Command {
         id: u32,
     },
     RestSkip,
-    RestBurn {
-        id: u32,
-    },
-    RestReplaceRelic {
-        relic: Relic,
-    },
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CardUpgradeChoice {
+pub struct UpgradeChoice {
     pub id: PieceId,
     pub target: PieceType,
 }
@@ -240,57 +166,27 @@ pub struct CardUpgradeChoice {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SimulatorConfig {
-    pub squad: String,
     pub encounter: usize,
     pub seed: u32,
-    pub deck: Vec<CardKind>,
     pub relics: Vec<Relic>,
-    pub upgrades: Vec<CardUpgradeChoice>,
+    pub upgrades: Vec<UpgradeChoice>,
 }
-/// State allocated only for modes that use cards.
-#[derive(Clone)]
-pub struct CardRunState {
-    pub combat: CardCombat,
-    pub deck: Vec<Card>,
-    next_card_id: u32,
-    cards_burned: u32,
-}
-
-impl CardRunState {
-    fn new(starting_deck: &[CardKind]) -> Self {
-        let deck = starting_deck.iter().enumerate()
-            .map(|(index, &kind)| Card { id: index as u32 + 1, kind })
-            .collect();
-        Self {
-            combat: CardCombat::default(),
-            deck,
-            next_card_id: starting_deck.len() as u32 + 1,
-            cards_burned: 0,
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct Game {
     pub simulator: bool,
     pub expedition_debugger: bool,
     pub debug_log: Vec<String>,
     pub debug_events: Vec<serde_json::Value>,
-    pub endless_scaling: Option<content::endless::Scaling>,
     pub bosses_defeated: u32,
     pub battle: Battle,
-    definition: &'static ModeDefinition,
     nodes: nodes::NodeStates,
     debug: debugger::DebugState,
-    mode_state: Option<serde_json::Value>,
     next_recruit_id: PieceId,
-    card_state: Option<CardRunState>,
     inventory: Inventory,
     /// Acquisition order, including the starter. Existing relics are never reordered.
     pub relics: Vec<Relic>,
     carried_health: BTreeMap<PieceId, (i32, i32)>,
     carried_attack: BTreeMap<PieceId, i32>,
-    ppongtta_piece: Option<PieceId>,
     pub phase: RunPhase,
     pub map: ActMap,
     pub current_node: Option<usize>,
@@ -298,18 +194,13 @@ pub struct Game {
     pub completed: Vec<usize>,
     pub seed: u32,
     pub floor: u32,
-    pub mode: RunMode,
-    campaign_route: CampaignRoute,
     pub cleared_stages: u64,
     last_counted_node: Option<usize>,
-    pub progress: Progress,
-    pub final_battle: bool,
     pub gold: u32,
     pub ammo: Option<u32>,
     reinforcement_used: bool,
     hunger_protection_used: bool,
     pub log: Vec<String>,
-    upgrade_records: Vec<crate::save::UpgradeRecord>,
     pub round: u32,
     pub(crate) rng: Rng,
     last_cleared_node: Option<usize>,
@@ -336,110 +227,49 @@ fn battle_pos(index: usize) -> Result<Position, String> {
     crate::battle_position(index).ok_or_else(|| "보드 밖의 칸입니다.".into())
 }
 impl Game {
-    /// Stable mode identity, independent of the expedition format in `mode`.
-    pub fn mode_id(&self) -> &'static str {
-        self.definition.character.id
-    }
-
-    pub fn mode_definition(&self) -> &'static ModeDefinition {
-        self.definition
-    }
-
-    pub fn mode_state(&self) -> Option<&serde_json::Value> {
-        self.mode_state.as_ref()
-    }
-
-    /// Change the mode's persisted state from a command or its effects.
-    pub fn mode_state_mut(&mut self) -> Option<&mut serde_json::Value> {
-        self.mode_state.as_mut()
-    }
-
-    pub fn card_state(&self) -> Option<&CardRunState> {
-        self.card_state.as_ref()
-    }
-
-    pub fn card_state_mut(&mut self) -> Option<&mut CardRunState> {
-        self.card_state.as_mut()
-    }
-
-    pub(crate) fn deck(&self) -> &[Card] {
-        self.card_state().map_or(&[], |state| state.deck.as_slice())
-    }
-
     pub(crate) fn node_kind(&self) -> Option<NodeKind> {
         self.current_node.map(|id| self.map.nodes[id].kind)
     }
 
-    pub(crate) fn is_ambush(&self) -> bool {
-        self.nodes.event.ambush_combat
+    pub fn new(seed: u32) -> Result<Self, String> {
+        Self::new_run(seed, 1)
     }
 
-    pub fn new(character: &str, seed: u32) -> Result<Self, String> {
-        let definition = modes::definition(character).ok_or("캐릭터를 선택하세요.")?;
-        Self::from_definition(definition, seed, definition.current_campaign_route())
-    }
-
-    fn from_definition(
-        definition: &'static ModeDefinition,
-        seed: u32,
-        campaign_route: CampaignRoute,
-    ) -> Result<Self, String> {
-        let players = (definition.starting_roster)();
-        let mut battle = if let Some(index) = definition.setup_encounter {
-            let encounter = definition.encounter(index).ok_or("등록된 전투 상대가 없습니다.")?;
-            Battle::with_registered_rules(
-                BattleStart { players, encounter: encounter.encounter() },
-                BattleOptions::default(),
-                &mut Rng::new(0),
-                definition,
-                crate::save::BattleRulesSave::for_mode(definition, crate::save::RulesProfile::Setup, false),
-                crate::battle::BattleSetup::Combat,
-            )
-        } else {
-            Battle::for_roster(players, definition)
-        }.map_err(engine_error)?;
-        if battle.mana().is_some() {
-            battle.set_mana(0).map_err(engine_error)?;
+    pub fn new_run(seed: u32, floor: u8) -> Result<Self, String> {
+        if !(1..=CAMPAIGN_FLOORS).contains(&floor) {
+            return Err("존재하지 않는 층입니다.".into());
         }
-        let ammo = definition.ammo_capacity.map(|capacity| capacity(&battle));
-        let mut game = Self {
+        let mut battle = Battle::for_roster(roster::starting_roster()).map_err(engine_error)?;
+        battle.set_mana(0).map_err(engine_error)?;
+        let ammo = Some(Self::roster_ammo_capacity(&battle));
+        let game = Self {
             simulator: false,
             expedition_debugger: false,
             debug_log: vec![],
             debug_events: vec![],
-            endless_scaling: None,
             bosses_defeated: 0,
             battle,
-            definition,
             nodes: nodes::NodeStates::default(),
             debug: debugger::DebugState::default(),
-            mode_state: definition.starting_mode_state.map(|initialize| initialize(seed)),
             next_recruit_id: roster::FIRST_RECRUIT_ID,
-            card_state: definition.cards.as_ref().map(|rules| CardRunState::new(rules.starting_deck)),
             inventory: Inventory::default(),
-            relics: definition.character.relic.into_iter().collect(),
+            relics: vec![],
             carried_health: BTreeMap::new(),
             carried_attack: BTreeMap::new(),
-            ppongtta_piece: None,
             phase: RunPhase::Map,
-            map: definition.campaign_map(campaign_route, seed, 1)?,
+            map: ActMap::generate_for_floor(seed, floor),
             current_node: None,
             path: vec![],
             completed: vec![],
             seed,
-            floor: 1,
-            mode: RunMode::Campaign,
-            campaign_route,
+            floor: floor.into(),
             cleared_stages: 0,
             last_counted_node: None,
-            progress: Progress::default(),
-            final_battle: false,
             gold: economy::STARTING_GOLD,
             ammo,
             reinforcement_used: false,
             hunger_protection_used: false,
             log: vec![],
-            upgrade_records: vec![],
             round: 1,
             rng: Rng::new(seed),
             last_cleared_node: None,
@@ -450,25 +280,15 @@ impl Game {
             enemy_intent_step: 0,
             enemy_ability_rounds: BTreeMap::new(),
         };
-        game.assign_map_relics();
         Ok(game)
     }
-    pub fn new_run(
-        character: &str,
-        seed: u32,
-        floor: u8,
-        progress: Progress,
-    ) -> Result<Self, String> {
-        Self::new_run_with_mode(character, seed, floor, progress, RunMode::Campaign)
-    }
+
     pub fn new_simulator(config: &SimulatorConfig) -> Result<Self, String> {
-        let mode = modes::definition(&config.squad).ok_or("등록되지 않은 부대입니다.")?;
-        let definition = mode.simulator_encounter(config.encounter)
+        let definition = encounters::simulator_definition(config.encounter)
             .ok_or("등록되지 않은 전투 상대입니다.")?;
-        Self::validate_config(mode, &config.deck, &config.relics)?;
-        let mut game = Self::from_definition(mode, config.seed, mode.current_campaign_route())?;
+        Self::validate_relics(&config.relics)?;
+        let mut game = Self::new(config.seed)?;
         game.simulator = true;
-        game.configure_deck(&config.deck, 0);
         game.relics = config.relics.clone();
         let mut upgraded = HashSet::new();
         for upgrade in &config.upgrades {
@@ -490,129 +310,43 @@ impl Game {
             }],
         };
         game.floor = u32::from(definition.floor.max(1));
-        game.final_battle = mode.route.finale.as_ref().is_some_and(|finale| finale.encounter == config.encounter);
         game.current_node = Some(0);
         game.log.clear();
         game.start_battle()?;
         game.battle.redact_combat_events(&Default::default());
         Ok(game)
     }
-    pub fn new_run_with_mode(
-        character: &str,
-        seed: u32,
-        floor: u8,
-        progress: Progress,
-        mode: RunMode,
-    ) -> Result<Self, String> {
-        let definition = modes::definition(character).ok_or("등록되지 않은 부대입니다.")?;
-        Self::new_run_with_route(
-            character,
-            seed,
-            floor,
-            progress,
-            mode,
-            definition.current_campaign_route(),
-        )
+    fn generate_map(&self, seed: u32) -> ActMap {
+        ActMap::generate_for_floor(seed, self.floor as u8)
     }
 
-    pub fn new_run_with_route(
-        character: &str,
-        seed: u32,
-        floor: u8,
-        progress: Progress,
-        mode: RunMode,
-        campaign_route: CampaignRoute,
-    ) -> Result<Self, String> {
-        let definition = modes::definition(character).ok_or("등록되지 않은 부대입니다.")?;
-        let last_floor = (definition.route.last_floor)(campaign_route);
-        if floor > last_floor || (floor == 0 && definition.route.finale.is_none()) {
-            return Err("존재하지 않는 층입니다.".into());
-        }
-        if mode == RunMode::Endless && floor != 1 {
-            return Err("무한 원정은 1층에서 시작합니다.".into());
-        }
-        let mut game = Self::from_definition(definition, seed, campaign_route)?;
-        game.mode = mode;
-        game.progress = progress;
-        game.final_battle = floor == 0;
-        game.floor = u32::from(if game.final_battle { last_floor } else { floor });
-        game.map = game.generate_map(seed)?;
-        game.assign_map_relics();
-        Ok(game)
-    }
-
-    fn campaign_last_floor(&self) -> u8 {
-        (self.definition.route.last_floor)(self.campaign_route)
-    }
-
-    pub fn campaign_route(&self) -> CampaignRoute {
-        self.campaign_route
-    }
-
-    fn generate_map(&self, seed: u32) -> Result<ActMap, String> {
-        let route = &self.definition.route;
-        if self.mode == RunMode::Endless {
-            return route.endless.map(|generate| generate(seed, self.floor))
-                .ok_or_else(|| "이 게임 모드는 무한 원정을 지원하지 않습니다.".into());
-        }
-        if self.final_battle {
-            return route.finale.as_ref().map(|finale| ActMap::single_boss(finale.encounter))
-                .ok_or_else(|| "이 게임 모드에 최종 결전이 없습니다.".into());
-        }
-        self.definition.campaign_map(self.campaign_route, seed, self.floor as u8)
-    }
-
-    fn scaling_for_node(&self, stage: u64, kind: NodeKind) -> Option<content::endless::Scaling> {
-        if self.mode == RunMode::Endless {
-            self.definition.route.endless_scaling.map(|scale| scale(self.seed, stage, kind))
+    fn encounter_definition(&self, index: usize) -> Option<&'static encounters::EncounterDefinition> {
+        if self.simulator || self.expedition_debugger {
+            encounters::simulator_definition(index)
         } else {
-            None
+            encounters::definition(index)
         }
     }
 
-    fn encounter_definition(&self, index: usize) -> Option<&'static content::encounters::EncounterDefinition> {
-        if self.simulator {
-            self.definition.simulator_encounter(index)
-        } else {
-            self.definition.encounter(index)
-        }
-    }
-
-    fn validate_config(mode: &ModeDefinition, deck: &[CardKind], relics: &[Relic]) -> Result<(), String> {
-        if deck.iter().any(|kind| mode.cards.as_ref().is_none_or(|rules| {
-            !rules.starting_deck.contains(kind) && !rules.pool.contains(kind)
-        })) {
-            return Err("이 부대에서 사용할 수 없는 카드가 있습니다.".into());
-        }
+    fn validate_relics(relics: &[Relic]) -> Result<(), String> {
         if relics.iter().copied().collect::<HashSet<_>>().len() != relics.len() {
             return Err("같은 유물을 중복 장착할 수 없습니다.".into());
-        }
-        if relics.iter().any(|relic| Some(*relic) != mode.character.relic
-            && !mode.rewards.relics.contains(relic))
-        {
-            return Err("이 부대에서 획득할 수 없는 유물이 있습니다.".into());
         }
         Ok(())
     }
 
-    fn configure_deck(&mut self, deck: &[CardKind], cards_burned: u32) {
-        if let Some(state) = &mut self.card_state {
-            *state = CardRunState::new(deck);
-            state.cards_burned = cards_burned;
-        }
+    fn roster_ammo_capacity(battle: &Battle) -> u32 {
+        10 + 200 * battle.player_pieces().iter()
+            .filter(|p| p.kind == pieces::WAREHOUSE && p.position.is_some())
+            .count() as u32
     }
 
     fn ammo_capacity(&self) -> Option<u32> {
-        self.ammo.and(self.definition.ammo_capacity.map(|capacity| capacity(&self.battle)))
+        self.ammo.map(|_| Self::roster_ammo_capacity(&self.battle))
     }
 
     fn resource_effects(&mut self) {
-        let (draw, mana, ammo) = self.battle.take_resource_effects();
-        if let Some(state) = &mut self.card_state {
-            if !self.battle.is_time_stopped(PLAYER) {
-                state.combat.draw_cards(draw as usize, &mut self.rng);
-            }
-        }
+        let (mana, ammo) = self.battle.take_resource_effects();
         if self.battle.mana().is_some() {
             self.battle.adjust_mana(mana).expect("active mana resource");
         }
@@ -650,18 +384,13 @@ impl Game {
         if !self.expedition_debugger {
             return;
         }
-        let cards = self.card_state().map(|state| &state.combat);
         let state = serde_json::json!({
             "phase": self.phase, "floor": self.floor, "current_node": self.current_node,
-            "gold": self.gold, "deck": self.deck(), "relics": self.relics,
+            "gold": self.gold, "mana": self.battle.mana(), "relics": self.relics,
             "roster": self.battle.outcome().iter().map(|p| serde_json::json!({
                 "id": p.id, "kind": p.kind, "alive": p.position.is_some(),
                 "position": p.position.map(cell), "persistent": p.persistent,
             })).collect::<Vec<_>>(),
-            "cards": cards.map(|cards| serde_json::json!({
-                "mana": self.battle.mana().unwrap_or_default(), "hand": cards.hand, "draw": cards.draw,
-                "discard": cards.discard, "exhausted": cards.exhausted,
-            })),
             "battle": self.battle.debug_state(), "round": self.round,
             "cleared_stages": self.cleared_stages,
         });
@@ -728,24 +457,14 @@ impl Game {
     }
 
     pub(crate) fn dispatch_command(&mut self, command: Command) -> Result<(), String> {
-        if let Command::Mode { game_mode, command } = command {
-            if game_mode != self.mode_id() {
-                return Err("활성 게임 모드의 명령이 아닙니다.".into());
-            }
-            let dispatch = self.definition.dispatch.ok_or("이 게임 모드에 전용 명령이 없습니다.")?;
-            return dispatch(self, command);
-        }
         self.prepare_node_command(&command)?;
         match command {
-            Command::Mode { .. } => unreachable!("mode commands are dispatched above"),
-            Command::ChoosePpongttaPiece { id } => self.choose_ppongtta_piece(id)?,
-            // Event services use the visit and revision checked by the mode command.
+            // Event services require a validated visit and revision.
             Command::UseItem { .. } if self.phase == RunPhase::Event
-                && self.event_state().active.as_ref().is_some_and(|event| self.event_uses_mode_commands(event)) => {
+                && self.event_state().active.is_some() => {
                 return Err("현재 이벤트의 방문 정보가 필요합니다.".into());
             }
             Command::UseItem { id, target } => self.use_item(&id, target)?,
-            Command::AdvanceFloor => self.advance_floor()?,
             Command::SelectNode { id } => self.select_node(id)?,
             Command::DeveloperSetUpgrade { id, target } => {
                 self.developer_set_upgrade(id, target)?;
@@ -761,7 +480,7 @@ mod save_tests {
 
     #[test]
     fn snapshot_serializes_resolved_events_and_next_command_clears_them() {
-        let mut game = Game::new("avenger", 1).unwrap();
+        let mut game = Game::new(1).unwrap();
         game.battle.combat_events.push(CombatEvent::Shotgun {
             actor_id: 100,
             from: Position::new(4, 4),
@@ -797,66 +516,13 @@ mod final_boss_tests {
     use super::*;
 
     #[test]
-    fn final_battle_keeps_target_free_intents_during_cards_and_moves() {
+    fn boss_executes_ordered_move_and_shot_from_live_positions() {
         let mut game = Game::new_simulator(&SimulatorConfig {
-            squad: "avenger".into(),
-            encounter: content::encounters::DICTATOR_BOSS,
+            encounter: encounters::DICTATOR_BOSS,
             seed: 19,
-            deck: vec![CardKind::MajorOrder],
             relics: vec![],
             upgrades: vec![],
-        })
-        .unwrap();
-        assert_eq!(game.battle.turn, PLAYER);
-        let snapshot = serde_json::to_value(game.snapshot()).unwrap();
-        let intents = snapshot["enemy_intents"].as_array().unwrap();
-        assert_eq!(intents.len(), 2);
-        assert!(intents.iter().any(|intent| intent["type"] == "move"));
-        assert!(intents.iter().any(|intent| intent["ability"] == "boss_shot"));
-        for intent in intents {
-            let fields = intent.as_object().unwrap();
-            match fields["type"].as_str().unwrap() {
-                "move" | "wait" => assert_eq!(fields.len(), 1),
-                "ability" => {
-                    assert_eq!(fields.len(), 3);
-                    assert!(!fields["ability"].as_str().unwrap().is_empty());
-                    assert!(!fields["name"].as_str().unwrap().is_empty());
-                }
-                kind => panic!("unknown intent type {kind}"),
-            }
-        }
-        assert_eq!(snapshot["boss"]["hp"], 5);
-        assert_eq!(snapshot["boss"]["ammo"], 2);
-        assert!(snapshot["boss"]["plan"].is_null());
-        assert!(
-            snapshot["boss"]["plans"] == serde_json::json!([])
-                || snapshot["boss"]["plans"].is_null()
-        );
-
-        let playable = game.card_state().unwrap().combat.hand.first().unwrap().id;
-        game.dispatch(Command::PlayCard {
-            id: playable,
-            target: Some(game.battle.king_id),
-        })
-        .unwrap();
-        assert_eq!(intent_snapshot(&game), snapshot["enemy_intents"]);
-
-        // Give a front-line piece a legal move even with the initial king blocked.
-        game.battle.grant_move_rights(9, 1).unwrap();
-        let move_view = game.snapshot().moves.into_iter().next().unwrap();
-        game.dispatch(Command::Move {
-            from: move_view.from,
-            to: move_view.to,
-            promotion: move_view.promotion.map(|p| p.kind),
-        })
-        .unwrap();
-        assert_eq!(intent_snapshot(&game), snapshot["enemy_intents"]);
-    }
-
-    #[test]
-    fn boss_executes_ordered_move_and_shot_from_live_positions() {
-        let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
-        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+        }).unwrap();
         let mut projected = game.battle.clone();
         projected.end_turn().unwrap();
         let from = projected.piece_position(projected.royal_id).unwrap().0;
@@ -911,8 +577,12 @@ mod final_boss_tests {
 
     #[test]
     fn boss_forfeits_only_the_unavailable_slot() {
-        let mut game = Game::new_run("avenger", 19, 0, Progress::default()).unwrap();
-        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+        let mut game = Game::new_simulator(&SimulatorConfig {
+            encounter: encounters::DICTATOR_BOSS,
+            seed: 19,
+            relics: vec![],
+            upgrades: vec![],
+        }).unwrap();
         game.enemy_intents = vec![
             ai::IntentSlot {
                 intent: ai::EnemyIntent::Ability {
@@ -1156,7 +826,7 @@ mod final_boss_tests {
     }
 
     fn enemy_battle(kind: PieceType, from: Position, king: Position, actions_per_turn: u8) -> Game {
-        let mut game = Game::new("avenger", 19).unwrap();
+        let mut game = Game::new(19).unwrap();
         let mut players = Battle::standard_roster();
         for piece in &mut players {
             piece.position = (piece.kind == content::pieces::KING).then_some(king);
@@ -1191,7 +861,7 @@ mod final_boss_tests {
 
     fn relocate(game: &mut Game, from: Position, to: Position) {
         game.battle
-            .apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
+            .apply_resolved_effect(&DefaultAction::one(ActionStep::new(
                 from,
                 to,
                 to,

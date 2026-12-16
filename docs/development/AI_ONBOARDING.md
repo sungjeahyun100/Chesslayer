@@ -1,6 +1,6 @@
 # Chesslayer AI 온보딩
 
-Chesslayer는 체스 행마와 덱 구성, 기물 강화, 분기 원정을 결합한 로그라이크다. 초기 프로토타입에서 여러 부대를 검증한 뒤 v1.0.0 플레이어 콘텐츠를 복수귀 부대로 정리했다. 이전 부대의 플레이어 카드 풀을 제거한 뒤에도 기물 정의·능력·강화와 몬스터의 참조는 유지한다. v1.0.0 개발 브랜치에는 도감, 전투 시뮬레이터, 원정 진행 디버거, 콘텐츠·전투·AI·표시 책임을 나눈 리팩토링이 포함된다. [현재 플레이 범위](../../README.md) · [개발 이력](../archive/README.md)
+Chesslayer는 체스 행마, 기물 영입과 강화, 분기 원정을 결합한 로그라이크다. 퀸과 킹으로 시작해 마나로 행마하고, 영입한 기물과 함께 세 층을 진행한다. 도감, 전투 시뮬레이터와 원정 디버거는 같은 기물과 규칙을 사용한다. [현재 플레이 범위](../../README.md)
 
 ## 설계 결정
 
@@ -8,8 +8,8 @@ Chesslayer는 체스 행마와 덱 구성, 기물 강화, 분기 원정을 결�
 | --- | --- |
 | Rust가 전투와 원정의 규칙·표시 메타데이터를 소유한다 | 플레이어·AI·시뮬레이터가 같은 명령 경로를 공유한다. 기물·능력 표시 정보도 [`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs)가 단일 진실 원천(SSOT)이다. WASM은 명령·조회·저장 경계이고 React는 `capabilities`·자원·목록 기반으로 입력과 표현을 담당한다. |
 | 체섬블리와 게임 규칙 사이에 경계를 둔다 | 행마 표현식, 공통 보드와 액션은 체섬블리가 담당한다. 비용, 상태, 승패, 보상 및 콘텐츠 고유 효과는 Chesslayer에서 다룬다. |
-| 전역 기물 레지스트리와 부대 테크트리를 분리한다 | 모든 기물은 [`content/pieces/`](../../crates/chesslayer/src/content/pieces/mod.rs)에 1회 정의한다(`PieceDefinition`은 `upgrades`·`required_owned`를 갖지 않음). 부대별 시작 로스터·강화 테크트리(`tech_tree.rs`)·조우·전투·상점·보상 규칙은 [`modes/`](../../crates/chesslayer/src/modes/mod.rs)에서 독립 선언한다. |
-| 예외적 무거운 기믹만 `battle/specials/`에 격리한다 | 일반 능력은 선언형 `AbilityDefinition`과 공용 엔진 API로 조합한다. 보드 구조·턴 규칙·고유 상태를 건드리는 예외 기믹만 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)(`avenger.rs`, `boss.rs`, `phoenix.rs`, `monopiece.rs`)에 둔다. |
+| 기물과 원정 책임을 나눈다 | 기물은 [`content/pieces/`](../../crates/chesslayer/src/content/pieces/mod.rs), 강화 연결은 [`content/upgrades.rs`](../../crates/chesslayer/src/content/upgrades.rs), 원정 규칙은 [`game/`](../../crates/chesslayer/src/game.rs)에 둔다. |
+| 예외적 무거운 기믹만 `battle/specials/`에 격리한다 | 일반 능력은 선언형 `AbilityDefinition`과 공용 엔진 API로 조합한다. 보드 구조·턴 규칙·고유 상태를 건드리는 예외 기믹은 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)의 해당 구현에 둔다. |
 | 상태·효과를 구조화해 UI에 전달한다 | 전투 이벤트, 상태 ID, 칸 효과, 소모품(`InventoryPanel.tsx`), 보상 후보와 대상 설명은 스냅샷을 통해 조회한다. 표시 문자열은 명시된 이름 기믹에서만 규칙 입력으로 쓰인다. |
 | 원정의 현재 상태를 저장한다 | `GameSave`는 보드·노드·선택·난수를 복원한다. 적 Worker는 `BattleSearchRequest`로 전투 상태와 남은 예고를 받는다. |
 

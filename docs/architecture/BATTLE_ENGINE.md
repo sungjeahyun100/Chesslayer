@@ -6,18 +6,18 @@
 2. [`battle/active_abilities.rs`](../../crates/chesslayer/src/battle/active_abilities.rs)가 능력의 발동 조건, 비용, 대상 그룹과 미리보기를 계산한다. 화면은 대상 풀 안에서 선택하고, AI의 복수 대상 능력 후보는 같은 풀의 앞쪽에서 최소 수량을 선택한다. `GeneratedBattleAction`은 생성한 `Battle`에 빌려 있으므로 살아 있는 후보를 다른 상태의 실행에 재사용할 수 없다.
 3. 이동은 포획 가호와 영향받는 칸을 확인하고 [이동·포획 처리기](../../crates/chesslayer/src/battle/effects.rs)를 호출한다. 여러 동작으로 이루어진 이동은 가호, 살아남은 피격자, 포획자의 사망 등으로 일찍 끝날 수 있다. 능력은 현 상태에서 다시 검증한 뒤 전용 효과 처리기로 실행한다. 제자리 사격은 [`ShotProfile`](../../crates/chesslayer/src/battle/shooting_profile.rs)의 경로·사거리·기본 명중률·탄약·장애물·피해 범위와 [전투 보정](../../crates/chesslayer/src/battle/mechanics/shooting.rs)을 사용한다.
 4. 성공한 행동의 실제 접촉·이동·피해를 기록하고 비용과 후속 선택을 처리한다. 한 번의 명령이 연이어 여러 구조화된 이벤트를 만들 수 있다. `Battle::complete_action`은 행마권, 마나 기반 행마, 공통 행동 예산 및 보스 슬롯을 구분한다.
-5. `Game::perform_action`과 카드 처리기가 전투 결과, 다음 플레이어 턴의 카드 준비 및 원정 전이를 연결한다. 효과가 뒷순서의 선택을 요구하면 [`battle/mechanics/choices.rs`](../../crates/chesslayer/src/battle/mechanics/choices.rs)의 큐 순서로 처리한다.
+5. `Game::perform_action`이 전투 결과와 원정 진행을 연결한다. 효과가 뒷순서의 선택을 요구하면 [`battle/mechanics/choices.rs`](../../crates/chesslayer/src/battle/mechanics/choices.rs)의 큐 순서로 처리한다.
 
 플레이어와 적의 후보는 현재 엔진 상태에서 검증한다. 적 이동 명령의 인덱스도 현재 후보에서 해석한다. 독재자가 예고한 행동을 실행할 수 없으면 해당 슬롯을 소모한다. [적 턴 처리](../../crates/chesslayer/src/game/enemy_turn.rs) [AI 정책과 탐색](AI_SEARCH.md)
 
-마나의 원본은 [`Battle`](../../crates/chesslayer/src/battle/mana.rs)에 있다. 카드 비용과 마나 가감 효과, 마나 기반 행마(`PlayerMovement::Mana`), 아군 능동 능력의 추가 마나 비용(`BattleRules.ability_mana_cost`) 조회·실행이 이 상태를 사용한다. 마나 기반 행마나 마나 비용이 붙은 능동 능력은 비용이 부족하면 합법 후보에서 제외되고 성공한 실행에서 한 번 차감된다. 마나 소진 후에도 수동으로 턴을 마칠 수 있으며 강제 종료 효과는 기존 순서에 적용된다. [부대별 자원 등록](../game-design/adding-characters.md#마나-기반-행마)
+마나의 원본은 [`Battle`](../../crates/chesslayer/src/battle/mana.rs)에 있다. 마나 가감 효과, 마나 기반 행마(`PlayerMovement::ManaByKind`), 아군 능동 능력의 추가 마나 비용(`BattleRules.ability_mana_cost`) 조회·실행이 이 상태를 사용한다. 마나 기반 행마나 마나 비용이 붙은 능동 능력은 비용이 부족하면 합법 후보에서 제외되고 성공한 실행에서 한 번 차감된다. 마나 소진 후에도 수동으로 턴을 마칠 수 있으며 강제 종료 효과는 기존 순서에 적용된다. [기물별 비용](../../crates/chesslayer/src/battle/movement_costs.rs)
 
 ## 콘텐츠 정의와 실행 경계
 
 | 콘텐츠 | 정의와 실행 위치 |
 | --- | --- |
-| 기물과 테크트리 | [`content/pieces/`](../../crates/chesslayer/src/content/pieces/mod.rs) 전역 레지스트리의 `PieceDefinition`에 행마·분류·가치·승격·레이어·능력과 표시 메타데이터([`presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs))를 1회 등록한다(`PieceDefinition`은 `upgrades`·`required_owned`를 갖지 않는다). 부대별 영구 강화 연결도는 각 모드의 `ModeDefinition.tech_tree`([`modes/tech_tree.rs`](../../crates/chesslayer/src/modes/tech_tree.rs), [`modes/avenger/tech_tree.rs`](../../crates/chesslayer/src/modes/avenger/tech_tree.rs))에 `UpgradeEdge`로 선언한다. 반응 능력은 [`AbilityDefinition`](../../crates/chesslayer/src/battle/abilities.rs)의 발동 시점·조건·대상·효과·사용 한도를 조합하고, 능동 능력은 `ActiveAbilityDefinition`과 안정적인 `ActiveAbilityId`를 사용한다. |
-| 카드 | [`content/cards/`](../../crates/chesslayer/src/content/cards/mod.rs)의 `CardKind`와 각 부대 카드 정의(예: [`modes/avenger/content/cards.rs`](../../crates/chesslayer/src/modes/avenger/content/cards.rs))에 선택 모드, 후보, 검증과 효과 함수를 둔다. [`resolve_selection`](../../crates/chesslayer/src/cards.rs)이 손패·대상·비용·사용 한도를 확인하고 효과를 적용한다. 원정과 테스트장은 준비된 복제 상태에서 플레이와 후처리를 해결한 뒤, 성공한 경우에 카드·자원·전투 결과를 함께 확정한다. |
+| 기물과 강화 경로 | [`content/pieces/`](../../crates/chesslayer/src/content/pieces/mod.rs)에는 행마·분류·가치·승격·레이어·능력과 표시 정보를 등록한다. [`content/upgrades.rs`](../../crates/chesslayer/src/content/upgrades.rs)의 `UpgradeEdge`는 원정의 강화 경로를 정의한다. 반응 능력은 [`AbilityDefinition`](../../crates/chesslayer/src/battle/abilities.rs), 능동 능력은 `ActiveAbilityDefinition`과 안정적인 `ActiveAbilityId`를 사용한다. |
+| 마나 | [`battle/movement_costs.rs`](../../crates/chesslayer/src/battle/movement_costs.rs)의 기물별 비용을 전투에서 사용한다. 행마·포획은 마나를 지불하며 플레이어가 턴 종료를 선택한다. |
 | 유물 | [`content/relics.rs`](../../crates/chesslayer/src/content/relics.rs)의 `Relic::effects()`가 시작 진형·전투 설정·반응·이월 효과를 연결한다. `RelicOpening`은 전투 시작 설정을 묶는다. [`RelicEvent`](../../crates/chesslayer/src/battle/mechanics/relics.rs)는 시체 포식·일반 병력 손실·아군 사격 명중 시점의 반응을 등록 순서대로 처리한다. 탄약·골드·보상처럼 원정이 소유하는 값은 원정 경계에서 적용한다. |
 | 상태 | [`content/statuses.rs`](../../crates/chesslayer/src/content/statuses.rs)의 순서 있는 등록 목록이 `StatusId`, 중첩 방식·상한, 만료, 발동, 정화, 전투·층 이월과 저장 키를 정의한다. 실제 수치는 [`battle/mechanics/statuses.rs`](../../crates/chesslayer/src/battle/mechanics/statuses.rs)와 각 실행 지점에서 처리하며, 공개 표시는 [`status_view.rs`](../../crates/chesslayer/src/battle/mechanics/status_view.rs)가 만든다. |
 | 칸 효과 | [`content/cell_effects.rs`](../../crates/chesslayer/src/content/cell_effects.rs)에 칸 효과의 지속·중첩·반응을 연결한다. [`battle/cell_effects.rs`](../../crates/chesslayer/src/battle/cell_effects.rs)가 개별 효과를 저장하고 진입·이탈·해당 진영의 턴 종료 반응을 실행한다. |
@@ -29,7 +29,6 @@
 
 | 격리 모듈 | 담당 기믹 |
 | --- | --- |
-| [`battle/specials/avenger.rs`](../../crates/chesslayer/src/battle/specials/avenger.rs) | 복수귀 카드의 일시 강화·임시 소환 등 부대 고유 전투 처리 |
 | [`battle/specials/boss.rs`](../../crates/chesslayer/src/battle/specials/boss.rs) | 부족의 독재자(`BossState`) HP·탄창·샷건·갈고리·능력 습득·이동/특수 슬롯 |
 | [`battle/specials/phoenix.rs`](../../crates/chesslayer/src/battle/specials/phoenix.rs) | 신성 불사조의 알 전환, 부화 카운트다운과 부화 폭발 반응 |
 | [`battle/specials/monopiece.rs`](../../crates/chesslayer/src/battle/specials/monopiece.rs) | 모노피스형 몬스터의 위치 교환·소용돌이·공간 팽창·시간정지·소멸 등 전용 능동 효과 |
@@ -38,7 +37,7 @@
 
 ## 4차원 게릴라의 공간 팽창
 
-[공간 팽창](../../crates/chesslayer/src/battle/timed_effects.rs)은 한 행동을 쓰고 8×8 보드의 외곽 36칸을 연다. 기존 칸 ID 0–63은 유지하고 좌표 −1부터 8까지의 외곽을 행 우선으로 64–99에 대응시킨다. 시전자만 확장된 보드에서 킹과 나이트의 행마를 사용한다. 상대의 행마·포획·카드·능력은 외곽에 닿지 않는다.
+[공간 팽창](../../crates/chesslayer/src/battle/timed_effects.rs)은 한 행동을 쓰고 8×8 보드의 외곽 36칸을 연다. 기존 칸 ID 0–63은 유지하고 좌표 −1부터 8까지의 외곽을 행 우선으로 64–99에 대응시킨다. 시전자만 확장된 보드에서 킹과 나이트의 행마를 사용한다. 상대의 행마·포획·능력은 외곽에 닿지 않는다.
 
 시전 턴을 제외하고 시전자 진영의 턴이 끝날 때마다 남은 수가 2에서 1, 0으로 줄어든다. 첫 수에 진입하면 상대 턴을 아공간에서 보낸 뒤 둘째 수에 외곽에서 움직이거나 일반 칸으로 돌아올 수 있다. 붕괴 시 외곽에 남아 있으면 킹 거리 기준으로 가장 가까운 빈 칸으로 돌아오며 동률이면 시전자 진영의 방향에 맞춘 칸 순서로 결정한다. 적 시전자는 기존 칸 ID 순서를 사용하고 플레이어 시전자는 그 역순을 사용한다. 유효한 빈 칸이 없으면 기물을 유지하고 다음 턴 종료에 다시 확인한다. [전투 회귀 테스트](../../crates/chesslayer/tests/timed_monsters.rs)
 

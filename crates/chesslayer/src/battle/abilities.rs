@@ -108,7 +108,6 @@ mod tests {
                         &[
                             AbilityEffect::GrantStatus(StatusId::Madness, 1),
                             AbilityEffect::Resources {
-                                draw: 0,
                                 mana: 2,
                                 ammo: 0,
                             },
@@ -137,7 +136,6 @@ mod tests {
                             AbilityEffect::Damage(1),
                             AbilityEffect::Heal(2),
                             AbilityEffect::Resources {
-                                draw: 0,
                                 mana: 0,
                                 ammo: 1,
                             },
@@ -181,7 +179,7 @@ mod tests {
             persistent: BTreeMap::new(),
         };
         let enemy = |id, kind, position| EnemyPiece { id, kind, position };
-        let mut battle = Battle::with_mode(
+        let mut battle = Battle::with_rules(
             BattleStart {
                 players: vec![
                     player(MOVER_ID, MOVER, FROM),
@@ -203,12 +201,12 @@ mod tests {
             },
             &mut crate::content::Rng::new(1),
             &CATALOG,
-            crate::modes::UpgradeTree::EMPTY,
+            crate::content::upgrades::UpgradeTree::EMPTY,
             BattleRules::default(),
         )
         .unwrap();
         assert_eq!(battle.status(MOVER_ID).madness, 1);
-        assert_eq!(battle.take_resource_effects(), (0, 2, 0));
+        assert_eq!(battle.take_resource_effects(), (2, 0));
 
         let action = |battle: &Battle, from| {
             battle
@@ -228,7 +226,7 @@ mod tests {
         assert!(presentation.passive_abilities[0].show_in_compendium);
         assert_eq!(battle.stats(MOVER_ID).move_rights, 1);
         assert_eq!(battle.stats(MOVER_ID).health, 3);
-        assert_eq!(battle.take_resource_effects(), (0, 0, 1));
+        assert_eq!(battle.take_resource_effects(), (0, 1));
         assert!(battle
             .cell_effects_at(TO)
             .any(|(effect, _)| effect.id == PLAGUE));
@@ -243,7 +241,7 @@ mod tests {
             .unwrap();
         assert_eq!(battle.board.piece_at(TO).unwrap(), Some(mover));
         assert_eq!(battle.stats(MOVER_ID).health, 3);
-        assert_eq!(battle.take_resource_effects(), (0, 0, 1));
+        assert_eq!(battle.take_resource_effects(), (0, 1));
     }
 }
 
@@ -301,7 +299,6 @@ pub enum AbilityEffect {
     GrantStatus(StatusId, u8),
     ReduceStatus(StatusId, u8),
     PlayerResources {
-        draw: u32,
         mana: i32,
     },
     CurrentPlayerResource(i32),
@@ -315,7 +312,6 @@ pub enum AbilityEffect {
     ApplyCellEffect(CellEffectId),
     TransitionLayer(LayerId),
     Resources {
-        draw: u32,
         mana: i32,
         ammo: i32,
     },
@@ -788,26 +784,24 @@ impl Battle {
                         (amount, 0)
                     };
                     EffectCommand::GrantResources {
-                        draw: 0,
                         mana,
                         ammo,
                     }
                 }
-                AbilityEffect::PlayerResources { draw, mana } => {
+                AbilityEffect::PlayerResources { mana } => {
                     if owner != PLAYER {
                         continue;
                     }
                     EffectCommand::GrantResources {
-                        draw,
                         mana,
                         ammo: 0,
                     }
                 }
-                AbilityEffect::Resources { draw, mana, ammo } => {
+                AbilityEffect::Resources { mana, ammo } => {
                     if owner != PLAYER {
                         continue;
                     }
-                    EffectCommand::GrantResources { draw, mana, ammo }
+                    EffectCommand::GrantResources { mana, ammo }
                 }
                 AbilityEffect::Damage(amount) => {
                     if amount > 0 {

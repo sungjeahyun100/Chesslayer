@@ -1,5 +1,4 @@
-use chesslayer::cards::CardTurnRule;
-use chesslayer::content::{cards::CardKind, encounters::ENCOUNTERS, pieces};
+use chesslayer::content::{encounters::ENCOUNTERS, pieces};
 use chesslayer::game::{Command, EnemyIntentView, ExpeditionDebugConfig, Game, SimulatorConfig};
 use chesslayer::{
     battle_cell, battle_position, ActiveAbilityId, Battle, BattleAction, CombatEvent, Effect,
@@ -11,10 +10,8 @@ fn simulator(encounter_id: &str, seed: u32) -> Game {
         .find(|encounter| encounter.id == encounter_id)
         .unwrap();
     Game::new_simulator(&SimulatorConfig {
-        squad: "avenger".into(),
         encounter: encounter.index,
         seed,
-        deck: vec![CardKind::PawnOrder; 12],
         relics: vec![],
         upgrades: vec![],
     })
@@ -85,7 +82,7 @@ fn guerrilla_has_two_moves_after_casting_and_returns_once_on_collapse() {
     let outside = battle_position(69).unwrap();
     assert!(game
         .battle
-        .apply_resolved_card_effect(&chesslayer::DefaultAction::one(
+        .apply_resolved_effect(&chesslayer::DefaultAction::one(
             chesslayer::ActionStep::new(from, outside, outside, Effect::Move)
         ))
         .is_err());
@@ -249,7 +246,9 @@ fn a_preexisting_explosive_cannot_be_ignited_until_the_guerrilla_returns() {
         targets: vec![4],
     })
     .unwrap();
-    game.dispatch(Command::EndTurn).unwrap();
+    if game.battle.turn == PLAYER {
+        game.dispatch(Command::EndTurn).unwrap();
+    }
     game.dispatch(movement_command(&game, 4, 69)).unwrap();
     let ignite = Command::UseAbility {
         copied_kind: None,
@@ -306,7 +305,7 @@ fn guerrilla_evades_moves_shots_and_chain_explosions_then_captures_on_return() {
         Effect::TakeMove,
     ));
     assert!(battle.apply_piece_action(&capture).is_err());
-    assert!(battle.apply_resolved_card_effect(&capture).is_err());
+    assert!(battle.apply_resolved_effect(&capture).is_err());
     assert!(battle.hit_chance(gun, outside).is_none());
     assert!(battle
         .ability_candidates(gun)
@@ -340,18 +339,11 @@ fn guerrilla_evades_moves_shots_and_chain_explosions_then_captures_on_return() {
 }
 
 #[test]
-fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
+fn the_world_requires_an_unfrozen_player_turn() {
     // This seed announces Time Stop both initially and after the required normal turn.
     let mut game = simulator("mono-3F-E03", 7);
-    game.card_state_mut().unwrap().combat.turn_rule = CardTurnRule::Standard;
-    let extra = game.card_state_mut().unwrap().combat.hand.pop().unwrap();
-    game.card_state_mut().unwrap().combat.draw.push(extra);
-    let hand = game.card_state().unwrap().combat.hand.clone();
-    let draw = game.card_state().unwrap().combat.draw.clone();
-    let discard = game.card_state().unwrap().combat.discard.clone();
-    let card = hand[0].id;
-    let e2 = battle_position(52).unwrap();
-    let pawn = game.battle.board.piece_at(e2).unwrap().unwrap().id;
+    let d1 = battle_position(59).unwrap();
+    let queen = game.battle.board.piece_at(d1).unwrap().unwrap().id;
     game.dispatch(Command::EndTurn).unwrap();
     game.dispatch(ability(4, ActiveAbilityId::TimeStop))
         .unwrap();
@@ -359,35 +351,28 @@ fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
     let mut world_cell = 4;
     for remaining in (1..=3).rev() {
         assert_eq!(game.battle.time_stop().unwrap().remaining, remaining);
-        assert!(game.battle.battle_actions(e2).unwrap().is_empty());
+        assert!(game.battle.battle_actions(d1).unwrap().is_empty());
         for action in [
             Command::Move {
-                from: 52,
-                to: 44,
+                from: 59,
+                to: 51,
                 promotion: None,
             },
             Command::UseAbility {
                 copied_kind: None,
-                from: 52,
+                from: 59,
                 ability: ActiveAbilityId::TimeStop,
                 targets: vec![],
             },
-            Command::PlayCard {
-                id: card,
-                target: Some(pawn),
-            },
-            Command::ResolveEffect { target: pawn },
+            Command::ResolveEffect { target: queen },
             Command::DeveloperSetUpgrade {
-                id: pawn,
+                id: queen,
                 target: 1,
             },
         ] {
             assert!(game.dispatch(action).is_err());
         }
         game.dispatch(Command::EndTurn).unwrap();
-        assert_eq!(game.card_state().unwrap().combat.hand, hand);
-        assert_eq!(game.card_state().unwrap().combat.draw, draw);
-        assert_eq!(game.card_state().unwrap().combat.discard, discard);
         assert!(game
             .dispatch(ability(world_cell, ActiveAbilityId::TimeStop))
             .is_err());
@@ -399,12 +384,6 @@ fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
             .unwrap();
         world_cell = to;
     }
-    assert!(game.card_state().unwrap().combat.hand.len() > hand.len());
-    game.dispatch(Command::PlayCard {
-        id: card,
-        target: Some(pawn),
-    })
-    .unwrap();
     game.dispatch(Command::EndTurn).unwrap();
     game.dispatch(ability(world_cell, ActiveAbilityId::TimeStop))
         .unwrap();
@@ -412,9 +391,8 @@ fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
 }
 
 #[test]
-fn player_guerrilla_in_hero_mode_can_expand_enter_and_collapse_subspace() {
+fn player_guerrilla_in_expedition_can_expand_enter_and_collapse_subspace() {
     let config: ExpeditionDebugConfig = serde_json::from_value(serde_json::json!({
-        "squad": "hero",
         "seed": 17,
         "floor": 1,
         "roster": {
@@ -495,9 +473,8 @@ fn player_guerrilla_in_hero_mode_can_expand_enter_and_collapse_subspace() {
 }
 
 #[test]
-fn player_world_keeps_hero_commands_available_and_ai_skips_frozen_turns() {
+fn player_world_keeps_player_commands_available_and_ai_skips_frozen_turns() {
     let config: ExpeditionDebugConfig = serde_json::from_value(serde_json::json!({
-        "squad": "hero",
         "seed": 17,
         "floor": 1,
         "roster": { "upsert": [

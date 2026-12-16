@@ -1,17 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { idleInput, inputPolicy, inputReducer, inputView, type InputState } from "../src/game/inputState";
-import type { Ability, Card } from "../src/types";
+import type { Ability } from "../src/types";
 
-const card: Card = { id: 1, targets: [7, 8, 10024], upgrade_options: [], disabled_reason: null, definition: {
-  kind: "pawn_order", name: "폰 행동명령", description: "", cost: 1, targeted: true, selection_mode: "single",
-  cost_per_target: false, exhaust: false, retain: false, innate: false, ethereal: false,
-} };
 const ability: Ability = { piece_id: 9, kind: "king_reposition", name: "재배치", description: "", targets: [] };
 
-test("switching input mode discards incompatible card, inspection and ability data", () => {
-  let input: InputState = inputReducer(idleInput, { type: "select-card", card });
+test("switching input mode discards incompatible inspection and ability data", () => {
+  let input: InputState = inputReducer(idleInput, { type: "inspect-enemy", inspection: { piece_id: 20, cell: 4, moves: [] } });
   input = inputReducer(input, { type: "select-ability", cell: 60, ability });
-  expect(inputView(input).targetCard).toBeNull();
+  expect(inputView(input).enemyInspection).toBeNull();
   input = inputReducer(input, { type: "toggle-ability-target", cell: 4, limit: 2 });
   input = inputReducer(input, { type: "hover-ability", cell: 4 });
   input = inputReducer(input, { type: "cancel-ability" });

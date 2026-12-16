@@ -5,17 +5,14 @@ import { startSimulator } from "./helpers/uiRuns";
 test("battle setup survives return, restart, reload, and sanitizes stale content", async ({ page }) => {
   await page.goto("/battle-simulator.html");
   await page.evaluate(() => localStorage.setItem("chesslayer.run.v1", "existing-expedition"));
-  await expect(page.getByLabel("플레이어 부대")).toHaveValue("avenger");
   const target = await page.evaluate(async () => {
     const { default: init, compendium } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const entries = JSON.parse(compendium()) as { id: string; pieces: { key: string; upgrades: { to: number }[] }[] }[];
-    return entries.find((entry) => entry.id === "avenger")!.pieces.find((piece) => piece.key === "pawn")!.upgrades[0].to;
+    const entries = JSON.parse(compendium()) as { key: string; upgrades: { to: number }[] }[];
+    return entries.find((piece) => piece.key === "queen")!.upgrades[0].to;
   });
-  await page.locator(".sim-piece-list button").filter({ hasText: "#9" }).click();
+  await page.locator(".sim-piece-list button").filter({ hasText: "#4" }).click();
   await page.locator(`.skill-node[data-kind="${target}"]`).click();
-  await page.locator(".sim-catalog:not(.sim-relics) article button").first().click();
-  await page.locator(".sim-catalog:not(.sim-relics) article button").first().click();
   await page.locator(".sim-relics article button:not([disabled])").first().click();
   await page.getByLabel("층 필터").selectOption("final");
   await page.locator(".sim-encounter-list button").click();
@@ -26,7 +23,7 @@ test("battle setup survives return, restart, reload, and sanitizes stale content
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await page.getByRole("button", { name: "설정으로 돌아가기" }).click();
   expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), settingsKey)).toEqual(before);
-  await expect(page.locator(".sim-piece-list button").filter({ hasText: "#9" })).toContainText("→");
+  await expect(page.locator(".sim-piece-list button").filter({ hasText: "#4" })).toContainText("→");
   await page.getByRole("button", { name: "전투 시작" }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await page.getByRole("button", { name: "설정으로 돌아가기" }).click();
@@ -37,48 +34,42 @@ test("battle setup survives return, restart, reload, and sanitizes stale content
   expect(await page.evaluate(() => localStorage.getItem("chesslayer.run.v1"))).toBe("existing-expedition");
 
   await page.evaluate(({ key, before, target }) => localStorage.setItem(key, JSON.stringify({ ...before,
-    deck: [...before.deck, "removed-card", "removed-card"], relics: [...before.relics, "removed-relic", before.relics[0]],
-    upgrades: { ...before.upgrades, 9: 999999, 999: target },
+    relics: [...before.relics, "removed-relic", before.relics[0]],
+    upgrades: { ...before.upgrades, 4: 999999, 999: target },
   })), { key: settingsKey, before, target });
   await page.reload();
   await expect(page.locator(".sim-launch")).toBeVisible();
   const cleaned = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), settingsKey);
-  expect(cleaned.deck).toEqual(before.deck);
   expect(cleaned.relics).toEqual(before.relics);
   expect(cleaned.upgrades).toEqual({});
-  expect(cleaned.squad).toBe(before.squad);
   expect(cleaned.encounter).toBe(before.encounter);
 });
 
 test("시뮬레이터가 현재 전투를 이어하고 초기 상태로 재시작한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await startSimulator(page, { encounter: 0, deck: ["pawn_order"], relics: [] });
+  await startSimulator(page, { encounter: 0, relics: [] });
   const savedBattle = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), battleKey);
   const opening = await savedBattle();
   expect(opening.current).toBe(opening.initial);
   const initial = JSON.parse(opening.initial);
   expect(initial.current.session.type).toBe("simulator");
 
-  const order = page.locator(".hand [data-card-id]");
-  const pawn = page.locator('.board [data-square="a2"]');
-  const destination = page.locator('.board [data-square="a3"]');
-  await order.click();
-  await pawn.click();
-  await pawn.click();
+  const queen = page.locator('.board [data-square="d1"]');
+  const destination = page.locator('.board [data-square="d2"]');
+
+  await queen.click();
   await destination.click();
-  await expect(destination).toHaveAccessibleName(/백 폰/);
+  await expect(destination).toHaveAccessibleName(/백 퀸/);
   const moved = await savedBattle();
   expect(moved.initial).toBe(opening.initial);
   expect(moved.current).not.toBe(opening.initial);
 
   await page.reload();
   await page.getByRole("button", { name: "저장된 전투 이어하기" }).click();
-  await expect(destination).toHaveAccessibleName(/백 폰/);
-  await expect(order).toHaveCount(0);
+  await expect(destination).toHaveAccessibleName(/백 퀸/);
   expect(await savedBattle()).toEqual(moved);
   await page.getByRole("button", { name: "전투 재시작" }).click();
-  await expect(pawn).toHaveAccessibleName(/백 폰/);
-  await expect(order).toHaveCount(1);
+  await expect(queen).toHaveAccessibleName(/백 퀸/);
   expect(await savedBattle()).toEqual(opening);
 
   const wrongSlot = { ...opening, current: JSON.stringify({

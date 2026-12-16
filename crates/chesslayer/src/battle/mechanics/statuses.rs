@@ -11,21 +11,21 @@ macro_rules! piece_status_fields {
                 match id {
                     $(StatusId::$flag_id => u8::from(self.$flag),)*
                     $(StatusId::$count_id => self.$count,)*
-                    StatusId::Ward | StatusId::Disarmed | StatusId::DiesNextTurn => unreachable!("external status storage"),
+                    StatusId::Ward | StatusId::Disarmed => unreachable!("external status storage"),
                 }
             }
             fn set_count(&mut self, id: StatusId, amount: u8) {
                 match id {
                     $(StatusId::$flag_id => self.$flag = amount > 0,)*
                     $(StatusId::$count_id => self.$count = amount,)*
-                    StatusId::Ward | StatusId::Disarmed | StatusId::DiesNextTurn => unreachable!("external status storage"),
+                    StatusId::Ward | StatusId::Disarmed => unreachable!("external status storage"),
                 }
             }
         }
     };
 }
 piece_status_fields! {
-    flags { Ingredient => ingredient, Blessing => blessing, SpiritBomb => spirit_bomb,
+    flags { Ingredient => ingredient, Blessing => blessing,
         Excited => excited, Dining => dining, DeathThreshold => death_threshold, Explosive => explosive, Arbiter => arbiter }
     counts { Hunger => hunger, Madness => madness, Guilt => guilt, Incapacitated => incapacitated,
         Pest => pest, CorpseBags => corpse_bags, Weakness => weakness }
@@ -48,8 +48,6 @@ impl Battle {
         self.mechanics.player_artillery = self.players.iter().any(|p| {
             p.kind == pieces::WAREHOUSE && p.persistent.get("royal") != Some(&0)
         });
-        self.mechanics.initial_allies =
-            self.players.iter().filter(|p| p.position.is_some()).count();
         for p in &self.players {
             let mut runtime = PieceStatus::default();
             for definition in DEFINITIONS {
@@ -173,10 +171,6 @@ impl Battle {
                 let stats = self.stats_mut(target);
                 stats.disarmed = update(u8::from(stats.disarmed)) > 0;
             }
-            StatusId::DiesNextTurn => {
-                let stats = self.stats_mut(target);
-                stats.dies_next_turn = update(u8::from(stats.dies_next_turn)) > 0;
-            }
             _ => {
                 let runtime = self.mechanics.statuses.entry(target).or_default();
                 let before = runtime.count(id);
@@ -224,14 +218,6 @@ impl Battle {
     pub(in crate::battle) fn clear_status_effects(&mut self, target: PieceId) -> Result<(), Error> {
         for definition in DEFINITIONS.iter().filter(|d| d.cleansable) {
             self.apply_status_change(target, StatusChange::Clear(definition.id))?;
-        }
-        self.mechanics.suppressed.remove(&target);
-        let limiter = self.limiter.remove(&target);
-        if limiter.is_some_and(|state| state.owner == self.turn)
-            && !(self.is_time_stopped(self.turn))
-            && !(self.turn == ENEMY && self.boss().is_some())
-        {
-            self.refresh_limiter_budget();
         }
         if let Some(player) = self.players.iter_mut().find(|p| p.id == target) {
             for definition in DEFINITIONS.iter().filter(|d| d.cleansable) {
@@ -304,21 +290,6 @@ impl Battle {
                 return Ok(());
             }
         }
-        if !self.sandbox
-            && self.turn == PLAYER
-            && self.mechanics.last_stand
-            && !self.mechanics.killed_this_turn
-        {
-            self.result = GameResult::Win {
-                winner: ENEMY,
-                reason: ResultReason::RoyalCaptured,
-            };
-            self.phase = Phase::Finished;
-            self.finish_persistent_statuses();
-            self.events
-                .push("마지막 저항: 이번 턴 적을 처치하지 못해 패배했습니다.".into());
-            return Ok(());
-        }
         resolve_phase(self, StatusPhase::TurnEnd)?;
         if !self.sandbox {
             self.sync_players();
@@ -349,24 +320,10 @@ impl Battle {
         if self.phase != Phase::Active {
             return Ok(());
         }
-        if self.turn == PLAYER {
-            self.mechanics
-                .entrenched_pending
-                .retain(|id| !self.mechanics.turn_moved.contains(id));
-            self.mechanics.entrenched_ready.clear();
-            self.mechanics.human_wave_left = 0;
-            self.mechanics.wave_movers.clear();
-            self.mechanics.fire_data_sharing = false;
-            self.mechanics.shared_target = None;
-            self.mechanics.endless = false;
-            self.mechanics.last_stand = false;
-            self.mechanics.killed_this_turn = false;
-        }
         self.mechanics.turn_used.clear();
         self.mechanics.shot_hits_this_turn = 0;
         self.mechanics.turn_moved.clear();
         if self.turn == ENEMY {
-            self.mechanics.suppressed.clear();
             self.mechanics.rounds += 1;
             self.expire_cell_effects();
             self.resolve_banquet_bells()?;
@@ -375,15 +332,6 @@ impl Battle {
     }
     pub(in crate::battle) fn start_mechanics_turn(&mut self) -> Result<(), Error> {
         self.boss_pull_hooks()?;
-        if self.turn == PLAYER {
-            self.mechanics.mobilization_left = 0;
-            self.mechanics.revenge_ready = false;
-            self.mechanics.relief_ready = false;
-            self.mechanics.last_defense_ready = false;
-            self.mechanics.reckless.clear();
-            self.mechanics.entrenched_ready =
-                std::mem::take(&mut self.mechanics.entrenched_pending);
-        }
         resolve_phase(self, StatusPhase::OwnerTurnStart)?;
         self.sync_players();
         self.update_result(ResultReason::RoyalCaptured);
@@ -509,7 +457,6 @@ impl Battle {
         )?;
         self.sync_arbiter_status(p.id, 2)?;
         self.wards.remove(&p.id);
-        self.limiter.remove(&p.id);
         self.sync_players();
         Ok(())
     }
@@ -605,15 +552,11 @@ impl Battle {
                 eater: id,
                 at,
             })?;
-            if self.mechanics.endless && !self.is_royal_piece(id) {
-                self.grant_meal_mana()?;
-            }
         }
         Ok(())
     }
     fn grant_meal_mana(&mut self) -> Result<(), Error> {
         self.execute_effect_follow_up(EffectCommand::GrantResources {
-            draw: 0,
             mana: 1,
             ammo: 0,
         })?;

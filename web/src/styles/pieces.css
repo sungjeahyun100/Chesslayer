@@ -49,13 +49,13 @@
   width: 45%;
   height: 57%;
 }
-.card-symbol {
+.reward-tile-art {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
 }
-.card-symbol > .piece-image {
+.reward-tile-art > .piece-image {
   width: 40px;
   height: 43px;
 }

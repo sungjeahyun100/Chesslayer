@@ -119,8 +119,7 @@ body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .expedi
   --stage-h: calc(100dvh - var(--combat-top-offset));
   --pile-w: clamp(74px, 6.8vw, 102px);
   --pile-h: calc(var(--pile-w) * 1.44);
-  --hand-zone-h: clamp(164px, 23.5dvh, 224px);
-  --board-size: clamp(290px, min(calc(var(--stage-h) - var(--hand-zone-h) - 34px), calc(100vw - 380px)), 780px);
+  --board-size: clamp(290px, min(calc(var(--stage-h) - 34px), calc(100vw - 380px)), 780px);
   --wing-w: max(164px, calc((100vw - var(--board-size)) / 2 - 22px));
   position: relative;
   display: block;
@@ -237,7 +236,7 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
 .game-layout[data-phase="combat"] .action-hint {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--hand-zone-h) + 6px);
+  bottom: 6px;
   transform: translateX(-50%);
   z-index: 36;
   margin: 0;
@@ -917,8 +916,7 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
 @media (max-width: 1080px) {
   .game-layout[data-phase="combat"] {
     --pile-w: clamp(66px, 7.5vw, 84px);
-    --hand-zone-h: clamp(154px, 23dvh, 200px);
-    --board-size: clamp(280px, min(calc(var(--stage-h) - var(--hand-zone-h) - 34px), calc(100vw - 420px)), 660px);
+    --board-size: clamp(280px, min(calc(var(--stage-h) - 34px), calc(100vw - 420px)), 660px);
     --wing-w: max(140px, calc((100vw - var(--board-size)) / 2 - 14px));
   }
   .battle-hud-left { left: 10px; }
@@ -936,7 +934,6 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
   .game-layout[data-phase="combat"] {
     --pile-w: clamp(60px, 16vw, 76px);
     --pile-h: calc(var(--pile-w) * 1.44);
-    --hand-zone-h: 182px;
     --board-size: min(calc(100vw - 20px), 460px);
     height: auto;
     min-height: var(--stage-h);
@@ -1016,13 +1013,4 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
     width: 100%;
     margin-top: 8px;
   }
-  .game-layout[data-phase="combat"] .hand-area {
-    order: 4;
-    position: static;
-    width: 100%;
-  }
-}
-
-.game-layout[data-phase="combat"][data-has-cards="false"] {
-  --hand-zone-h: 0px;
 }

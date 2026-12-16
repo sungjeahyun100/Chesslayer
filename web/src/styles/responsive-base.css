@@ -38,7 +38,7 @@
   .top-right {
     gap: 10px;
   }
-  .playing-card {
+  .reward-tile {
     width: 170px;
     min-width: 170px;
   }
@@ -157,7 +157,7 @@
   .relic p {
     font-size: 10px;
   }
-  .playing-card {
+  .reward-tile {
     width: 165px;
     min-width: 165px;
   }
@@ -177,26 +177,26 @@
     grid-template-columns: 1fr;
     gap: 12px;
   }
-  .reward-cards .playing-card {
+  .reward-cards .reward-tile {
     width: 100%;
     min-height: 0;
     padding: 14px 15px 14px 60px;
   }
-  .reward-cards .card-top {
+  .reward-cards .reward-tile-top {
     position: absolute;
     left: 15px;
     top: 15px;
   }
-  .reward-cards .card-top > span:not(.cost) {
+  .reward-cards .reward-tile-top > span:not(.cost) {
     display: none;
   }
-  .reward-cards .relic-reward .card-top > span {
+  .reward-cards .relic-reward .reward-tile-top > span {
     display: block;
   }
-  .reward-cards .card-symbol {
+  .reward-cards .reward-tile-art {
     display: none;
   }
-  .reward-cards .playing-card h3 {
+  .reward-cards .reward-tile h3 {
     margin: 0 0 7px;
   }
   .reward-cards .tags {

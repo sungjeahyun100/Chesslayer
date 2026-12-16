@@ -141,12 +141,12 @@ fn rejected_card_rolls_back_earlier_capture_in_its_chain() {
     b.set_health(101, 4, 4);
     let mut effect = DefaultAction::one(ActionStep::new(from, first, first, Effect::Take));
     effect.continuation.push(ActionStep::new(first, royal, royal, Effect::Take));
-    assert_eq!(b.apply_resolved_card_effect(&effect), Err(Error::ProtectedRoyal));
+    assert_eq!(b.apply_resolved_effect(&effect), Err(Error::ProtectedRoyal));
     assert!(b.capture_records().is_empty());
     assert_eq!(b.piece_position(101).unwrap().0, first);
 
     effect.continuation.clear();
-    b.apply_resolved_card_effect(&effect).unwrap();
+    b.apply_resolved_effect(&effect).unwrap();
     assert_eq!(b.capture_records()[0].victim_id, 101);
     assert_eq!(b.capture_records()[0].cause, CaptureCause::Ability);
 }
@@ -204,7 +204,7 @@ fn card_effect_keeps_turn() {
         100,
     );
     let effect = DefaultAction::one(ActionStep::new(p(0, 6), p(0, 5), p(0, 5), Effect::Move));
-    b.apply_resolved_card_effect(&effect).unwrap();
+    b.apply_resolved_effect(&effect).unwrap();
     assert_eq!(b.turn, PLAYER);
     let m = action(&b, p(0, 5), p(0, 4));
     b.apply_piece_action(&m).unwrap();

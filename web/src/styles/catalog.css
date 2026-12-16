@@ -8,7 +8,6 @@
 .character .character-icon { width: 62px; height: 62px; object-fit: contain; }
 .character h2 { margin: 0; font: 700 26px "Noto Serif KR", serif; }
 .character p { margin: 0; font-size: 13px; line-height: 1.8; }
-.squad-tactics { color: #617053; font-size: 11px; }
 .character-radio { margin-top: auto; font-size: 12px; font-weight: 700; }
 .launch { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
 @media (max-width: 650px) { .selection-page { padding: 28px 18px 65px; } .selection-page h1 { font-size: 27px; } .characters { grid-template-columns: 1fr; } .launch { flex-direction: column; align-items: stretch; } }
@@ -28,13 +27,9 @@
 .compendium-head h2 { margin: 5px 0; font: 700 25px "Noto Serif KR", serif; }
 .compendium-head p:last-child { line-height: 1.65; }
 .compendium-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-.compendium-card, .compendium-relic { padding: 18px; border: 1px solid var(--line); border-radius: 8px; background: #fafbf4; }
-.compendium-card h3, .compendium-relic h3 { margin: 10px 0 7px; font: 700 20px "Noto Serif KR", serif; }
-.compendium-card p, .compendium-relic p { line-height: 1.65; }
 .compendium-badges { display: flex; gap: 6px; margin-bottom: 12px; }
 .compendium-badges span { padding: 3px 8px; border-radius: 4px; background: #e5eadb; color: #455e42; font-size: 11px; }
 .compendium-condition { padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; }
-.compendium-relic .relic-icon { width: 80px; height: 80px; object-fit: contain; }
 .compendium-pieces { display: grid; grid-template-columns: minmax(210px, 270px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .compendium-piece-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
 .compendium-piece-tabs button { flex: 1; padding: 8px 4px; border: 1px solid var(--line); border-radius: 5px; background: #f7f8ef; color: var(--green); font-size: 11px; }

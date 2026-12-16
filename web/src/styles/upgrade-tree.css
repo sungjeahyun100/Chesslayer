@@ -291,7 +291,7 @@
   border: 2px solid rgba(250, 224, 134, 0.75);
   box-shadow: 0 0 calc(10px + var(--charge-level, 0) * 10px) rgba(250, 220, 120, calc(0.28 + var(--charge-level, 0) * 0.16));
   pointer-events: none;
-  animation: hero-aura-pulse 1.5s ease-in-out infinite;
+  animation: expedition-aura-pulse 1.5s ease-in-out infinite;
 }
 
 .ut-node.is-focus-target.is-anim-channeling .ut-node-orb {
@@ -305,13 +305,13 @@
   box-shadow:
     0 0 0 14px rgba(255, 245, 190, 0.55),
     0 0 60px rgba(255, 232, 130, 0.95);
-  animation: hero-orb-burst 540ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: expedition-orb-burst 540ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ut-node.is-focus-target.is-anim-failure .ut-node-orb {
   border-color: #d96958;
   box-shadow: 0 0 0 8px rgba(217, 105, 88, 0.35), 0 0 28px rgba(217, 105, 88, 0.5);
-  animation: hero-orb-shatter 380ms ease-in-out;
+  animation: expedition-orb-shatter 380ms ease-in-out;
 }
 
 /* Node Rollout Panel */
@@ -415,18 +415,18 @@
   to { stroke-dashoffset: -22; opacity: 0.2; }
 }
 
-@keyframes hero-aura-pulse {
+@keyframes expedition-aura-pulse {
   0%, 100% { transform: scale(1); opacity: 0.72; }
   50% { transform: scale(1.06); opacity: 1; }
 }
 
-@keyframes hero-orb-burst {
+@keyframes expedition-orb-burst {
   0% { transform: rotate(45deg) scale(1); }
   45% { transform: rotate(45deg) scale(1.2); }
   100% { transform: rotate(45deg) scale(1); }
 }
 
-@keyframes hero-orb-shatter {
+@keyframes expedition-orb-shatter {
   0%, 100% { transform: rotate(45deg) translate(0, 0); }
   25% { transform: rotate(45deg) translate(-5px, 4px); }
   55% { transform: rotate(45deg) translate(5px, -4px); }

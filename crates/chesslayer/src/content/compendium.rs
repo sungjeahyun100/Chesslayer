@@ -1,5 +1,5 @@
 //! Read-only views assembled from the same definitions used by a run.
-use super::{cards, pieces, statuses::StatusId, Relic};
+use super::{pieces, statuses::StatusId};
 use crate::battle::shooting_profile::compendium_shots;
 use crate::{ActiveAbilityDefinition, ActiveAbilityId, Board, Effect, Piece, PieceType, Position};
 use chessembly::Program;
@@ -22,35 +22,11 @@ pub const ENCOUNTER_STATUSES: &[EncounterStatusEntry] = &[EncounterStatusEntry {
     kind: StatusId::Arbiter,
     name: super::statuses::ARBITER_LABEL,
     icon: "⚖",
-    effect: "미들(정규 2층)의 아군과 적군 모든 기물에 부여됩니다. 전투 중 새로 생성되거나 소환된 기물에도 적용됩니다. 일반·포획 행마에 성공하면 후속 효과와 필수 선택을 모두 처리한 뒤, 남은 행마권과 무관하게 행마한 기물의 진영 턴을 종료합니다. 강제 이동과 독립 특수능력은 기존 행동 규칙을 따릅니다.",
+    effect: "미들(정규 2층)의 아군과 적군 모든 기물에 부여됩니다. 전투 중 새로 생성되거나 소환된 기물에도 적용됩니다. 일반·포획 행마에 성공하면 후속 효과와 필수 선택을 모두 처리한 뒤, 행마한 기물의 진영 턴을 종료합니다. 강제 이동과 독립 특수능력은 기존 행동 규칙을 따릅니다.",
     duration: "이번 전투 동안 유지됩니다.",
     stacking: "중첩되지 않으며 행마로 소모되지 않습니다.",
     removal: "전투가 끝나면 사라집니다.",
 }];
-
-#[derive(Serialize)]
-pub struct SquadEntry {
-    pub id: &'static str,
-    pub cards: Vec<CardEntry>,
-    pub relics: Vec<RelicEntry>,
-    pub pieces: Vec<PieceEntry>,
-}
-
-#[derive(Serialize)]
-pub struct CardEntry {
-    pub definition: cards::CardDefinition,
-    pub starting: bool,
-    pub available: bool,
-}
-
-#[derive(Serialize)]
-pub struct RelicEntry {
-    pub id: Relic,
-    pub rarity: cards::avenger::Rarity,
-    pub name: &'static str,
-    pub description: &'static str,
-    pub starting: bool,
-}
 
 #[derive(Serialize)]
 pub struct AbilityEntry {
@@ -88,7 +64,7 @@ impl AbilityEntry {
 #[derive(Serialize)]
 pub struct PieceEntry {
     pub kind: PieceType,
-    /// The selected squad's movement cost when fielding this kind as an ally.
+    /// Movement cost when fielding this kind as an ally.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub move_mana_cost: Option<u32>,
     pub key: &'static str,
@@ -253,50 +229,16 @@ fn shooting_preview(
         .collect()
 }
 
-pub fn catalog() -> Vec<SquadEntry> {
-    crate::modes::MODES
-        .iter()
-        .map(|mode| {
-            let character = mode.character;
-            let starter: BTreeSet<_> = mode.starting_deck().iter().copied().collect();
-            let card_pool = mode.card_reward_pool();
-            let card_kinds: BTreeSet<_> = starter
-                .iter()
-                .copied()
-                .chain(card_pool.iter().copied())
-                .collect();
-            let cards = card_kinds
-                .into_iter()
-                .map(|kind| CardEntry {
-                    definition: kind.definition(),
-                    starting: starter.contains(&kind),
-                    available: starter.contains(&kind) || card_pool.contains(&kind),
-                })
-                .collect();
-            let relic_kinds: BTreeSet<_> = character
-                .relic
-                .into_iter()
-                .chain(mode.relic_reward_pool().iter().copied())
-                .collect();
-            let relics = relic_kinds
-                .into_iter()
-                .map(|relic| RelicEntry {
-                    id: relic,
-                    rarity: relic.rarity(),
-                    name: relic.name(),
-                    description: relic.description(),
-                    starting: Some(relic) == character.relic,
-                })
-                .collect();
-            let initial: BTreeSet<_> = mode.starting_roster().iter().map(|p| p.kind).collect();
-            let catalog = mode.piece_catalog();
-            let movement = mode.player_movement();
+pub fn catalog() -> Vec<PieceEntry> {
+    let initial: BTreeSet<_> = crate::game::starting_roster().iter().map(|piece| piece.kind).collect();
+    let catalog = pieces::registry();
+    let movement = crate::battle::movement_costs::expedition_rules().player_movement;
             let kinds: BTreeSet<_> = catalog
                 .battle_definitions()
                 .map(|definition| definition.kind)
                 .collect();
-            let tree = mode.upgrades();
-            let pieces = kinds
+            let tree = super::upgrades::upgrade_tree();
+            kinds
                 .into_iter()
                 .filter_map(|kind| {
                     let definition = catalog.definition(kind)?;
@@ -357,13 +299,5 @@ pub fn catalog() -> Vec<SquadEntry> {
                             .collect(),
                     })
                 })
-                .collect();
-            SquadEntry {
-                id: character.id,
-                cards,
-                relics,
-                pieces,
-            }
-        })
-        .collect()
+                .collect()
 }

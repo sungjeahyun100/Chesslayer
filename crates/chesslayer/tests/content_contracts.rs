@@ -1,5 +1,5 @@
-use chesslayer::content::{encounters::StartRule, pieces};
-use chesslayer::{modes::MODES, PieceType};
+use chesslayer::content::{encounters::{self, FloorPool}, pieces, upgrades};
+use chesslayer::{game::{starting_roster, CAMPAIGN_FLOORS}, PieceType};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
@@ -16,42 +16,29 @@ fn global_piece_registry_has_unique_ids_and_keys() {
         );
         assert!(keys.insert(piece.key), "duplicate piece key {}", piece.key);
     }
-    for mode in MODES {
-        assert!(
-            std::ptr::eq(mode.piece_catalog(), catalog),
-            "{} uses a different piece registry",
-            mode.character.id
-        );
-    }
 }
 
 #[test]
-fn registered_mode_tech_trees_have_known_pieces_and_acyclic_connected_paths() {
+fn registered_upgrade_paths_have_known_pieces_and_acyclic_connected_paths() {
     let catalog = pieces::registry();
-    for mode in MODES {
-        let squad = mode.character.id;
-        let starting_roster = mode.starting_roster();
+        let starting_roster = starting_roster();
         let mut pending: Vec<_> = starting_roster.iter().map(|piece| piece.kind).collect();
         for &kind in &pending {
             assert!(
                 catalog.definition(kind).is_some(),
-                "{squad}: unregistered roster kind {kind}"
+                "unregistered roster kind {kind}"
             );
         }
-        if squad == "hero" {
+        {
             let occupied: Vec<_> = starting_roster
                 .iter()
                 .filter_map(|piece| piece.position)
                 .collect();
             pending.extend(
-                mode.campaign_encounters()
-                    .filter(|encounter| {
-                        encounter.floor <= mode.campaign_floors()
-                            && !encounter.has_start_rule(StartRule::FinalBoss)
-                    })
+                encounters::campaign_definitions()
                     .flat_map(|definition| {
                         let mut encounter = definition.encounter();
-                        mode.deploy_encounter_preview(definition, &mut encounter, &occupied);
+                        definition.deploy(&mut encounter, definition.tier.into(), &occupied);
                         encounter.enemies
                     })
                     .map(|enemy| enemy.kind)
@@ -59,33 +46,33 @@ fn registered_mode_tech_trees_have_known_pieces_and_acyclic_connected_paths() {
             );
         }
         let mut seen = HashSet::new();
-        for edge in mode.upgrades().edges() {
+        for edge in upgrades::upgrade_tree().edges() {
             for kind in [edge.from, edge.to]
                 .into_iter()
                 .chain(edge.required_owned.iter().copied())
             {
                 assert!(
                     catalog.definition(kind).is_some(),
-                    "{squad}/{}: unregistered kind {kind}",
+                    "{}: unregistered kind {kind}",
                     edge.key
                 );
             }
             assert!(
                 seen.insert((edge.from, edge.to)),
-                "{squad}: duplicate upgrade {} -> {}",
+                "duplicate upgrade {} -> {}",
                 edge.from,
                 edge.to
             );
             assert!(
                 !edge.key.is_empty(),
-                "{squad}: missing save key for {} -> {}",
+                "missing save key for {} -> {}",
                 edge.from,
                 edge.to
             );
         }
         let mut incoming = BTreeMap::<PieceType, usize>::new();
         let mut successors = BTreeMap::<PieceType, Vec<PieceType>>::new();
-        for edge in mode.tech_tree {
+        for edge in upgrades::TECH_TREE {
             successors.entry(edge.from).or_default().push(edge.to);
             incoming.entry(edge.from).or_default();
             *incoming.entry(edge.to).or_default() += 1;
@@ -110,7 +97,7 @@ fn registered_mode_tech_trees_have_known_pieces_and_acyclic_connected_paths() {
             .collect();
         assert!(
             unresolved.is_empty(),
-            "{squad}: cycle blocks upgrades for {unresolved:?}"
+            "cycle blocks upgrades for {unresolved:?}"
         );
 
         let mut reachable = HashSet::new();
@@ -122,57 +109,52 @@ fn registered_mode_tech_trees_have_known_pieces_and_acyclic_connected_paths() {
         for kind in incoming.keys() {
             assert!(
                 reachable.contains(kind),
-                "{squad}/{}: no upgrade path from the starting roster or recruitable enemies",
+                "{}: no upgrade path from the starting roster or recruitable enemies",
                 catalog.piece_name(*kind)
             );
         }
-    }
 }
 
 #[test]
-fn registered_campaigns_have_all_tiers_and_catalogued_enemies() {
-    for mode in MODES {
-        let squad = mode.character.id;
-        let catalog = mode.piece_catalog();
-        assert!(mode.campaign_floors() > 0, "{squad}: no campaign floors");
-        for floor in 1..=mode.campaign_floors() {
-            let pool = mode.campaign_pool(floor);
+fn campaign_floors_have_all_tiers_and_catalogued_enemies() {
+        let catalog = pieces::registry();
+        for floor in 1..=CAMPAIGN_FLOORS {
+            let pool = FloorPool::campaign_for_floor(floor);
             assert!(
                 !pool.normals.is_empty(),
-                "{squad} floor {floor}: no normal encounters"
+                "floor {floor}: no normal encounters"
             );
             assert!(
                 !pool.elites.is_empty(),
-                "{squad} floor {floor}: no elite encounters"
+                "floor {floor}: no elite encounters"
             );
             assert!(
                 !pool.bosses.is_empty(),
-                "{squad} floor {floor}: no boss encounters"
+                "floor {floor}: no boss encounters"
             );
         }
         let mut indices = HashSet::new();
         let mut ids = HashSet::new();
-        for encounter in mode.encounters() {
+        for encounter in encounters::ENCOUNTERS {
             assert!(
                 indices.insert(encounter.index),
-                "{squad}: duplicate encounter index {}",
+                "duplicate encounter index {}",
                 encounter.index
             );
             assert!(
                 ids.insert(encounter.id),
-                "{squad}: duplicate encounter ID {}",
+                "duplicate encounter ID {}",
                 encounter.id
             );
             for enemy in encounter.placements {
                 assert!(
                     catalog.definition(enemy.kind).is_some(),
-                    "{squad}/{}: unregistered enemy kind {}",
+                    "{}: unregistered enemy kind {}",
                     encounter.id,
                     enemy.kind
                 );
             }
         }
-    }
 }
 
 #[test]

@@ -12,10 +12,6 @@ pub(super) enum RelicEvent {
         eater: PieceId,
         at: Position,
     },
-    RegularLoss {
-        count: u8,
-        victim: PieceId,
-    },
     AlliedShotHit {
         count: u8,
         shooter: PieceId,
@@ -32,9 +28,6 @@ impl RelicEvent {
             (Self::CorpseMeal { count, .. }, RelicTrigger::CorpseMeal { number }) => {
                 number.is_none_or(|n| n == count)
             }
-            (Self::RegularLoss { count, .. }, RelicTrigger::RegularLoss { every }) => {
-                count.checked_rem(every) == Some(0)
-            }
             (Self::AlliedShotHit { count, .. }, RelicTrigger::AlliedShotHit { minimum }) => {
                 count >= minimum
             }
@@ -45,7 +38,6 @@ impl RelicEvent {
     fn target(self) -> PieceId {
         match self {
             Self::CorpseMeal { eater, .. } => eater,
-            Self::RegularLoss { victim, .. } => victim,
             Self::AlliedShotHit { shooter, .. } | Self::UnblockedAlliedShotHit { shooter, .. } => {
                 shooter
             }
@@ -217,22 +209,6 @@ impl Battle {
                     .iter()
                     .filter(|id| self.piece_position(**id).is_some())
                     .count()
-            )),
-            Relic::WarBonds => Some(format!(
-                "정규 아군 포획 누적 {}회",
-                self.mechanics.regular_losses
-            )),
-            Relic::BallisticComputer => Some(format!(
-                "사격한 기물 {}기",
-                self.mechanics.shot_counts.len()
-            )),
-            Relic::AmmunitionLine => Some(format!(
-                "이번 턴 명중 {}회",
-                self.mechanics.shot_hits_this_turn
-            )),
-            Relic::GunMount => Some(format!(
-                "이번 턴 이동한 아군 {}기",
-                self.mechanics.turn_moved.len()
             )),
             _ => None,
         }

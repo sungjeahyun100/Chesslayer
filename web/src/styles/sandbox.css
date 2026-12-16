@@ -7,7 +7,10 @@
 .sandbox-v2-layout h2 { margin: 0 0 9px; font: 600 17px "Noto Serif KR", serif; }
 .sandbox-v2-pieces, .sandbox-v2-cards { height: calc(100svh - 155px); display: flex; flex-direction: column; overflow: hidden; }
 .sandbox-mini-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 9px; }
-.sandbox-mini-tabs button, .sandbox-v2-toolbar button, .sandbox-v2-selection button, .sandbox-v2-hand-tools button, .sandbox-v2-card-action button, .sandbox-v2-upgrade-choice button, .sandbox-v2-deck-head button { border: 1px solid var(--line); border-radius: 4px; background: #f2f5e9; color: var(--green); padding: 6px 8px; font-size: 11px; cursor: pointer; }
+.sandbox-mini-tabs button,
+.sandbox-v2-toolbar button,
+.sandbox-v2-selection button,
+.sandbox-v2-upgrade-choice button { border: 1px solid var(--line); border-radius: 4px; background: #f2f5e9; color: var(--green); padding: 6px 8px; font-size: 11px; cursor: pointer; }
 .sandbox-mini-tabs button.selected, .sandbox-v2-toolbar button.selected, .sandbox-v2-selection button.selected { background: #345640; color: white; }
 .sandbox-v2-starters { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; flex: none; }
 .sandbox-v2-starters button { flex: none; display: grid; justify-items: center; width: 62px; gap: 1px; border: 1px solid var(--line); border-radius: 5px; background: #f5f7ed; color: var(--green); padding: 4px; cursor: pointer; font-size: 10px; }
@@ -36,50 +39,24 @@
 .sandbox-v2-error { margin: 2px 0; padding: 7px 9px; border-radius: 4px; background: #f8e7dd; color: #9a3d2b; font-size: 11px; }
 .sandbox-v2-event { margin: 2px 0 5px; color: #637b60; font-size: 11px; }
 .sandbox-v2-hand { min-height: 0; border-top: 1px solid var(--line); padding-top: 8px; }
-.sandbox-v2-section-title, .sandbox-v2-deck-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.sandbox-v2-section-title h2, .sandbox-v2-deck-head h3 { margin: 0; font-size: 14px; }
+.sandbox-v2-section-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sandbox-v2-section-title h2 { margin: 0; font-size: 14px; }
 .sandbox-v2-section-title span { color: #64735e; font-size: 10px; }
-.sandbox-v2-hand-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 7px 0; }
-.sandbox-v2-hand-tools label { font-size: 10px; color: #60725f; }
-.sandbox-v2-hand-tools input { width: 58px; padding: 5px; border: 1px solid var(--line); border-radius: 4px; background: white; color: var(--green); }
-.sandbox-v2-hand-list { display: flex; gap: 7px; overflow-x: auto; min-height: 100px; padding-bottom: 5px; }
-.sandbox-v2-hand-card { flex: 0 0 122px; width: 122px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: #f4f5e9; color: var(--green); text-align: left; cursor: pointer; }
-.sandbox-v2-hand-card.selected { border-color: #b68c32; box-shadow: inset 0 0 0 2px #e6ca7a; }
-.sandbox-v2-hand-card:disabled { opacity: .7; cursor: default; }
-.sandbox-v2-hand-card .card-top { font-size: 9px; }
-.sandbox-v2-hand-card .card-symbol { display: none; }
-.sandbox-v2-hand-card h3 { margin: 4px 0; font-size: 12px; }
-.sandbox-v2-hand-card p { margin: 0; max-height: 43px; overflow: auto; font-size: 9px; line-height: 1.35; }
-.sandbox-v2-hand-card .tags { font-size: 8px; }
-.sandbox-v2-card-action, .sandbox-v2-upgrade-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 6px; font-size: 11px; }
-.sandbox-v2-card-action span { color: #61745f; }
+.sandbox-v2-upgrade-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 6px; font-size: 11px; }
 .sandbox-v2-staged { margin: 5px 0; font-size: 10px; }
 .sandbox-v2-cards .sandbox-mini-tabs { flex: none; }
-.sandbox-v2-card-search { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: #60725f; font-size: 11px; }
-.sandbox-v2-card-search input { flex: 1; min-width: 0; padding: 5px; border: 1px solid var(--line); border-radius: 4px; background: white; color: var(--green); }
-.sandbox-v2-card-catalog { display: grid; align-content: start; gap: 4px; min-height: 130px; flex: 1; overflow: auto; }
 .sandbox-v2-catalog-card { display: grid; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 4px; }
 .sandbox-v2-catalog-card > div:first-child { display: grid; grid-template-columns: 1fr auto; gap: 3px; }
 .sandbox-v2-catalog-card button { border: 1px solid var(--line); border-radius: 4px; background: #f4f6ec; color: var(--green); padding: 6px; cursor: pointer; }
-.sandbox-v2-card-buttons { display: flex; gap: 4px; font-size: 10px; }
 .sandbox-v2-catalog-card button:disabled { opacity: .55; cursor: default; }
 .sandbox-v2-catalog-card strong { font-size: 11px; }
 .sandbox-v2-catalog-card small { font-size: 10px; }
 .sandbox-v2-catalog-card span { grid-column: 1 / -1; color: #677963; font-size: 10px; line-height: 1.35; }
-.sandbox-v2-catalog-card .sandbox-v2-unavailable, .sandbox-v2-hand-card .sandbox-v2-unavailable { display: block; color: #8d401d; margin-top: 4px; font-size: 10px; line-height: 1.35; }
-
-.sandbox-v2-deck-head { flex: none; margin: 9px 0 5px; }
-.sandbox-v2-deck-list { display: grid; align-content: start; gap: 3px; max-height: 21svh; min-height: 45px; overflow: auto; }
-.sandbox-v2-deck-list.sandbox-v2-relic-list { max-height: none; }
-.sandbox-v2-deck-list > div { display: flex; justify-content: space-between; align-items: center; padding: 3px 7px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; }
-.sandbox-v2-deck-list > label { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 6px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; cursor: pointer; }
-.sandbox-v2-deck-list > label small { grid-column: 2; color: var(--muted); line-height: 1.35; }
-.sandbox-v2-deck-list button { border: none; background: transparent; color: #9a4c3c; cursor: pointer; }
+.sandbox-v2-catalog-card .sandbox-v2-unavailable { display: block; color: #8d401d; margin-top: 4px; font-size: 10px; line-height: 1.35; }
 .sandbox-v2-empty { color: #73836f; font-size: 11px; padding: 8px; }
 @media (max-width: 1120px) {
   .sandbox-v2-layout { grid-template-columns: minmax(205px, 255px) minmax(0, 1fr); }
   .sandbox-v2-cards { grid-column: 1 / -1; height: 330px; }
-  .sandbox-v2-card-catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
   .sandbox-v2-layout { grid-template-columns: 1fr; }

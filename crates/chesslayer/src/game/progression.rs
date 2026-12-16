@@ -2,16 +2,6 @@
 use super::*;
 
 impl Game {
-    pub(super) fn assign_map_relics(&mut self) {
-        if self.custom_boss_policy().is_some() { return; }
-        let pool = self.relic_pool();
-        let mut rng = Rng::new(self.seed ^ 0x0300_00ab);
-        for node in &mut self.map.nodes {
-            if node.relic.is_some() {
-                node.relic = (!pool.is_empty()).then(|| pool[rng.index(pool.len())]);
-            }
-        }
-    }
     pub fn available_nodes(&self) -> Vec<usize> {
         if self.phase != RunPhase::Map {
             return vec![];
@@ -55,8 +45,6 @@ impl Game {
     }
     pub(super) fn can_continue_reward(&self) -> bool {
         self.reward_is_active()
-            && (self.current_node.is_some_and(|id| self.completed.contains(&id))
-                || (self.definition.rewards.can_continue)(self))
     }
     pub(super) fn reward_continuation(&self) -> Option<RewardContinuation> {
         if !self.reward_is_active() {
@@ -80,12 +68,8 @@ impl Game {
                 RewardContinuation::Victory
             };
         }
-        if self.final_battle {
-            RewardContinuation::Victory
-        } else if self.mode != RunMode::Campaign || self.floor != u32::from(self.campaign_last_floor()) {
+        if self.floor < u32::from(CAMPAIGN_FLOORS) {
             RewardContinuation::NextFloor
-        } else if self.definition.route.finale.is_some() {
-            RewardContinuation::Finale
         } else {
             RewardContinuation::Victory
         }
@@ -109,22 +93,6 @@ impl Game {
         self.debug_event("reward_continue_after", None, None, "노드 완료 및 다음 진행 반영");
         Ok(())
     }
-    pub(super) fn advance_floor(&mut self) -> Result<(), String> {
-        // Older saved command streams could explicitly finish a boss map.
-        if self.phase == RunPhase::Map && self.current_node.is_none() {
-            return Ok(());
-        }
-        let id = self.current_node.ok_or("완료한 보스 노드가 없습니다.")?;
-        if self.phase != RunPhase::Map
-            || self.map.nodes[id].kind != NodeKind::Boss
-            || !self.completed.contains(&id)
-            || (self.nodes.reward.node == Some(id) && !(self.definition.rewards.can_continue)(self))
-        {
-            return Err("지금은 다음 층으로 진행할 수 없습니다.".into());
-        }
-        self.finish_boss()
-    }
-
     pub(crate) fn finish_boss(&mut self) -> Result<(), String> {
         if self.custom_boss_policy().is_some() {
             self.phase = if self.boss_reward_continuation() == RewardContinuation::Map {
@@ -165,13 +133,6 @@ impl Game {
         if let Some(capacity) = self.ammo_capacity() {
             self.ammo = Some(capacity);
         }
-        if self.final_battle {
-            self.phase = RunPhase::Victory;
-            self.log(self.definition.route.finale.as_ref()
-                .map_or("원정을 완수했습니다.", |finale| finale.victory_message));
-            self.debug_event("floor_transition_after", None, None, "최종 원정 완료");
-            return Ok(());
-        }
         // Incapacitation lasts within one floor, across its battles.
         let mut roster = self.battle.outcome();
         for piece in &mut roster {
@@ -186,10 +147,7 @@ impl Game {
             self.log("원정을 완수했습니다.");
             return Ok(());
         }
-        self.final_battle = continuation == RewardContinuation::Finale;
-        if !self.final_battle {
-            self.floor += 1;
-        }
+        self.floor += 1;
         self.current_node = None;
         self.path.clear();
         self.completed.clear();
@@ -197,30 +155,12 @@ impl Game {
         self.last_cleared_node = None;
         self.last_counted_node = None;
         self.phase = RunPhase::Map;
-        let seed = if self.mode == RunMode::Endless {
-            self.seed
-        } else {
-            self.seed ^ self.floor.wrapping_mul(0x9e37_79b9)
-        };
-        self.map = self.generate_map(seed)?;
-        self.assign_map_relics();
-        self.log(if self.final_battle {
-            "최종 결전으로 향합니다."
-        } else {
-            "다음 층으로 향합니다."
-        });
+        let seed = self.seed ^ self.floor.wrapping_mul(0x9e37_79b9);
+        self.map = self.generate_map(seed);
+        self.log("다음 층으로 향합니다.");
         self.debug_event("floor_transition_after", None, None, "다음 층 지도 생성 완료");
         Ok(())
     }
-    pub(super) fn unlock_boss(&mut self) {
-        if self.mode != RunMode::Campaign {
-            return;
-        }
-        if self.final_battle {
-            self.progress.final_defeated = true;
-        }
-    }
-
 }
 
 #[cfg(test)]
@@ -230,7 +170,7 @@ mod tests {
 
     #[test]
     fn monopiece_encounters_use_the_authored_formation_on_campaign_floor_three() {
-        let mut game = Game::new_run("avenger", 17, 3, Progress::default()).unwrap();
+        let mut game = Game::new_run(17, 3).unwrap();
         let id = game.available_nodes()[0];
         let encounter = &ENCOUNTERS[game.map.nodes[id].encounter.unwrap()];
         assert_eq!(encounter.floor, 3);
@@ -266,116 +206,8 @@ mod tests {
     }
 
     #[test]
-    fn revised_campaign_enters_the_finale_after_the_phoenix_reward_and_floor_cleanup() {
-        let mut game = Game::new_run("avenger", 19, 1, Progress::default()).unwrap();
-
-        for floor in 1..=3 {
-            game.debug_jump(floor, MAP_ROWS).unwrap();
-            let id = game.available_nodes()[0];
-            assert_eq!(game.map.nodes[id].kind, NodeKind::Boss);
-            let encounter = ENCOUNTERS[game.map.nodes[id].encounter.unwrap()];
-            game.dispatch(Command::SelectNode { id }).unwrap();
-            if floor == 2 {
-                assert_eq!(encounter.name, "최종진화체");
-            }
-            assert!(game
-                .battle
-                .board
-                .cells()
-                .iter()
-                .flatten()
-                .filter(|piece| piece.owner <= ENEMY)
-                .all(|piece| game.battle.status(piece.id).arbiter == (floor == 2)));
-            if floor < 3 {
-                game.debug_finish_battle(PLAYER).unwrap();
-                assert_eq!(
-                    game.snapshot().reward_continuation,
-                    Some(RewardContinuation::NextFloor)
-                );
-                game.dispatch(Command::ContinueReward).unwrap();
-                assert_eq!(
-                    (game.phase, game.floor),
-                    (RunPhase::Map, u32::from(floor + 1))
-                );
-                continue;
-            }
-
-            assert_eq!(encounter.name, "신성 불사조");
-            let royal = game.battle.royal_id;
-            assert_eq!(
-                game.battle
-                    .board
-                    .cells()
-                    .iter()
-                    .flatten()
-                    .filter(|piece| piece.owner == ENEMY)
-                    .count(),
-                1
-            );
-            assert_eq!(
-                game.battle.piece_position(royal).unwrap().1.kind,
-                pieces::NOVA_PHOENIX
-            );
-            assert!(!game.battle.status(royal).arbiter);
-            game.battle.force_remove(&[1, royal]).unwrap();
-            game.check_finish().unwrap();
-            assert_eq!(game.phase, RunPhase::Combat);
-            let (_, egg) = game.battle.piece_position(royal).unwrap();
-            assert_eq!(egg.kind, pieces::NOVA_PHOENIX);
-            assert_eq!(game.battle.active_layer(egg), pieces::NOVA_PHOENIX_EGG_LAYER);
-            game.battle.force_remove(&[royal]).unwrap();
-            game.check_finish().unwrap();
-            assert_eq!(game.phase, RunPhase::Reward);
-            assert_eq!(
-                game.snapshot().reward_continuation,
-                Some(RewardContinuation::Finale)
-            );
-            assert_eq!(game.capture_records().last().unwrap().victim_id, royal);
-            assert_eq!(
-                game.capture_records().last().unwrap().victim_layer,
-                pieces::NOVA_PHOENIX_EGG_LAYER
-            );
-            assert!(!game.final_battle);
-            assert!(game.battle.piece_position(1).is_none());
-            game.ammo = Some(0);
-            let mut roster = game.battle.outcome();
-            roster
-                .iter_mut()
-                .find(|piece| piece.id == 5)
-                .unwrap()
-                .persistent
-                .insert("incapacitated".into(), 1);
-            game.battle.replace_roster_at_rest(roster).unwrap();
-            game.dispatch(Command::ContinueReward).unwrap();
-        }
-
-        assert_eq!(
-            (game.phase, game.floor, game.bosses_defeated),
-            (RunPhase::Map, 3, 3)
-        );
-        assert!(game.final_battle);
-        assert_eq!(game.map, ActMap::single_boss(content::encounters::DICTATOR_BOSS));
-        assert_eq!(game.snapshot().campaign_last_floor, Some(3));
-        assert!(game.battle.piece_position(1).is_some());
-        assert_eq!(game.ammo, game.ammo_capacity());
-        assert!(game
-            .battle
-            .player_pieces()
-            .iter()
-            .all(|p| !p.persistent.contains_key("incapacitated")));
-        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
-        assert!(game.battle.boss().is_some());
-        assert!(game.battle.board.cells().iter().flatten()
-            .all(|piece| !game.battle.status(piece.id).arbiter));
-        game.debug_finish_battle(PLAYER).unwrap();
-        game.dispatch(Command::ContinueReward).unwrap();
-        assert_eq!(game.phase, RunPhase::Victory);
-        assert!(game.progress.final_defeated);
-    }
-
-    #[test]
     fn ammunition_persists_through_combat_and_refills_on_floor_transition() {
-        let mut game = Game::new("avenger", 13).unwrap();
+        let mut game = Game::new(13).unwrap();
         assert_eq!(
             (game.snapshot().ammo, game.snapshot().ammo_capacity),
             (Some(10), Some(10))
@@ -442,22 +274,18 @@ mod tests {
             "shells persist between battles"
         );
         game.battle.phase = Phase::Finished;
-        game.phase = RunPhase::Rest;
-        game.current_node = Some(0);
-        game.dispatch(Command::RestSupply { id: 0 }).unwrap();
-        assert_eq!(game.ammo, Some(1));
+        game.phase = RunPhase::Map;
+        game.current_node = None;
         game.debug_enter_node(NodeKind::Boss, Some(content::encounters::VANGUARD_BOSS))
             .unwrap();
         game.debug_finish_battle(PLAYER).unwrap();
         assert_eq!(game.phase, RunPhase::Reward);
-        let deck = game.card_state().unwrap().deck.clone();
         let gold = game.gold;
         game.dispatch(Command::ContinueReward).unwrap();
         assert_eq!((game.phase, game.floor), (RunPhase::Map, 2));
         assert!(game.current_node.is_none());
         assert!(!game.available_nodes().is_empty());
         assert_eq!(game.ammo, game.ammo_capacity());
-        assert_eq!(game.card_state().unwrap().deck, deck);
         assert_eq!(game.gold, gold);
     }
 }

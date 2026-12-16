@@ -142,8 +142,8 @@ fn self_defense_ignores_other_victims_removals_cards_and_swaps() {
     assert_eq!(b.result(), GameResult::Ongoing);
 
     let mut b = original.clone();
-    // Even an enemy-looking resolved card capture is not a direct piece move.
-    b.apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
+    // Even an enemy-looking resolved capture effect is not a direct piece move.
+    b.apply_resolved_effect(&DefaultAction::one(ActionStep::new(
         at(4, 4),
         at(4, 6),
         at(4, 6),
@@ -153,7 +153,7 @@ fn self_defense_ignores_other_victims_removals_cards_and_swaps() {
     assert_eq!(b.board.piece_at(at(4, 6)).unwrap().unwrap().id, 100);
 
     let mut b = original.clone();
-    b.apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
+    b.apply_resolved_effect(&DefaultAction::one(ActionStep::new(
         at(4, 4),
         at(4, 6),
         at(4, 6),
@@ -165,7 +165,7 @@ fn self_defense_ignores_other_victims_removals_cards_and_swaps() {
     assert!(b.has_self_defense(9));
 
     let mut b = original.clone();
-    b.apply_resolved_card_effect(&DefaultAction::one(ActionStep::new(
+    b.apply_resolved_effect(&DefaultAction::one(ActionStep::new(
         at(4, 6),
         at(5, 6),
         at(5, 6),

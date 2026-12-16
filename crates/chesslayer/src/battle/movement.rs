@@ -294,51 +294,25 @@ impl Battle {
         {
             return Ok(vec![]);
         }
-        let action_budget_exhausted = self.normal_actions_used >= self.side_actions(piece.owner)
-            && !self.limiter.contains_key(&piece.id);
         if enforce_turn
             && !(self.uses_move_rights() && self.turn == PLAYER)
             && !self.player_uses_mana_movement()
-            && action_budget_exhausted
-        {
-            return Ok(vec![]);
-        }
-        if self
-            .limiter
-            .get(&piece.id)
-            .is_some_and(|s| s.moves_left == 0)
-        {
-            return Ok(vec![]);
-        }
-        if enforce_turn
-            && !(self.uses_move_rights() && self.turn == PLAYER)
-            && self.limiter_turn
-            && !self.limiter.contains_key(&piece.id)
             && self.normal_actions_used >= self.side_actions(piece.owner)
         {
             return Ok(vec![]);
         }
-        let movement_override = self.uses_movement_god(piece);
         let definition = self
             .piece_definition(piece.kind)
             .ok_or(Error::InvalidSetup)?;
         let layer_movement = self.layer_definition(piece).and_then(|layer| layer.movement);
         let rolled = definition
             .rolled_movement
-            .filter(|_| !movement_override && layer_movement.is_none())
+            .filter(|_| layer_movement.is_none())
             .zip(self.gambler_dice.get(&piece.id));
         let rolled_kind = rolled.map(|(movement, &face)| movement.faces[usize::from(face - 1)]);
-        let movement_kind = if movement_override {
-            pieces::MOVEMENT_GOD
-        } else {
-            rolled_kind.unwrap_or(piece.kind)
-        };
+        let movement_kind = rolled_kind.unwrap_or(piece.kind);
         let mut actions = self.piece_actions(movement_kind, from)?;
-        if !movement_override
-            && self.uses_move_rights()
-            && self.turn == PLAYER
-            && self.stats(piece.id).move_rights > 0
-        {
+        if self.uses_move_rights() && self.turn == PLAYER && self.stats(piece.id).move_rights > 0 {
             if let Some(action) = self.en_passant_action(piece.id) {
                 actions.push(action);
             }
@@ -350,43 +324,8 @@ impl Battle {
             actions.extend(self.piece_actions(extra, from)?);
         }
         let abilities_index = actions.len();
-        if !movement_override
-            && piece.owner == PLAYER
-            && self.turn == PLAYER
-            && self.mechanics.reckless.contains(&piece.id)
-        {
-            let extra: Vec<_> = actions
-                .iter()
-                .filter_map(|a| {
-                    if !a.continuation.is_empty() || a.first.effect != crate::Effect::Move {
-                        return None;
-                    }
-                    let one = a.first.move_to;
-                    let dx = one.file - from.file;
-                    let dy = one.rank - from.rank;
-                    if dx.abs().max(dy.abs()) != 1 {
-                        return None;
-                    }
-                    let to = Position::new(one.file + dx, one.rank + dy);
-                    if !self.board.contains_base(to)
-                        || self.board.piece_at(to).ok().flatten().is_some()
-                        || self.board.piece_at(one).ok().flatten().is_some()
-                    {
-                        return None;
-                    }
-                    Some(DefaultAction::one(crate::ActionStep::new(
-                        from,
-                        to,
-                        to,
-                        crate::Effect::Move,
-                    )))
-                })
-                .collect();
-            actions.extend(extra);
-        }
-        if !movement_override
-            && (self.piece_has_passive(piece, pieces::PassiveAbility::AbsorbCapturedMovement)
-                || definition.boss.is_some())
+        if self.piece_has_passive(piece, pieces::PassiveAbility::AbsorbCapturedMovement)
+            || definition.boss.is_some()
         {
             if let Some(absorbed) = self.absorbed.get(&piece.id) {
                 let mut kinds: Vec<_> = absorbed.iter().copied().collect();
@@ -405,8 +344,7 @@ impl Battle {
             }
         }
         let forward = self.board.direction(piece.owner)?;
-        if !movement_override
-            && layer_movement.is_none()
+        if layer_movement.is_none()
             && (definition.initial_double_step || rolled_kind == Some(pieces::PAWN))
             && !self.moved_ids.contains(&piece.id)
             && from.rank == if forward > 0 { self.board.height() as i32 - 2 } else { 1 }
@@ -427,9 +365,6 @@ impl Battle {
         let mut seen = None;
         let mut order = Vec::new();
         for action in actions {
-            if self.mechanics.suppressed.contains(&piece.id) && action.destination() != from {
-                continue;
-            }
             if (piece.owner == ENEMY && self.initiative_turns_left > 0
                 || piece.owner == PLAYER && self.enemy_initiative_turns_left > 0)
                 && self.battle_action_captures_owner(&action, 1 - piece.owner)?
@@ -554,6 +489,70 @@ impl Battle {
             .into_iter()
             .filter_map(|action| action.indexed_action())
             .collect())
+    }
+    pub(crate) fn en_passant_action(&self, id: PieceId) -> Option<DefaultAction> {
+        let (victim, land) = self.en_passant?;
+        let (from, p) = self.piece_position(id)?;
+        let (at, q) = self.piece_position(victim)?;
+        if p.owner != PLAYER
+            || q.owner != ENEMY
+            || !self.matches_kind(p, PAWN)
+            || self.stats(id).disarmed
+            || from.rank != at.rank
+            || (from.file - at.file).abs() != 1
+            || land.rank != from.rank - 1
+            || self.board.piece_at(land).ok().flatten().is_some()
+        {
+            return None;
+        }
+        Some(DefaultAction::one(crate::ActionStep::new(
+            from,
+            at,
+            land,
+            crate::Effect::TakeJump,
+        )))
+    }
+    pub fn spawn_pawn(&mut self, at: Position) -> Result<PieceId, Error> {
+        self.spawn_allied_pawn(at)
+    }
+    fn spawn_allied_pawn(&mut self, at: Position) -> Result<PieceId, Error> {
+        if !self.board.contains_base(at) || at.rank == 0 || self.board.piece_at(at)?.is_some() {
+            return Err(Error::IllegalAction);
+        }
+        let id = (1_000_000..=1_000_064)
+            .find(|id| {
+                !self.board.cells().iter().flatten().any(|p| p.id == *id)
+                    && !self.players.iter().any(|p| p.id == *id)
+                    && !self.mechanics.temporary_pieces.contains(id)
+            })
+            .ok_or(Error::InvalidSetup)?;
+        {
+            let origin = (0..8)
+                .rev()
+                .flat_map(|rank| (0..8).map(move |file| Position::new(file, rank)))
+                .find(|pos| !self.players.iter().any(|p| p.origin == *pos))
+                .ok_or(Error::InvalidSetup)?;
+            self.players.push(PlayerPiece {
+                id,
+                kind: PAWN,
+                origin,
+                position: Some(at),
+                moved: false,
+                upgrades: vec![],
+                persistent: BTreeMap::new(),
+            });
+        }
+        let ingredient = self.has_ingredient_lord();
+        self.mechanics.statuses.insert(
+            id,
+            PieceStatus {
+                ingredient,
+                ..PieceStatus::default()
+            },
+        );
+        self.place_summoned_pawn(id, at)?;
+        self.emit_cell_entry(id)?;
+        Ok(id)
     }
     pub(in crate::battle) fn piece_actions(
         &self,
@@ -698,81 +697,6 @@ impl Battle {
         Ok(false)
     }
 
-    pub fn temporary_upgrades(&mut self, choices: &[(PieceId, PieceType)]) -> Result<(), Error> {
-        if self.phase != Phase::Active || choices.is_empty() {
-            return Err(Error::IllegalAction);
-        }
-        let mut seen = HashSet::new();
-        let mut changes = vec![];
-        for &(id, target) in choices {
-            if !seen.insert(id) {
-                return Err(Error::IllegalAction);
-            }
-            let (i, piece) = self
-                .board
-                .cells()
-                .iter()
-                .enumerate()
-                .find_map(|(i, p)| p.filter(|p| p.id == id).map(|p| (i, p)))
-                .ok_or(Error::IllegalAction)?;
-            if !self.can_temporary_upgrade(piece, target) {
-                return Err(Error::IllegalAction);
-            }
-            changes.push((
-                Position::new(i as i32 % 8, i as i32 / 8),
-                piece.kind,
-                Piece {
-                    kind: target,
-                    ..piece
-                },
-            ));
-        }
-        let mut next = self.board.clone();
-        for &(at, _, piece) in &changes {
-            next.set_piece(at, Some(piece))?;
-        }
-        self.board = next;
-        for (_, previous_kind, piece) in changes {
-            self.temporary_upgrades
-                .entry(piece.id)
-                .or_insert(previous_kind);
-            self.refresh_upgrade_effects(piece.id, Some(piece), true);
-        }
-        Ok(())
-    }
-    pub fn temporary_upgrade_options(&self, id: PieceId) -> Vec<PieceType> {
-        if self.phase != Phase::Active {
-            return vec![];
-        }
-        let Some(piece) = self
-            .board
-            .cells()
-            .iter()
-            .flatten()
-            .find(|piece| piece.id == id)
-            .copied()
-        else {
-            return vec![];
-        };
-        self.upgrade_tree.edges_from(piece.kind)
-            .filter(|edge| self.can_temporary_upgrade(piece, edge.to))
-            .map(|edge| edge.to)
-            .collect()
-    }
-    pub(in crate::battle) fn can_temporary_upgrade(&self, piece: Piece, target: PieceType) -> bool {
-        piece.owner == PLAYER
-            && self.piece_definition(target).is_some()
-            && self.upgrade_tree.edges_from(piece.kind).any(|edge| {
-                edge.to == target && edge.required_owned.iter().all(|&kind| {
-                    self.players.iter().any(|owned| owned.kind == kind)
-                        || self.board.cells().iter().flatten().any(|donor| {
-                            donor.owner == PLAYER
-                                && donor.kind == kind
-                                && self.has_temporary_upgrade(donor.id)
-                        })
-                })
-            })
-    }
 }
 
 #[cfg(test)]
@@ -791,7 +715,7 @@ mod tests {
             .unwrap();
         battle.sandbox_place(2, PAWN, ENEMY, plague).unwrap();
         battle.sandbox_place(3, ROOK, ENEMY, other).unwrap();
-        battle.enable_card_movement();
+        battle.enable_move_rights();
         battle
             .execute_effect(EffectCommand::ApplyCellEffect {
                 at: plague,
@@ -826,7 +750,7 @@ mod tests {
         battle.sandbox_place(1, PAWN, PLAYER, from).unwrap();
         battle.sandbox_place(2, PAWN, ENEMY, victim).unwrap();
         battle.en_passant = Some((2, to));
-        battle.enable_card_movement();
+        battle.enable_move_rights();
         battle.grant_move_rights(1, 1).unwrap();
         let action = BattleAction::Move(battle.en_passant_action(1).unwrap());
         battle
@@ -848,34 +772,6 @@ mod tests {
         assert_eq!(battle.piece_position(1).unwrap().0, to);
         assert_eq!(battle.status(1).pest, 3);
         assert!(battle.piece_position(2).is_none());
-    }
-
-    #[test]
-    fn extra_movement_checks_the_landing_cell_without_charging_an_action() {
-        let mut battle = Battle::sandbox().unwrap();
-        let from = Position::new(2, 4);
-        let to = Position::new(3, 4);
-        battle.sandbox_place(1, ROOK, PLAYER, from).unwrap();
-        battle
-            .execute_effect(EffectCommand::ApplyCellEffect {
-                at: to,
-                id: PLAGUE,
-                source: battle.board.piece_at(from).unwrap().unwrap().into(),
-            })
-            .unwrap();
-        let actions_left = battle.actions_left;
-        let target = 10000 + battle.board.index(to).unwrap() as u32;
-        battle.enqueue(
-            super::mechanics::ChoicePrompt::ExtraMoveDestination,
-            vec![target],
-            super::mechanics::ChoiceEffect::ExtraMoveDestination(1),
-            false,
-        );
-        battle.resolve_choice(target).unwrap();
-
-        assert_eq!(battle.piece_position(1).unwrap().0, to);
-        assert_eq!(battle.status(1).pest, 3);
-        assert_eq!(battle.actions_left, actions_left);
     }
 
     #[test]
@@ -932,7 +828,7 @@ mod tests {
         let from = Position::new(2, 4);
         let middle = Position::new(3, 4);
         battle.sandbox_place(1, ROOK, PLAYER, from).unwrap();
-        battle.enable_card_movement();
+        battle.enable_move_rights();
         let piece = battle.board.piece_at(from).unwrap().unwrap();
         for at in [from, middle] {
             battle

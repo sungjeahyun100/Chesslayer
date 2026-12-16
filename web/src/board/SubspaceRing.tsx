@@ -33,7 +33,7 @@ export function SubspaceRing({
   const enemyCaptures = new Set(enemyInspection?.moves.flatMap((move) => move.captures) ?? []);
   const turn = state.turn === 0;
   const statusEditOn = Boolean(debugStatusEdit?.active && state.phase === "combat");
-  const draggedPiece = drag?.drag?.kind === "piece" && !drag.drag.returning ? drag.drag.piece : null;
+  const draggedPiece = drag?.drag && !drag.drag.returning ? drag.drag.piece : null;
   const moveFrom = draggedPiece?.cell ?? input.selected;
   return (
     <div

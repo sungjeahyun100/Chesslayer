@@ -19,9 +19,7 @@ export function TurnPill({ state, rewardUpgradeOpen = false }: {
           {turn ? "나의 턴" : "적의 턴"}
           <small>{timeStopped && state.time_stop
             ? `시간정지 · 남은 ${state.time_stop.remaining}수 · 턴 종료만 가능`
-            : state.capabilities.uses_move_rights && turn
-              ? `행마권 ${state.pieces.reduce((n, p) => n + (p.stats?.move_rights ?? 0), 0)}${arbiter ? " · 행마 후 턴 종료" : " · 수동 턴 종료"}`
-              : state.capabilities.uses_mana_movement && turn ? (arbiter ? "행마 후 턴 종료" : "수동 턴 종료")
+            : turn ? (arbiter ? "행마 후 턴 종료" : "수동 턴 종료")
               : `${state.actions_left}회 행동`}</small>
         </>
       ) : restView ? (
@@ -41,7 +39,7 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
     <div className="battle-heading" data-time-stop={timeStopped ? "active" : undefined}>
       <div>
         <p className="eyebrow">
-          {state.mode === "campaign" ? floorLabel(state.floor, state.final_battle) : "EXPEDITION"} / {state.character}
+          {floorLabel(state.floor)}
         </p>
         <h1>{state.encounter}</h1>
         {state.phase === "combat" && state.boss && <div className="boss-status" role="status" aria-label="부족의 독재자 상태">
@@ -57,7 +55,7 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
           </div>
         </div>}
         {!compactCombat && <TurnPill state={state} rewardUpgradeOpen={rewardUpgradeOpen} />}
-        {!compactCombat && state.phase === "combat" && state.capabilities.can_end_turn && onEndTurn && <button className="primary turn-end-button" disabled={endTurnDisabled} onClick={onEndTurn}>턴 종료</button>}
+        {!compactCombat && state.phase === "combat" && state.can_end_turn && onEndTurn && <button className="primary turn-end-button" disabled={endTurnDisabled} onClick={onEndTurn}>턴 종료</button>}
       </div>
     </div>
   );

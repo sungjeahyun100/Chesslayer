@@ -11,16 +11,14 @@ fn apply(game: &mut Game, op: Value) -> Result<(), String> {
 
 #[test]
 fn monster_only_allies_survive_deployment_and_project_a_single_royal() {
-    let encounter = modes::definition("hero")
-        .unwrap()
-        .campaign_encounters()
+    let encounter = content::encounters::campaign_definitions()
         .find(|encounter| {
             encounter.floor == 3 && NodeKind::from(encounter.tier) == NodeKind::Combat
         })
         .unwrap();
     let enemy_home = encounter.placements[0];
     let mut game = debug_game(json!({
-        "squad": "hero", "seed": 27, "floor": 1,
+        "seed": 27, "floor": 1,
         "map": {"nodes": [
             {"id": 0, "row": 0, "lane": 2, "kind": "combat", "next": [],
              "spec": {"type": "battle", "encounter": encounter.index}}
@@ -86,10 +84,7 @@ fn monster_only_allies_survive_deployment_and_project_a_single_royal() {
 #[test]
 fn custom_node_specs_use_registered_nodes_and_keep_the_map_after_boss() {
     use content::encounters::{StartRule, VANGUARD_BOSS};
-    let floor_two_boss = modes::definition("avenger")
-        .unwrap()
-        .encounters()
-        .iter()
+    let floor_two_boss = content::encounters::campaign_definitions()
         .find(|encounter| {
             encounter.floor == 2
                 && NodeKind::from(encounter.tier) == NodeKind::Boss
@@ -104,14 +99,14 @@ fn custom_node_specs_use_registered_nodes_and_keep_the_map_after_boss() {
         let mut spec = rules;
         spec["type"] = json!("battle");
         spec["encounter"] = json!(encounter);
-        spec["rewards"] = json!([{"type": "card", "kind": "minor_order"}]);
+        spec["rewards"] = json!([{"type": "item", "id": "perfect_evolution_stone", "quantity": 1}]);
         let mut game = debug_game(json!({
-            "squad": "avenger", "seed": 71, "floor": 1, "gold": 120,
+            "seed": 71, "floor": 1, "gold": 120,
             "map": { "boss_policy": policy, "nodes": [
                 {"id": 0, "row": 0, "lane": 1, "kind": "event", "next": [1],
-                 "spec": {"type": "event", "kind": "restaurant"}},
+                 "spec": {"type": "event", "kind": "enhancement"}},
                 {"id": 1, "row": 1, "lane": 1, "kind": "shop", "next": [2],
-                 "spec": {"type": "shop", "offers": [{"product": {"type": "card", "kind": "pawn_order"}, "price": 12}]}},
+                 "spec": {"type": "shop", "offers": [{"product": {"type": "item", "id": "imperfect_evolution_stone", "quantity": 1}, "price": 12}]}},
                 {"id": 2, "row": 2, "lane": 1, "kind": "boss", "next": [3],
                  "spec": spec},
                 {"id": 3, "row": 3, "lane": 1, "kind": "rest", "next": []}
@@ -120,8 +115,8 @@ fn custom_node_specs_use_registered_nodes_and_keep_the_map_after_boss() {
         let map = game.map.clone();
         game.dispatch(Command::SelectNode { id: 0 }).unwrap();
         let event = game.snapshot().event.unwrap();
-        assert_eq!(event.kind, EventKind::Restaurant);
-        for choice in ["eat", "continue"] {
+        assert_eq!(event.kind, EventKind::Enhancement);
+        for choice in [event.choices[0].id.as_str()] {
             game.dispatch(Command::EventChoice {
                 choice: choice.into(),
                 instance_id: event.instance_id,
@@ -142,10 +137,7 @@ fn custom_node_specs_use_registered_nodes_and_keep_the_map_after_boss() {
         assert!(game.battle.status(game.battle.king_id).arbiter);
         assert!(game.battle.status(game.battle.royal_id).arbiter);
         game.debug_finish_battle(PLAYER).unwrap();
-        assert_eq!(
-            game.reward_offers()[0].reward,
-            Reward::Card(CardKind::MinorOrder)
-        );
+        assert!(matches!(game.reward_offers()[0].reward, Reward::Item { .. }));
         assert_eq!(game.reward_offers().len(), 1);
         game.dispatch(Command::ContinueReward).unwrap();
         if policy == "follow_edges" {
@@ -162,7 +154,7 @@ fn custom_node_specs_use_registered_nodes_and_keep_the_map_after_boss() {
 #[test]
 fn custom_map_rejects_invalid_graph_and_mismatched_specs() {
     let original = json!({
-        "squad": "avenger", "seed": 1, "floor": 1,
+        "seed": 1, "floor": 1,
         "map": {"nodes": [
             {"id": 0, "row": 0, "lane": 0, "kind": "rest", "next": [1]},
             {"id": 1, "row": 1, "lane": 0, "kind": "shop", "next": []}

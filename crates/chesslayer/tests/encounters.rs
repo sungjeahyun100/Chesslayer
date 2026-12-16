@@ -226,10 +226,8 @@ fn new_campaign_encounters_keep_exact_deployment_in_the_simulator() {
         definition.id.starts_with("plain-2F-") || definition.id.starts_with("mono-3F-")
     }) {
         let game = Game::new_simulator(&SimulatorConfig {
-            squad: "avenger".into(),
             encounter: definition.index,
             seed: 19,
-            deck: vec![],
             relics: vec![],
             upgrades: vec![],
         })
@@ -252,21 +250,4 @@ fn new_campaign_encounters_keep_exact_deployment_in_the_simulator() {
         assert_eq!(game.battle.royal_id(), definition.royal_id);
         assert_eq!(definition.royal_selection, RoyalSelection::Fixed);
     }
-}
-
-#[test]
-fn endless_floor_two_keeps_plain_encounters_without_arbiter() {
-    use chesslayer::game::{Game, Progress, RunMode};
-    use chesslayer::map::NodeKind;
-
-    let mut game = Game::new_run_with_mode("avenger", 19, 1, Progress::default(), RunMode::Endless)
-        .unwrap();
-    game.debug_jump(2, 0).unwrap();
-    let encounter = campaign_definitions()
-        .find(|definition| definition.floor == 2 && definition.tier == EncounterTier::Normal)
-        .unwrap();
-
-    game.debug_enter_node(NodeKind::Combat, Some(encounter.index)).unwrap();
-    assert!(game.battle.board.cells().iter().flatten()
-        .all(|piece| !game.battle.status(piece.id).arbiter));
 }

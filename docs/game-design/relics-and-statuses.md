@@ -2,12 +2,12 @@
 
 ## 유물
 
-유물 정의에는 `Relic`의 저장 ID, 표시 정보, 희귀도, 보상 풀, `effects()`로 연결되는 규칙이 있다. 획득 경로는 부대의 `ModeDefinition.rewards.relics`(`relic_reward_pool()`), 시작 유물과 지도 보상에서 확인한다. 현재 복수귀는 호신용품으로 시작하고, 부대의 보물 노드는 복수귀 유물 풀을 사용한다. 복수귀의 일반 전투 선택 보상은 카드 후보를 사용하며 유물 획득과 중복 유물 대체 지급은 원정 보상부가 처리한다. [유물 정의](../../crates/chesslayer/src/content/relics.rs) · [원정 보상 처리](../../crates/chesslayer/src/game/rewards.rs)
+유물 정의에는 `Relic`의 저장 ID, 표시 정보, 희귀도와 `effects()`로 연결되는 규칙이 있다. 디버거의 커스텀 보상과 시뮬레이터에서 유물을 구성할 수 있다. 원정 보상부는 유형별 보상과 중복 유물 대체 지급을 처리한다. [유물 정의](../../crates/chesslayer/src/content/relics.rs) · [원정 보상 처리](../../crates/chesslayer/src/game/rewards.rs)
 
 | 규칙 | 정의와 처리 |
 | --- | --- |
 | 시작 진형 | `Formation`이 로스터 인스턴스 ID에 시작 좌표를 대응한다. 생존 아군에게 가장 최근에 얻은 진형 유물을 적용한다. [전투 시작 준비](../../crates/chesslayer/src/game/battle_flow.rs) |
-| 시작 효과 | `RelicOpening::from_relics`가 선공권, 시작 마나, 드로우, 행마권, 공격력과 점수 등의 값을 조합한다. 전투 시작 상태 부여와 사격 보정은 전투 유물 적용 경로를 사용한다. [전투 유물 처리](../../crates/chesslayer/src/battle/mechanics/relics.rs) |
+| 시작 효과 | `RelicOpening::from_relics`가 선공권, 시작 마나, 행마권, 공격력과 점수 등의 값을 조합한다. 전투 시작 상태 부여와 사격 보정은 전투 유물 적용 경로를 사용한다. [전투 유물 처리](../../crates/chesslayer/src/battle/mechanics/relics.rs) |
 | 전투 반응 | `Reaction(RelicAbility)`에 트리거, 제한, 보상을 둔다. 빈 술잔은 시체 섭취 뒤 턴당 한 번 마나를 지급한다. 탄약 보급선은 한 턴의 아군 명중이 기준에 도달하면 자원을 지급한다. 횟수는 유물과 능력 ID 쌍으로 추적한다. |
 | 원정 또는 턴 계승 | `RunRule`을 설정한다. 딸기맛·블루베리맛 아이스크림은 생존 아군의 체력·공격력을 다음 전투에 이어준다. 뽕따맛 아이스크림은 지정 기물의 남은 행마권을 턴 경계에 유지한다. |
 

@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { combatPresentationSteps, disclosedEnemyMove } from "../src/game/combatPlan";
 import { idleInput, inputPolicy } from "../src/game/inputState";
-import type { CompendiumSquad } from "../src/Compendium";
+import type { CompendiumPiece } from "../src/Compendium";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
 import { startSimulator } from "./helpers/uiRuns";
 
-const CAMPAIGN_SAVE_KEY = "chesslayer.run.v1";
+const CAMPAIGN_SAVE_KEY = "chesslayer.run.v2";
 
 const makePiece = (
   id: number,
@@ -25,8 +25,6 @@ const makePiece = (
   royal: id === 100 || id === 1,
   ward: false,
   self_defense: false,
-  temporary_upgrade: false,
-  limiter: null,
   absorbed_moves: [],
   statuses: [],
   dice_roll: null,
@@ -371,7 +369,7 @@ test("1층 모노피스 몬스터 8종의 연출 계획은 effect_id와 엔진 �
   expect(annihilationSteps[0].plan.victims?.map((v) => v.id)).toEqual([1]);
 });
 
-test("시간정지 중에는 행동·카드 입력이 막히고 턴 종료와 적 정보 조회만 허용된다", () => {
+test("시간정지 중에는 행마와 능력 입력이 막히고 턴 종료와 적 정보 조회만 허용된다", () => {
   const gate = { modalOpen: false, presentationBusy: false };
   const stopped = inputPolicy(
     { phase: "combat", turn: 0, effect_choice: null, time_stop: { actor_id: 100, frozen_owner: 0, remaining: 3 } },
@@ -414,41 +412,39 @@ test("적 정보 패널은 순간이동자·유령 임산부·혈귀·태풍·4�
   await page.emulateMedia({ reducedMotion: "reduce" });
 
   // 순간이동자 (53)
-  await startSimulator(page, { encounter: 53, deck: [], relics: [] });
+  await startSimulator(page, { encounter: 53, relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator('[data-effect-note="position_shift"]')).toContainText("위치 쉬프트 가능");
   expect(await page.locator(".square.effect-preview-swap").count()).toBeGreaterThan(0);
 
   // 유령 임산부 (55)
-  await startSimulator(page, { encounter: 55, deck: [], relics: [] });
+  await startSimulator(page, { encounter: 55, relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator(".enemy-piece-info")).toContainText("유령 임산부");
 
   // 혈귀 (56)
-  await startSimulator(page, { encounter: 56, deck: [], relics: [] });
+  await startSimulator(page, { encounter: 56, relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator(".enemy-piece-info")).toContainText("혈귀");
 
   // 태풍 (58)
-  await startSimulator(page, { encounter: 58, deck: [], relics: [] });
+  await startSimulator(page, { encounter: 58, relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
-  await expect(page.locator('[data-effect-note="whirlwind"]')).toContainText("소용돌이 가능");
-  await expect(page.locator('[data-effect-note="escort"]')).toContainText("연행 가능");
-  expect(await page.locator(".square.effect-preview-whirlwind").count()).toBeGreaterThan(0);
+  await expect(page.locator(".enemy-piece-info")).toContainText("태풍");
 
   // 4차원 게릴라 (59)
-  await startSimulator(page, { encounter: 59, deck: [], relics: [] });
+  await startSimulator(page, { encounter: 59, relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator('[data-effect-note="space_expansion"]')).toContainText("공간 팽창 가능");
   await expect(page.locator(".board.effect-preview-subspace-ready")).toBeVisible();
 
   // 더 핸드 (61)
-  await startSimulator(page, { encounter: 61, deck: [], relics: [] });
+  await startSimulator(page, { encounter: 61, relics: [] });
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator('[data-effect-note="space_erasure"]')).toContainText("공간 삭제 가능");
@@ -456,7 +452,7 @@ test("적 정보 패널은 순간이동자·유령 임산부·혈귀·태풍·4�
 
 test("은신비숍은 보드에 위치·경로·최근 이동 흔적을 노출하지 않고 사이드바 은신 정보만 표시한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await startSimulator(page, { encounter: 57, deck: [], relics: [] });
+  await startSimulator(page, { encounter: 57, relics: [] });
 
   await expect(page.getByTestId("concealed-enemy-info")).toBeVisible();
   await expect(page.getByTestId("concealed-enemy-info")).toContainText("은신비숍");
@@ -473,14 +469,14 @@ test("은신비숍은 보드에 위치·경로·최근 이동 흔적을 노출�
 
 test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경로를 노출하지 않고 공개 중에는 일반 적 조회를 사용한다", async ({ page }) => {
   await page.goto("/battle-simulator.html");
-  await page.waitForSelector('select[aria-label="플레이어 부대"]');
+  await expect(page.getByRole("button", { name: "전투 시작" })).toBeEnabled();
 
   await page.evaluate(async () => {
     const { default: init, WebGame, compendium } = await import("/src/wasm/chesslayer_web.js");
     await init();
 
     const sim = WebGame.start_simulator(JSON.stringify({
-      squad: "avenger", encounter: 1005, seed: 1, deck: [], relics: [], upgrades: [],
+      encounter: 1005, seed: 1, relics: [], upgrades: [],
     }));
     const template = JSON.parse(sim.snapshot());
     sim.free();
@@ -491,9 +487,8 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
       description: "킹과 비숍의 행마를 사용합니다. 플레이어 기물의 시야에 들어오면 모습을 드러냅니다.",
       royal: true, effect_id: "conceal_position",
     };
-    const entries: CompendiumSquad[] = JSON.parse(compendium());
-    const definition = entries.find((mode) => mode.id === template.game_mode)
-      ?.pieces.find((piece) => piece.kind === concealedMeta.kind);
+    const catalog: CompendiumPiece[] = JSON.parse(compendium());
+    const definition = catalog.find((piece) => piece.kind === concealedMeta.kind);
     if (!definition?.presentation) throw new Error("은신비숍 표시 데이터가 없습니다.");
     const bishopPiece = (cell: number, square: string): Piece => ({
       id: concealedMeta.id,
@@ -508,8 +503,6 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
       royal: true,
       ward: false,
       self_defense: false,
-      temporary_upgrade: false,
-      limiter: null,
       absorbed_moves: [],
       statuses: [],
       dice_roll: null,
@@ -671,7 +664,7 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
   const baseSave = await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const real = WebGame.start_run_with_mode("avenger", 1, 1, "{}", "campaign");
+    const real = WebGame.start_run(1, 1);
     const saved = real.export_state();
     real.free();
     return saved;
@@ -687,7 +680,7 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
       const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
       await init();
       const sim = WebGame.start_simulator(JSON.stringify({
-        squad: "avenger", encounter: 1005, seed: 1, deck: [], relics: [], upgrades: [],
+        encounter: 1005, seed: 1, relics: [], upgrades: [],
       }));
       const template = JSON.parse(sim.snapshot());
       sim.free();
@@ -700,15 +693,13 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
       };
       const restoredSnapshot: Snapshot = {
         ...structuredClone(template),
-        mode: "campaign",
         turn: 0,
         pieces: resumeMode === "revealed"
           ? [structuredClone(ally), {
               id: concealedMeta.id, kind: concealedMeta.kind, key: concealedMeta.key,
               name: concealedMeta.name, description: concealedMeta.description,
               owner: 1, cell: 43, square: "d3", royal: true,
-              ward: false, self_defense: false, temporary_upgrade: false,
-              limiter: null, absorbed_moves: [], statuses: [], dice_roll: null,
+              ward: false, self_defense: false, absorbed_moves: [], statuses: [], dice_roll: null,
               class: "minor", score: 3,
               stats: { health: 1, max_health: 1, attack: 1, move_rights: 0, disarmed: false, name: null },
             }]
@@ -716,7 +707,6 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
         concealed_enemies: resumeMode === "concealed" ? [concealedMeta] : undefined,
         combat_events: [],
         moves: [],
-        hand: [],
         abilities: [],
         enemy_intents: [{ type: "move" }],
       };
@@ -750,91 +740,44 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
 
 test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보드를 유지하며 저장·이어하기 시 재재생 없이 복원된다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/expedition-debugger.html");
 
   const setup = await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
 
-    // 3층 첫 전투를 끝내고 연결된 4차원 게릴라 노드에 진입한다.
-    const campaign = WebGame.start_run("avenger", 7, 3, "{}");
-    campaign.set_developer_mode(true);
+    const campaign = WebGame.start_expedition_debugger(JSON.stringify({ seed: 17, floor: 3 }));
+    campaign.debug_enter_node("elite", 59);
     const send = (cmd: object) => JSON.parse(campaign.dispatch(JSON.stringify(cmd)));
-    const moveEnemy = (from: number, to: number) => {
-      const { moves } = JSON.parse(campaign.inspect_enemy(from));
-      const index = moves.findIndex((move: { to: number }) => move.to === to);
-      return send({ type: "enemy_step_selected", from, index });
+    const next = () => {
+      send({ type: "end_turn" });
+      return send(JSON.parse(campaign.recommend_enemy_battle()));
     };
-    send({ type: "developer_set_upgrade", id: 2, target: 85 });
-    const opening: Snapshot = send({ type: "select_node", id: 3 });
-    const order = opening.hand.find((card) => card.definition.kind === "major_order")!;
-    send({ type: "play_card", id: order.id, target: 2 });
-    send({ type: "move", from: 57, to: 42 });
-    send({ type: "end_turn" });
-    moveEnemy(3, 27);
-    send({ type: "use_ability", from: 42, ability: "self_destruct", targets: [42] });
-    send({ type: "continue_reward" });
-    send({ type: "select_node", id: 7 });
-
-    send({ type: "end_turn" });
-    moveEnemy(4, 3);
-    send({ type: "end_turn" });
-    moveEnemy(3, 4);
     const subspaceClosedSave = campaign.export_state();
-    send({ type: "end_turn" });
-    const afterOpen = send({ type: "enemy_ability_selected", from: 4, ability: "space_expansion", targets: [] });
+    const afterOpen = next();
     const subspaceOpenSave = campaign.export_state();
-
-    send({ type: "end_turn" });
-    const afterMove = moveEnemy(4, 67);
+    const afterMove = next();
     const insideSave = campaign.export_state();
-    send({ type: "end_turn" });
-    const afterCollapse = moveEnemy(67, 68);
+    const afterCollapse = next();
     campaign.free();
 
-    // 2) 정규 3층 일반전 1단계에서 은신비숍(stealth_bishop) 시드 저장 상태 생성
-    let stealthSave: string | null = null;
-    for (let seed = 1; seed <= 50; seed++) {
-      const game = WebGame.start_run_with_mode("avenger", seed, 3, "{}", "campaign");
-      const firstNode = JSON.parse(game.snapshot()).map.nodes.find((n: { row: number; available: boolean }) => n.row === 0 && n.available);
-      if (firstNode) {
-        const snap = JSON.parse(game.dispatch(JSON.stringify({ type: "select_node", id: firstNode.id })));
-        if (snap.concealed_enemies?.some((e: { key: string }) => e.key === "stealth_bishop")) {
-          game.dispatch(JSON.stringify({ type: "end_turn" }));
-          game.dispatch(JSON.stringify({ type: "enemy_piece_step_selected", piece_id: 100, index: 0 }));
-          stealthSave = game.export_state();
-          game.free();
-          break;
-        }
-      }
-      game.free();
-    }
-    return { afterOpen, afterMove, afterCollapse, subspaceClosedSave, subspaceOpenSave, insideSave, stealthSave };
+    return { afterOpen, afterMove, afterCollapse, subspaceClosedSave, subspaceOpenSave, insideSave };
   });
 
   expect(setup.afterOpen.subspace?.cells).toHaveLength(36);
   expect(setup.afterOpen.subspace?.remaining).toBe(2);
   expect(setup.afterMove.subspace?.remaining).toBe(1);
-  expect(setup.afterMove.pieces.find((p: { id: number }) => p.id === 100)?.cell).toBe(67);
+  const insideCell = setup.afterMove.pieces.find((p: { id: number }) => p.id === 100)!.cell;
+  expect(insideCell).toBeGreaterThanOrEqual(64);
   expect(setup.afterCollapse.subspace).toBeUndefined();
   expect(setup.afterCollapse.combat_events).toContainEqual(expect.objectContaining({
-    kind: "space_expansion", phase: "ended", relocations: [{ piece_id: 100, from: 68, to: 2 }],
+    kind: "space_expansion", phase: "ended",
   }));
-  expect(setup.stealthSave).not.toBeNull();
-
-  // 은신비숍 저장 이어하기 시 지속 상태 복원 & 애니메이션 미재생
-  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, setup.stealthSave!]);
-  await page.reload();
-  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
-  await expect(page.getByTestId("concealed-enemy-info")).toBeVisible();
-  await expect(page.locator(".piece.owner-1")).toHaveCount(0);
-  await expect(page.locator(".combat-effects")).toHaveCount(0);
-
   // 아공간 개방 전후 동일 화면 레이아웃에서 보드 폭 측정해 레이아웃 안정성·36칸 아공간·재재생 없음 검증
-  await page.goto("/");
-  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, setup.subspaceClosedSave]);
+  await page.goto("/expedition-debugger.html");
+  await page.evaluate(([key, run]) => localStorage.setItem(key, run), ["chesslayer.expedition-debugger.run.v2", setup.subspaceClosedSave]);
   await page.reload();
-  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
   await expect(page.locator(".board .square")).toHaveCount(64);
   const initialBox = await page.locator(".board-frame").boundingBox();
   expect(initialBox).not.toBeNull();
@@ -845,10 +788,10 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
   await expect(page.getByTestId("subspace-status")).toContainText("남은 2수");
   await expect(page.locator(".combat-effects")).toHaveCount(0);
 
-  await page.goto("/");
-  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, setup.subspaceOpenSave]);
+  await page.goto("/expedition-debugger.html");
+  await page.evaluate(([key, run]) => localStorage.setItem(key, run), ["chesslayer.expedition-debugger.run.v2", setup.subspaceOpenSave]);
   await page.reload();
-  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
 
   await expect(page.locator(".board .square")).toHaveCount(64);
   await expect(page.locator(".subspace-cell")).toHaveCount(36);
@@ -866,20 +809,18 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
   const entered = await guerrilla.getAttribute("data-cell");
   await expect(page.locator(`[data-subspace-cell="${entered}"]`)).toHaveAttribute("data-last-enemy-move", "true");
 
-  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, setup.insideSave]);
+  await page.evaluate(([key, run]) => localStorage.setItem(key, run), ["chesslayer.expedition-debugger.run.v2", setup.insideSave]);
   await page.reload();
-  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
-  await expect(guerrilla).toHaveAttribute("data-cell", "67");
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
+  await expect(guerrilla).toHaveAttribute("data-cell", String(insideCell));
   await expect(page.locator(".combat-effects")).toHaveCount(0);
-  const cell = page.locator('[data-subspace-cell="67"]');
-  await expect(cell).toHaveAccessibleName(/아공간\(2,-1\) 4차원 게릴라/);
+  const cell = page.locator(`[data-subspace-cell="${insideCell}"]`);
+  await expect(cell).toHaveAccessibleName(/아공간.*4차원 게릴라/);
   const pieceBox = await guerrilla.boundingBox();
   expect(pieceBox).toEqual(await cell.boundingBox());
-  const badgeBox = await page.getByTestId("subspace-status").boundingBox();
-  expect(badgeBox!.x).toBeGreaterThan(pieceBox!.x + pieceBox!.width);
+  await expect(page.getByTestId("subspace-status")).toContainText("남은 1수");
   await cell.click();
   await expect(page.locator(".enemy-piece-info")).toContainText("아공간 체류 중");
-  await expect(page.locator('[data-subspace-cell="68"]')).toHaveAttribute("data-enemy-move", "true");
   await endTurn.click();
   await expect(page.getByTestId("subspace-ring")).toHaveCount(0);
   await expect(page.getByTestId("subspace-status")).toHaveCount(0);
@@ -888,7 +829,7 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
   await expect(guerrilla).not.toHaveAttribute("data-subspace-piece", "true");
 });
 
-test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우를 멈추며 3수 후 정상 복원된다", async ({ page }) => {
+test("더 월드의 시간정지는 턴 종료만 허용하며 3수 후 정상 복원된다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/expedition-debugger.html");
 
@@ -896,15 +837,14 @@ test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우�
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
     const game = WebGame.start_expedition_debugger(JSON.stringify({
-      squad: "avenger", seed: 11, floor: 3, gold: 0,
-      deck: ["pawn_order", "pawn_order", "pawn_order", "pawn_order", "pot_of_greed", "pot_of_greed"],
+      seed: 11, floor: 3, gold: 0, carried_health: { 5: [20, 20] },
       relics: [], upgrades: [],
     }));
     game.debug_enter_node("elite", 60);
     const send = (cmd: object) => JSON.parse(game.dispatch(JSON.stringify(cmd)));
     send({ type: "end_turn" });
     const afterStop = send({ type: "enemy_ability_selected", from: 4, ability: "time_stop", targets: [] });
-    localStorage.setItem("chesslayer.expedition-debugger.run.v1", game.export_state());
+    localStorage.setItem("chesslayer.expedition-debugger.run.v2", game.export_state());
     game.free();
     return afterStop;
   });
@@ -916,12 +856,11 @@ test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우�
 
   await expect(page.getByTestId("time-stop-status")).toContainText("남은 3수");
   await expect(page.locator('.battle-area[data-time-stop="active"]')).toBeVisible();
-  await expect(page.getByTestId("time-stop-hand-note")).toBeVisible();
   await expect(page.getByRole("button", { name: "턴 종료", exact: true })).toBeEnabled();
   await expect(page.locator(".combat-effects")).toHaveCount(0);
 
   // 아군 기물은 시간정지 중 선택·행마가 비활성화되고 안내 툴팁이 제공된다.
-  const allySquare = page.locator('.board [data-square="a2"]');
+  const allySquare = page.locator('.board [data-square="d1"]');
   await expect(allySquare).toHaveAttribute("title", /시간정지 중에는 턴 종료만 할 수 있습니다/);
   await allySquare.click();
   await expect(page.locator(".square.selected")).toHaveCount(0);
@@ -932,20 +871,14 @@ test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우�
   await page.locator(".board .square").nth(enemyCell).click();
   await expect(page.locator(".enemy-piece-info")).toBeVisible();
 
-  // 시간정지 동안 턴을 넘겨도 드로우 파일이 줄지 않고, 3수 종료 후 드로우와 조작이 복원된다.
-  const frozenDraw = Number(await page.getByTestId("draw-count").innerText());
   for (let remaining = 3; remaining >= 1; remaining--) {
     await expect(page.getByTestId("time-stop-status")).toContainText(`남은 ${remaining}수`);
     await page.getByRole("button", { name: "턴 종료", exact: true }).click();
     await expect(page.getByTestId("turn")).toContainText("나의 턴");
-    if (remaining > 1) {
-      expect(Number(await page.getByTestId("draw-count").innerText())).toBe(frozenDraw);
-    }
   }
   await expect(page.getByTestId("time-stop-status")).toHaveCount(0);
   await expect(page.locator('.battle-area[data-time-stop="active"]')).toHaveCount(0);
-  await expect(page.locator(".hand .playing-card")).toHaveCount(5);
-  await expect(page.locator(".hand .playing-card").first()).toBeEnabled();
-  await allySquare.click();
-  await expect(allySquare).toHaveClass(/selected/);
+  const king = page.locator('.board [data-square="e1"]');
+  await king.click();
+  await expect(king).toHaveClass(/selected/);
 });

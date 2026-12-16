@@ -34,35 +34,6 @@ impl Battle {
         }
         Ok(None)
     }
-    pub fn grant_limiter(&mut self, id: PieceId) -> Result<(), Error> {
-        if self.phase != Phase::Active {
-            return Err(Error::Finished);
-        }
-        if self.limiter.contains_key(&id) {
-            return Err(Error::IllegalAction);
-        }
-        let piece = self
-            .board
-            .cells()
-            .iter()
-            .flatten()
-            .find(|p| p.id == id)
-            .ok_or(Error::IllegalAction)?;
-        let owner = piece.owner;
-        self.limiter.insert(
-            id,
-            LimiterState {
-                owner,
-                moves_left: 3,
-            },
-        );
-        self.grant_death_threshold(id)?;
-        if owner == self.turn {
-            self.limiter_turn = true;
-            self.actions_left = self.actions_left.saturating_add(3);
-        }
-        Ok(())
-    }
     pub fn grant_death_threshold(&mut self, id: PieceId) -> Result<(), Error> {
         self.execute_effect(EffectCommand::ChangeStatus {
             target: id,
@@ -70,7 +41,7 @@ impl Battle {
         })?;
         Ok(())
     }
-    pub fn apply_resolved_card_effect(&mut self, action: &DefaultAction) -> Result<(), Error> {
+    pub fn apply_resolved_effect(&mut self, action: &DefaultAction) -> Result<(), Error> {
         if self.phase != Phase::Active {
             return Err(Error::Finished);
         }
@@ -84,7 +55,7 @@ impl Battle {
             return Err(Error::IllegalAction);
         }
         let mut next = self.clone();
-        next.apply_effect(action, ActionSource::ResolvedCardEffect)?;
+        next.apply_effect(action, ActionSource::Effect)?;
         *self = next;
         Ok(())
     }
@@ -118,9 +89,6 @@ impl Battle {
         };
         Ok(count)
     }
-    pub(in crate::battle) fn remove_for_limiter(&mut self, ids: &[PieceId]) -> Result<(), Error> {
-        self.remove_pieces(ids, true).map(|_| ())
-    }
     pub(in crate::battle) fn remove_pieces(
         &mut self,
         ids: &[PieceId],
@@ -145,7 +113,6 @@ impl Battle {
                             continue;
                         }
                         if self.remove_board_piece(pos, piece, origin)? {
-                            self.limiter.remove(&piece.id);
                             removed += 1;
                         }
                     }
@@ -280,7 +247,7 @@ impl Battle {
             {
                 // A condition or reaction may stop the step before Chesssembly validates it.
                 apply_default_action(&mut self.board.clone(), &DefaultAction::one(step.clone()))?;
-                // The resolved-card protocol protects royals before their layer may change.
+                // Resolve royal protection before updating the victim’s layer.
                 if !self.sandbox
                     && (victim.id == self.king_id || self.is_enemy_royal(victim.id))
                     && !self.bosses.get(&victim.id).is_some_and(|b| b.hp <= 0)
@@ -343,7 +310,6 @@ impl Battle {
             }
         }
         if player_captured {
-            self.mechanics.killed_this_turn = true;
         }
         if player_captured && self.initiative_turns_left > 0 {
             self.initiative_turns_left = 0;
@@ -360,8 +326,6 @@ impl Battle {
         }
         self.wards
             .retain(|id| self.board.cells().iter().flatten().any(|p| p.id == *id));
-        self.limiter
-            .retain(|id, _| self.board.cells().iter().flatten().any(|p| p.id == *id));
         self.sync_players();
         if let Some(captor) = retaliation {
             self.events.push(format!(
@@ -511,7 +475,6 @@ impl Battle {
             self.self_defense_target = None;
             self.initiative_turns_left = 0;
             self.enemy_initiative_turns_left = 0;
-            self.limiter.clear();
         }
     }
 }

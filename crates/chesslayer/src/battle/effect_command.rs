@@ -19,10 +19,6 @@ pub(crate) enum EffectCommand<'a> {
         targets: &'a [PieceId],
     },
     /// Applies direct HP loss and settles the outcome after the batch.
-    DamageArea {
-        cells: &'a [Position],
-        damage: i32,
-    },
     /// Honors royal protection and the boss's hit reaction.
     RemoveNonroyals {
         targets: &'a [PieceId],
@@ -52,9 +48,6 @@ pub(crate) enum EffectCommand<'a> {
         id: CellEffectId,
     },
     /// Creates a battle-only allied pawn without assigning a roster slot.
-    SummonPawn {
-        at: Position,
-    },
     /// Creates a temporary ally in the friendly half without assigning a roster slot.
     SummonReservePawn {
         at: Position,
@@ -74,7 +67,6 @@ pub(crate) enum EffectCommand<'a> {
     },
     /// Deliver rewards at the normal game resource collection checkpoint.
     GrantResources {
-        draw: u32,
         mana: i32,
         ammo: i32,
     },
@@ -94,9 +86,6 @@ pub(crate) enum EffectCommand<'a> {
     /// Existing cleanse, including pending and persistent statuses. Ward is separate.
     ClearStatuses {
         target: PieceId,
-    },
-    TemporaryUpgrades {
-        choices: &'a [(PieceId, PieceType)],
     },
 }
 
@@ -133,11 +122,6 @@ impl Battle {
             EffectCommand::ForceRemoveWithDefeatReactions { targets } => {
                 return self.force_remove_with_defeat_reactions(targets).map(EffectOutcome::Removed);
             }
-            EffectCommand::DamageArea { cells, damage } => {
-                self.damage_area(cells, damage)?;
-                self.sync_players();
-                self.update_result(ResultReason::RoyalCaptured);
-            }
             EffectCommand::RemoveNonroyals { targets } => {
                 return self
                     .remove_pieces(targets, false)
@@ -167,9 +151,6 @@ impl Battle {
             EffectCommand::RemoveCellEffect { at, id } => {
                 return self.remove_cell_effect(at, id).map(EffectOutcome::Removed);
             }
-            EffectCommand::SummonPawn { at } => {
-                return self.summon_pawn(at).map(EffectOutcome::Summoned)
-            }
             EffectCommand::SummonReservePawn { at } => {
                 return self.spawn_reserve_pawn(at).map(EffectOutcome::Summoned)
             }
@@ -197,8 +178,7 @@ impl Battle {
                 self.require_effect_target(target)?;
                 self.set_attack(target, attack);
             }
-            EffectCommand::GrantResources { draw, mana, ammo } => {
-                self.mechanics.pending_draw += draw;
+            EffectCommand::GrantResources { mana, ammo } => {
                 self.mechanics.pending_mana += mana;
                 self.mechanics.pending_ammo += ammo;
             }
@@ -216,7 +196,6 @@ impl Battle {
                 self.require_effect_target(target)?;
                 self.clear_status_effects(target)?;
             }
-            EffectCommand::TemporaryUpgrades { choices } => self.temporary_upgrades(choices)?,
         }
         Ok(EffectOutcome::Applied)
     }
@@ -266,9 +245,6 @@ mod tests {
             EffectCommand::Relocate {
                 target: 1,
                 to: Position::new(-1, 4),
-            },
-            EffectCommand::TemporaryUpgrades {
-                choices: &[(1, TEMPEST_ROOK), (999, TEMPEST_PAWN)],
             },
         ] {
             assert!(battle.execute_effect(command).is_err());

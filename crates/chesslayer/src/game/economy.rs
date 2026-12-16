@@ -45,7 +45,7 @@ const ITEM_PRICES: &[(&str, u32)] = &[
     (EXTRACTION, 250),
 ];
 
-/// The base kind of a piece's mode-specific upgrade line and its current level.
+/// The base kind of a piece's upgrade line and its current level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PiecePricing {
     pub base_kind: PieceType,
@@ -53,10 +53,10 @@ pub struct PiecePricing {
 }
 
 impl Game {
-    /// Resolve the base kind and depth from the mode's permanent upgrade tree.
+    /// Resolve the base kind and depth from the permanent upgrade tree.
     pub fn piece_pricing(&self, kind: PieceType) -> Option<PiecePricing> {
         self.battle.piece_definition(kind)?;
-        let tree = self.mode_definition().upgrades();
+        let tree = self.battle.upgrade_tree();
         let mut base_kind = kind;
         let mut upgrade_level = 0;
         while let Some(previous) = tree.previous_permanent_upgrade(base_kind) {

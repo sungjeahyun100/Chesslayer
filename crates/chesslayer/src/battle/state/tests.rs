@@ -52,7 +52,13 @@ fn time_stop_defers_choices_and_keeps_outer_cells_and_effect_sequences() {
         .apply_cell_effect(at, PLAGUE, CellEffectSource::from(enemy))
         .unwrap();
     battle.stop_time(enemy).unwrap();
-    battle.queue_formation();
+    use super::super::mechanics::{ChoiceEffect, ChoicePrompt, StatusChange};
+    battle.enqueue(
+        ChoicePrompt::Hunger,
+        vec![100],
+        ChoiceEffect::Status(StatusChange::Grant(crate::StatusId::Hunger, 1)),
+        false,
+    );
 
     let state = battle.export_state();
     assert!(state.state.mechanics.choices.is_empty());
@@ -73,12 +79,10 @@ fn time_stop_defers_choices_and_keeps_outer_cells_and_effect_sequences() {
     assert!(battle.time_stop().is_none());
     assert!(battle.pending_choice().is_some());
     assert!(battle.pending_choice().unwrap().can_finish);
-    for target in [1, 10055, 0] {
-        let mut restored = round_trip(&battle);
-        battle.resolve_choice(target).unwrap();
-        restored.resolve_choice(target).unwrap();
-        assert_eq!(battle.export_state(), restored.export_state());
-    }
+    let mut restored = round_trip(&battle);
+    battle.resolve_choice(100).unwrap();
+    restored.resolve_choice(100).unwrap();
+    assert_eq!(battle.export_state(), restored.export_state());
     assert!(battle.pending_choice().is_none());
 }
 

@@ -43,7 +43,7 @@
   margin-top: 26px;
   flex-wrap: wrap;
 }
-.reward-cards .playing-card {
+.reward-cards .reward-tile {
   width: 220px;
   min-height: 250px;
 }

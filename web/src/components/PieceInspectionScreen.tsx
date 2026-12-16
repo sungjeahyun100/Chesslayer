@@ -234,7 +234,7 @@ export function PieceInspectionScreen({
             </span>
             {data.showcase.royal && <span className="inspection-pill royal">★ 로얄</span>}
             {data.showcase.upgradeTier && (
-              <span className={`inspection-pill tier${data.showcase.upgradeTier.temporary ? " temporary" : ""}`}>
+              <span className="inspection-pill tier">
                 {data.showcase.upgradeTier.label}
               </span>
             )}
@@ -272,10 +272,6 @@ export function PieceInspectionScreen({
                       <span>공격력</span>
                       <strong>{data.showcase.stats.attack}</strong>
                     </div>
-                    {state.capabilities.uses_move_rights && <div className="inspection-stat">
-                      <span>행마권</span>
-                      <strong>{data.showcase.stats.move_rights}</strong>
-                    </div>}
                   </>
                 )}
                 {data.showcase.moveManaCost && (

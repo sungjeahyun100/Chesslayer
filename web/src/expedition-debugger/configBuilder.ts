@@ -1,14 +1,14 @@
 import type { EncounterEntry } from "../encounters";
 import type { NodeKind } from "../types";
 import type {
-  DebugModeCatalog,
+  DebugCatalog,
   DebugPieceEntry,
   DebugStatusEntry,
   EditorMapNode,
   EditorNodeSpec,
   EditorRosterPiece,
   ScenarioState,
-  StarterSquad,
+  StarterPiece,
 } from "./types";
 
 export const MAP_LANES = 7;
@@ -79,11 +79,11 @@ export function createDefaultMapNodes(supportedNodes: NodeKind[]): EditorMapNode
 }
 
 export function createDefaultRoster(
-  squad: StarterSquad,
+  starters: StarterPiece[],
   pieceCatalog: DebugPieceEntry[],
 ): { roster: EditorRosterPiece[]; kingId: number } {
   const royalKinds = new Set(pieceCatalog.filter((entry) => entry.royal).map((entry) => entry.kind));
-  const roster: EditorRosterPiece[] = squad.pieces.map((piece) => ({
+  const roster: EditorRosterPiece[] = starters.map((piece) => ({
     id: piece.id,
     kind: piece.kind,
     file: piece.cell % 8,
@@ -95,40 +95,34 @@ export function createDefaultRoster(
 }
 
 export function createDefaultScenario(
-  squad: StarterSquad,
+  starters: StarterPiece[],
   pieceCatalog: DebugPieceEntry[],
-  modeCatalog: DebugModeCatalog,
+  debugCatalog: DebugCatalog,
 ): ScenarioState {
-  const { roster, kingId } = createDefaultRoster(squad, pieceCatalog);
+  const { roster, kingId } = createDefaultRoster(starters, pieceCatalog);
   return {
-    squadId: squad.id,
     floor: 1,
     seed: 1,
     gold: 100,
     ammo: null,
-    deck: [...squad.deck],
-    relics: [...squad.relics],
+    relics: [],
     inventory: {},
     roster,
     kingId,
     statuses: {},
     carriedHealth: {},
     carriedAttack: {},
-    ppongttaPiece: null,
     flags: {
       clearedStages: 0,
       bossesDefeated: 0,
-      cardsBurned: 0,
       reinforcementUsed: false,
       hungerProtectionUsed: false,
-      nextBattlePenalty: false,
-      ambushed: false,
       lastEvent: null,
     },
     useCustomMap: true,
     mapRows: 4,
     bossPolicy: "victory",
-    mapNodes: createDefaultMapNodes(modeCatalog.nodes),
+    mapNodes: createDefaultMapNodes(debugCatalog.nodes),
   };
 }
 
@@ -200,16 +194,15 @@ export function validateEditorMap(nodes: EditorMapNode[]): MapValidationResult {
 function serializeSpec(
   kind: NodeKind,
   spec: EditorNodeSpec | null,
-  modeCatalog: DebugModeCatalog,
+  debugCatalog: DebugCatalog,
   encounters: EncounterEntry[],
   rosterIds: Set<number>,
   pieceCatalog: DebugPieceEntry[],
 ): Record<string, unknown> | undefined {
   if (!spec) return undefined;
-  const cardSet = new Set(modeCatalog.cards.map((card) => card.kind));
-  const relicSet = new Set(modeCatalog.relics.map((relic) => relic.kind));
-  const itemSet = new Set(modeCatalog.items.map((item) => item.id));
-  const eventSet = new Set(modeCatalog.events.map((event) => event.id));
+  const relicSet = new Set(debugCatalog.relics.map((relic) => relic.kind));
+  const itemSet = new Set(debugCatalog.items.map((item) => item.id));
+  const eventSet = new Set(debugCatalog.events.map((event) => event.id));
   const pieceSet = new Set(pieceCatalog.map((piece) => piece.kind));
 
   if ((kind === "combat" || kind === "elite" || kind === "boss") && spec.type === "battle") {
@@ -221,14 +214,11 @@ function serializeSpec(
         : null;
     const rewards = spec.rewards
       ?.filter((reward) => {
-        if (reward.type === "card") return cardSet.has(reward.kind);
         if (reward.type === "relic") return relicSet.has(reward.relic);
         return itemSet.has(reward.id) && reward.quantity > 0;
       })
       .map((reward) =>
-        reward.type === "card"
-          ? { type: "card", kind: reward.kind }
-          : reward.type === "relic"
+        reward.type === "relic"
             ? { type: "relic", relic: reward.relic }
             : { type: "item", id: reward.id, quantity: Math.max(1, Math.floor(reward.quantity)) },
       );
@@ -250,7 +240,6 @@ function serializeSpec(
     const offers = spec.offers
       .filter((offer) => {
         const p = offer.product;
-        if (p.type === "card") return cardSet.has(p.kind);
         if (p.type === "relic") return relicSet.has(p.relic);
         if (p.type === "item") return itemSet.has(p.id) && p.quantity > 0;
         return rosterIds.has(p.id) && pieceSet.has(p.target);
@@ -275,15 +264,14 @@ function serializeSpec(
 
 export function buildExpeditionDebugConfig(
   state: ScenarioState,
-  modeCatalog: DebugModeCatalog,
+  debugCatalog: DebugCatalog,
   statusCatalog: DebugStatusEntry[],
   pieceCatalog: DebugPieceEntry[],
   encounters: EncounterEntry[],
 ): Record<string, unknown> {
-  const cardSet = new Set(modeCatalog.cards.map((card) => card.kind));
-  const relicSet = new Set(modeCatalog.relics.map((relic) => relic.kind));
-  const itemSet = new Set(modeCatalog.items.map((item) => item.id));
-  const eventSet = new Set(modeCatalog.events.map((event) => event.id));
+  const relicSet = new Set(debugCatalog.relics.map((relic) => relic.kind));
+  const itemSet = new Set(debugCatalog.items.map((item) => item.id));
+  const eventSet = new Set(debugCatalog.events.map((event) => event.id));
   const statusMap = new Map(statusCatalog.map((status) => [status.id, status]));
 
   const rosterIds = new Set(state.roster.map((piece) => piece.id));
@@ -330,22 +318,17 @@ export function buildExpeditionDebugConfig(
   }
 
   const config: Record<string, unknown> = {
-    squad: state.squadId,
     seed: (state.seed >>> 0),
     floor: Math.max(1, Math.floor(state.floor)),
     gold: Math.max(0, Math.floor(state.gold)),
-    deck: state.deck.filter((kind) => cardSet.has(kind)),
     relics: state.relics.filter((kind) => relicSet.has(kind)),
     upgrades: [],
     dead: [],
     cleared_stages: Math.max(0, Math.floor(state.flags.clearedStages)),
     bosses_defeated: Math.max(0, Math.floor(state.flags.bossesDefeated)),
     ammo: state.ammo !== null ? Math.max(0, Math.floor(state.ammo)) : null,
-    cards_burned: Math.max(0, Math.floor(state.flags.cardsBurned)),
     reinforcement_used: state.flags.reinforcementUsed,
     hunger_protection_used: state.flags.hungerProtectionUsed,
-    next_battle_penalty: state.flags.nextBattlePenalty,
-    ambushed: state.flags.ambushed,
     roster: {
       replace_all: true,
       upsert: state.roster.map((piece) => ({
@@ -366,10 +349,6 @@ export function buildExpeditionDebugConfig(
   if (state.flags.lastEvent && eventSet.has(state.flags.lastEvent)) {
     config.last_event = state.flags.lastEvent;
   }
-  if (state.ppongttaPiece !== null && rosterIds.has(state.ppongttaPiece)) {
-    config.ppongtta_piece = state.ppongttaPiece;
-  }
-
   if (state.useCustomMap && state.mapNodes.length > 0) {
     const sorted = [...state.mapNodes].sort((a, b) => a.row - b.row || a.lane - b.lane);
     const uidToId = new Map(sorted.map((node, index) => [node.uid, index]));
@@ -392,7 +371,7 @@ export function buildExpeditionDebugConfig(
         kind: node.kind,
         next,
       };
-      const spec = serializeSpec(node.kind, node.spec, modeCatalog, encounters, rosterIds, pieceCatalog);
+      const spec = serializeSpec(node.kind, node.spec, debugCatalog, encounters, rosterIds, pieceCatalog);
       if (spec) encoded.spec = spec;
       return encoded;
     });

@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn cleansing_the_boss_keeps_its_spent_action_slot() {
         let mut battle = battle(vec![], vec![]);
-        battle.grant_limiter(100).unwrap();
+        battle.grant_death_threshold(100).unwrap();
         battle.end_turn().unwrap();
         let shot = shotgun(&battle, p(4, 4), p(4, 3));
         battle.apply_piece_action(&shot).unwrap();

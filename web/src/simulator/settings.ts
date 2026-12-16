@@ -1,12 +1,12 @@
-import type { CompendiumSquad } from "../Compendium";
+import type { CompendiumPiece } from "../Compendium";
 
-export const SIMULATOR_SETTINGS_KEY = "chesslayer.simulator.settings.v1";
-export const SIMULATOR_BATTLE_KEY = "chesslayer.simulator.battle.v1";
+export const SIMULATOR_SETTINGS_KEY = "chesslayer.simulator.settings.v2";
+export const SIMULATOR_BATTLE_KEY = "chesslayer.simulator.battle.v2";
 
 export type SimulatorBattleSave = { initial: string; current: string };
 
 export function loadBattle(): SimulatorBattleSave | null {
-  const raw = localStorage.getItem(SIMULATOR_BATTLE_KEY);
+  const raw = localStorage.getItem(SIMULATOR_BATTLE_KEY) ?? localStorage.getItem("chesslayer.simulator.battle.v1");
   if (raw === null) return null;
   const saved: unknown = JSON.parse(raw);
   if (!saved || typeof saved !== "object"
@@ -22,22 +22,19 @@ export function saveBattle(battle: SimulatorBattleSave): void {
 }
 
 export type SimulatorSettings = {
-  squad: string;
   encounter: number;
-  deck: string[];
   relics: string[];
   upgrades: Record<number, number>;
 };
 
-type Squad = { id: string; deck: string[]; relics: string[]; pieces: { id: number; kind: number }[] };
-type Content = { squads: Squad[]; encounters: { index: number }[] };
+type Content = { pieces: { id: number; kind: number }[]; encounters: { index: number }[] };
 
-function reachableKinds(entry: CompendiumSquad, root: number): Set<number> {
+function reachableKinds(pieces: CompendiumPiece[], root: number): Set<number> {
   const reachable = new Set([root]);
   let changed = true;
   while (changed) {
     changed = false;
-    for (const piece of entry.pieces) for (const path of piece.upgrades) {
+    for (const piece of pieces) for (const path of piece.upgrades) {
       if (reachable.has(path.from) && !reachable.has(path.to)) {
         reachable.add(path.to);
         changed = true;
@@ -47,38 +44,28 @@ function reachableKinds(entry: CompendiumSquad, root: number): Set<number> {
   return reachable;
 }
 
-export function restoreSettings(content: Content, entries: CompendiumSquad[], key = SIMULATOR_SETTINGS_KEY): SimulatorSettings | null {
-  const first = content.squads[0];
-  if (!first) return null;
+export function restoreSettings(content: Content, pieces: CompendiumPiece[], relicCatalog: { kind: string }[], key = SIMULATOR_SETTINGS_KEY): SimulatorSettings | null {
   let saved: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) saved = parsed as Record<string, unknown>;
   } catch { /* Malformed or unavailable browser storage: use current content defaults. */ }
-  const savedSquad = content.squads.find((item) => item.id === saved.squad);
-  const squad = savedSquad ?? first;
-  const entry = entries.find((item) => item.id === squad.id);
-  const allowedCards = new Set(entry?.cards.filter((card) => card.available).map((card) => card.definition.kind));
-  const allowedRelics = new Set(entry?.relics.map((relic) => relic.id));
-  const deck = savedSquad && Array.isArray(saved.deck)
-    ? saved.deck.filter((kind): kind is string => typeof kind === "string" && allowedCards.has(kind))
-    : [...squad.deck];
-  const relics = savedSquad && Array.isArray(saved.relics)
+  const allowedRelics = new Set(relicCatalog.map((relic) => relic.kind));
+  const relics = Array.isArray(saved.relics)
     ? [...new Set(saved.relics.filter((id): id is string => typeof id === "string" && allowedRelics.has(id)))]
-    : [...squad.relics];
+    : [];
   const upgrades: Record<number, number> = {};
-  if (savedSquad && saved.upgrades && typeof saved.upgrades === "object" && !Array.isArray(saved.upgrades) && entry) {
-    for (const piece of squad.pieces) {
+  if (saved.upgrades && typeof saved.upgrades === "object" && !Array.isArray(saved.upgrades)) {
+    for (const piece of content.pieces) {
       const target = (saved.upgrades as Record<string, unknown>)[piece.id];
-      if (typeof target === "number" && Number.isInteger(target) && reachableKinds(entry, piece.kind).has(target))
+      if (typeof target === "number" && Number.isInteger(target) && reachableKinds(pieces, piece.kind).has(target))
         upgrades[piece.id] = target;
     }
   }
   return {
-    squad: squad.id,
     encounter: content.encounters.some((item) => item.index === saved.encounter)
       ? saved.encounter as number : content.encounters[0]?.index ?? 0,
-    deck, relics, upgrades,
+    relics, upgrades,
   };
 }
 

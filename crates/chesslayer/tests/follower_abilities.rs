@@ -248,12 +248,12 @@ fn final_rank_ability_uses_the_resolved_board_position() {
 }
 
 #[test]
-fn glutton_corpse_reward_remains_after_spending_the_card_move_right() {
+fn glutton_corpse_reward_remains_after_spending_the_move_right() {
     let mut battle = battle(
         &[(1, KING, at(7, 7)), (2, GLUTTON_FOLLOWER, at(1, 4))],
         &[(100, KING, at(7, 0)), (101, CORPSE, at(1, 3))],
     );
-    battle.enable_card_movement();
+    battle.enable_move_rights();
     battle.grant_move_rights(2, 1).unwrap();
 
     move_piece(&mut battle, at(1, 4), at(1, 3));
@@ -280,22 +280,21 @@ fn corpse_rewards_share_a_trigger_but_keep_their_own_limits_and_budgets() {
     battle.configure_relics(&[
         Relic::EternalFeastBell,
         Relic::EmptyGoblet,
-        Relic::SilverCutlery,
         Relic::CarnivalFlare,
     ]);
-    battle.enable_card_movement();
+    battle.enable_move_rights();
     battle.grant_move_rights(2, 1).unwrap();
     move_piece(&mut battle, at(2, 5), at(2, 4));
-    assert_eq!(battle.take_resource_effects(), (2, 3, 0));
+    assert_eq!(battle.take_resource_effects(), (3, 0));
     assert_eq!(battle.stats(2).move_rights, 1);
 
     move_piece(&mut battle, at(2, 4), at(2, 3));
-    assert_eq!(battle.take_resource_effects(), (0, 1, 0));
+    assert_eq!(battle.take_resource_effects(), (1, 0));
     battle.end_turn().unwrap();
     battle.end_turn().unwrap();
     assert_eq!(battle.stats(2).move_rights, 0);
 
     battle.grant_move_rights(2, 1).unwrap();
     move_piece(&mut battle, at(2, 3), at(2, 2));
-    assert_eq!(battle.take_resource_effects(), (2, 3, 0));
+    assert_eq!(battle.take_resource_effects(), (3, 0));
 }

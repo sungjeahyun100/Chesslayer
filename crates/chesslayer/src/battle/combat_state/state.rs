@@ -11,10 +11,6 @@ pub struct StatsSave {
     #[serde(deserialize_with = "crate::save::required")]
     pub name: Option<String>,
     pub score_bonus: i32,
-    pub score_multiplier: i32,
-    pub temporary_health: i32,
-    pub temporary_attack: i32,
-    pub dies_next_turn: bool,
 }
 
 use super::CombatStats;
@@ -29,10 +25,6 @@ impl CombatStats {
             disarmed: self.disarmed,
             name: self.name.clone(),
             score_bonus: self.score_bonus,
-            score_multiplier: self.score_multiplier,
-            temporary_health: self.temporary_health,
-            temporary_attack: self.temporary_attack,
-            dies_next_turn: self.dies_next_turn,
         }
     }
 
@@ -45,10 +37,6 @@ impl CombatStats {
             disarmed: state.disarmed,
             name: state.name,
             score_bonus: state.score_bonus,
-            score_multiplier: state.score_multiplier,
-            temporary_health: state.temporary_health,
-            temporary_attack: state.temporary_attack,
-            dies_next_turn: state.dies_next_turn,
         }
     }
 }

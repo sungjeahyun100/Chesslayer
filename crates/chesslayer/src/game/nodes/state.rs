@@ -6,9 +6,8 @@ use serde::{Deserialize, Serialize};
 pub struct NodeStatesSave {
     pub reward: RewardSave,
     pub shop: ShopSave,
-    // This key belongs to the existing GameSave format.
-    #[serde(rename = "hero_rest")]
-    pub rest: ModeRestSave,
+    #[serde(deserialize_with = "crate::save::required")]
+    pub rest: Option<RestSave>,
     pub event: EventStateSave,
     #[serde(deserialize_with = "crate::save::required")]
     pub duel: Option<DuelSave>,
@@ -21,42 +20,37 @@ pub struct DuelSave {
     pub round: u32,
     #[serde(deserialize_with = "crate::save::required")]
     pub ammo: Option<u32>,
-    pub finish: DuelFinish,
+    pub instance_id: u32,
 }
 
-use super::{EventDuel, EventState, NodeStates};
+use super::{event::ambush, rest::RestVisitState, EventDuel, EventState, NodeStates};
 use crate::{
     game::{rewards::RewardState, shop::ShopState},
-    modes::ModeDefinition,
     Battle,
 };
 use std::sync::Arc;
 
 impl NodeStates {
-    pub(in crate::game) fn export_state(&self, mode: &ModeDefinition) -> NodeStatesSave {
+    pub(in crate::game) fn export_state(&self) -> NodeStatesSave {
         NodeStatesSave {
-            reward: self.reward.export_state(mode),
+            reward: self.reward.export_state(),
             shop: self.shop.export_state(),
-            rest: mode.nodes.rest.export_rest_state(self.rest.as_deref()),
-            event: self.event.export_state(mode),
-            duel: self.duel.as_ref().map(|duel| {
-                let rules = mode.event_duel_rules().expect("registered event duel");
-                DuelSave {
-                    expedition: Box::new(duel.expedition.export_state()),
-                    round: duel.round,
-                    ammo: duel.ammo,
-                    finish: (rules.export)(duel.instance_id),
-                }
+            rest: self.rest.as_ref().map(RestVisitState::export_state),
+            event: self.event.export_state(),
+            duel: self.duel.as_ref().map(|duel| DuelSave {
+                expedition: Box::new(duel.expedition.export_state()),
+                round: duel.round,
+                ammo: duel.ammo,
+                instance_id: duel.instance_id,
             }),
         }
     }
 
     pub(in crate::game) fn restore_state(
         state: NodeStatesSave,
-        debugger: bool,
         ctx: &RestoreContext,
     ) -> Result<Self, SaveError> {
-        let event = EventState::restore_state(state.event, debugger, &ctx.field("event"))?;
+        let event = EventState::restore_state(state.event, &ctx.field("event"))?;
         let duel = state
             .duel
             .map(|duel| {
@@ -70,12 +64,11 @@ impl NodeStates {
                         .field("duel.expedition")
                         .invalid("invalid original expedition battle"));
                 }
-                let finish = ctx.field("duel.finish");
-                let rules = ctx
-                    .mode
-                    .event_duel_rules()
-                    .ok_or_else(|| finish.invalid("mode does not support event duels"))?;
-                let instance_id = (rules.restore)(duel.finish, event.active.as_ref(), &finish)?;
+                let instance_id = ambush::restore(
+                    duel.instance_id,
+                    event.active.as_ref(),
+                    &ctx.field("duel.instance_id"),
+                )?;
                 Ok(EventDuel {
                     expedition: Arc::new(expedition),
                     round: duel.round,
@@ -84,14 +77,14 @@ impl NodeStates {
                 })
             })
             .transpose()?;
+        let rest = state
+            .rest
+            .map(|rest| RestVisitState::restore_state(rest, &ctx.field("rest")))
+            .transpose()?;
         Ok(Self {
-            reward: RewardState::restore_state(state.reward, debugger, &ctx.field("reward"))?,
+            reward: RewardState::restore_state(state.reward, &ctx.field("reward"))?,
             shop: ShopState::restore_state(state.shop, &ctx.field("shop"))?,
-            rest: ctx
-                .mode
-                .nodes
-                .rest
-                .restore_rest_state(state.rest, &ctx.field("hero_rest"))?,
+            rest,
             event,
             duel,
         })

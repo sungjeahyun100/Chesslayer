@@ -9,7 +9,7 @@ mod catalog;
 mod tests;
 
 pub use catalog::{
-    expedition_debug_mode_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog,
+    expedition_debug_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog,
 };
 
 #[derive(Clone, Default)]
@@ -93,17 +93,14 @@ pub enum ExpeditionDebugOp {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExpeditionDebugConfig {
-    pub squad: String,
     pub seed: u32,
     pub floor: u8,
     #[serde(default)]
     pub gold: u32,
     #[serde(default)]
-    pub deck: Vec<CardKind>,
-    #[serde(default)]
     pub relics: Vec<Relic>,
     #[serde(default)]
-    pub upgrades: Vec<CardUpgradeChoice>,
+    pub upgrades: Vec<UpgradeChoice>,
     #[serde(default)]
     pub dead: Vec<PieceId>,
     #[serde(default)]
@@ -113,23 +110,15 @@ pub struct ExpeditionDebugConfig {
     #[serde(default)]
     pub ammo: Option<u32>,
     #[serde(default)]
-    pub cards_burned: u32,
-    #[serde(default)]
     pub reinforcement_used: bool,
     #[serde(default)]
     pub hunger_protection_used: bool,
-    #[serde(default)]
-    pub next_battle_penalty: bool,
-    #[serde(default)]
-    pub ambushed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_event: Option<EventKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub roster: Option<DebugRosterEdit>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub inventory: BTreeMap<String, u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mode_state: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub statuses: Vec<DebugStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,41 +127,20 @@ pub struct ExpeditionDebugConfig {
     pub carried_health: BTreeMap<PieceId, (i32, i32)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub carried_attack: BTreeMap<PieceId, i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ppongtta_piece: Option<PieceId>,
 }
 
 impl Game {
     pub fn new_expedition_debugger(config: &ExpeditionDebugConfig) -> Result<Self, String> {
-        let mode = modes::definition(&config.squad).ok_or("등록되지 않은 부대입니다.")?;
-        Self::new_expedition_debugger_with_route(config, mode.current_campaign_route())
-    }
-
-    pub fn new_expedition_debugger_with_route(
-        config: &ExpeditionDebugConfig,
-        campaign_route: CampaignRoute,
-    ) -> Result<Self, String> {
-        let mode = modes::definition(&config.squad).ok_or("등록되지 않은 부대입니다.")?;
-        let last_floor = (mode.route.last_floor)(campaign_route);
-        if !(1..=last_floor).contains(&config.floor) {
-            return Err(format!("시작 층은 1~{last_floor}여야 합니다."));
-        }
-        Self::validate_config(mode, &config.deck, &config.relics)?;
-        let mut game = Self::from_definition(mode, config.seed, campaign_route)?;
+        Self::validate_relics(&config.relics)?;
+        let mut game = Self::new_run(config.seed, config.floor)?;
         game.expedition_debugger = true;
         game.floor = config.floor.into();
         if let Some(map) = &config.map {
             game.map = map.build(&game)?;
             game.debug.map = Some(Arc::new(map.clone()));
-        } else {
-            game.map = game.generate_map(config.seed)?;
-            game.assign_map_relics();
         }
         if let Some(edit) = &config.roster {
             game.edit_debug_roster(edit.clone())?;
-        }
-        if let Some(state) = &config.mode_state {
-            game.mode_state = Some(state.clone());
         }
         for (id, quantity) in &config.inventory {
             game.set_item_quantity(id, *quantity)?;
@@ -182,13 +150,10 @@ impl Game {
         game.bosses_defeated = config.bosses_defeated;
         game.reinforcement_used = config.reinforcement_used;
         game.hunger_protection_used = config.hunger_protection_used;
-        game.nodes.event.next_battle_penalty = config.next_battle_penalty;
-        game.nodes.event.ambushed = config.ambushed;
         game.nodes.event.last = config.last_event;
         if let Some(ammo) = config.ammo {
             game.ammo = Some(ammo);
         }
-        game.configure_deck(&config.deck, config.cards_burned);
         game.relics = config.relics.clone();
         let mut upgraded = HashSet::new();
         for upgrade in &config.upgrades {
@@ -224,7 +189,6 @@ impl Game {
             .carried_health
             .keys()
             .chain(config.carried_attack.keys())
-            .chain(config.ppongtta_piece.iter())
             .any(|id| !roster_ids.contains(id))
         {
             return Err("계승 스탯에 등록되지 않은 기물 ID가 있습니다.".into());
@@ -238,7 +202,6 @@ impl Game {
         }
         game.carried_health = config.carried_health.clone();
         game.carried_attack = config.carried_attack.clone();
-        game.ppongtta_piece = config.ppongtta_piece;
         for status in &config.statuses {
             game.set_debug_status(*status)?;
         }
@@ -297,7 +260,6 @@ impl Game {
         if edit.replace_all {
             self.carried_health.clear();
             self.carried_attack.clear();
-            self.ppongtta_piece = None;
             self.debug.opening_statuses.clear();
         }
         for input in edit.upsert {
@@ -399,9 +361,6 @@ impl Game {
         self.carried_health.remove(&id);
         self.carried_attack.remove(&id);
         self.debug.opening_statuses.retain(|status| status.id != id);
-        if self.ppongtta_piece == Some(id) {
-            self.ppongtta_piece = None;
-        }
     }
 
     fn set_debug_status(&mut self, setup: DebugStatus) -> Result<(), String> {
@@ -542,7 +501,7 @@ impl Game {
 
     /// Explicit debugger jump: preserve run resources, but replace traversal position.
     pub fn debug_jump(&mut self, floor: u8, row: usize) -> Result<(), String> {
-        let last_floor = self.campaign_last_floor();
+        let last_floor = CAMPAIGN_FLOORS;
         if !(1..=last_floor).contains(&floor) {
             return Err(format!("층은 1~{last_floor}여야 합니다."));
         }
@@ -558,11 +517,10 @@ impl Game {
         } else {
             (
                 floor,
-                self.definition.campaign_map(
-                    self.campaign_route,
+                ActMap::generate_for_floor(
                     self.seed ^ u32::from(floor).wrapping_mul(0x9e37_79b9),
                     floor,
-                )?,
+                ),
             )
         };
         if row >= map.rows {
@@ -583,10 +541,8 @@ impl Game {
             None
         };
         self.floor = floor.into();
-        self.final_battle = false;
         self.map = map;
         if !custom {
-            self.assign_map_relics();
             self.debug.node_override = None;
         }
         self.current_node = previous;
@@ -595,7 +551,7 @@ impl Game {
         self.last_cleared_node = None;
         self.last_counted_node = None;
         self.nodes.reward.clear();
-        self.clear_rest_state();
+        self.nodes.rest = None;
         self.clear_event();
         self.debug.checkpoint = None;
         self.phase = RunPhase::Map;
@@ -649,30 +605,14 @@ impl Game {
             return result;
         }
         self.debug.node_override = None;
-        if self
-            .definition
-            .route
-            .finale
-            .as_ref()
-            .is_some_and(|finale| encounter_index == Some(finale.encounter))
-        {
-            self.floor = self.campaign_last_floor().into();
-            self.final_battle = true;
-        }
-        let relic = self.relic_pool().first().copied();
         let node = &mut self.map.nodes[id];
         node.kind = kind;
         node.encounter = encounter_index;
-        node.relic = if kind == NodeKind::Treasure {
-            relic
-        } else {
-            None
-        };
+        node.relic = None;
         if kind == NodeKind::Event {
             // A forced first node has no preceding battle to close the setup board.
             self.battle.phase = Phase::Finished;
         }
-        self.assign_map_relics();
         self.log(format!("디버거 강제 노드: {:?}", kind));
         match self.dispatch(Command::SelectNode { id }) {
             Ok(()) => Ok(()),
@@ -719,47 +659,29 @@ impl Game {
     }
 
     pub fn debug_inspect(&self) -> serde_json::Value {
-        let card_state = self.card_state();
-        let cards = card_state.map(|state| &state.combat);
-        let (shop_offers, shop_bought) = self.card_shop_view();
         let ice_cream = serde_json::json!({
             "carried_health": self.carried_health,
             "carried_attack": self.carried_attack,
-            "ppongtta_piece": self.ppongtta_piece,
         });
         let mut view = serde_json::json!({
             "phase": self.phase, "floor": self.floor, "current_node": self.current_node,
             "path": self.path, "completed": self.completed,
             "last_cleared_node": self.last_cleared_node, "last_counted_node": self.last_counted_node,
             "reward_node": self.nodes.reward.node, "gold": self.gold,
-            "seed": self.seed, "mode": self.mode, "final_battle": self.final_battle,
-            "progress": self.progress,
+            "seed": self.seed, "ammo": self.ammo,
             "cleared_stages": self.cleared_stages, "bosses_defeated": self.bosses_defeated,
-            "cards_burned": card_state.map(|state| state.cards_burned), "ammo": self.ammo,
             "ice_cream": ice_cream,
             "reinforcement_used": self.reinforcement_used,
             "hunger_protection_used": self.hunger_protection_used,
-            "event": {"active": self.event_view(), "last": self.nodes.event.last,
-                "ambushed": self.nodes.event.ambushed,
-                "ambush_combat": self.nodes.event.ambush_combat,
-                "next_battle_penalty": self.nodes.event.next_battle_penalty},
-            "reward_choice": self.nodes.reward.claimed_card_or_relic_index(),
-            "upgrade_claimed": self.reward_upgrades_claimed() > 0,
-            "shop_offers": card_state.map(|_| shop_offers), "shop_bought": card_state.map(|_| shop_bought),
-            "next_card_id": card_state.map(|state| state.next_card_id), "enemy_intent_step": self.enemy_intent_step,
-            "endless_scaling": self.endless_scaling,
-            "rewards": self.snapshot().rewards,
+            "event": {"active": self.event_view(), "last": self.nodes.event.last},
+            "rewards": self.snapshot().reward_offers,
+            "enemy_intent_step": self.enemy_intent_step,
             "roster": self.battle.outcome().iter().map(|p| serde_json::json!({
                 "id": p.id, "kind": p.kind, "alive": p.position.is_some(),
                 "origin": cell(p.origin), "position": p.position.map(cell),
                 "upgrades": p.upgrades, "persistent": p.persistent
             })).collect::<Vec<_>>(),
-            "cards": cards.map(|cards| serde_json::json!({
-                "mana": self.battle.mana().unwrap_or_default(), "draw_locked": cards.draw_locked,
-                "cost_overrides": cards.cost_overrides, "hand": cards.hand, "draw": cards.draw,
-                "discard": cards.discard, "exhausted": cards.exhausted,
-            })),
-            "deck": self.deck(), "relics": self.relics,
+            "mana": self.battle.mana(), "relics": self.relics,
             "round": self.round, "actions_left": self.battle.actions_left,
             "battle_result": format!("{:?}", self.battle.result),
             "battle": self.battle.debug_state(),
@@ -767,7 +689,6 @@ impl Game {
             "trace_log": self.debug_log,
             "trace_events": self.debug_events,
         });
-        view["mode_state"] = serde_json::json!(self.mode_state());
         view["inventory"] = serde_json::json!(self.inventory_view());
         view["king_id"] = serde_json::json!(self.battle.king_id);
         view["opening_statuses"] = serde_json::json!(self.debug.opening_statuses);

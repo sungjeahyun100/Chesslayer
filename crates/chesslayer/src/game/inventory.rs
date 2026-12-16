@@ -1,6 +1,6 @@
 use super::*;
 
-/// Expedition item quantities keyed by IDs registered in the active mode.
+/// Expedition item quantities keyed by IDs registered for expeditions.
 #[derive(Clone, Debug, Default)]
 pub struct Inventory {
     quantities: BTreeMap<&'static str, u32>,
@@ -50,7 +50,7 @@ impl Game {
     }
 
     pub fn item_definition(&self, id: &str) -> Option<&'static ItemDefinition> {
-        self.definition.items().iter().find(|item| item.id == id)
+        super::growth::ITEMS.iter().find(|item| item.id == id)
     }
 
     /// Grant an item from a rule or effect.
@@ -102,7 +102,6 @@ impl Game {
     fn available_item_targets(&self, item: &ItemDefinition) -> Vec<ItemTarget> {
         if self.inventory.quantity(item.id) == 0
             || !item.phases.contains(&self.phase)
-            || self.ppongtta_choice_pending()
             || (self.phase == RunPhase::Combat
                 && (self.battle.phase != Phase::Active
                     || self.require_player().is_err()
@@ -133,7 +132,7 @@ impl Game {
             .map(|(&id, &quantity)| {
                 let item = self
                     .item_definition(id)
-                    .expect("owned item is registered in its mode");
+                    .expect("owned item is registered");
                 let targets = self.available_item_targets(item);
                 InventoryItemView {
                     id,
@@ -170,112 +169,29 @@ impl Game {
 }
 
 #[cfg(test)]
-pub(crate) const TEST_ITEM: ItemDefinition = ItemDefinition {
-    id: "test_tonic",
-    name: "테스트 물약",
-    description: "아군 기물의 체력을 늘립니다.",
-    image: "test_tonic",
-    phases: &[RunPhase::Combat],
-    can_use: |_| true,
-    targets: |game| {
-        game.battle
-            .board
-            .cells()
-            .iter()
-            .flatten()
-            .map(|piece| ItemTarget::Piece { id: piece.id })
-            .collect()
-    },
-    consume: |game, target| {
-        let ItemTarget::Piece { id } = target else {
-            return Err("기물 대상을 선택하세요.".into());
-        };
-        let (_, piece) = game.battle.piece_position(id).ok_or("기물이 없습니다.")?;
-        let stats = game.battle.stats(id);
-        let bonus = 2 + game.rng.index(3) as i32;
-        game.battle
-            .execute_effect(EffectCommand::SetHealth {
-                target: id,
-                health: stats.health + bonus,
-                max_health: stats.max_health + bonus,
-            })
-            .map_err(engine_error)?;
-        if piece.owner != PLAYER {
-            return Err("실패 시 상태 복원을 검증하는 테스트 대상입니다.".into());
-        }
-        Ok(())
-    },
-};
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::economy::{IMPERFECT_EVOLUTION, PERFECT_EVOLUTION, PHILOSOPHERS};
 
     #[test]
-    fn inventory_rewards_and_use_are_atomic() {
-        let mut game = Game::new_run("inventory_test", 17, 1, Progress::default()).unwrap();
-        let id = TEST_ITEM.id;
-        let use_item = |target| Command::UseItem {
-            id: id.into(),
-            target,
-        };
-        assert!(game.inventory_view().is_empty());
-        assert!(game.snapshot().capabilities.has_inventory);
+    fn items_can_convert_philosophers_stone_only_with_four_imperfect_stones() {
+        let mut game = Game::new(11).unwrap();
+        game.phase = RunPhase::Rest;
+        game.battle.phase = Phase::Finished;
+        game.grant_item(PHILOSOPHERS, 1).unwrap();
+        game.grant_item(IMPERFECT_EVOLUTION, 3).unwrap();
+        assert!(game.item_targets(PHILOSOPHERS).is_empty());
 
-        game.dispatch(Command::SelectNode { id: 0 }).unwrap();
-        game.dispatch(Command::Move {
-                from: 60,
-                to: 52,
-                promotion: None,
-            },
-        )
+        game.grant_item(IMPERFECT_EVOLUTION, 1).unwrap();
+        assert_eq!(game.item_targets(PHILOSOPHERS), vec![ItemTarget::None]);
+        game.dispatch(Command::UseItem {
+            id: PHILOSOPHERS.into(),
+            target: ItemTarget::None,
+        })
         .unwrap();
-        assert_eq!(game.phase, RunPhase::Reward);
-        let reward = game.snapshot();
-        assert!(!reward.capabilities.can_end_turn);
-        assert_eq!(reward.reward_continuation, Some(RewardContinuation::Map));
-        let offers = reward.reward_offers;
-        assert_eq!(offers.len(), 2);
-        game.dispatch(Command::ClaimRewardOffer { id: offers[0].id }).unwrap();
-        game.dispatch(Command::ClaimRewardOffer { id: offers[1].id }).unwrap();
-        assert_eq!(game.inventory().quantity(id), 3);
-        assert!(!game.inventory_view()[0].usable);
-        let ally = ItemTarget::Piece {
-            id: game.battle.king_id,
-        };
-        assert!(game.dispatch(use_item(ally)).is_err());
-
-        game.dispatch(Command::ContinueReward).unwrap();
-        game.dispatch(Command::SelectNode { id: 1 }).unwrap();
-        let enemy = ItemTarget::Piece {
-            id: game.battle.royal_id,
-        };
-        let inventory = game.inventory_view();
-        assert!(inventory[0].usable);
-        assert_eq!(inventory[0].id, id);
-        assert_eq!(inventory[0].image, TEST_ITEM.image);
-        assert_eq!(inventory[0].targets, [enemy, ally]);
-
-        let unchanged = serde_json::to_value(game.snapshot()).unwrap();
-        let mut rng_before = game.rng.clone();
-        assert!(game.dispatch(use_item(ItemTarget::None)).is_err());
-        assert!(game.dispatch(use_item(enemy)).is_err());
-        assert_eq!(serde_json::to_value(game.snapshot()).unwrap(), unchanged);
-        assert_eq!(
-            game.rng.clone().index(usize::MAX),
-            rng_before.index(usize::MAX)
-        );
-
-        let ally_health = game.battle.stats(game.battle.king_id).health;
-        game.dispatch(use_item(ally)).unwrap();
-        assert!(game.battle.stats(game.battle.king_id).health > ally_health);
-        assert_eq!(game.inventory().quantity(id), 2);
-
-        game.dispatch(Command::EndTurn).unwrap();
-        assert!(!game.inventory_view()[0].usable);
-        assert!(game.dispatch(use_item(ally)).is_err());
-        assert_eq!(game.inventory().quantity(id), 2);
-
+        assert_eq!(game.inventory().quantity(PHILOSOPHERS), 0);
+        assert_eq!(game.inventory().quantity(IMPERFECT_EVOLUTION), 0);
+        assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 1);
     }
 }
 

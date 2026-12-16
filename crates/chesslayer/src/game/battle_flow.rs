@@ -56,7 +56,7 @@ impl Game {
             .ok_or("전투 노드가 아닙니다.")?;
         self.debug_event("battle_start_before", None, None, "전투 시작 전 상태");
         let definition = self.encounter_definition(index)
-            .ok_or("이 모드에 등록되지 않은 전투 상대입니다.")?;
+            .ok_or("등록되지 않은 전투 상대입니다.")?;
         let mut encounter = definition.encounter();
         definition.choose_random_royal(&mut encounter, &mut self.rng);
         self.log(format!("{} · 전투 시작", definition.name));
@@ -65,11 +65,8 @@ impl Game {
         if let Some(relic) = self.latest_formation() {
             self.log(format!("{}: 시작 진형을 적용했습니다.", relic.name()));
         }
-        self.endless_scaling = self.scaling_for_node(self.cleared_stages + 1, kind);
-        if let Some(deploy) = self.definition.deploy {
-            let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
-            deploy(definition, &mut encounter, kind, &occupied, self.endless_scaling.as_ref());
-        }
+        let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
+        definition.deploy(&mut encounter, kind, &occupied);
         if self.uses_debug_roster() {
             avoid_debug_deployment_overlap(&players, &mut encounter)?;
         }
@@ -79,19 +76,11 @@ impl Game {
                 .has_start_rule(content::encounters::StartRule::EnemyInitiative),
             ..opening.options
         };
-        if let Some(configure) = self.definition.configure_battle {
-            let rules_floor = spec.and_then(|spec| spec.rules_floor).map_or(self.floor, u32::from);
-            configure(self, definition, rules_floor, &mut options);
-        }
-        if let Some(arbiter) = spec.and_then(|spec| spec.arbiter) {
-            options.arbiter = arbiter;
-        }
-        let policy_kind = if self.nodes.event.ambush_combat && definition.tier == content::encounters::EncounterTier::Elite {
-            NodeKind::Elite
-        } else {
-            kind
-        };
-        self.begin_combat(players, encounter, policy_kind, options, opening)
+        let rules_floor = spec.and_then(|spec| spec.rules_floor).map_or(self.floor, u32::from);
+        options.arbiter = spec.and_then(|spec| spec.arbiter).unwrap_or(
+            rules_floor == 2 && definition.has_start_rule(encounters::StartRule::Arbiter),
+        );
+        self.begin_combat(players, encounter, kind, options, opening)
     }
 
     fn begin_combat(
@@ -103,17 +92,17 @@ impl Game {
         opening: RelicOpening,
     ) -> Result<(), String> {
         self.enemy_policy =
-            EnemyPolicy::for_encounter(&encounter, policy_kind, self.endless_scaling.as_ref(), self.definition.piece_catalog());
+            EnemyPolicy::for_encounter(&encounter, policy_kind, pieces::registry());
         let intent_source = encounter
             .enemies
             .iter()
             .find(|piece| piece.id == encounter.royal_id)
-            .and_then(|piece| self.definition.piece_catalog().definition(piece.kind))
+            .and_then(|piece| pieces::registry().definition(piece.kind))
             .and_then(|definition| definition.enemy_intents.map(|policy| (definition.kind, policy)));
         (self.enemy_intent_source, self.enemy_intent_policy) = intent_source.unzip();
         let profile = self.battle_rules_profile();
         let battle = Battle::with_registered_rules(
-            BattleStart { players, encounter }, options, &mut self.rng, self.definition,
+            BattleStart { players, encounter }, options, &mut self.rng, pieces::registry(), content::upgrades::upgrade_tree(),
             profile, crate::battle::BattleSetup::Combat,
         ).map_err(engine_error)?;
         self.battle = battle;
@@ -129,34 +118,9 @@ impl Game {
         self.phase = RunPhase::Combat;
         self.round = 1;
         self.enemy_ability_rounds.clear();
-        if let (Some(rules), Some(state)) = (&self.definition.cards, &mut self.card_state) {
-            state.combat = CardCombat::start_with_rule(&state.deck, &mut self.rng, rules.turn);
-        }
-        self.debug_event("combat_cards", None, None, "전투 카드 상태와 마나 초기화");
-        let penalty = self.definition.route.event.as_ref().and_then(|rules| rules.battle_penalty);
-        if let (Some(state), Some((hand, _))) = (
-            self.card_state.as_mut().filter(|_| self.nodes.event.next_battle_penalty),
-            penalty,
-        ) {
-            for _ in 0..hand {
-                if let Some(card) = state.combat.hand.pop() {
-                    state.combat.draw.push(card);
-                }
-            }
-        }
         self.battle.configure_relics(&self.relics);
         self.debug_event("relic_setup", None, None, "보유 유물의 전투 설정 적용");
         self.configure_expansion(&opening)?;
-        self.debug_event("expansion_setup", None, None, "부대별 전투 시작 효과 적용");
-        if let Some(scaling) = &self.endless_scaling {
-            scaling.apply(&mut self.battle);
-        }
-        if self.nodes.event.next_battle_penalty {
-            if let Some((_, mana)) = penalty.filter(|_| self.card_state.is_some()) {
-                self.battle.adjust_mana(mana).map_err(engine_error)?;
-            }
-            self.nodes.event.next_battle_penalty = false;
-        }
         self.resource_effects();
         self.events();
         if self.battle.phase == Phase::Active { self.apply_debug_opening_statuses()?; }
@@ -303,31 +267,23 @@ impl Game {
     pub(super) fn finish_action(&mut self, side: PlayerId) -> Result<(), String> {
         self.events();
         self.check_finish()?;
-        if self.phase == RunPhase::Combat && self.battle.turn != side {
-            if side == PLAYER {
-                if let Some(state) = &mut self.card_state { state.combat.end_turn(); }
-            } else {
-                self.begin_player_turn();
-            }
+        if self.phase == RunPhase::Combat && side == ENEMY && self.battle.turn == PLAYER {
+            self.begin_player_turn();
         }
         Ok(())
     }
+
     pub(super) fn begin_player_turn(&mut self) {
         self.round = self.round.saturating_add(1);
-        if let Some(state) = self.card_state.as_mut().filter(|_| !self.battle.is_time_stopped(PLAYER)) {
-            state.combat.begin_turn(&mut self.rng);
-        }
         self.plan_enemy_turn();
     }
 
     pub(super) fn configured_mana_policy(&self) -> Option<ManaPolicy> {
-        self.battle_rules_profile().rules(self.definition).mana
+        self.battle_rules_profile().rules().mana
     }
 
     fn battle_rules_profile(&self) -> crate::save::BattleRulesSave {
-        crate::save::BattleRulesSave::for_mode(
-            self.definition,
-            crate::save::RulesProfile::Mode,
+        crate::save::BattleRulesSave::expedition(
             relics_enable(&self.relics, RunRule::CarryMana),
         )
     }

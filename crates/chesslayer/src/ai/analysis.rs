@@ -233,12 +233,11 @@ impl SideAnalysis {
         if battle.pending_choice().is_some() {
             return Ok(Self::default());
         }
-        let prospective_cards = prospective_player_moves(battle)?;
-        let position = prospective_cards.as_ref().unwrap_or(battle);
+        let position = battle;
         let generated;
-        let actions = match (known, &prospective_cards) {
-            (Some(known), None) => known,
-            _ => {
+        let actions = match known {
+            Some(known) => known,
+            None => {
                 generated = legal(position)?;
                 &generated
             }
@@ -313,36 +312,9 @@ impl SideAnalysis {
             }
         }
         summary.access = approach;
-        summary.attack = best_probes(
-            position,
-            actions,
-            &hints,
-            prospective_cards.is_none(),
-        )?;
-        if prospective_cards.is_some() {
-            summary.attack = summary.attack * 3 / 4;
-        }
-
+        summary.attack = best_probes(position, actions, &hints, true)?;
         Ok(summary)
     }
-}
-
-/// A player may gain a right from their next card. Probe each prospective
-/// response independently through the engine, without expanding card plays or
-/// summing the granted rights as a multi-move line.
-fn prospective_player_moves(battle: &Battle) -> Result<Option<Battle>, Error> {
-    if battle.turn != PLAYER || !battle.uses_move_rights() || battle.is_time_stopped(PLAYER) {
-        return Ok(None);
-    }
-    let mut projected = None;
-    for piece in battle.board.cells().iter().flatten() {
-        if piece.owner == PLAYER && battle.stats(piece.id).move_rights == 0 {
-            projected
-                .get_or_insert_with(|| battle.clone())
-                .grant_move_rights(piece.id, 1)?;
-        }
-    }
-    Ok(projected)
 }
 
 fn best_probes(
@@ -428,8 +400,6 @@ fn countered_value(
     landed: Position,
     initial: i32,
 ) -> Result<i32, Error> {
-    let card_position = prospective_player_moves(next)?;
-    let next = card_position.as_ref().unwrap_or(next);
     let target = bit(next, landed);
     let actions = legal(next)?;
     let reply = actions
@@ -443,11 +413,6 @@ fn countered_value(
         let (after, chance) = projection(reply)?;
         let remaining = original.attack_result(&after, ENEMY);
         let risk = (initial - remaining).max(0) * chance / 100;
-        let risk = if card_position.is_some() {
-            risk * 3 / 4
-        } else {
-            risk
-        };
         Ok(initial - risk)
     } else {
         Ok(initial)

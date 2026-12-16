@@ -164,7 +164,7 @@ fn killer_queen_search_can_plant_and_ignite_a_surviving_royal() {
     let from = Position::new(3, 3);
     let target = Position::new(4, 4);
     let mut battle = scene(pieces::KILLER_QUEEN, from, target);
-    battle.enable_card_movement();
+    battle.enable_move_rights();
     battle.set_health(battle.king_id, 4, 4);
     let choose = |battle: &Battle, ability| {
         StandardTier::Normal
@@ -214,10 +214,7 @@ fn dictator_scene(king: Position, targets: &[(u16, Position)], allies: Vec<Enemy
 #[test]
 fn encounter_policy_respects_tier_doctrine_and_royal_override() {
     use crate::{
-        content::{
-            encounters::{encounter, DICTATOR_BOSS},
-            endless::{Modifier, Scaling},
-        },
+        content::encounters::{encounter, DICTATOR_BOSS},
         map::NodeKind,
     };
     let normal = encounter(0);
@@ -227,29 +224,13 @@ fn encounter_policy_respects_tier_doctrine_and_royal_override() {
         (NodeKind::Boss, StandardTier::Boss),
     ] {
         assert_eq!(
-            EnemyPolicy::for_encounter(&normal, node, None, pieces::registry()),
+            EnemyPolicy::for_encounter(&normal, node, pieces::registry()),
             EnemyPolicy::Standard(tier)
         );
     }
-    let mut scaling = Scaling::for_stage(1, 1);
-    scaling.modifiers.push(Modifier::TacticalDoctrine);
-    assert_eq!(
-        EnemyPolicy::for_encounter(
-            &normal,
-            NodeKind::Elite,
-            Some(&scaling),
-            pieces::registry()
-        ),
-        EnemyPolicy::Standard(StandardTier::Boss)
-    );
     let dictator = encounter(DICTATOR_BOSS);
     assert_eq!(
-        EnemyPolicy::for_encounter(
-            &dictator,
-            NodeKind::Combat,
-            Some(&scaling),
-            pieces::registry()
-        ),
+        EnemyPolicy::for_encounter(&dictator, NodeKind::Combat, pieces::registry()),
         EnemyPolicy::TribalDictator
     );
 }

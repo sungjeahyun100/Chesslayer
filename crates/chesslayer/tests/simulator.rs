@@ -1,6 +1,5 @@
-use chesslayer::content::{cards, characters, pieces};
-use chesslayer::game::{CardUpgradeChoice, Game, SimulatorConfig};
-use chesslayer::modes::MODES;
+use chesslayer::content::{encounters::ENCOUNTERS, pieces};
+use chesslayer::game::{UpgradeChoice, Game, SimulatorConfig};
 
 fn assert_snapshot_board_sync(game: &Game) {
     let engine: Vec<_> = game
@@ -43,7 +42,6 @@ fn move_stealth_bishop(game: &mut Game, from: usize, to: usize) {
 
 #[test]
 fn stealth_bishop_reveals_and_hides_without_disclosing_boundary_paths() {
-    use chesslayer::content::cards::CardKind;
     use chesslayer::content::encounters::ENCOUNTERS;
     use chesslayer::game::Command;
     use chesslayer::battle_position;
@@ -51,11 +49,12 @@ fn stealth_bishop_reveals_and_hides_without_disclosing_boundary_paths() {
     let encounter = ENCOUNTERS.iter()
         .find(|encounter| encounter.id == "mono-3F-N05")
         .unwrap();
-    let mut config = setup("avenger", encounter.index);
-    config.deck = vec![CardKind::PawnOrder];
+    let mut config = setup(encounter.index);
     config.relics.clear();
     let mut game = Game::new_simulator(&config).unwrap();
     let enemy = encounter.royal_id;
+    let at = battle_position(52).unwrap();
+    game.battle.board.set_piece(at, Some(chesslayer::Piece { id: 16, kind: pieces::PAWN, owner: chesslayer::PLAYER })).unwrap();
 
     let mut worker_game = game.clone();
     worker_game.dispatch(Command::EndTurn).unwrap();
@@ -106,8 +105,6 @@ fn stealth_bishop_reveals_and_hides_without_disclosing_boundary_paths() {
     assert_eq!(impact["hits"][0]["hp_after"], 0);
     assert_eq!(impact["removals"][0]["cell"], 52);
 
-    let card = game.card_state().unwrap().combat.hand.iter().find(|card| card.kind == CardKind::PawnOrder).unwrap().id;
-    game.dispatch(Command::PlayCard { id: card, target: Some(victim) }).unwrap();
     game.dispatch(Command::Move { from: 52, to: 43, promotion: None }).unwrap();
     let direct = serde_json::to_value(game.snapshot()).unwrap();
     assert!(direct.get("concealed_enemies").is_none());
@@ -119,8 +116,7 @@ fn stealth_bishop_reveals_and_hides_without_disclosing_boundary_paths() {
 fn stealth_scene(allies: &[(u16, usize)], enemy_at: usize) -> Game {
     use chesslayer::{battle_position, Battle, BattleStart, Encounter, EnemyPiece};
 
-    let mut config = setup("avenger", 57);
-    config.deck.clear();
+    let mut config = setup(57);
     config.relics.clear();
     let mut game = Game::new_simulator(&config).unwrap();
     let mut players = Battle::standard_roster();
@@ -214,156 +210,28 @@ fn stealth_bishop_abilities_and_blind_impacts_do_not_show_its_cell() {
     }
 }
 
-#[test]
-fn summoned_rank_stays_on_the_battle_board_through_cards_and_turns() {
-    use chesslayer::content::{cards::CardKind, relics::Relic};
-    use chesslayer::game::Command;
-    let mut config = setup("avenger", 0);
-    config.deck = vec![CardKind::BabyRank, CardKind::BabyRank, CardKind::PawnOrder];
-    config.relics.push(Relic::PalaceFamily);
-    config.relics.push(Relic::IceCream);
-    let mut game = Game::new_simulator(&config).unwrap();
-    let before = game.snapshot();
-    assert!(!before.pieces.iter().any(|p| p.id >= 1_000_000));
-    assert_snapshot_board_sync(&game);
-    let target = (CardKind::BabyRank.definition().target_candidates)(&game.battle)[0];
-    let card = game.card_state().unwrap().combat
-        .hand
-        .iter()
-        .find(|c| c.kind == CardKind::BabyRank)
-        .unwrap()
-        .id;
-    game.dispatch(Command::PlayCard {
-        id: card,
-        target: Some(target),
-    })
-    .unwrap();
-    let summoned: Vec<_> = game
-        .snapshot()
-        .pieces
-        .iter()
-        .filter(|p| p.id >= 1_000_000)
-        .map(|p| p.id)
-        .collect();
-    assert_eq!(summoned.len(), 8);
-    assert_snapshot_board_sync(&game);
-    for id in &summoned {
-        assert!(!game.battle.player_pieces().iter().any(|p| p.id == *id));
-        assert!(game.battle.piece_position(*id).is_some());
-    }
-    game.dispatch(Command::EndTurn).unwrap();
-    assert_snapshot_board_sync(&game);
-    assert!(summoned
-        .iter()
-        .all(|id| game.battle.piece_position(*id).is_some()));
-    game.dispatch(Command::EnemyStep).unwrap();
-    assert_snapshot_board_sync(&game);
-    let survivors: Vec<_> = summoned
-        .into_iter()
-        .filter(|id| game.battle.piece_position(*id).is_some())
-        .collect();
-    assert!(!survivors.is_empty());
-    let other = game.card_state().unwrap().combat
-        .hand
-        .iter()
-        .find(|c| c.kind == CardKind::PawnOrder)
-        .unwrap()
-        .id;
-    game.dispatch(Command::PlayCard {
-        id: other,
-        target: Some(survivors[0]),
-    })
-    .unwrap();
-    assert_snapshot_board_sync(&game);
-    assert!(survivors
-        .iter()
-        .all(|id| game.battle.piece_position(*id).is_some()));
-    game.dispatch(Command::EndTurn).unwrap();
-    game.dispatch(Command::EnemyStep).unwrap();
-    let before_second = game.snapshot();
-    let existing: Vec<_> = before_second
-        .pieces
-        .iter()
-        .filter(|p| p.id >= 1_000_000)
-        .map(|p| p.id)
-        .collect();
-    let second = game.card_state().unwrap().combat
-        .hand
-        .iter()
-        .find(|c| c.kind == CardKind::BabyRank)
-        .unwrap()
-        .id;
-    let target = (CardKind::BabyRank.definition().target_candidates)(&game.battle)[0];
-    game.dispatch(Command::PlayCard {
-        id: second,
-        target: Some(target),
-    })
-    .unwrap();
-    assert_snapshot_board_sync(&game);
-    assert!(existing
-        .iter()
-        .all(|id| game.battle.piece_position(*id).is_some()));
-    assert_eq!(
-        game.snapshot()
-            .pieces
-            .iter()
-            .filter(|p| p.id >= 1_000_000)
-            .count(),
-        existing.len() + 8
-    );
+fn setup(encounter: usize) -> SimulatorConfig {
+    SimulatorConfig { encounter, seed: 17, relics: vec![], upgrades: vec![] }
 }
 
-fn setup(squad: &str, encounter: usize) -> SimulatorConfig {
-    SimulatorConfig {
-        squad: squad.into(),
-        encounter,
-        seed: 17,
-        deck: cards::starting_deck(squad)
-            .into_iter()
-            .map(|card| card.kind)
-            .collect(),
-        relics: characters::definition(squad).unwrap().character.relic.into_iter().collect(),
-        upgrades: vec![],
+#[test]
+fn every_registered_encounter_can_enter_real_combat() {
+    for encounter in ENCOUNTERS {
+        let game = Game::new_simulator(&setup(encounter.index))
+            .unwrap_or_else(|error| panic!("{}: {error}", encounter.id));
+        assert_eq!(game.snapshot().encounter, encounter.name);
     }
 }
 
 #[test]
-fn every_registered_encounter_and_squad_can_enter_real_combat() {
-    for mode in MODES {
-        let squad = mode.character.id;
-        for encounter in mode.encounters() {
-            let game = Game::new_simulator(&setup(squad, encounter.index))
-                .unwrap_or_else(|error| panic!("{squad}/{}: {error}", encounter.id));
-            let snapshot = game.snapshot();
-            assert_eq!(snapshot.encounter, encounter.name);
-            assert_eq!(snapshot.squad_id, squad);
-        }
-    }
-}
-
-#[test]
-fn same_kind_starters_keep_independent_permanent_lineage() {
-    let root = characters::roster("avenger")
-        .into_iter()
-        .find(|piece| piece.id == 9)
-        .unwrap();
-    let mode = chesslayer::modes::definition("avenger").unwrap();
-    let target = mode.upgrades().permanent_from(root.kind).next().unwrap().to;
-    let mut config = setup("avenger", 0);
-    config.upgrades = vec![CardUpgradeChoice { id: 9, target }];
+fn simulator_upgrade_keeps_the_starting_roster_and_lineage() {
+    let mut config = setup(0);
+    config.upgrades = vec![UpgradeChoice { id: 4, target: pieces::TEMPEST_QUEEN }];
     let game = Game::new_simulator(&config).unwrap();
     let roster = game.battle.player_pieces();
-    assert_eq!(
-        roster.iter().find(|piece| piece.id == 9).unwrap().kind,
-        target
-    );
-    assert_eq!(
-        roster.iter().find(|piece| piece.id == 10).unwrap().kind,
-        root.kind
-    );
-    assert!(mode.upgrades().owned_matches_kind(
-        mode.piece_catalog(),
-        roster.iter().find(|piece| piece.id == 9).unwrap(),
-        root.kind
-    ));
+    assert_eq!(roster.len(), 2);
+    let queen = roster.iter().find(|piece| piece.id == 4).unwrap();
+    assert_eq!(queen.kind, pieces::TEMPEST_QUEEN);
+    assert!(chesslayer::content::upgrades::upgrade_tree()
+        .owned_matches_kind(pieces::registry(), queen, pieces::QUEEN));
 }

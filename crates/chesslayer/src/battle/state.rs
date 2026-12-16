@@ -38,8 +38,7 @@ pub struct BattleRulesSave {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case", tag = "type")]
 pub enum RulesProfile {
-    Mode,
-    Setup,
+    Expedition,
     Standalone,
 }
 
@@ -47,7 +46,7 @@ pub enum RulesProfile {
 #[serde(deny_unknown_fields, rename_all = "snake_case", tag = "type")]
 pub enum ManaProfile {
     None,
-    Mode,
+    Expedition,
     CarryMana,
 }
 
@@ -86,8 +85,6 @@ pub struct PieceCombatSave {
     pub combat_stats: Map<PieceId, StatsSave>,
     #[serde(with = "crate::save::map")]
     pub active_layers: Map<PieceId, (PieceKey, LayerId)>,
-    #[serde(with = "crate::save::map")]
-    pub temporary_upgrades: Map<PieceId, PieceKey>,
     #[serde(with = "crate::save::set")]
     pub wards: Set<PieceId>,
     #[serde(with = "crate::save::map")]
@@ -96,21 +93,12 @@ pub struct PieceCombatSave {
     pub gambler_dice: Map<PieceId, u8>,
     #[serde(with = "crate::save::map_of_sets")]
     pub absorbed: Map<PieceId, Set<PieceKey>>,
-    #[serde(with = "crate::save::map")]
-    pub limiter: Map<PieceId, LimiterSave>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PassiveSave {
     pub ward: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LimiterSave {
-    pub owner: PlayerId,
-    pub moves_left: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -122,16 +110,10 @@ pub struct TurnSave {
     pub actions_left: u8,
     pub actions_per_turn: u8,
     pub normal_actions_used: u8,
-    pub limiter_turn: bool,
     pub forced_turn_end: bool,
     pub initiative_turns_left: u8,
     pub enemy_initiative_turns_left: u8,
     pub mana: u32,
-    pub movement_god_this_turn: bool,
-    #[serde(with = "crate::save::set")]
-    pub limited_cards_played_this_turn: Set<CardKey>,
-    #[serde(deserialize_with = "crate::save::required")]
-    pub ppongtta_piece: Option<PieceId>,
     #[serde(deserialize_with = "crate::save::required")]
     pub en_passant: Option<(PieceId, Cell)>,
 }
@@ -153,37 +135,32 @@ pub struct ObjectivesSave {
 use super::{
     battle_cell, battle_position, mechanics::Mechanics, pieces, Battle, BattleOptions, BattleRules,
     BattleSetup, BattleStart, Board, BossState, CaptureRecord, CombatStats, Error, KindPassive,
-    LimiterState, Piece, PlayerPiece, TimedEffects, ENEMY, PLAYER,
+    Piece, PieceCatalog, PlayerPiece, TimedEffects, UpgradeTree, ENEMY, PLAYER,
 };
-use crate::{
-    content::{statuses, Rng, BASE_MANA},
-    modes::ModeDefinition,
-};
+use crate::content::{statuses, upgrades, Rng, BASE_MANA};
 use std::sync::Arc;
 
 impl BattleRulesSave {
-    pub(crate) fn for_mode(mode: &ModeDefinition, profile: RulesProfile, carry_mana: bool) -> Self {
+    pub(crate) fn expedition(carry_mana: bool) -> Self {
         Self {
-            profile,
-            mana: if mode.battle_rules.mana.is_none() {
-                ManaProfile::None
-            } else if carry_mana {
+            profile: RulesProfile::Expedition,
+            mana: if carry_mana {
                 ManaProfile::CarryMana
             } else {
-                ManaProfile::Mode
+                ManaProfile::Expedition
             },
         }
     }
 
-    pub(crate) fn rules(&self, mode: &ModeDefinition) -> BattleRules {
+    pub(crate) fn rules(&self) -> BattleRules {
         let mut rules = match self.profile {
-            RulesProfile::Mode => mode.battle_rules,
-            RulesProfile::Setup | RulesProfile::Standalone => BattleRules::default(),
+            RulesProfile::Expedition => super::movement_costs::expedition_rules(),
+            RulesProfile::Standalone => BattleRules::default(),
         };
         rules.mana = match self.mana {
             ManaProfile::None => None,
-            ManaProfile::Mode => mode.battle_rules.mana,
-            ManaProfile::CarryMana => mode.battle_rules.mana.map(|mut policy| {
+            ManaProfile::Expedition => rules.mana,
+            ManaProfile::CarryMana => rules.mana.map(|mut policy| {
                 policy.turn_start = super::ManaRecovery::Add(BASE_MANA);
                 policy
             }),
@@ -203,7 +180,8 @@ impl Battle {
         start: BattleStart,
         options: BattleOptions,
         rng: &mut Rng,
-        mode: &'static ModeDefinition,
+        piece_catalog: &'static PieceCatalog,
+        upgrade_tree: UpgradeTree,
         profile: BattleRulesSave,
         setup: BattleSetup,
     ) -> Result<Self, Error> {
@@ -211,12 +189,12 @@ impl Battle {
             start,
             options,
             rng,
-            mode.piece_catalog(),
-            mode.upgrades(),
-            profile.rules(mode),
+            piece_catalog,
+            upgrade_tree,
+            profile.rules(),
             setup,
         )?;
-        battle.save_rules = Some((mode.character.id, profile));
+        battle.save_rules = Some(profile);
         Ok(battle)
     }
 
@@ -230,12 +208,12 @@ impl Battle {
     }
 
     pub(crate) fn export_state_with_events(&self, events: Vec<String>) -> BattleSave {
-        let (mode, rules) = self
+        let rules = self
             .save_rules
             .as_ref()
             .expect("battle has registered save rules");
         BattleSave {
-            header: SaveHeader::new(mode),
+            header: SaveHeader::new(),
             state: BattleStateSave {
                 rules: rules.clone(),
                 board: BoardSave {
@@ -256,18 +234,10 @@ impl Battle {
                     actions_left: self.actions_left,
                     actions_per_turn: self.actions_per_turn,
                     normal_actions_used: self.normal_actions_used,
-                    limiter_turn: self.limiter_turn,
                     forced_turn_end: self.forced_turn_end,
                     initiative_turns_left: self.initiative_turns_left,
                     enemy_initiative_turns_left: self.enemy_initiative_turns_left,
                     mana: self.mana,
-                    movement_god_this_turn: self.movement_god_this_turn,
-                    limited_cards_played_this_turn: self
-                        .limited_cards_played_this_turn
-                        .iter()
-                        .map(|card| CardKey(enum_key(card)))
-                        .collect(),
-                    ppongtta_piece: self.ppongtta_piece,
                     en_passant: self.en_passant.map(|(id, at)| (id, battle_cell(at) as u8)),
                 },
                 objectives: ObjectivesSave {
@@ -302,12 +272,7 @@ impl Battle {
         save: BattleSave,
         ctx: &RestoreContext,
     ) -> Result<Self, SaveError> {
-        let header = save.header.context(&ctx.path, ctx.simulator)?;
-        if header.mode.character.id != ctx.mode.character.id {
-            return Err(ctx
-                .field("header.game_mode")
-                .invalid("battle mode differs from expedition mode"));
-        }
+        let _header = save.header.context(&ctx.path, ctx.tools)?;
         let ctx = &ctx.field("state");
         let BattleStateSave {
             rules: profile,
@@ -323,20 +288,16 @@ impl Battle {
             timed_effects,
             mechanics,
         } = save.state;
-        if (profile.profile == RulesProfile::Setup && ctx.mode.setup_encounter.is_none())
-            || (profile.profile == RulesProfile::Standalone && ctx.mode.character.id != "avenger")
-            || (profile.profile == RulesProfile::Standalone && profile.mana != ManaProfile::None)
-            || (profile.profile != RulesProfile::Standalone
-                && (profile.mana == ManaProfile::None) != ctx.mode.battle_rules.mana.is_none())
-            || (profile.profile == RulesProfile::Setup && profile.mana == ManaProfile::CarryMana)
+        if (profile.profile == RulesProfile::Standalone && profile.mana != ManaProfile::None)
+            || (profile.profile != RulesProfile::Standalone && profile.mana == ManaProfile::None)
         {
             return Err(ctx
                 .field("rules")
                 .invalid("incompatible registered battle policy"));
         }
-        let rules = profile.rules(ctx.mode);
-        let catalog = ctx.mode.piece_catalog();
-        let tree = ctx.mode.upgrades();
+        let rules = profile.rules();
+        let catalog = pieces::registry();
+        let tree = upgrades::upgrade_tree();
         let timed_effects =
             TimedEffects::restore_state(timed_effects, &ctx.field("timed_effects"))?;
         let board =
@@ -451,11 +412,6 @@ impl Battle {
                     layer,
                 }
             })?;
-        let limited_cards_played_this_turn = turn
-            .limited_cards_played_this_turn
-            .iter()
-            .map(|key| ctx.field("turn.limited_cards_played_this_turn").card(key))
-            .collect::<Result<_, _>>()?;
         let en_passant = turn
             .en_passant
             .map(|(id, cell)| Ok((id, ctx.field("turn.en_passant").position(cell, len)?)))
@@ -465,7 +421,7 @@ impl Battle {
             piece_catalog: catalog,
             upgrade_tree: tree,
             rules,
-            save_rules: Some((ctx.mode.character.id, profile)),
+            save_rules: Some(profile),
             mana: turn.mana,
             combat_stats: pieces
                 .combat_stats
@@ -474,9 +430,6 @@ impl Battle {
                 .collect(),
             active_layers,
             timed_effects,
-            movement_god_this_turn: turn.movement_god_this_turn,
-            limited_cards_played_this_turn,
-            ppongtta_piece: turn.ppongtta_piece,
             en_passant,
             enemy_racing_goal: objectives.enemy_racing_goal,
             turn: turn.turn,
@@ -488,7 +441,6 @@ impl Battle {
             capture_duel: objectives.capture_duel,
             actions_left: turn.actions_left,
             normal_actions_used: turn.normal_actions_used,
-            limiter_turn: turn.limiter_turn,
             forced_turn_end: turn.forced_turn_end,
             arbiter: objectives.arbiter,
             events: save.events,
@@ -518,34 +470,6 @@ impl Battle {
                 })
                 .collect(),
             gambler_dice: pieces.gambler_dice.into_iter().collect(),
-            temporary_upgrades: pieces
-                .temporary_upgrades
-                .into_iter()
-                .map(|(id, key)| {
-                    Ok((
-                        id,
-                        ctx.field("pieces.temporary_upgrades")
-                            .index(id)
-                            .piece(&key)?,
-                    ))
-                })
-                .collect::<Result<_, SaveError>>()?,
-            limiter: pieces
-                .limiter
-                .into_iter()
-                .map(|(id, limiter)| {
-                    ctx.field("pieces.limiter")
-                        .index(id)
-                        .check_side(limiter.owner)?;
-                    Ok((
-                        id,
-                        LimiterState {
-                            owner: limiter.owner,
-                            moves_left: limiter.moves_left,
-                        },
-                    ))
-                })
-                .collect::<Result<_, SaveError>>()?,
             self_defense_target: objectives.self_defense_target,
             initiative_turns_left: turn.initiative_turns_left,
             enemy_initiative_turns_left: turn.enemy_initiative_turns_left,
@@ -589,11 +513,6 @@ impl Battle {
                 .iter()
                 .map(|(&id, &(kind, layer))| (id, (piece_key(kind), layer)))
                 .collect(),
-            temporary_upgrades: self
-                .temporary_upgrades
-                .iter()
-                .map(|(&id, &kind)| (id, piece_key(kind)))
-                .collect(),
             wards: self.wards.iter().copied().collect(),
             kind_passives: self
                 .kind_passives
@@ -616,19 +535,6 @@ impl Battle {
                 .absorbed
                 .iter()
                 .map(|(&id, kinds)| (id, kinds.iter().copied().map(piece_key).collect()))
-                .collect(),
-            limiter: self
-                .limiter
-                .iter()
-                .map(|(&id, limiter)| {
-                    (
-                        id,
-                        LimiterSave {
-                            owner: limiter.owner,
-                            moves_left: limiter.moves_left,
-                        },
-                    )
-                })
                 .collect(),
         }
     }
@@ -709,7 +615,7 @@ impl PlayerPiece {
     fn restore_state(
         state: PlayerPieceSave,
         cells: usize,
-        tree: crate::modes::UpgradeTree,
+        tree: UpgradeTree,
         ctx: &RestoreContext,
     ) -> Result<Self, SaveError> {
         let kind = ctx.field("kind").piece(&state.kind)?;
@@ -717,7 +623,7 @@ impl PlayerPiece {
         let mut upgrades = Vec::new();
         for (index, key) in state.upgrades.into_iter().enumerate().rev() {
             let edge = tree
-                .recorded_edge(ctx.mode.piece_catalog(), destination, &key.0)
+                .recorded_edge(pieces::registry(), destination, &key.0)
                 .ok_or_else(|| {
                     ctx.field("upgrades")
                         .index(index)

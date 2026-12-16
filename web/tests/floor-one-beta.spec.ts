@@ -3,35 +3,14 @@ import { combatPresentationSteps } from "../src/game/combatPlan";
 import { statusVisuals } from "../src/game/statusVisuals";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
 
-const CAMPAIGN_SAVE_KEY = "chesslayer.run.v1";
+const CAMPAIGN_SAVE_KEY = "chesslayer.run.v2";
 
 const makePiece = (id: number, key: string, cell: number, owner = 1): Piece => ({
   id, key, cell, owner, kind: id, name: key, description: "", square: "",
-  royal: id === 100, ward: false, self_defense: false, temporary_upgrade: false,
-  limiter: null, absorbed_moves: [], statuses: [], dice_roll: null,
+  royal: id === 100, ward: false, self_defense: false, absorbed_moves: [], statuses: [], dice_roll: null,
 });
 const makeState = (pieces: Piece[], combat_events: CombatEvent[] = []): Snapshot =>
   ({ phase: "combat", pieces, log: [], combat_events } as unknown as Snapshot);
-
-test("메인 메뉴가 일반·무한 원정과 3층 원정 안내를 표시한다", async ({ page }) => {
-  await page.goto("/");
-
-  await expect(page.getByRole("region", { name: "일반 원정" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "무한 모드" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "1층 리워크 베타" })).toHaveCount(0);
-  await expect(page.locator(".beta-tag")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /1층 리워크 베타/ })).toHaveCount(0);
-  await expect(page.locator(".home-copy")).toContainText("세 층과 최종 결전의 원정");
-  await expect(page.locator(".home-copy")).toContainText("세 층을 지나 마지막 왕관까지");
-  await expect(page.locator(".home-copy")).not.toContainText("네 층");
-
-  await page.getByRole("button", { name: "새 게임 시작" }).click();
-  await expect(page.locator("main.selection-page")).toHaveAttribute("data-mode", "campaign");
-  await page.locator('button.character[data-squad-id="avenger"]').click();
-  await page.getByRole("button", { name: "런 시작" }).click();
-  await page.getByRole("button", { name: "층 전환 연출 건너뛰기" }).click();
-  await expect(page.locator('.map-node[data-row="0"]')).not.toHaveCount(0);
-});
 
 test("킬러 퀸과 신성 불사조 연출 계획은 몬스터 이름이 아니라 effect_id와 엔진 결과로 분기한다", () => {
   const queen = { ...makePiece(100, "unknown_actor", 43, 1), name: "임의의 적" };
@@ -107,7 +86,7 @@ test("정규 3층의 15단계 지도와 보스 노드가 저장되고 이어진�
   const { saved: floorThreeSave, bossName } = await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const game = WebGame.start_run_with_mode("avenger", 19, 3, "{}", "campaign");
+    const game = WebGame.start_run(19, 3);
     const saved = game.export_state();
     const bossName = (JSON.parse(game.snapshot()) as Snapshot).map.nodes.find((node) => node.kind === "boss")!.name;
     game.free();
@@ -138,7 +117,7 @@ test("정규 3층의 15단계 지도와 보스 노드가 저장되고 이어진�
   expect([...new Set(paths.map((node) => node.row))]).toEqual(Array.from({ length: 16 }, (_, row) => row));
 
   await page.locator('.map-node[data-row="0"][data-kind="combat"]:enabled').first().click();
-  await expect(page.locator('main[data-phase="combat"]')).toHaveAttribute("data-mode", "campaign");
+  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   const encounter = await page.locator(".battle-heading h1").innerText();
   await expect(page.getByRole("group", { name: "체스 보드" })).toBeVisible();
 
@@ -149,34 +128,21 @@ test("정규 3층의 15단계 지도와 보스 노드가 저장되고 이어진�
   await expect(page.locator(".combat-effects")).toHaveCount(0);
 });
 
-test("정규 3층 킬러 퀸 표식 미리보기와 점화 연출이 동작한다", async ({ page }) => {
-  await page.goto("/");
+test("킬러 퀸 표식 미리보기와 점화 연출이 동작한다", async ({ page }) => {
+  await page.goto("/expedition-debugger.html");
 
   const planted = await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    // Node 2 on this campaign seed announces move, plant, move, then ignite.
-    const game = WebGame.start_run("avenger", 51, 3, "{}");
+    const pawn = { file: 3, rank: 6 };
+    const game = WebGame.start_expedition_debugger(JSON.stringify({
+      floor: 3, seed: 51,
+      roster: { upsert: [{ id: 200, kind: 1, origin: pawn, position: pawn }] },
+      statuses: [{ id: 200, status: "explosive", stacks: 1 }],
+    }));
     try {
-      const send = (cmd: object) => game.dispatch(JSON.stringify(cmd));
-      const { map } = JSON.parse(game.snapshot()) as Snapshot;
-      const node = map.nodes.find((node) => node.id === 2 && node.available && node.name === "킬러 퀸");
-      if (!node) throw new Error("Could not find the opening Killer Queen encounter");
-      send({ type: "select_node", id: node.id });
-
-      const moveEnemy = (from: number, to: number) => {
-        send({ type: "end_turn" });
-        const moves = JSON.parse(game.inspect_enemy(from)).moves as { to: number }[];
-        const index = moves.findIndex((move) => move.to === to);
-        if (index < 0) throw new Error(`Missing Killer Queen move ${from} -> ${to}`);
-        send({ type: "enemy_step_selected", from, index });
-      };
-      moveEnemy(3, 43);
-      send({ type: "end_turn" });
-      send({ type: "enemy_ability_selected", from: 43, ability: "plant_explosive", targets: [51] });
-      moveEnemy(43, 36);
-
-      const marked = JSON.parse(game.inspect_enemy(36));
+      game.debug_enter_node("combat", 54);
+      const marked = JSON.parse(game.inspect_enemy(3));
       const ignite = marked.effects?.find((effect: { effect_id: string }) => effect.effect_id === "ignite_explosives");
       return { saved: game.export_state(), ignite };
     } finally {
@@ -186,13 +152,13 @@ test("정규 3층 킬러 퀸 표식 미리보기와 점화 연출이 동작한�
 
   expect(planted.ignite?.area).toEqual([43, 50, 51, 52, 59]);
 
-  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, planted.saved]);
+  await page.evaluate(([key, run]) => localStorage.setItem(key, run), ["chesslayer.expedition-debugger.run.v2", planted.saved]);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.reload();
-  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+  await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
   await expect(page.locator(".combat-effects")).toHaveCount(0);
 
-  await page.locator(".board .square").nth(36).click();
+  await page.locator(".board .square").nth(3).click();
   await expect(page.locator(".enemy-piece-info")).toBeVisible();
   await expect(page.locator(".enemy-move-dot").first()).toBeVisible();
   await page.keyboard.press("Escape");
@@ -212,9 +178,9 @@ test("정규 3층 킬러 퀸 표식 미리보기와 점화 연출이 동작한�
 
   const reducedRun = async (reduced: boolean) => {
     await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
-    await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, planted.saved]);
+    await page.evaluate(([key, run]) => localStorage.setItem(key, run), ["chesslayer.expedition-debugger.run.v2", planted.saved]);
     await page.reload();
-    await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+    await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
     await page.getByRole("button", { name: "턴 종료", exact: true }).click();
     if (!reduced) {
       await expect(page.locator('.combat-effects[data-effect-id="ignite_explosives"]')).toBeVisible();
@@ -235,90 +201,28 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·복원·부화가 
   await page.goto("/expedition-debugger.html");
 
   const setup = await page.evaluate(async () => {
-    const { default: init, WebGame, simulator_catalog } = await import("/src/wasm/chesslayer_web.js");
+    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const squads = JSON.parse(simulator_catalog()).squads as { id: string; deck: string[]; relics: string[] }[];
-    const avenger = squads.find((s) => s.id === "avenger");
-    const deck = avenger?.deck ?? [];
-    const relics = avenger?.relics ?? [];
-
-    const start = (seed: number, battleRelics: string[]) => {
-      const game = WebGame.start_expedition_debugger(JSON.stringify({
-        squad: "avenger", floor: 3, seed, gold: 0, deck, relics: battleRelics, upgrades: [],
-      }));
-      game.debug_enter_node("boss", 62);
-      return game;
-    };
-    // Seed 11 grants self-defense to the rook on a1.
-    const selfDefGame = start(11, relics);
-    const sdSend = (cmd: object) => JSON.parse(selfDefGame.dispatch(JSON.stringify(cmd)));
-    const sdMove = (from: number, to: number) => {
-      sdSend({ type: "end_turn" });
-      const insp = JSON.parse(selfDefGame.inspect_enemy(from));
-      const idx = insp.moves.findIndex((m: { to: number }) => m.to === to);
-      return sdSend({ type: "enemy_step_selected", from, index: idx });
-    };
-    for (const [from, to] of [[3, 24], [24, 32], [32, 40], [40, 48]]) sdMove(from, to);
-    const eggSnap = sdMove(48, 56);
-    const eggPiece = eggSnap.pieces.find((p: { id: number }) => p.id === 100);
-    const eggSave = selfDefGame.export_state();
-    selfDefGame.free();
-
-    const game = start(19, []);
-    const send = (cmd: object) => JSON.parse(game.dispatch(JSON.stringify(cmd)));
-    const moveEnemy = (from: number, to: number) => {
-      send({ type: "end_turn" });
-      const insp = JSON.parse(game.inspect_enemy(from));
-      const idx = insp.moves.findIndex((m: { to: number }) => m.to === to);
-      return send({ type: "enemy_step_selected", from, index: idx });
-    };
-    moveEnemy(3, 24);
-    let snap = moveEnemy(24, 51);
-    let preBodyKillSave: string | null = null;
-    let guard = 0;
-    while (guard++ < 100 && snap.phase === "combat" && !preBodyKillSave) {
-      const boss = snap.pieces.find((p: { id: number }) => p.id === 100);
-      if (snap.turn === 1) {
-        if (!boss || boss.image_key === "divine_egg") {
-          snap = send({ type: "enemy_step_selected", from: null, index: null });
-        } else {
-          const insp = JSON.parse(game.inspect_enemy(boss.cell));
-          const preferredTo = boss.cell === 51 ? 42 : 51;
-          const idx = insp.moves.findIndex((m: { to: number }) => m.to === preferredTo);
-          snap = send({ type: "enemy_step_selected", from: boss.cell, index: idx >= 0 ? idx : 0 });
-        }
-        continue;
-      }
-      const hitMove = snap.moves.find((m: { to: number }) => boss && m.to === boss.cell);
-      if (hitMove) {
-        if (boss.image_key === "nova_phoenix" && boss.stats.health <= 1) {
-          preBodyKillSave = game.export_state();
-          break;
-        }
-        snap = send({ type: "move", from: hitMove.from, to: hitMove.to });
-        continue;
-      }
-      const attackers = boss?.cell === 51 ? [58, 60] : [49, 57];
-      const playableCards = snap.hand.filter((c: { disabled_reason: string | null; definition: { kind: string; targeted: boolean; selection_mode: string; requires_name?: boolean }; targets: number[] }) =>
-        !c.disabled_reason && !c.definition.requires_name && c.definition.selection_mode !== "multiple" && c.definition.selection_mode !== "upgrade"
-        && (c.definition.kind.endsWith("_order") || c.definition.kind === "all_charge" || c.definition.kind === "pot_of_greed" || c.definition.kind === "steroids")
-        && (!c.definition.targeted || c.targets.some((id: number) => snap.pieces.some((p: { id: number; owner: number; cell: number }) => p.id === id && p.owner === 0 && attackers.includes(p.cell)))));
-      const card = playableCards[0];
-      if (card) {
-        const preferred = card.targets.find((id: number) => snap.pieces.some((p: { id: number; owner: number; cell: number }) => p.id === id && p.owner === 0 && attackers.includes(p.cell)));
-        const target = card.definition.targeted ? preferred : undefined;
-        snap = send(target === undefined ? { type: "play_card", id: card.id } : { type: "play_card", id: card.id, target });
-        continue;
-      }
-      snap = send({ type: "end_turn" });
+    const game = WebGame.start_expedition_debugger(JSON.stringify({
+      floor: 3, seed: 19, carried_attack: { 4: 5 },
+    }));
+    try {
+      const before = JSON.parse(game.debug_enter_node("boss", 62)) as Snapshot;
+      const hit = before.moves.find((move) => move.from === 59 && move.to === 3);
+      if (!hit) throw new Error("불사조를 포획할 행마가 없습니다.");
+      const preBodyKillSave = game.export_state();
+      const after = JSON.parse(game.dispatch(JSON.stringify({ type: "move", from: hit.from, to: hit.to }))) as Snapshot;
+      const egg = after.pieces.find((piece) => piece.id === 100);
+      if (!egg) throw new Error("불사조가 알로 변환되지 않았습니다.");
+      return { eggSave: game.export_state(), eggTurns: egg.hatch_turns_remaining, eggHealth: egg.stats?.health, preBodyKillSave };
+    } finally {
+      game.free();
     }
-    game.free();
-    return { eggSave, eggTurns: eggPiece.hatch_turns_remaining, eggHealth: eggPiece.stats.health, preBodyKillSave };
   });
 
   const restoreDebugSave = async (saved: string) => {
     await page.evaluate((value) => {
-      localStorage.setItem("chesslayer.expedition-debugger.run.v1", value);
+      localStorage.setItem("chesslayer.expedition-debugger.run.v2", value);
     }, saved);
     await page.reload();
     await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
@@ -337,11 +241,12 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·복원·부화가 
   await page.locator(".board .square").nth(Number(eggCell)).click();
   await expect(page.locator(".enemy-piece-info")).toContainText(`부화까지 적 턴 종료 ${setup.eggTurns}회`);
   await expect(page.locator(".enemy-piece-info")).toContainText("이동 불가");
-  await expect(page.locator(".square.effect-preview-area")).toHaveCount(2);
+  await expect(page.locator(".square.effect-preview-area")).toHaveCount(3);
 
-  // 2) End turn -> Egg hatches in-place into Nova Phoenix with HP 2.
-  await page.getByRole("button", { name: "턴 종료", exact: true }).click();
-  await expect(page.getByTestId("turn")).toContainText("나의 턴");
+  for (let turn = 0; turn < setup.eggTurns!; turn++) {
+    await page.getByRole("button", { name: "턴 종료", exact: true }).click();
+    await expect(page.getByTestId("turn")).toContainText("나의 턴");
+  }
   await expect(page.locator(".hatch-badge")).toHaveCount(0);
   await expect(page.locator('.piece[data-piece-id="100"][data-piece-layer="0"] .piece-image[data-piece-key="nova_phoenix"]')).toBeVisible();
   await expect(page.locator(".piece.owner-1.royal-piece .piece-stats")).toContainText("♥2");
@@ -372,7 +277,7 @@ test("정규 원정 세 층의 지도와 전투 헤더에 같은 이름을 표�
     await page.evaluate(async ([key, startFloor]) => {
       const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
       await init();
-      const game = WebGame.start_run_with_mode("avenger", 19, startFloor, "{}", "campaign");
+      const game = WebGame.start_run(19, startFloor);
       localStorage.setItem(key, game.export_state());
       game.free();
     }, [CAMPAIGN_SAVE_KEY, floor] as const);

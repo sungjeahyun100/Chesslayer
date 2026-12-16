@@ -163,9 +163,6 @@ impl Battle {
         self.set_health(id, health, health);
         let stats = self.stats_mut(id);
         stats.attack = attack;
-        stats.temporary_health = 0;
-        stats.temporary_attack = 0;
-        stats.dies_next_turn = false;
     }
 
     pub(super) fn initialize_layered_piece(&mut self, piece: Piece) {
@@ -219,7 +216,7 @@ mod tests {
     fn active_layer_changes_candidates_and_search_state_without_replacing_piece() {
         let from = Position::new(4, 7);
         let to = Position::new(4, 5);
-        let mut battle = Battle::with_mode(
+        let mut battle = Battle::with_rules(
             BattleStart {
                 players: Battle::standard_roster()
                     .into_iter()
@@ -238,7 +235,7 @@ mod tests {
             BattleOptions::default(),
             &mut Rng::new(1),
             &CATALOG,
-            crate::modes::UpgradeTree::EMPTY,
+            crate::content::upgrades::UpgradeTree::EMPTY,
             BattleRules::default(),
         )
         .unwrap();

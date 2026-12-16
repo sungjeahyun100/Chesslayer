@@ -12,7 +12,7 @@ import {
 import { NodeInspectorDrawer } from "./NodeInspectorDrawer";
 import type {
   BossPolicy,
-  DebugModeCatalog,
+  DebugCatalog,
   DebugPieceEntry,
   EditorMapNode,
   EditorNodeSpec,
@@ -35,7 +35,7 @@ export function MapBuilder({
   mapRows,
   bossPolicy,
   nodes,
-  modeCatalog,
+  debugCatalog,
   encounters,
   pieceCatalog,
   roster,
@@ -49,7 +49,7 @@ export function MapBuilder({
   mapRows: number;
   bossPolicy: BossPolicy;
   nodes: EditorMapNode[];
-  modeCatalog: DebugModeCatalog;
+  debugCatalog: DebugCatalog;
   encounters: EncounterEntry[];
   pieceCatalog: DebugPieceEntry[];
   roster: EditorRosterPiece[];
@@ -121,11 +121,11 @@ export function MapBuilder({
     const isTopRow = row === effectiveRows - 1;
     const rowHasAny = nodes.some((node) => node.row === row);
     const defaultKind: NodeKind =
-      isTopRow && !rowHasAny && modeCatalog.nodes.includes("boss")
+      isTopRow && !rowHasAny && debugCatalog.nodes.includes("boss")
         ? "boss"
-        : modeCatalog.nodes.includes("combat")
+        : debugCatalog.nodes.includes("combat")
           ? "combat"
-          : modeCatalog.nodes[0] ?? "combat";
+          : debugCatalog.nodes[0] ?? "combat";
     const created: EditorMapNode = {
       uid: createNodeUid(),
       row,
@@ -286,7 +286,7 @@ export function MapBuilder({
                 type="button"
                 className="ed-btn-soft"
                 onClick={() => {
-                  const next = createDefaultMapNodes(modeCatalog.nodes);
+                  const next = createDefaultMapNodes(debugCatalog.nodes);
                   onChangeMapRows(4);
                   onChangeNodes(next);
                   setSelectedUid(next[0]?.uid ?? null);
@@ -524,7 +524,7 @@ export function MapBuilder({
                 <NodeInspectorDrawer
                   node={selectedNode}
                   allNodes={nodes}
-                  modeCatalog={modeCatalog}
+                  debugCatalog={debugCatalog}
                   encounters={encounters}
                   pieceCatalog={pieceCatalog}
                   roster={roster}

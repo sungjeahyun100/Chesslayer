@@ -1,10 +1,5 @@
 import type { RelicId } from "./types";
 
-const cards = import.meta.glob<string>("./assets/cards/*.{svg,webp}", {
-  eager: true,
-  query: "?url&no-inline",
-  import: "default",
-});
 const relics = import.meta.glob<string>("./assets/relics/*.svg", {
   eager: true,
   query: "?url",
@@ -24,22 +19,15 @@ export function ItemIcon({ image }: { image: string }) {
     : <span className="item-icon item-icon-fallback" aria-hidden="true">◆</span>;
 }
 
-export function CardArt({ kind, name }: { kind: string; name: string }) {
-  const src = cards[`./assets/cards/${kind}.svg`] ?? cards[`./assets/cards/${kind}.webp`];
-  if (!src) return <TacticalIcon id={kind} name={name} className="card-art" />;
-  return <img className="card-art" src={src} alt={`${name} 일러스트`} draggable={false} loading="lazy" />;
-}
-
 export function RelicIcon({ id, name, className = "" }: { id: RelicId; name: string; className?: string }) {
   const src = relics[`./assets/relics/${id}.svg`];
   return src ? <img className={`relic-icon ${className}`} src={src} alt={`${name} 아이콘`} draggable={false} /> : <TacticalIcon id={id} name={name} className={`relic-icon ${className}`} />;
 }
 
 const glyphs: Record<string, string> = {
-  card: "M20 15H60V65H20ZM28 27H52M28 39H52M28 51H46",
+  generic: "M20 15H60V65H20ZM28 27H52M28 39H52M28 51H46",
   reinforcement: "M22 58V44H58V58M40 18V49M28 30L40 18L52 30M17 64H63",
   carnival_flare: "M29 61L44 33L52 38L39 65ZM48 14V26M61 20L55 29M33 18L40 28M48 34L38 32L42 22L49 27L56 26L58 35Z",
-  silver_cutlery: "M19 15V35L26 42V65M26 15V35M33 15V35L26 42M55 15Q39 24 55 40V65M55 15V40",
   empty_goblet: "M24 15H56V32Q56 47 40 47Q24 47 24 32ZM40 47V64M28 65H52",
   torn_menu: "M20 14H61L56 27L63 39L55 53L61 66H20ZM28 25H47M28 36H46M28 47H44M28 58H46",
   last_plate: "M40 14A26 26 0 1 0 40 66A26 26 0 1 0 40 14M40 24A16 16 0 1 0 40 56A16 16 0 1 0 40 24M36 39H44",
@@ -53,8 +41,8 @@ const glyphs: Record<string, string> = {
 };
 
 function TacticalIcon({ id, name, className }: { id: string; name: string; className: string }) {
-  const path = glyphs[id] ?? glyphs.card;
-  return <svg className={className} data-art-placeholder={path === glyphs.card || undefined}
+  const path = glyphs[id] ?? glyphs.generic;
+  return <svg className={className} data-art-placeholder={path === glyphs.generic || undefined}
     viewBox="0 0 80 80" role="img" aria-label={`${name} 아이콘`}>
     <circle cx="40" cy="40" r="37" fill="#e9e9d9" />
     <path d={path} fill="none" stroke="#486244" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />

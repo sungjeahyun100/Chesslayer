@@ -1,12 +1,8 @@
-import type { RunMode } from "../types";
-import { parseEndlessRecord, type EndlessRecord } from "../endless";
-
-export type RunSlot = RunMode | "debugger";
+export type RunSlot = "campaign" | "debugger";
 
 export interface StoredRun {
   state: string;
   developerRun: boolean;
-  previousBest?: EndlessRecord;
 }
 
 export interface RunSaveAdapter {
@@ -15,29 +11,24 @@ export interface RunSaveAdapter {
 }
 
 const keys: Record<RunSlot, string> = {
-  campaign: "chesslayer.run.v1",
-  endless: "chesslayer.endless.run.v1",
-  debugger: "chesslayer.expedition-debugger.run.v1",
+  campaign: "chesslayer.run.v2",
+  debugger: "chesslayer.expedition-debugger.run.v2",
 };
 
 export const localRunSaves: RunSaveAdapter = {
   async load(slot) {
-    const raw = localStorage.getItem(keys[slot]);
+    const key = keys[slot];
+    const raw = localStorage.getItem(key) ?? localStorage.getItem(key.replace(/v2$/, "v1"));
     if (raw === null) return null;
     try {
       const record: unknown = JSON.parse(raw);
       if (record && typeof record === "object" && "run" in record && typeof record.run === "string") {
-        return {
-          state: record.run,
-          developerRun: "developerRun" in record && record.developerRun === true,
-          previousBest: "previousBest" in record ? parseEndlessRecord(record.previousBest) : undefined,
-        };
+        return { state: record.run, developerRun: "developerRun" in record && record.developerRun === true };
       }
-    } catch { /* Let WASM report unreadable state. */ }
-    // Pass bare engine states and unreadable payloads through for WASM validation.
+    } catch { /* WASM reports unreadable state. */ }
     return { state: raw, developerRun: false };
   },
-  async save(slot, { state, developerRun, previousBest }) {
-    localStorage.setItem(keys[slot], JSON.stringify({ run: state, developerRun, previousBest }));
+  async save(slot, { state, developerRun }) {
+    localStorage.setItem(keys[slot], JSON.stringify({ run: state, developerRun }));
   },
 };

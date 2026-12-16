@@ -189,22 +189,6 @@
   opacity: 0.78;
 }
 
-.hand-area[data-time-stop="active"] .playing-card {
-  filter: grayscale(0.75) contrast(0.95);
-  opacity: 0.72;
-}
-
-.time-stop-hand-note {
-  display: inline-block;
-  margin-top: 4px;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: #252229;
-  color: #f4df9a;
-  font-size: 10px;
-  font-weight: 700;
-}
-
 .battle-heading[data-time-stop="active"] .turn-end-button,
 .battle-hud-right-actions[data-time-stop="active"] .turn-end-button {
   box-shadow: 0 0 0 2px #f0d175, 0 4px 12px #26201338;

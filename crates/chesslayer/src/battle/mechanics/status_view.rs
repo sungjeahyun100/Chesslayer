@@ -4,15 +4,8 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VisibleStatusId {
-    MovementGod,
     Bell,
     Temporary,
-    Aimed,
-    Propellant,
-    EntrenchedPending,
-    EntrenchedReady,
-    Suppressed,
-    Reckless,
     #[serde(untagged)]
     Status(StatusId),
 }
@@ -63,16 +56,7 @@ impl Battle {
                 s.arbiter,
                 crate::content::statuses::ARBITER_LABEL,
             ),
-            (Status(StatusId::SpiritBomb), s.spirit_bomb, "원기옥"),
             (Status(StatusId::Excited), s.excited, "흥분"),
-            (
-                MovementGod,
-                self.movement_god_this_turn
-                    && self
-                        .piece_position(piece_id)
-                        .is_some_and(|(_, p)| self.uses_movement_god(p)),
-                "행마의 신",
-            ),
             (Status(StatusId::Dining), s.dining, "식사의 예법"),
             (
                 Status(StatusId::DeathThreshold),
@@ -91,30 +75,6 @@ impl Battle {
             ),
         ] {
             if active {
-                add(id, 1, label.into());
-            }
-        }
-        if let Some(&bonus) = self.mechanics.aimed.get(&piece_id) {
-            add(Aimed, bonus, format!("다음 사격 명중률 +{bonus}%p"));
-        }
-        if let Some(&bonus) = self.mechanics.propellant.get(&piece_id) {
-            add(Propellant, bonus, format!("다음 관통 +{bonus}%p"));
-        }
-        for (id, pieces, label) in [
-            (
-                EntrenchedPending,
-                &self.mechanics.entrenched_pending,
-                "진지 유지 중",
-            ),
-            (
-                EntrenchedReady,
-                &self.mechanics.entrenched_ready,
-                "방어 진지 강화",
-            ),
-            (Suppressed, &self.mechanics.suppressed, "이동 제압"),
-            (Reckless, &self.mechanics.reckless, "무모한 돌격"),
-        ] {
-            if pieces.contains(&piece_id) {
                 add(id, 1, label.into());
             }
         }

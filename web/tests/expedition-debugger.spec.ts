@@ -3,7 +3,7 @@ import { startAtNode } from "./helpers/uiRuns";
 
 test("원정 디버거에서 영웅 퀸의 일반 행마와 포획에 마나가 3씩 든다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await startAtNode(page, "combat", { squad: "hero", encounter: 3 });
+  await startAtNode(page, "combat", { encounter: 3 });
   const mana = page.getByTestId("mana-readout");
   await expect(mana).toHaveText("4/4");
 
@@ -66,12 +66,12 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
 
   const saves = await page.evaluate(() => ({
     campaign: localStorage.getItem("chesslayer.run.v1"),
-    debugger: localStorage.getItem("chesslayer.expedition-debugger.run.v1"),
+    debugger: localStorage.getItem("chesslayer.expedition-debugger.run.v2"),
   }));
   expect(saves.campaign).toBe("untouched-campaign");
   const openingSave = JSON.parse(JSON.parse(saves.debugger!).run);
   expect(openingSave).toMatchObject({
-    header: { schema_version: 3, ruleset_id: "chesslayer-r7" },
+    header: { schema_version: 4, ruleset_id: "chesslayer-r8" },
     current: { session: { type: "debugger" } },
   });
 
@@ -96,10 +96,10 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   const liveDialog = page.getByRole("dialog", { name: /상태이상 실시간 편집/ });
   await expect(liveDialog).toBeVisible();
   await liveDialog.getByRole("button", { name: "광기 증가" }).click();
-  await liveDialog.getByRole("searchbox", { name: "상태이상 검색" }).fill("다음 턴 사망");
-  await liveDialog.getByRole("button", { name: "다음 턴 사망 부여" }).click();
+  await liveDialog.getByRole("searchbox", { name: "상태이상 검색" }).fill("죽음의 문턱");
+  await liveDialog.getByRole("button", { name: "죽음의 문턱 부여" }).click();
   const combatSave = await page.evaluate(() =>
-    JSON.parse(JSON.parse(localStorage.getItem("chesslayer.expedition-debugger.run.v1")!).run));
+    JSON.parse(JSON.parse(localStorage.getItem("chesslayer.expedition-debugger.run.v2")!).run));
   expect(combatSave.current.map).toEqual(openingSave.current.map);
   expect(combatSave.checkpoint).toMatchObject({ phase: { type: "combat" } });
 
@@ -109,9 +109,9 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   await page.locator(".ed-floating-trigger").click();
   await page.getByRole("button", { name: /기물 상태이상 편집 모드/ }).click();
   await page.locator('.board [data-square="a4"]').click();
-  await liveDialog.getByRole("searchbox", { name: "상태이상 검색" }).fill("다음 턴 사망");
-  await liveDialog.getByRole("button", { name: "다음 턴 사망 해제" }).click();
-  await expect(liveDialog.getByRole("button", { name: "다음 턴 사망 부여" })).toBeVisible();
+  await liveDialog.getByRole("searchbox", { name: "상태이상 검색" }).fill("죽음의 문턱");
+  await liveDialog.getByRole("button", { name: "죽음의 문턱 해제" }).click();
+  await expect(liveDialog.getByRole("button", { name: "죽음의 문턱 부여" })).toBeVisible();
   await liveDialog.getByRole("button", { name: "상태이상 편집 닫기" }).click();
   await expect(page.locator('.piece[data-cell="32"] .board-status[data-status="madness"]')).toBeVisible();
 
@@ -119,26 +119,16 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   await page.locator(".ed-edit-mode-pill").getByRole("button", { name: "끄기" }).click();
   await expect(page.locator(".ed-edit-mode-pill")).toHaveCount(0);
 
-  // 전술 카드를 손패에서 보드 기물 위로 드래그(또는 클릭)한 뒤, 기물을 드래그 앤 드롭으로 이동시킨다.
-  const pawnOrderCard = page.locator(".hand .playing-card").filter({ hasText: "폰의 명령" }).first();
-  if ((await pawnOrderCard.count()) > 0) {
-    const cardBox = await pawnOrderCard.boundingBox();
-    const a2Box = await page.locator('.board [data-square="a2"]').boundingBox();
-    expect(cardBox && a2Box).toBeTruthy();
-    await page.mouse.move(cardBox!.x + cardBox!.width / 2, cardBox!.y + cardBox!.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(a2Box!.x + a2Box!.width / 2, a2Box!.y + a2Box!.height / 2, { steps: 6 });
-    await page.mouse.up();
-    await page.locator('.board [data-square="a2"]').click();
-    const a3Box = await page.locator('.board [data-square="a3"]').boundingBox();
-    if (a3Box && (await page.locator('.board [data-square="a3"].legal').count()) > 0) {
-      await page.mouse.move(a2Box!.x + a2Box!.width / 2, a2Box!.y + a2Box!.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(a3Box.x + a3Box.width / 2, a3Box.y + a3Box.height / 2, { steps: 6 });
-      await page.mouse.up();
-      await expect(page.locator('.piece[data-cell="40"]')).toBeVisible();
-    }
-  }
+  const queen = page.locator('.board .piece.owner-0[data-cell="59"]');
+  const destination = page.locator('.board .square[data-square="d2"]');
+  const from = await queen.boundingBox();
+  const to = await destination.boundingBox();
+  expect(from && to).toBeTruthy();
+  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('.piece.owner-0[data-cell="51"]')).toBeVisible();
 
   // 금화 조정, 전투 즉시 승리, 보상 모달, 노드 재시작, 편성 화면 복귀 검증
   await page.locator(".ed-floating-trigger").click();
@@ -172,33 +162,23 @@ test("모바일 뷰포트에서도 전투 레이아웃·모달·드래그 앤 �
   expect(toolbarBox!.x + toolbarBox!.width).toBeLessThan(expToolbarBox!.x);
   expect(toolbarBox!.y + toolbarBox!.height).toBeLessThan(boardBox!.y);
 
-  // 모바일에서 기물 선택 및 카드/기물 드래그가 플로팅 툴바에 방해받지 않고 동작한다.
-  const pawnSquare = page.locator('.board [data-square="a2"]');
-  await pawnSquare.click();
-  await expect(pawnSquare).toHaveClass(/selected/);
-  const pawnOrderMobile = page.locator(".hand .playing-card").filter({ hasText: "폰의 명령" }).first();
-  if ((await pawnOrderMobile.count()) > 0) {
-    const cardBox = await pawnOrderMobile.boundingBox();
-    const a2Box = await pawnSquare.boundingBox();
-    const a3Box = await page.locator('.board [data-square="a3"]').boundingBox();
-    if (cardBox && a2Box && a3Box) {
-      await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(a2Box.x + a2Box.width / 2, a2Box.y + a2Box.height / 2, { steps: 6 });
-      await page.mouse.up();
-      await expect(page.locator('.board [data-square="a3"].legal')).toBeVisible();
-      await page.mouse.move(a2Box.x + a2Box.width / 2, a2Box.y + a2Box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(a3Box.x + a3Box.width / 2, a3Box.y + a3Box.height / 2, { steps: 6 });
-      await page.mouse.up();
-      await expect(page.locator('.piece[data-cell="40"]')).toBeVisible();
-    }
-  }
+  const queenSquare = page.locator('.board [data-square="d1"]');
+  const destination = page.locator('.board [data-square="d2"]');
+  await queenSquare.click();
+  await expect(queenSquare).toHaveClass(/selected/);
+  await expect(destination).toHaveAttribute("data-legal", "true");
+  const from = (await queenSquare.boundingBox())!;
+  const to = (await destination.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(destination).toHaveAccessibleName(/백 퀸/);
 
   // 상태 편집 모드 및 라이브 팝오버(하단 시트) 동작 확인
   await page.locator(".ed-floating-trigger").click();
   await page.getByRole("button", { name: /기물 상태이상 편집 모드/ }).click();
-  await pawnSquare.click();
+  await destination.click();
   const liveDialog = page.getByRole("dialog", { name: /상태이상 실시간 편집/ });
   await expect(liveDialog).toBeVisible();
   const dialogBox = await liveDialog.boundingBox();
@@ -225,12 +205,10 @@ test("홈 화면의 원정 테스트 버튼이 커스텀 원정 디버거로 연
   await expect(page.getByRole("heading", { name: "커스텀 원정 편성실" })).toBeVisible();
 });
 
-test("영웅 부대 커스텀 원정 디버거에서 아군 4차원 게릴라가 공간 팽창을 발동하고 아공간 진입 및 소멸까지 수행한다", async ({ page }) => {
+test("커스텀 원정 디버거에서 아군 4차원 게릴라가 공간 팽창을 발동하고 아공간 진입 및 소멸까지 수행한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/expedition-debugger.html");
-
-  await page.locator(".ed-squad-card", { hasText: "영웅 부대" }).click();
   await page.getByRole("tab", { name: "몬스터" }).click();
   await page.locator(".ed-palette-item", { hasText: "4차원 게릴라" }).click();
   await page.locator('.ed-editor-board-frame .board [data-square="a1"]').click();

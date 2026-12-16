@@ -187,7 +187,7 @@ pub const THE_WORLD_DEFINITION: PieceDefinition = PieceDefinition {
     },
     starting_stats: Some((5, 2)),
     active_abilities: &[ActiveAbilityDefinition::TIME_STOP],
-    description: "상대의 다음 3턴 동안 턴 종료만 허용합니다. 상대가 카드 부대를 운용하면 드로우와 손패 처리도 정지합니다. 상대가 정상 턴을 한 번 마친 뒤 다시 쓸 수 있습니다.",
+    description: "상대의 다음 3턴 동안 턴 종료만 허용합니다. 상대가 정상 턴을 한 번 마친 뒤 다시 쓸 수 있습니다.",
     ..PieceDefinition::new(THE_WORLD, "the_world", "더 월드", rook_and_king)
 };
 

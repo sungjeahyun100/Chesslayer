@@ -41,7 +41,7 @@ fn piece_defined_active_action_uses_the_normal_cost_target_and_projection_paths(
     assert_eq!(serde_json::from_str::<ActiveAbilityId>(r#""shoot""#).unwrap(), ActiveAbilityId::Shoot);
     assert!(serde_json::from_str::<ActiveAbilityId>(r#""unknown_ability""#).is_err());
 
-    let mut battle = Battle::with_mode(
+    let mut battle = Battle::with_rules(
         BattleStart {
             players: Battle::standard_roster().into_iter().filter(|piece| piece.kind == KING).collect(),
             encounter: Encounter {
@@ -57,7 +57,7 @@ fn piece_defined_active_action_uses_the_normal_cost_target_and_projection_paths(
         BattleOptions::default(),
         &mut Rng::new(1),
         &CATALOG,
-        crate::modes::UpgradeTree::EMPTY,
+        crate::content::upgrades::UpgradeTree::EMPTY,
         BattleRules {
             player_movement: PlayerMovement::Mana(class_mana_cost),
             mana: Some(ManaPolicy { initial: 3, turn_start: ManaRecovery::Add(0) }),

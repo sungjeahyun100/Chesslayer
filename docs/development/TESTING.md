@@ -21,9 +21,9 @@
 
 - **Rust**에서 Chesssembly 문법과 행마, 전투 승패, 카드·유물·기물 효과, 상태이상의 발동과 만료, 비용·실패 명령의 원자성, 전투·층 전환, 저장 복원과 콘텐츠 등록을 검증한다. 같은 실행 경로는 공통 불변식과 대표 사례로 확인한다.
 - **웹**에서 입력이 엔진 명령으로 이어지는지, WASM 상태가 화면에 반영되는지, 화면 전환·애니메이션 중 입력 잠금·Worker 응답·저장 재개가 동작하는지 확인한다. 규칙별 수치와 경우의 수는 Rust에서 다룬다. 문구·배치·스타일은 영향받는 화면과 화면 크기에서 직접 확인한다.
-- **상태 준비**에는 전투 시뮬레이터의 덱·유물·상대 설정과 원정 디버거의 노드·보상·로스터 설정을 사용한다. 일반 원정 시작·저장·재개 자체를 검사할 때는 게임 메뉴로 진입한다. 웹 테스트는 같은 제품 UI와 엔진 명령을 사용한다.
+- **상태 준비**에는 전투 시뮬레이터의 기물·유물·상대 설정과 원정 디버거의 노드·보상·로스터 설정을 사용한다. 일반 원정 시작·저장·재개는 게임 메뉴로 진입한다. 웹 테스트는 제품 UI와 공용 엔진 명령을 사용한다.
 
-기존 테스트로 확인할 수 있는 변경은 그 테스트를 먼저 사용한다. 새 테스트는 새로운 핵심 규칙, 재발 가능성이 높거나 재현이 어려운 버그, 저장 손상·진행 불능 위험, 여러 시스템이 공유하는 로직, 또는 반복 수동 확인 비용이 유지 비용보다 큰 경우에 추가한다. 밸런스 수치·편성표·카드 설명을 그대로 복사해 기대값으로 삼지 않는다. 폐기된 부대의 테스트는 삭제하거나 기능별로 통합하되, 현행 기물의 행마·능력과 상태 저장 왕복 검증은 유지한다.
+기존 테스트를 우선 사용한다. 핵심 규칙·저장 손상·진행 불능 위험·공용 로직을 검증할 사례가 부족하면 회귀 테스트를 추가한다. 현행 기물의 행마·능력과 상태 저장 왕복 검증을 유지한다.
 
 ## 저장 변경의 왕복 검증
 
@@ -38,22 +38,22 @@
 | 확인할 변경 | 명령 예시 |
 | --- | --- |
 | Chesssembly 문법·행마 계산 | `cargo test -p chessembly` |
-| 전역 기물·SVG·부대 테크트리·층 풀 계약 | `cargo test -p chesslayer --test content_contracts` |
+| 기물·SVG·강화 경로·층 풀 계약 | `cargo test -p chesslayer --test content_contracts` |
 | 콘텐츠 등록·DSL 파싱·도감 연결 | `cargo test -p chesslayer --test content` |
 | 편성과 적 로얄 선정 | `cargo test -p chesslayer --test encounters` |
-| 비용 부족과 실패 시 원상 보존 | `cargo test -p chesslayer --test avenger resources_exhaustion_and_failure_rollback` |
+| 마나·영입·강화·소모품 | `cargo test -p chesslayer game::expedition_tests` |
 | 엔진 저장 상태와 다음 행동의 동등성 | `cargo test -p chesslayer --test save_state` |
 | 웹 어댑터의 상태 저장·복원 | `cargo test -p chesslayer-web --lib save_tests` |
 | 브라우저 저장 호환성과 계정 진행도·최고 기록 보존 | `npm run test:e2e --prefix web -- tests/save-compatibility.spec.ts` |
 | 적 AI Worker와 메인 스레드의 탐색 일치 | `npm run test:e2e --prefix web -- tests/enemy-worker.spec.ts` |
-| 부대 능력 플래그(`capabilities`)·마나·소모품·보상 UI 계약 | `npm run test:e2e --prefix web -- tests/mode-capabilities.spec.ts` |
+| 기본 원정 시작·마나·휴식·이벤트 | `npm run test:e2e --prefix web -- tests/expedition.spec.ts tests/events.spec.ts` |
 | 카드 드래그 입력 | `npm run test:e2e --prefix web -- tests/drag-drop.spec.ts` |
 | 게임·시뮬레이터·원정 디버거 스모크 | `npm run test:smoke --prefix web` |
 
 ### 콘텐츠·UI 계약 테스트
 
-- [`crates/chesslayer/tests/content_contracts.rs`](../../crates/chesslayer/tests/content_contracts.rs): 전역 기물 레지스트리의 ID·키 유일성과 모든 모드의 레지스트리 공유, 부대별 `tech_tree` 비순환성과 시작 로스터 도달 가능성, 모든 캠페인 층의 일반·엘리트·보스 풀과 적 기물 등록 여부, 전역 기물·레이어 `image_key`별 SVG 파일 존재 여부를 검증한다. 기물·테크트리·조우·부대를 추가하거나 수정했을 때 가장 먼저 실행한다.
-- [`web/tests/mode-capabilities.spec.ts`](../../web/tests/mode-capabilities.spec.ts): 카드 없는 마나 기반 모드에서 공용 화면이 부대 ID 하드코딩 없이 `capabilities`, `resources.mana`, `moves[].mana_cost`, `inventory`([`InventoryPanel.tsx`](../../web/src/components/InventoryPanel.tsx)), `reward_offers`만으로 동작하는지 검증한다. 공용 전투·보상·인벤토리 UI나 스냅샷 능력 계약을 바꿨을 때 실행한다.
+- [`content_contracts.rs`](../../crates/chesslayer/tests/content_contracts.rs)는 기물 ID·키, 강화 연결, 층별 전투 후보, 조우 기물과 기물·레이어의 SVG 연결을 검사한다.
+- [`expedition.spec.ts`](../../web/tests/expedition.spec.ts)와 [`events.spec.ts`](../../web/tests/events.spec.ts)는 기본 원정 진입과 원정 상태·마나·휴식·이벤트의 화면 연결을 검사한다.
 
 웹 패키지와 WASM의 최초 준비는 [빌드와 배포](experimental-deployment.md#로컬-빌드)를 따른다. Playwright용 Chromium은 `(cd web && npx playwright install chromium)`으로 설치한다. 설치된 Chrome을 쓰려면 `CHESSLAYER_CHROME=/usr/bin/google-chrome`을 테스트 명령 앞에 붙인다. 테스트는 로컬 HTTP 서버와 브라우저를 실행한다.
 

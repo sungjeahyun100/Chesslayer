@@ -4,8 +4,8 @@ use crate::{
     PieceId, PieceType, PlayerId, Position, ResultReason,
 };
 use chessembly::{Error as DslError, Program};
-use crate::modes::{avenger::DEFINITION as AVENGER, UpgradeTree};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use crate::content::upgrades::{upgrade_tree, UpgradeTree};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 mod abilities;
@@ -37,6 +37,7 @@ mod layers;
 mod mana;
 pub(crate) mod mechanics;
 mod movement;
+pub(crate) mod movement_costs;
 mod presentation;
 use presentation::{ActionImpact, MoveResolution};
 pub use presentation::{
@@ -62,7 +63,6 @@ pub use crate::content::pieces::{
     TEMPEST_ROOK,
 };
 use crate::content::{
-    cards::CardKind,
     pieces::{self, LayerId, LayerMovement, PieceCatalog, PieceDefinition},
     Rng, INITIATIVE_TURNS,
 };
@@ -122,7 +122,7 @@ impl PlayerMovement {
     }
 }
 
-/// A mode selects a combat rule at setup. Encounter and relic options remain per battle.
+/// Combat rules resolve movement and resource costs for a battle.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BattleRules {
     pub player_movement: PlayerMovement,
@@ -193,7 +193,7 @@ pub enum Phase {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionSource {
     PieceMove,
-    ResolvedCardEffect,
+    Effect,
 }
 /// Read-only, board-relative action details for the inspection UI.
 pub struct ActionPreview {
@@ -272,15 +272,12 @@ pub struct Battle {
     piece_catalog: &'static PieceCatalog,
     upgrade_tree: UpgradeTree,
     rules: BattleRules,
-    save_rules: Option<(&'static str, state::BattleRulesSave)>,
+    save_rules: Option<state::BattleRulesSave>,
     mana: u32,
     combat_stats: BTreeMap<PieceId, CombatStats>,
     /// Only stores forms that differ from the active kind's initial layer.
     active_layers: BTreeMap<PieceId, (PieceType, LayerId)>,
     timed_effects: TimedEffects,
-    movement_god_this_turn: bool,
-    limited_cards_played_this_turn: BTreeSet<CardKind>,
-    ppongtta_piece: Option<PieceId>,
     en_passant: Option<(PieceId, Position)>,
     pub(crate) enemy_racing_goal: Option<i32>,
     pub turn: PlayerId,
@@ -292,7 +289,6 @@ pub struct Battle {
     capture_duel: bool,
     pub(crate) actions_left: u8,
     normal_actions_used: u8,
-    limiter_turn: bool,
     forced_turn_end: bool,
     arbiter: bool,
     pub(crate) events: Vec<String>,
@@ -306,8 +302,6 @@ pub struct Battle {
     kind_passives: HashMap<PieceId, KindPassive>,
     gambler_dice: HashMap<PieceId, u8>,
     /// First board kind before a battle-only upgrade, including for allies without a roster slot.
-    temporary_upgrades: BTreeMap<PieceId, PieceType>,
-    limiter: HashMap<PieceId, LimiterState>,
     self_defense_target: Option<PieceId>,
     initiative_turns_left: u8,
     enemy_initiative_turns_left: u8,
@@ -320,11 +314,6 @@ pub struct Battle {
     moved_ids: HashSet<PieceId>,
     mechanics: mechanics::Mechanics,
     sandbox: bool,
-}
-#[derive(Clone, Copy)]
-struct LimiterState {
-    owner: PlayerId,
-    moves_left: u8,
 }
 #[derive(Clone, Copy, Default)]
 pub(crate) struct KindPassive {
@@ -386,25 +375,18 @@ impl Battle {
             "turn": self.turn, "phase": format!("{:?}", self.phase),
             "result": format!("{:?}", self.result), "actions_left": self.actions_left,
             "normal_actions_used": self.normal_actions_used,
-            "actions_per_turn": self.actions_per_turn, "limiter_turn": self.limiter_turn,
+            "actions_per_turn": self.actions_per_turn,
             "forced_turn_end": self.forced_turn_end,
             "initiative_turns_left": self.initiative_turns_left,
             "enemy_initiative_turns_left": self.enemy_initiative_turns_left,
             "self_defense_target": self.self_defense_target,
-            "temporary_upgrades": self.temporary_upgrades.keys().collect::<Vec<_>>(),
             "wards": sorted(&self.wards), "gambler_dice": self.gambler_dice,
-            "limiter": self.limiter.iter().map(|(id, state)| (*id,
-                serde_json::json!({"owner": state.owner, "moves_left": state.moves_left})))
-                .collect::<std::collections::BTreeMap<_, _>>(),
             "kind_passives": self.kind_passives.iter().map(|(id, passive)| (*id,
                 serde_json::json!({"ward": passive.ward})))
                 .collect::<std::collections::BTreeMap<_, _>>(),
             "absorbed": absorbed, "moved_ids": sorted(&self.moved_ids),
             "combat_stats": self.combat_stats,
             "active_layers": self.active_layers,
-            "movement_god_this_turn": self.movement_god_this_turn,
-            "limited_cards_played_this_turn": self.limited_cards_played_this_turn,
-            "ppongtta_piece": self.ppongtta_piece,
             "battle_events": self.events,
             "mechanics": self.mechanics.debug_state(),
         })
@@ -445,8 +427,6 @@ impl Battle {
             self.rules.mana.hash(&mut h);
             self.mana.hash(&mut h);
         }
-        self.movement_god_this_turn.hash(&mut h);
-        self.ppongtta_piece.hash(&mut h);
         self.en_passant.hash(&mut h);
         self.king_id.hash(&mut h);
         if self.capture_duel {
@@ -459,14 +439,12 @@ impl Battle {
         self.turn.hash(&mut h);
         self.actions_left.hash(&mut h);
         self.normal_actions_used.hash(&mut h);
-        self.limiter_turn.hash(&mut h);
         self.forced_turn_end.hash(&mut h);
         self.arbiter.hash(&mut h);
         self.initiative_turns_left.hash(&mut h);
         self.enemy_initiative_turns_left.hash(&mut h);
         self.self_defense_target.hash(&mut h);
         self.bosses.hash(&mut h);
-        self.temporary_upgrades.hash(&mut h);
         for set in [&self.wards, &self.moved_ids] {
             let mut ids: Vec<_> = set.iter().collect();
             ids.sort();
@@ -475,13 +453,6 @@ impl Battle {
         let mut dice: Vec<_> = self.gambler_dice.iter().collect();
         dice.sort_by_key(|(id, _)| **id);
         dice.hash(&mut h);
-        let mut limiter: Vec<_> = self.limiter.iter().collect();
-        limiter.sort_by_key(|(id, _)| **id);
-        for (id, state) in limiter {
-            id.hash(&mut h);
-            state.owner.hash(&mut h);
-            state.moves_left.hash(&mut h);
-        }
         let mut absorbed: Vec<_> = self.absorbed.iter().collect();
         absorbed.sort_by_key(|(id, _)| **id);
         for (id, kinds) in absorbed {
@@ -516,12 +487,19 @@ impl Battle {
         rng: &mut Rng,
     ) -> Result<Self, Error> {
         Self::with_registered_rules(
-            start, options, rng, &AVENGER,
-            state::BattleRulesSave { profile: state::RulesProfile::Standalone, mana: state::ManaProfile::None },
+            start,
+            options,
+            rng,
+            pieces::registry(),
+            upgrade_tree(),
+            state::BattleRulesSave {
+                profile: state::RulesProfile::Standalone,
+                mana: state::ManaProfile::None,
+            },
             BattleSetup::Combat,
         )
     }
-    pub fn with_mode(
+    pub fn with_rules(
         start: BattleStart,
         options: BattleOptions,
         rng: &mut Rng,
@@ -529,22 +507,32 @@ impl Battle {
         upgrade_tree: UpgradeTree,
         rules: BattleRules,
     ) -> Result<Self, Error> {
-        Self::build(start, options, rng, piece_catalog, upgrade_tree, rules, BattleSetup::Combat)
+        Self::build(
+            start,
+            options,
+            rng,
+            piece_catalog,
+            upgrade_tree,
+            rules,
+            BattleSetup::Combat,
+        )
     }
 
-    pub(crate) fn for_roster(
-        players: Vec<PlayerPiece>,
-        mode: &'static crate::modes::ModeDefinition,
-    ) -> Result<Self, Error> {
+    pub(crate) fn for_roster(players: Vec<PlayerPiece>) -> Result<Self, Error> {
         Self::with_registered_rules(
             BattleStart {
                 players,
-                encounter: Encounter { enemies: vec![], royal_id: 0, additional_royal_ids: vec![] },
+                encounter: Encounter {
+                    enemies: vec![],
+                    royal_id: 0,
+                    additional_royal_ids: vec![],
+                },
             },
             BattleOptions::default(),
             &mut Rng::new(0),
-            mode,
-            state::BattleRulesSave::for_mode(mode, state::RulesProfile::Mode, false),
+            pieces::registry(),
+            upgrade_tree(),
+            state::BattleRulesSave::expedition(false),
             BattleSetup::Roster,
         )
     }
@@ -740,9 +728,6 @@ impl Battle {
                 })
                 .collect(),
             active_layers: BTreeMap::new(),
-            movement_god_this_turn: false,
-            limited_cards_played_this_turn: BTreeSet::new(),
-            ppongtta_piece: None,
             en_passant: None,
             enemy_racing_goal: options.enemy_racing_goal,
             events,
@@ -754,8 +739,6 @@ impl Battle {
             wards: HashSet::new(),
             kind_passives: HashMap::new(),
             gambler_dice: HashMap::new(),
-            temporary_upgrades: BTreeMap::new(),
-            limiter: HashMap::new(),
             self_defense_target: None,
             initiative_turns_left: 0,
             enemy_initiative_turns_left: 0,
@@ -764,7 +747,6 @@ impl Battle {
             bosses: BTreeMap::new(),
             actions_left: options.actions_per_turn,
             normal_actions_used: 0,
-            limiter_turn: false,
             forced_turn_end: false,
             arbiter: options.arbiter,
             actions_per_turn: options.actions_per_turn,
@@ -840,7 +822,7 @@ impl Battle {
     }
     /// Isolated board using the normal movement and mechanics pipeline.
     pub fn sandbox() -> Result<Self, Error> {
-        Self::sandbox_with_catalog(pieces::registry(), AVENGER.upgrades(), BattleRules::default())
+        Self::sandbox_with_catalog(pieces::registry(), upgrade_tree(), BattleRules::default())
     }
 
     pub(crate) fn sandbox_with_catalog(
@@ -924,7 +906,6 @@ impl Battle {
         self.kind_passives.remove(&piece.id);
         self.moved_ids.remove(&piece.id);
         self.wards.remove(&piece.id);
-        self.limiter.remove(&piece.id);
         self.gambler_dice.remove(&piece.id);
         self.mechanics
             .used
@@ -986,7 +967,7 @@ impl Battle {
         }
         if self.sandbox_uses_move_right(actor) {
             let mut next = self.clone();
-            next.enable_card_movement();
+            next.enable_move_rights();
             return next.battle_candidates(from, true);
         }
         self.battle_candidates(from, false)
@@ -1026,7 +1007,7 @@ impl Battle {
         let mut next = self.clone();
         next.combat_events.clear();
         if self.sandbox_uses_move_right(piece) {
-            next.enable_card_movement();
+            next.enable_move_rights();
         } else {
             next.turn = piece.owner;
         }
@@ -1064,35 +1045,13 @@ impl Battle {
             boss.movement_used = false;
             boss.special_used = false;
         }
-        self.limiter_turn = false;
         if self.is_time_stopped(self.turn) {
             self.actions_left = 0;
             return;
         }
         self.actions_left = self.side_actions(self.turn);
-        if self.turn == ENEMY && self.boss().is_some() {
-            return;
-        }
-        self.refresh_limiter_budget();
     }
 
-    fn refresh_limiter_budget(&mut self) {
-        let used = if self.uses_move_rights() && self.turn == PLAYER {
-            // With movement rights this counter limits stationary actions only.
-            0
-        } else {
-            self.normal_actions_used
-        };
-        let remaining_moves = self
-            .limiter
-            .values()
-            .filter(|s| s.owner == self.turn)
-            .fold(0u8, |total, s| total.saturating_add(s.moves_left));
-        self.limiter_turn = remaining_moves > 0;
-        self.actions_left = self.side_actions(self.turn)
-            .saturating_sub(used)
-            .saturating_add(remaining_moves);
-    }
     /// Run boundary: keep identities, deaths and permanent growth; discard combat state.
     pub(crate) fn reset_after_battle(&mut self) -> Result<(), Error> {
         let mut roster = self.outcome();
@@ -1137,16 +1096,12 @@ impl Battle {
         self.bosses.clear();
         self.timed_effects = TimedEffects::default();
         self.clear_time_stop_choices();
-        self.movement_god_this_turn = false;
-        self.ppongtta_piece = None;
         self.wards.clear();
         self.kind_passives.clear();
         self.gambler_dice.clear();
-        self.temporary_upgrades.clear();
         self.mechanics.used.clear();
         self.mechanics.turn_used.clear();
         self.mechanics.temporary_pieces.clear();
-        self.limiter.clear();
         self.forced_turn_end = false;
         self.self_defense_target = None;
         self.initiative_turns_left = 0;
@@ -1189,7 +1144,6 @@ impl Battle {
         let player = self.players.iter_mut().find(|p| p.id == id).unwrap();
         player.kind = kind;
         player.upgrades = upgrades;
-        self.temporary_upgrades.remove(&id);
         self.refresh_upgrade_effects(id, board_piece, in_combat);
         Ok(())
     }
@@ -1217,9 +1171,6 @@ impl Battle {
     }
     pub fn player_pieces(&self) -> &[PlayerPiece] {
         &self.players
-    }
-    pub fn has_temporary_upgrade(&self, id: PieceId) -> bool {
-        self.temporary_upgrades.contains_key(&id)
     }
     pub fn absorbed_kinds(&self, id: PieceId) -> Vec<PieceType> {
         let mut kinds: Vec<_> = self
@@ -1553,15 +1504,9 @@ impl Battle {
             return self.finish_forced_turn();
         }
         self.forced_turn_end |= end_turn_after_move;
-        let limiter_expired = if let Some(state) = self.limiter.get_mut(&piece.id) {
-            state.moves_left = state.moves_left.saturating_sub(1);
-            state.moves_left == 0
-        } else if !uses_mana_budget {
+        if !uses_mana_budget {
             self.normal_actions_used = self.normal_actions_used.saturating_add(1);
-            false
-        } else {
-            false
-        };
+        }
         if moved {
             if let Some(p) = self.players.iter_mut().find(|p| p.id == piece.id) {
                 p.moved = true;
@@ -1573,25 +1518,15 @@ impl Battle {
         if self.turn == ENEMY && piece.id == self.boss_id && self.boss_actions_spent(piece.id) {
             self.forced_turn_end = true;
         }
-        if limiter_expired && self.phase == Phase::Active {
-            self.remove_for_limiter(&[piece.id])?;
-            self.events
-                .push("리미터 해제: 이동 횟수를 모두 사용해 기물이 사망했습니다.".into());
-            if self.phase == Phase::Active {
-                self.forced_turn_end = true;
-                self.finish_forced_turn()?;
-            }
-        } else {
-            let side = self.turn;
-            self.finish_forced_turn()?;
-            if self.turn == side
-                && self.phase == Phase::Active
-                && !self.player_uses_mana_movement()
-                && self.actions_left == 0
-                && self.pending_choice().is_none()
-            {
-                self.advance_turn()?;
-            }
+        let side = self.turn;
+        self.finish_forced_turn()?;
+        if self.turn == side
+            && self.phase == Phase::Active
+            && !self.player_uses_mana_movement()
+            && self.actions_left == 0
+            && self.pending_choice().is_none()
+        {
+            self.advance_turn()?;
         }
         Ok(())
     }
@@ -1654,7 +1589,6 @@ impl Battle {
         }
         self.turn = if self.turn == PLAYER { ENEMY } else { PLAYER };
         self.mechanics.start_enemy_move_budget(self.turn == ENEMY && self.boss().is_none());
-        self.start_stats_turn()?;
         self.start_mechanics_turn()?;
         self.restore_choices_after_time_stop();
         if self.phase != Phase::Active {
@@ -1675,9 +1609,6 @@ impl Battle {
             self.advance_turn()?;
         }
         Ok(())
-    }
-    pub fn limiter_status(&self, id: PieceId) -> Option<(bool, u8)> {
-        self.limiter.get(&id).map(|s| (true, s.moves_left))
     }
 }
 fn push_unique_action(
@@ -1734,9 +1665,8 @@ pub fn square(p: Position) -> String {
 }
 
 #[cfg(test)]
-mod mode_tests {
+mod rules_tests {
     use super::*;
-    use crate::modes::UpgradeEdge;
     use std::sync::LazyLock;
 
     fn knight_movement() -> String {
@@ -1759,17 +1689,8 @@ mod mode_tests {
     static TEST_CATALOG: LazyLock<PieceCatalog> =
         LazyLock::new(|| PieceCatalog::new(TEST_PIECES, &[]));
 
-    const TEST_TREE: &[UpgradeEdge] = &[UpgradeEdge {
-        from: ROOK,
-        to: KNIGHT,
-        key: "test_upgrade",
-        effect: "",
-        requirement: "",
-        required_owned: &[],
-    }];
-
     #[test]
-    fn isolated_battle_fixture_uses_its_configured_actions_and_growth() {
+    fn isolated_battle_fixture_uses_its_configured_actions() {
         let from = Position::new(3, 4);
         let jump = Position::new(5, 5);
         let slide = Position::new(3, 5);
@@ -1797,12 +1718,12 @@ mod mode_tests {
             },
         };
         let mut default = Battle::new(start.clone()).unwrap();
-        let mut custom = Battle::with_mode(
+        let mut custom = Battle::with_rules(
             start,
             BattleOptions::default(),
             &mut Rng::new(0),
             &TEST_CATALOG,
-            UpgradeTree::new(TEST_TREE, &[]),
+            UpgradeTree::EMPTY,
             BattleRules {
                 player_movement: PlayerMovement::MoveRights,
                 ..BattleRules::default()
@@ -1815,8 +1736,6 @@ mod mode_tests {
         assert!(!available
             .iter()
             .any(|action| matches!(action, BattleAction::Move(_))));
-        assert!(custom.temporary_upgrade_options(1).contains(&KNIGHT));
-        assert!(!default.temporary_upgrade_options(1).contains(&KNIGHT));
 
         let shot = available
             .into_iter()

@@ -136,14 +136,11 @@ impl NodeSpec {
                     rewards
                         .iter()
                         .map(|reward| match reward {
-                            DebugReward::Card { kind } => {
-                                RewardValue::Card(CardKey(enum_key(kind)))
-                            }
                             DebugReward::Relic { relic } => {
                                 RewardValue::Relic(RelicKey(enum_key(relic)))
                             }
                             DebugReward::Item { id, quantity } => {
-                                RewardValue::DebugItem(ItemStack {
+                                RewardValue::Item(ItemStack {
                                     id: ItemKey(id.clone()),
                                     quantity: *quantity,
                                 })
@@ -160,9 +157,6 @@ impl NodeSpec {
                     .iter()
                     .map(|offer| ShopOfferSave {
                         product: match &offer.product {
-                            DebugShopProduct::Card { kind } => {
-                                ProductSave::Card(CardKey(enum_key(kind)))
-                            }
                             DebugShopProduct::Item { id, quantity } => {
                                 ProductSave::Item(ItemStack {
                                     id: ItemKey(id.clone()),
@@ -209,7 +203,7 @@ impl NodeSpec {
                     .transpose()?;
                 if spec
                     .rules_floor
-                    .is_some_and(|floor| !(1..=ctx.mode.campaign_floors()).contains(&floor))
+                    .is_some_and(|floor| !(1..=crate::game::CAMPAIGN_FLOORS).contains(&floor))
                 {
                     return Err(ctx
                         .field("rules_floor")
@@ -224,22 +218,19 @@ impl NodeSpec {
                             .map(|(index, reward)| {
                                 let ctx = ctx.field("rewards").index(index);
                                 Ok(match reward {
-                                    RewardValue::Card(key) => DebugReward::Card {
-                                        kind: ctx.card(&key)?,
-                                    },
                                     RewardValue::Relic(key) => DebugReward::Relic {
                                         relic: ctx.relic(&key)?,
                                     },
-                                    RewardValue::DebugItem(stack) => {
+                                    RewardValue::Item(stack) => {
                                         let item = stack.definition(&ctx)?;
                                         DebugReward::Item {
                                             id: item.id.into(),
                                             quantity: stack.quantity,
                                         }
                                     }
-                                    RewardValue::Hero(_) => {
+                                    RewardValue::Recruit(_) => {
                                         return Err(
-                                            ctx.invalid("hero reward is not a fixed debug reward")
+                                            ctx.invalid("recruit is not a fixed debug reward")
                                         )
                                     }
                                 })
@@ -263,7 +254,6 @@ impl NodeSpec {
                         let ctx = ctx.field("offers").index(index);
                         let offer = crate::game::ShopOffer::restore_state(offer, &ctx)?;
                         let product = match offer.product {
-                            ShopProduct::Card { kind } => DebugShopProduct::Card { kind },
                             ShopProduct::Item { id, quantity } => DebugShopProduct::Item {
                                 id: id.into(),
                                 quantity,
