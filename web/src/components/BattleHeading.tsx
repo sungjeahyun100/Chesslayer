@@ -1,11 +1,11 @@
 import { expeditionLabel } from "../progress";
 import type { Snapshot } from "../types";
 
-export function TurnPill({ state, rewardUpgradeOpen = false }: {
-  state: Snapshot; rewardUpgradeOpen?: boolean;
+export function TurnPill({ state }: {
+  state: Snapshot;
 }) {
   const turn = state.turn === 0;
-  const restView = state.phase === "rest" || rewardUpgradeOpen;
+  const restView = state.phase === "rest";
   const timeStopped = state.phase === "combat" && state.time_stop?.frozen_owner === state.turn;
   const arbiter = state.pieces.some((piece) => piece.owner === 0 && piece.statuses.some((status) => status.id === "arbiter"));
   return (
@@ -23,7 +23,7 @@ export function TurnPill({ state, rewardUpgradeOpen = false }: {
               : `${state.actions_left}회 행동`}</small>
         </>
       ) : restView ? (
-        rewardUpgradeOpen ? "전투 보상 · 기물 강화" : "쉼터 · 행동 1회"
+        "휴식 공간"
       ) : (
         "진형 계승"
       )}
@@ -31,8 +31,8 @@ export function TurnPill({ state, rewardUpgradeOpen = false }: {
   );
 }
 
-export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, endTurnDisabled = false, compactCombat = false }: {
-  state: Snapshot; rewardUpgradeOpen?: boolean; onEndTurn?: () => void; endTurnDisabled?: boolean; compactCombat?: boolean;
+export function BattleHeading({ state, onEndTurn, endTurnDisabled = false, compactCombat = false }: {
+  state: Snapshot; onEndTurn?: () => void; endTurnDisabled?: boolean; compactCombat?: boolean;
 }) {
   const timeStopped = state.phase === "combat" && state.time_stop?.frozen_owner === 0;
   return (
@@ -54,7 +54,7 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
             <strong key={state.boss.hp} className="boss-hp-value">HP {state.boss.hp}</strong>
           </div>
         </div>}
-        {!compactCombat && <TurnPill state={state} rewardUpgradeOpen={rewardUpgradeOpen} />}
+        {!compactCombat && <TurnPill state={state} />}
         {!compactCombat && state.phase === "combat" && state.can_end_turn && onEndTurn && <button className="primary turn-end-button" disabled={endTurnDisabled} onClick={onEndTurn}>턴 종료</button>}
       </div>
     </div>

@@ -38,21 +38,21 @@ const CATEGORY_THEME: Record<
 > = {
   positive: {
     label: "긍정적 이벤트",
-    eyebrow: "HERO SANCTUARY · BLESSING",
+    eyebrow: "EXPEDITION SANCTUARY · BLESSING",
     accent: "#6ecf98",
     glow: "rgba(92, 198, 138, 0.28)",
     surface: "rgba(21, 38, 30, 0.95)",
   },
   neutral: {
     label: "중립적 이벤트",
-    eyebrow: "HERO ENCOUNTER · CROSSROADS",
+    eyebrow: "EXPEDITION ENCOUNTER · CROSSROADS",
     accent: "#e3b862",
     glow: "rgba(227, 184, 98, 0.24)",
     surface: "rgba(34, 30, 22, 0.95)",
   },
   negative: {
     label: "위험 이벤트",
-    eyebrow: "HERO HAZARD · DANGER",
+    eyebrow: "EXPEDITION HAZARD · DANGER",
     accent: "#e5736a",
     glow: "rgba(214, 88, 76, 0.3)",
     surface: "rgba(40, 21, 21, 0.96)",

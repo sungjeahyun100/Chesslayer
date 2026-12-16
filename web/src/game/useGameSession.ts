@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import init, { WebGame, compendium, dungeon_catalog, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
-import type { Command, DungeonCatalog, EnemyInspection, Snapshot } from "../types";
+import type {
+  Command,
+  DungeonCatalog,
+  EnemyInspection,
+  ExpeditionSettlementResult,
+  ExpeditionSummary,
+  Snapshot,
+} from "../types";
 import type { CompendiumPiece } from "../Compendium";
 import type { EncounterEntry } from "../encounters";
 import type { StatusCatalogEntry } from "./statusCatalog";
 import { useRunStorage } from "./useRunStorage";
+import { useProfileStorage } from "./useProfileStorage";
 import { useGamePresentation } from "./useGamePresentation";
 import { useEnemyTurn } from "./useEnemyTurn";
 
@@ -18,12 +26,16 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
   const [dungeonCatalog, setDungeonCatalog] = useState<DungeonCatalog | null>(null);
   const [encounterStatuses, setEncounterStatuses] = useState<StatusCatalogEntry[]>([]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [expeditionSummary, setExpeditionSummary] = useState<ExpeditionSummary | null>(null);
+  const [settlement, setSettlement] = useState<ExpeditionSettlementResult | null>(null);
   const [lastDispatch, setLastDispatch] = useState<{ sequence: number; before: Snapshot; next: Snapshot } | null>(null);
   const dispatchSequence = useRef(0);
   const [runId, setRunId] = useState(0);
   const [error, setError] = useState("");
   const storage = useRunStorage();
+  const profileStorage = useProfileStorage();
   const { load, persist } = storage;
+  const { load: loadProfile } = profileStorage;
   const presentation = useGamePresentation(onEnterGame);
   const { present } = presentation;
 
@@ -35,11 +47,31 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       setEncounters(JSON.parse(encounter_catalog()));
       setDungeonCatalog(JSON.parse(dungeon_catalog()));
       setEncounterStatuses(JSON.parse(encounter_status_catalog()));
-      await load();
+      await Promise.all([load(), loadProfile()]);
       if (mounted) setReady(true);
     }).catch((cause) => { if (mounted) setError(`게임 엔진을 불러오지 못했습니다. ${String(cause)}`); });
     return () => { mounted = false; };
-  }, [load]);
+  }, [load, loadProfile]);
+
+  const syncOutcomeSummary = useCallback((game: WebGame, nextSnapshot: Snapshot) => {
+    if (nextSnapshot.phase === "victory" || nextSnapshot.phase === "defeat") {
+      try {
+        const summary: ExpeditionSummary = JSON.parse(game.expedition_summary());
+        setExpeditionSummary(summary);
+      } catch {
+        setExpeditionSummary(null);
+      }
+      setSettlement({
+        confirmed: false,
+        permanentPieces: [],
+        joinContractsAdded: 0,
+        positionSwapsAdded: 0,
+      });
+    } else {
+      setExpeditionSummary(null);
+      setSettlement(null);
+    }
+  }, []);
 
   // A new run frees the previous engine. Do not free live state during Vite HMR;
   // the browser releases this WASM instance when the document closes.
@@ -50,12 +82,13 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       const next: Snapshot = JSON.parse(engine.current.dispatch(JSON.stringify(command)));
       setLastDispatch({ sequence: ++dispatchSequence.current, before, next });
       setSnapshot(next);
+      syncOutcomeSummary(engine.current, next);
       present(next, before, command, directDrag);
       persist(engine.current.export_state(), developerRun.current);
       setError("");
       return true;
     } catch (cause) { setError(String(cause)); return false; }
-  }, [persist, present]);
+  }, [persist, present, syncOutcomeSummary]);
   useEnemyTurn(active && !presentation.presentationBusy, snapshot, engine, send, setError);
 
   function install(game: WebGame, isDeveloperRun: boolean, source: "start" | "resume") {
@@ -65,6 +98,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     developerRun.current = isDeveloperRun;
     const next: Snapshot = JSON.parse(game.snapshot());
     setSnapshot(next);
+    syncOutcomeSummary(game, next);
     setLastDispatch(null);
     setRunId((id) => id + 1);
     present(next, null, source);
@@ -75,7 +109,13 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     runRequest.current++;
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      const game = WebGame.start_dungeon(seed, dungeonId);
+      const profile = profileStorage.profileRef.current;
+      const expeditionId = typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `run-${Date.now()}-${seed}`;
+      const game = profile
+        ? WebGame.start_dungeon_with_profile(seed, dungeonId, profile, expeditionId)
+        : WebGame.start_dungeon(seed, dungeonId);
       install(game, storage.developerMode, "start");
     } catch (cause) { setError(String(cause)); }
   }
@@ -117,7 +157,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     } catch (cause) { setError(String(cause)); return null; }
   }
   return {
-    ready, entries, encounters, dungeonCatalog, encounterStatuses, snapshot, lastDispatch, runId, error, setError,
-    send, startDungeon, startChronicle, resume, inspectEnemy, storage, presentation,
+    ready, entries, encounters, dungeonCatalog, encounterStatuses, snapshot, expeditionSummary, settlement, lastDispatch, runId, error, setError,
+    send, startDungeon, startChronicle, resume, inspectEnemy, storage, profileStorage, presentation,
   };
 }

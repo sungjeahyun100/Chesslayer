@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
+import { useAnchoredCellPopover } from "../board/boardDrag";
 import { BoardPiece } from "../board/BoardPiece";
 import { BoardSquare, ChessBoard } from "../board/ChessBoard";
 import { cellSquareName } from "../board/boardCoords";
@@ -24,10 +25,6 @@ export interface EventReviveConfirm {
 }
 
 export type EventBoardMode = "recruit" | "enhance" | "revive" | "sacrifice" | "readonly";
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 export function EventBoard({
   pieces,
@@ -87,7 +84,6 @@ export function EventBoard({
   onHoverInfo: (info: EventHoverInfo | null) => void;
 }) {
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [popoverStyle, setPopoverStyle] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const [hoveredCell, setHoveredCell] = useState<number | null>(null);
 
   const placementByCell = useMemo(
@@ -122,41 +118,7 @@ export function EventBoard({
 
   const anchoredCell =
     pendingConfirm?.placement.cell ?? reviveConfirm?.ghost.origin ?? null;
-
-  useLayoutEffect(() => {
-    if (anchoredCell === null || !boardRef.current) return;
-    const position = () => {
-      const squareEl = boardRef.current?.querySelector<HTMLElement>(`.square[data-cell="${anchoredCell}"]`);
-      const pop = popoverRef.current;
-      if (!squareEl || !pop) return;
-      const sq = squareEl.getBoundingClientRect();
-      const popW = pop.offsetWidth || 290;
-      const popH = pop.offsetHeight || 165;
-      const margin = 12;
-
-      const left = clamp(
-        sq.left + sq.width / 2 - popW / 2,
-        margin,
-        Math.max(margin, window.innerWidth - popW - margin),
-      );
-      const aboveTop = sq.top - popH - 12;
-      const belowTop = sq.bottom + 12;
-      const top =
-        aboveTop >= margin
-          ? aboveTop
-          : clamp(belowTop, margin, Math.max(margin, window.innerHeight - popH - margin));
-      setPopoverStyle({ left, top });
-    };
-    position();
-    const raf = window.requestAnimationFrame(position);
-    window.addEventListener("resize", position);
-    window.addEventListener("scroll", position, true);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("resize", position);
-      window.removeEventListener("scroll", position, true);
-    };
-  }, [anchoredCell, boardRef, pendingConfirm, reviveConfirm]);
+  const popoverStyle = useAnchoredCellPopover(boardRef, popoverRef, anchoredCell, 290, 165);
 
   const replacedLiving =
     pendingConfirm?.placement.replace_id != null

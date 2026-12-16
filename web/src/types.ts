@@ -48,7 +48,6 @@ export interface Piece {
   movement?: string | null;
   presentation?: PiecePresentation;
   active_ability_info?: ActiveAbilityInfo[];
-  movement_override?: { kind: number; name: string; summary: string; quick: string };
   rolled_movement?: { kind: number; name: string; additional: number | null; additional_name: string | null };
   can_act?: boolean;
   description: string;
@@ -247,6 +246,11 @@ export interface ExpeditionView {
   outcome: ExpeditionOutcome | null;
 }
 
+export interface DungeonRewardInfo {
+  label: string;
+  amount?: number;
+}
+
 export interface DungeonCatalogEntry {
   id: string;
   name: string;
@@ -257,6 +261,8 @@ export interface DungeonCatalogEntry {
   boss_count: number;
   boss_names: string[];
   arbiter: boolean;
+  theme?: string;
+  rewards?: DungeonRewardInfo[];
 }
 
 export interface ChronicleCatalogEntry {
@@ -265,6 +271,8 @@ export interface ChronicleCatalogEntry {
   description: string;
   dungeon_ids: string[];
   dungeon_names: string[];
+  theme?: string;
+  rewards?: DungeonRewardInfo[];
 }
 
 export interface DungeonCatalog {
@@ -277,6 +285,7 @@ export interface Snapshot {
   rest: RestHubView | null;
   growth: GrowthView | null;
   recruit_placements: RecruitPlacement[];
+  bosses_defeated?: number;
   expedition: ExpeditionView;
   event: EventView | null;
   boss: BossState | null;
@@ -309,7 +318,6 @@ export interface Snapshot {
   next_battle_pieces: Piece[];
   relics: Relic[];
   log: string[];
-  upgrade_history: { id: number; target: number }[];
   reward_offers: RewardOffer[];
   can_continue_reward: boolean;
   reward_continuation: "map" | "next_floor" | "victory" | null;
@@ -416,7 +424,6 @@ export interface RestOption {
   can_revive: boolean;
   dead: boolean;
   statuses: PieceStatus[];
-  can_confess?: boolean;
 }
 export interface UpgradePath {
   key: string;
@@ -437,4 +444,71 @@ export interface Promotion {
   key: string;
   name: string;
   description: string;
+}
+
+export interface ProfileCurrencies {
+  join_contracts: number;
+  position_swaps: number;
+}
+
+export type AcquisitionSource =
+  | {
+      type: "expedition_recruit";
+      expedition_id: string;
+      source: "battle_capture" | "rest" | "shop" | "event" | "direct";
+    }
+  | {
+      type: "grant";
+      label: string;
+    };
+
+export interface OwnedPieceView {
+  id: number;
+  kind: number;
+  key: string;
+  name: string;
+  deployed: boolean;
+  source: AcquisitionSource | null;
+}
+
+export interface StartingSlotView {
+  cell: number;
+  file: number;
+  rank: number;
+  kind: number;
+  key: string;
+  name: string;
+  owned_piece_id: number | null;
+  royal: boolean;
+}
+
+export interface ProfileSnapshot {
+  revision: number;
+  currencies: ProfileCurrencies;
+  inventory: OwnedPieceView[];
+  starting_position: StartingSlotView[];
+}
+
+export interface RecruitedPieceSummary {
+  piece_id: number;
+  kind: number;
+  key: string;
+  name: string;
+  source: "battle_capture" | "rest" | "shop" | "event" | "direct";
+}
+
+export interface ExpeditionSummary {
+  expedition_id: string;
+  settlement_id: string;
+  outcome: "victory" | "defeat" | null;
+  is_product_run: boolean;
+  dungeon_ids: string[];
+  recruited_pieces: RecruitedPieceSummary[];
+}
+
+export interface ExpeditionSettlementResult {
+  confirmed: boolean;
+  permanentPieces: { id?: number; key: string; name: string }[];
+  joinContractsAdded: number;
+  positionSwapsAdded: number;
 }

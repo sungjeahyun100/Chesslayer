@@ -130,6 +130,29 @@ export function ActMap({
           )}
         </div>
       </div>
+      {state.expedition?.kind === "chronicle" && state.expedition.dungeons.length > 0 && (
+        <ol className="chronicle-progress-bar" aria-label="크로니클 진행 순서">
+          {state.expedition.dungeons.map((dungeon, index) => {
+            const floorNum = index + 1;
+            const currentFloor = state.expedition.floor;
+            const statusClass = floorNum < currentFloor
+              ? "is-cleared"
+              : floorNum === currentFloor
+                ? "is-current"
+                : "is-upcoming";
+            return (
+              <li
+                key={`${dungeon.id}-${index}`}
+                className={`chronicle-progress-step ${statusClass}`}
+                aria-current={floorNum === currentFloor ? "step" : undefined}
+              >
+                <span className="chronicle-progress-floor">{floorNum}층</span>
+                <strong>{dungeon.name}</strong>
+              </li>
+            );
+          })}
+        </ol>
+      )}
       {inventory}
       <div className="map-content">
         <section className="map-chart" aria-label={`${expeditionLabel(state)} 전체 경로`} style={{ height: chartHeight }}>

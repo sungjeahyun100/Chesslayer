@@ -83,7 +83,7 @@ export function Compendium({ pieces, encounters, encounterStatuses = [], onBack 
     ward: false, can_upgrade: false, can_revive: false, dead: false, statuses: [],
   } : null;
   return <main className="compendium-page">
-    <button className="text-button" onClick={onBack}>← 처음으로</button>
+    <button className="text-button" onClick={onBack}>← 메인 허브로</button>
     <p className="eyebrow">CHESSLAYER / FIELD GUIDE</p>
     <h1>도감</h1>
     <section className="compendium-head">

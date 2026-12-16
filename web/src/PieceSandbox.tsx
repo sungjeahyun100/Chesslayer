@@ -31,7 +31,7 @@ function rootFor(pieces: CompendiumPiece[], kind: number) {
 export function PieceSandbox({ pieces, onBack }: { pieces: CompendiumPiece[]; onBack: () => void }) {
   return <main className="sandbox-page sandbox-v2">
     <div className="sandbox-heading">
-      <div><button className="text-button" onClick={onBack}>← 처음으로</button><h1>기물 테스트장</h1></div>
+      <div><button className="text-button" onClick={onBack}>← 메인 허브로</button><h1>기물 테스트장</h1></div>
       <span className="sandbox-note">원정 기록과 분리된 실험 보드</span>
     </div>
     <SandboxSession pieces={pieces} />

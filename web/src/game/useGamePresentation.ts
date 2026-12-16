@@ -98,8 +98,9 @@ export function useGamePresentation(onEnterGame: () => void) {
       }
     }
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const changesFloor = typeof source !== "string" && ["continue_reward", "advance_floor"].includes(source.type)
-      && before?.floor !== next.floor && next.phase === "map";
+    const changesFloor = typeof source !== "string" && source.type === "continue_reward"
+      && (before?.floor !== next.floor || before?.expedition?.dungeon_id !== next.expedition?.dungeon_id)
+      && next.phase === "map";
     const steps = before && typeof source !== "string" && !reducedMotion
       ? combatPresentationSteps(before, next) : [];
     if (directDrag && steps[0] && ["move", "return"].includes(steps[0].plan.kind)) {

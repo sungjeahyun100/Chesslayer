@@ -72,11 +72,6 @@
 @media (prefers-reduced-motion: reduce) { .boss-hp-value { animation: none; } }
 .selection-number { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; display: grid; place-items: center; background: #936b29; color: #fff; border-radius: 50%; font-size: 10px; z-index: 5; }
 .action-hint { flex-wrap: wrap; }
-.confession-options h3 { font-size: 13px; margin: 15px 0 9px; }
-.confession-options button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px; border: 1px solid var(--line); margin: 4px 0; text-align: left; background: #fafbf4; }
-.confession-options .piece-image { width: 32px; height: 32px; }
-.confession-options span { font-size: 12px; }
-.confession-options small { margin-left: auto; color: #a16a4e; font-size: 9px; }
 .postbattle-choice { margin: 16px 0; padding: 14px 0 0; border-top: 1px solid var(--line); }
 .postbattle-choice h3 { font-size: 15px; }
 .postbattle-choice > p { font-size: 11px; margin: 7px 0; color: #758269; }
@@ -84,7 +79,6 @@
 .postbattle-options button { display: flex; align-items: center; gap: 5px; padding: 5px 8px; background: #fafbf4; border: 1px solid var(--line); border-radius: 3px; font-size: 11px; }
 .postbattle-options .piece-image { width: 30px; height: 30px; }
 .postbattle-options small { color: #9a6547; }
-.shop-cards { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; margin: 25px 0; }
 .shop-tabs { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 19px 0; }
 .shop-tabs button { border: 1px solid #aebd9e; border-radius: 4px; padding: 9px 14px; background: #f2f6e9; color: #31503b; font-size: 12px; font-weight: 700; }
 .shop-tabs button.active { border-color: #b58c43; background: #f2e8cc; color: #6f5120; }
@@ -119,8 +113,6 @@
 .relic-panel[open] > summary::after { content: '−'; }
 .sidebar > .selected-piece-info { order: -1; }
 @media (max-width: 650px) {
-  .floor-selection { grid-template-columns: repeat(2, 1fr); }
-  .floor-selection .final-destination { flex-direction: column; }
   .location-actions { flex-direction: column; gap: 12px; }
   .shop-burn-layout { grid-template-columns: minmax(0, 1fr); }
   .shop-burn-list { max-height: 170px; }

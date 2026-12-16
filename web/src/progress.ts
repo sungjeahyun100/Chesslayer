@@ -2,7 +2,7 @@ import type { Snapshot } from "./types";
 
 export const DEVELOPER_MODE_KEY = "chesslayer.developer_mode.v1";
 
-const floorNames = ["최종 결전", "오프닝", "폴리", "모노", "침묵의 작전"];
+const floorNames = ["최종 결전", "오프닝", "폴리", "모노"];
 
 export function floorName(floor: number) {
   return floorNames[floor] ?? `${floor}층`;

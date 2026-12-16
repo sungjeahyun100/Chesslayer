@@ -22,7 +22,16 @@ export function BattleRewards({ state, send, revisit, inventory, embedded = fals
   goldEarned?: number | null;
   compendiumPieces?: CompendiumPiece[];
 }) {
-  const continuation = continuationCopy[state.reward_continuation ?? "map"];
+  const nextChronicleDungeon = state.expedition?.kind === "chronicle"
+    ? state.expedition.dungeons[state.expedition.floor] ?? null
+    : null;
+  const baseContinuation = continuationCopy[state.reward_continuation ?? "map"];
+  const continuation = state.reward_continuation === "next_floor" && nextChronicleDungeon
+    ? {
+        help: `보상을 마치면 다음 층(${nextChronicleDungeon.name})으로 이동합니다.`,
+        action: `다음 층(${nextChronicleDungeon.name})으로 →`,
+      }
+    : baseContinuation;
   const recruitOffers = state.reward_offers.filter(isRecruitOffer);
   const rewardOffers = state.reward_offers.filter(({ reward }) => reward.type !== "recruit");
   const panel = useRef<HTMLDivElement>(null);

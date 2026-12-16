@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { enterMainHub } from "./helpers/uiRuns";
 
 test("piece tabs, search, and mana costs", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /도감 보기/ }).click();
+  await enterMainHub(page);
+  await page.getByRole("button", { name: "기물 도감" }).click();
   await page.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: /기물/ }).click();
   const list = page.getByRole("navigation", { name: "기물 선택" });
   await expect(page.getByRole("button", { name: "플레이어블 기물" })).toHaveAttribute("aria-pressed", "true");
@@ -35,7 +37,8 @@ test("piece tabs, search, and mana costs", async ({ page }) => {
 
 test("compendium shows a separate shooting board only for shooting pieces", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /도감 보기/ }).click();
+  await enterMainHub(page);
+  await page.getByRole("button", { name: "기물 도감" }).click();
   await page.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: /기물/ }).click();
   await expect(page.locator(".compendium-shooting-board")).toHaveCount(0);
 

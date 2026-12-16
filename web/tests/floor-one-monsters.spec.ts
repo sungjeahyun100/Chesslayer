@@ -514,7 +514,6 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
       ...structuredClone(template),
       pieces: [structuredClone(ally)],
       moves: [],
-      hand: [],
       abilities: [],
       combat_events: [],
       enemy_intents: [{ type: "move" }],
@@ -721,7 +720,7 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
       }) as unknown as WebGame;
     }, [baseSave, mode]);
 
-    await page.getByRole("region", { name: "기본 던전" }).getByRole("button", { name: /이어하기/ }).click();
+    await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
     await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
     await expect(page.locator(".combat-effects")).toHaveCount(0);
     await expect(page.locator(".square.last-enemy-move")).toHaveCount(0);

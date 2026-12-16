@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { createPortal } from "react-dom";
-import { PieceImage } from "../PieceImage";
+import { BoardDragArrowOverlay, hitTestBoard } from "../board/boardDrag";
 import type { Command, Snapshot } from "../types";
 import type { RecruitPlacement, RestHubView, RestStarterOffer } from "./expeditionView";
 
@@ -31,46 +30,6 @@ export interface PendingRecruitConfirmation {
   originX: number;
   originY: number;
   targetCenter: { x: number; y: number };
-}
-
-function hitTestBoard(
-  boardEl: HTMLDivElement | null,
-  clientX: number,
-  clientY: number,
-): { cell: number | null; center: { x: number; y: number } | null } {
-  const surface = boardEl?.querySelector<HTMLElement>(".board");
-  if (!surface) return { cell: null, center: null };
-  const rect = surface.getBoundingClientRect();
-  const left = rect.left + surface.clientLeft;
-  const top = rect.top + surface.clientTop;
-  const width = surface.clientWidth;
-  const height = surface.clientHeight;
-  if (width <= 0 || height <= 0) return { cell: null, center: null };
-  const file = Math.floor(((clientX - left) / width) * 8);
-  const rank = Math.floor(((clientY - top) / height) * 8);
-  if (file < 0 || file >= 8 || rank < 0 || rank >= 8) {
-    return { cell: null, center: null };
-  }
-  const cell = rank * 8 + file;
-  return {
-    cell,
-    center: {
-      x: left + ((file + 0.5) / 8) * width,
-      y: top + ((rank + 0.5) / 8) * height,
-    },
-  };
-}
-
-function arrowPath(ax: number, ay: number, bx: number, by: number): string {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const dist = Math.hypot(dx, dy) || 1;
-  const lift = Math.min(86, Math.max(24, dist * 0.16));
-  const cx1 = ax + dx * 0.32;
-  const cy1 = Math.min(ay, by) - lift * 0.65;
-  const cx2 = ax + dx * 0.72;
-  const cy2 = Math.min(ay, by) - lift * 0.45;
-  return `M ${ax.toFixed(1)} ${ay.toFixed(1)} C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${bx.toFixed(1)} ${by.toFixed(1)}`;
 }
 
 export function useRecruitDrag({
@@ -333,56 +292,26 @@ export function useRecruitDrag({
     arrowStart && arrowEnd && (pendingConfirm || (drag?.active && !drag.returning)),
   );
 
-  const overlay = (showArrow || drag?.active) && createPortal(
-    <>
-      {showArrow && arrowStart && arrowEnd && (
-        <svg
-          className={`expedition-recruit-arrow is-${arrowTone}`}
-          viewBox={`0 0 ${window.innerWidth} ${window.innerHeight}`}
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <defs>
-            <marker
-              id="expedition-recruit-arrowhead"
-              markerWidth="12"
-              markerHeight="12"
-              refX="9.5"
-              refY="6"
-              viewBox="0 0 12 12"
-              orient="auto"
-              markerUnits="userSpaceOnUse"
-            >
-              <path d="M 0 0 L 12 6 L 0 12 Z" />
-            </marker>
-          </defs>
-          <path
-            className="expedition-recruit-arrow-glow"
-            d={arrowPath(arrowStart.x, arrowStart.y, arrowEnd.x, arrowEnd.y)}
-          />
-          <path
-            className="expedition-recruit-arrow-stroke"
-            d={arrowPath(arrowStart.x, arrowStart.y, arrowEnd.x, arrowEnd.y)}
-            markerEnd="url(#expedition-recruit-arrowhead)"
-          />
-        </svg>
-      )}
-      {drag?.active && (
-        <div
-          className={`expedition-recruit-drag-ghost ${drag.returning ? "is-returning" : ""} is-${arrowTone}`}
-          style={{
-            left: drag.x - drag.offsetX,
-            top: drag.y - drag.offsetY,
-            width: drag.width,
-            height: drag.height,
-          }}
-          aria-hidden="true"
-        >
-          <PieceImage pieceKey={drag.offer.key} owner={0} name={drag.offer.name} />
-        </div>
-      )}
-    </>,
-    document.body,
+  const overlay = (
+    <BoardDragArrowOverlay
+      showArrow={showArrow}
+      arrowTone={arrowTone}
+      arrowStart={arrowStart}
+      arrowEnd={arrowEnd}
+      ghost={
+        drag?.active
+          ? {
+              pieceKey: drag.offer.key,
+              name: drag.offer.name,
+              left: drag.x - drag.offsetX,
+              top: drag.y - drag.offsetY,
+              width: drag.width,
+              height: drag.height,
+              returning: drag.returning,
+            }
+          : null
+      }
+    />
   );
 
   return {

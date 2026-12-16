@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { EncounterSummary } from "../src/encounters";
+import { enterMainHub } from "./helpers/uiRuns";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /도감 보기/ }).click();
+  await enterMainHub(page);
+  await page.getByRole("button", { name: "기물 도감" }).click();
   await page.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: /^몬스터/ }).click();
 });
 

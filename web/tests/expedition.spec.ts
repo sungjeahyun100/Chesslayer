@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { Snapshot } from "../src/types";
+import { startDungeonFromTitle } from "./helpers/uiRuns";
 
 test("선택 없이 시작하고 원정 현황과 마나 전투를 표시한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  await page.getByRole("button", { name: "새 게임 시작" }).click();
+  await startDungeonFromTitle(page, "오프닝");
   await expect(page.locator('main.act-map-screen')).toBeVisible();
   await expect(page.getByRole("button", { name: "기물 성장" })).toHaveCount(0);
 
@@ -442,7 +443,7 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
   await expect(page.locator(".act-map-screen")).toBeVisible();
 });
 
-test("부대 슬롯이 가득 찬 휴식에서 영입 스킵(+10G)이 동작한다", async ({ page }) => {
+test("진형 슬롯이 가득 찬 휴식에서 영입 스킵(+10G)이 동작한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/expedition-debugger.html");
   await expect(page.getByRole("button", { name: "원정 시작" })).toBeVisible();

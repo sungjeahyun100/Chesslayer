@@ -1,91 +1,47 @@
 import { PieceImage } from "../PieceImage";
 import { version } from "../../package.json";
-import type { DungeonCatalog } from "../types";
 
 export function HomeScreen({
   ready,
   hasSave,
   resume,
-  dungeonCatalog,
-  selectedDungeon,
-  onSelectDungeon,
-  onStartDungeon,
-  onStartChronicle,
-  onNavigate,
-  developerMode,
-  toggleDeveloperMode,
+  onEnterHub,
 }: {
   ready: boolean;
   hasSave: boolean;
   resume: () => void;
-  dungeonCatalog: DungeonCatalog | null;
-  selectedDungeon: string;
-  onSelectDungeon: (dungeonId: string) => void;
-  onStartDungeon: () => void;
-  onStartChronicle: () => void;
-  onNavigate: (screen: "compendium" | "sandbox") => void;
-  developerMode: boolean;
-  toggleDeveloperMode: () => void;
+  onEnterHub: () => void;
 }) {
-  const dungeons = dungeonCatalog?.dungeons ?? [];
-  const activeDungeon = dungeons.find((dungeon) => dungeon.id === selectedDungeon) ?? dungeons[0];
-  const chronicle = dungeonCatalog?.chronicle;
   return (
-    <main className="home">
+    <main className="home" aria-label="타이틀 화면">
       <section className="home-copy">
         <p className="eyebrow">A CHESS ROGUELIKE</p>
         <h1>Chesslayer</h1>
         <p className="home-version">v{version}</p>
         <p className="intro">
-          퀸과 킹으로 출발해 로얄을 포획하세요.
+          체스 보드 위 한 수의 선택으로 길을 개척하세요.
           <br />
-          원하는 던전에 도전하거나 크로니클을 연속 돌파하세요.
+          메인 허브에서 시작 진형을 정비하고 던전에 도전할 수 있습니다.
         </p>
-        <div className="expedition-modes">
-          <section className="expedition-mode" aria-label="기본 던전">
-            <h2>기본 던전</h2>
-            <p>{activeDungeon ? activeDungeon.description : "선택한 던전의 보스를 처치하면 원정을 완수합니다."}</p>
-            {dungeons.length > 0 && (
-              <div className="dungeon-picker" role="group" aria-label="던전 선택">
-                {dungeons.map((dungeon) => (
-                  <button
-                    key={dungeon.id}
-                    type="button"
-                    className={`dungeon-option ${selectedDungeon === dungeon.id ? "is-selected" : ""}`}
-                    aria-pressed={selectedDungeon === dungeon.id}
-                    onClick={() => onSelectDungeon(dungeon.id)}
-                  >
-                    {dungeon.name}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button className="primary large" disabled={!ready} onClick={onStartDungeon}>
-              {ready ? "새 게임 시작" : "엔진 불러오는 중…"} <span>↗</span>
-            </button>
-            {ready && hasSave && <button className="resume-button" onClick={resume}>
+        <div className="title-actions">
+          <button
+            type="button"
+            className="primary large"
+            disabled={!ready}
+            onClick={onEnterHub}
+          >
+            {ready ? "메인 허브 입장" : "엔진 불러오는 중…"} <span>↗</span>
+          </button>
+          {ready && hasSave && (
+            <button type="button" className="resume-button" onClick={resume}>
               저장된 원정 이어하기 →
-            </button>}
-          </section>
-          <section className="expedition-mode" aria-label="크로니클">
-            <h2>{chronicle?.name ?? "크로니클"}</h2>
-            <p>
-              {chronicle?.description ?? "출시된 모든 기본 던전을 순서대로 돌파하는 연속 원정입니다."}
-              {chronicle && chronicle.dungeon_names.length > 0 && <> ({chronicle.dungeon_names.join(" → ")})</>}
-            </p>
-            <button className="primary large" disabled={!ready} onClick={onStartChronicle}>
-              크로니클 시작 <span>↗</span>
             </button>
-          </section>
+          )}
         </div>
-        <button className="resume-button" disabled={!ready} onClick={() => onNavigate("compendium")}>도감 보기 →</button>
-        <button className="resume-button" onClick={() => window.location.assign("./expedition-debugger.html")}>원정 테스트 →</button>
-        <button className="resume-button" disabled={!ready} onClick={() => onNavigate("sandbox")}>기물 테스트 →</button>
-        <button className="text-button" onClick={toggleDeveloperMode} aria-pressed={developerMode}>개발자 모드</button>
         <div className="home-facts">
-          <span>갈라지는 경로</span>
-          <span>선택하는 보상</span>
+          <span>시작 진형 편성</span>
           <span>독립 던전 · 크로니클</span>
+          <span>갈라지는 원정 경로</span>
         </div>
       </section>
       <div className="hero-art" aria-hidden="true">

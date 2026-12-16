@@ -5,7 +5,24 @@ import { expeditionLabel } from "../progress";
 import { version } from "../../package.json";
 import { BuildInfo } from "../BuildInfo";
 
-export type AppScreen = "home" | "game" | "compendium" | "sandbox";
+export type AppScreen = "title" | "hub" | "dungeons" | "game" | "compendium" | "sandbox";
+
+function screenEditionLabel(screen: AppScreen, state: Snapshot | null): string {
+  switch (screen) {
+    case "title":
+      return "TITLE";
+    case "hub":
+      return "MAIN HUB";
+    case "dungeons":
+      return "DUNGEONS";
+    case "compendium":
+      return "COMPENDIUM";
+    case "sandbox":
+      return "SANDBOX";
+    case "game":
+      return state ? expeditionLabel(state) : "EXPEDITION";
+  }
+}
 
 export function AppChrome({ screen, state, onHome }: { screen: AppScreen; state: Snapshot | null; onHome: () => void }) {
   const [help, setHelp] = useState(false);
@@ -22,7 +39,7 @@ export function AppChrome({ screen, state, onHome }: { screen: AppScreen; state:
         <PieceImage pieceKey="knight" owner={1} /> CHESSLAYER
       </a>
       <div className="top-right">
-        <span className="edition">v{version} / {screen === "sandbox" ? "SANDBOX" : screen === "game" && state ? expeditionLabel(state) : "EXPEDITION"}</span>
+        <span className="edition">v{version} / {screenEditionLabel(screen, state)}</span>
         {screen !== "sandbox" && <button
           className="text-button"
           onClick={() => setHelp(!help)}

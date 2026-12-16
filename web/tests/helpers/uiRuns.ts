@@ -2,6 +2,33 @@ import { expect, type Page } from "@playwright/test";
 import { SIMULATOR_SETTINGS_KEY, type SimulatorSettings } from "../../src/simulator/settings";
 import type { NodeKind } from "../../src/types";
 
+export async function enterMainHub(page: Page) {
+  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+  await expect(page.locator(".main-hub-screen")).toBeVisible();
+}
+
+export async function openDungeonSelect(page: Page) {
+  await enterMainHub(page);
+  await page.getByRole("button", { name: /던전 선택/ }).click();
+  await expect(page.locator(".dungeon-select-screen")).toBeVisible();
+}
+
+export async function startDungeonFromTitle(page: Page, dungeonName = "오프닝") {
+  await openDungeonSelect(page);
+  await page
+    .locator(".dungeon-card")
+    .filter({ hasText: dungeonName })
+    .getByRole("button", { name: new RegExp(`${dungeonName} 입장`) })
+    .click();
+  await expect(page.locator(".act-map-screen")).toBeVisible();
+}
+
+export async function startChronicleFromTitle(page: Page) {
+  await openDungeonSelect(page);
+  await page.getByRole("button", { name: /크로니클 입장/ }).click();
+  await expect(page.locator(".act-map-screen")).toBeVisible();
+}
+
 export async function startSimulator(page: Page, settings: Partial<SimulatorSettings> = {}) {
   await page.addInitScript(({ key, settings }) => {
     localStorage.setItem(key, JSON.stringify(settings));

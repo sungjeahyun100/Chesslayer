@@ -19,7 +19,6 @@
 @import "./styles/expedition-rest.css";
 @import "./styles/promotion.css";
 @import "./styles/upgrade-tree.css";
-@import "./styles/upgrade-panels.css";
 @import "./styles/content-art.css";
 @import "./styles/rewards.css";
 @import "./styles/catalog.css";
@@ -29,6 +28,7 @@
 @import "./styles/drag-drop.css";
 @import "./styles/piece-inspection.css";
 @import "./styles/expedition-events.css";
+@import "./styles/hub.css";
 
 .build-info-bar { position: sticky; top: 76px; z-index: 83; padding: 3px 5%; border-bottom: 1px solid var(--line); background: #faf9f4; }
 .build-info { display: inline-flex; flex-wrap: wrap; gap: 3px 10px; max-width: 100%; color: #687967; font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }

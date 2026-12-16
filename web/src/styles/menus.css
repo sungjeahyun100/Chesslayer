@@ -40,49 +40,6 @@
   color: #899080;
   margin-top: 25px;
 }
-.expedition-modes {
-  display: grid;
-  gap: 24px;
-  margin: 0 0 20px;
-}
-.expedition-mode + .expedition-mode {
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
-}
-.expedition-mode h2 {
-  font-family: "Noto Serif KR", serif;
-  font-size: 19px;
-  margin: 0 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.expedition-mode p {
-  color: #7a8276;
-  font-size: 12px;
-  line-height: 1.8;
-  margin: 0 0 12px;
-}
-.dungeon-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 14px;
-}
-.dungeon-option {
-  padding: 6px 12px;
-  font-size: 13px;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-}
-.dungeon-option.is-selected {
-  background: #e7eee1;
-  border-color: var(--green);
-  color: var(--green);
-  font-weight: 600;
-}
 .home .primary.large,
 .home .resume-button {
   background: transparent;

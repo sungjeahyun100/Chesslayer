@@ -203,7 +203,7 @@ export function NodeInspectorDrawer({
                 >
                   <div className="ed-encounter-head">
                     <strong>{encounter.name}</strong>
-                    <span>{floorLabel(encounter.floor)}</span>
+                    <span>{encounter.dungeon_name ?? floorLabel(encounter.floor)}</span>
                   </div>
                   <small>{encounter.description}</small>
                   {previewPieces.length > 0 && (
@@ -484,7 +484,7 @@ export function NodeInspectorDrawer({
 
       {node.kind === "rest" && (
         <div className="ed-drawer-section">
-          <p className="ed-empty-note">휴식 지점에서는 기물 강화, 전사 기물 부활, 고해 등의 휴식 행동을 진행합니다.</p>
+          <p className="ed-empty-note">휴식 지점에서는 기물 영입, 기물 강화, 전사 기물 부활 등의 휴식 행동을 진행합니다.</p>
         </div>
       )}
 

@@ -481,7 +481,6 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
   font-size: 20px;
 }
 
-.game-layout[data-phase="combat"] .endless-modifiers,
 .game-layout[data-phase="combat"] .battle-rule-note {
   font-size: 11px;
   line-height: 1.45;

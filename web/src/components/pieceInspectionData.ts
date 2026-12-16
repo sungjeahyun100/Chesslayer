@@ -77,8 +77,6 @@ export interface PieceInspectionData {
     baseCompendiumPiece: CompendiumPiece | null;
     activeCompendiumPiece: CompendiumPiece | null;
     diceLabel: string | null;
-    movementGodActive: boolean;
-    movementGodPiece: CompendiumPiece | null;
     absorbedPieces: { name: string; piece: CompendiumPiece | null }[];
   };
   abilities: InspectedAbility[];
@@ -145,12 +143,12 @@ const STATUS_RULE_META: Partial<Record<StatusKind, StatusRuleMeta>> = {
 function computeUpgradeTier(
   piece: Piece,
   compendiumPieces: CompendiumPiece[],
-  state: Snapshot,
+  state?: Snapshot,
 ): UpgradeTierInfo | null {
   const incoming = new Map<number, number[]>();
   const outgoing = new Set<number>();
 
-  for (const edge of state.upgrade_paths ?? []) {
+  for (const edge of state?.upgrade_paths ?? []) {
     outgoing.add(edge.from);
     const list = incoming.get(edge.to) ?? [];
     list.push(edge.from);
@@ -235,7 +233,7 @@ export function buildPieceInspectionData({
 }: {
   piece: Piece;
   compendiumPieces: CompendiumPiece[];
-  state: Snapshot;
+  state?: Snapshot;
   encounterStatuses?: StatusCatalogEntry[];
   enemyEffects?: EnemyInspection["effects"];
   initiativeRemaining: number;
@@ -265,10 +263,10 @@ export function buildPieceInspectionData({
   const moveManaCost = resolvePieceMoveManaCost(
     piece,
     compendiumPieces,
-    Boolean(state.resources.mana?.pays_for_movement),
+    state ? Boolean(state.resources.mana?.pays_for_movement) : true,
   );
 
-  const boss: BossState | null = piece.boss ?? (state.boss?.actor_id === piece.id ? state.boss : null);
+  const boss: BossState | null = piece.boss ?? (state?.boss?.actor_id === piece.id ? state.boss : null);
   const bossStats = boss
     ? {
         hp: boss.hp,
@@ -278,20 +276,16 @@ export function buildPieceInspectionData({
       }
     : null;
 
-  const override = piece.movement_override;
-  const movementGodPiece = override ? compendiumByKind.get(override.kind) ?? null : null;
   const { activePiece: activeCompendiumPiece, diceLabel } = resolveDicePiece(piece, baseCompendiumPiece, compendiumByKind);
-  const summary = override
-    ? `${override.summary} (${override.name})`
-    : diceLabel ?? presentation?.movement_archetype ?? definition?.name ?? piece.name;
+  const summary = diceLabel ?? presentation?.movement_archetype ?? definition?.name ?? piece.name;
   const auxiliaryNote = presentation?.movement_only ? (piece.description || null) : presentation?.movement_note ?? null;
   const absorbedPieces = piece.absorbed_moves.map((name, index) => ({
     name, piece: compendiumByKind.get(piece.absorbed_move_kinds?.[index] ?? -1) ?? null,
   }));
 
   const abilities: InspectedAbility[] = [];
-  const livePieceAbilities = state.abilities?.filter((ability) => ability.piece_id === piece.id) ?? [];
-  const isPlayerTurn = state.phase === "combat" && state.turn === 0;
+  const livePieceAbilities = state?.abilities?.filter((ability) => ability.piece_id === piece.id) ?? [];
+  const isPlayerTurn = state?.phase === "combat" && state?.turn === 0;
   const liveStatus = (targetCount: number) => targetCount ? `현재 대상 ${targetCount}곳` : "현재 대상 없음";
   const seenActive = new Set<string>();
   for (const active of piece.active_ability_info ?? definition?.abilities ?? []) {
@@ -425,7 +419,7 @@ export function buildPieceInspectionData({
     });
   }
 
-  if (state.subspace && (state.subspace.actor_id === piece.id || inSubspace)) {
+  if (state?.subspace && (state.subspace.actor_id === piece.id || inSubspace)) {
     statuses.push({
       id: "mod:subspace",
       icon: "⬚",
@@ -439,7 +433,7 @@ export function buildPieceInspectionData({
     });
   }
 
-  if (state.time_stop && state.time_stop.actor_id === piece.id) {
+  if (state?.time_stop && state.time_stop.actor_id === piece.id) {
     statuses.push({
       id: "mod:time_stop",
       icon: "◷",
@@ -463,8 +457,8 @@ export function buildPieceInspectionData({
     });
   }
 
-  if (state.boss?.hook_target === piece.cell
-      || state.pieces.some((actor) => actor.boss?.hook_target === piece.cell)) {
+  if (state?.boss?.hook_target === piece.cell
+      || state?.pieces.some((actor) => actor.boss?.hook_target === piece.cell)) {
     statuses.push({
       id: "mod:boss_hook",
       icon: "⛓",
@@ -512,8 +506,6 @@ export function buildPieceInspectionData({
       baseCompendiumPiece,
       activeCompendiumPiece,
       diceLabel,
-      movementGodActive: Boolean(override),
-      movementGodPiece,
       absorbedPieces,
     },
     abilities,

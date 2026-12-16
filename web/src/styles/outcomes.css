@@ -63,3 +63,111 @@
 .end-symbol + .eyebrow {
   color: #7f916c;
 }
+.outcome-result {
+  display: grid;
+  gap: 14px;
+}
+.outcome-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.outcome-badge {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.outcome-badge.is-victory {
+  background: #235339;
+  color: #faf3d8;
+}
+.outcome-badge.is-defeat {
+  background: #7d3324;
+  color: #fceae5;
+}
+.outcome-lead {
+  font-size: 14px;
+  line-height: 1.7;
+  color: #4f634f;
+  margin: 0;
+  max-width: 720px;
+}
+.outcome-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 4px 0;
+}
+.outcome-summary-grid div {
+  padding: 11px 14px;
+  border-radius: 7px;
+  border: 1px solid #d1dcc7;
+  background: rgba(255, 254, 248, 0.78);
+  display: grid;
+  gap: 4px;
+}
+.outcome-summary-grid dt {
+  font-size: 11.5px;
+  color: #667864;
+  font-weight: 600;
+}
+.outcome-summary-grid dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #203d2c;
+}
+.outcome-rewards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.outcome-reward-box {
+  padding: 14px 16px;
+  border-radius: 8px;
+  border: 1px solid #cdd8c2;
+  background: rgba(255, 253, 246, 0.85);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.outcome-reward-box h3 {
+  margin: 0;
+  font-family: "Noto Serif KR", serif;
+  font-size: 16px;
+  color: #234230;
+}
+.outcome-reward-empty {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #637562;
+}
+.outcome-piece-list,
+.outcome-currency-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.outcome-piece-list li,
+.outcome-currency-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #edf3e5;
+  font-size: 13px;
+  font-weight: 600;
+}
+.outcome-piece-list .piece-image {
+  width: 28px;
+  height: 28px;
+}
+.outcome-currency-list li {
+  justify-content: space-between;
+}

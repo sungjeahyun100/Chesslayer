@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CompendiumPiece } from "../Compendium";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
-import type { Command, EnemyInspection, Snapshot } from "../types";
+import type {
+  Command,
+  EnemyInspection,
+  ExpeditionSettlementResult,
+  ExpeditionSummary,
+  Snapshot,
+} from "../types";
 import type { BoardMove } from "../game/useGamePresentation";
 import type { ActiveEventPresentation } from "../events/eventPresentation";
 import type { CombatPlan } from "../game/combatPlan";
@@ -15,7 +21,7 @@ import { BattleRewards } from "../BattleRewards";
 import { ExpeditionStatus } from "../ExpeditionStatus";
 import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
 import { InventoryPanel } from "../components/InventoryPanel";
-import { expeditionLabel } from "../progress";
+import { expeditionLabel, expeditionStageLabel } from "../progress";
 import { BattleScreen } from "./BattleScreen";
 import { OutcomeScreen } from "./OutcomeScreen";
 import { EventScreen } from "../expedition/EventScreen";
@@ -44,10 +50,13 @@ interface Props {
   eventPresentation?: ActiveEventPresentation | null;
   onSkipEventPresentation?: () => void;
   debugStatusEdit?: DebugStatusEdit;
+  expeditionSummary?: ExpeditionSummary | null;
+  settlement?: ExpeditionSettlementResult | null;
+  returnLabel?: string;
 }
 
 export function GameScreen({ snapshot, lastDispatch, displayState: state, send: dispatchCommand, inspectEnemy, setError, onRestart,
-  developerMode, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], eventPresentation = null, onSkipEventPresentation, debugStatusEdit }: Props) {
+  developerMode, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], eventPresentation = null, onSkipEventPresentation, debugStatusEdit, expeditionSummary = null, settlement = null, returnLabel }: Props) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [rewardGoldEarned, setRewardGoldEarned] = useState<number | null>(null);
   const [inspection, setInspection] = useState<{ pieceId: number; sourceRect: DOMRect | null } | null>(null);
@@ -110,9 +119,17 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
     {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} inventory={rewardOpen ? null : inventory} /> : (
       <main className="game-layout" data-phase={state.phase} data-rest-hub={restHub ? "true" : undefined}>
         <nav className="node-navigation" aria-label="원정 위치">
-          <span>{simulator ? `전투 시뮬레이터 · ${state.encounter}` : <>{expeditionLabel(state)} / {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
-            · {state.node_kind && nodeTypes[state.node_kind].label}
-            </>}</span>
+          <span>
+            {simulator
+              ? `전투 시뮬레이터 · ${state.encounter}`
+              : (
+                <>
+                  {expeditionStageLabel(state)} · {expeditionLabel(state)} /{" "}
+                  {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
+                  {state.node_kind ? ` · ${nodeTypes[state.node_kind].label}` : ""}
+                </>
+              )}
+          </span>
         </nav>
         {!rewardOpen && !restHub && state.phase !== "event" && inventory}
         {restHub && <RestScreen state={state} hub={restHub} send={send} compendiumPieces={compendiumPieces}
@@ -133,6 +150,9 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
           />
         )}
         {!simulator && !["combat", "rest", "reward", "event"].includes(state.phase) && <OutcomeScreen state={state} send={send}
+          summary={expeditionSummary}
+          settlement={settlement}
+          returnLabel={returnLabel}
           onRestart={() => { if (!statusOpen && !presentationBusy) onRestart(); }}
           outcomeRef={outcomeRef} />}
       </main>

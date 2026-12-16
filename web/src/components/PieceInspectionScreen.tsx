@@ -14,7 +14,7 @@ interface PieceInspectionScreenProps {
   getSourceRect: (pieceId: number) => DOMRect | null;
   compendiumPieces: CompendiumPiece[];
   encounterStatuses?: StatusCatalogEntry[];
-  state: Snapshot;
+  state?: Snapshot;
   enemyEffects?: EnemyInspection["effects"];
   onClosed: () => void;
 }
@@ -55,8 +55,11 @@ export function PieceInspectionScreen({
   const closeTimerRef = useRef<number | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  const initiativeRemaining =
-    piece.owner === 1 ? state.enemy_initiative_turns_left ?? 0 : state.initiative_turns_left ?? 0;
+  const initiativeRemaining = state
+    ? piece.owner === 1
+      ? state.enemy_initiative_turns_left ?? 0
+      : state.initiative_turns_left ?? 0
+    : 0;
 
   const data = useMemo(
     () =>
@@ -181,14 +184,11 @@ export function PieceInspectionScreen({
       const idx = Number(boardView.slice("absorbed:".length));
       return data.movement.absorbedPieces[idx]?.piece ?? null;
     }
-    if (data.movement.movementGodActive && data.movement.movementGodPiece) {
-      return data.movement.movementGodPiece;
-    }
     return data.movement.activeCompendiumPiece;
   }, [boardView, data.movement]);
 
   const hasShots = (data.movement.baseCompendiumPiece?.shots.length ?? 0) > 0;
-  const hasOverride = Boolean(data.movement.movementGodActive || data.movement.diceLabel);
+  const hasOverride = Boolean(data.movement.diceLabel);
   const showBoardTabs =
     hasShots || hasOverride || data.movement.absorbedPieces.some((item) => item.piece !== null);
 

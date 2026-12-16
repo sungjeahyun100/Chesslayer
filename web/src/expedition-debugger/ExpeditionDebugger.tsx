@@ -69,6 +69,7 @@ export function ExpeditionDebugger() {
   const [starters, setStarters] = useState<StarterPiece[]>([]);
   const [debugCatalog, setDebugCatalog] = useState<DebugCatalog | null>(null);
   const [activeEncounters, setEncounters] = useState<EncounterEntry[]>([]);
+  const [dungeonEntries, setDungeonEntries] = useState<DungeonCatalog["dungeons"]>([]);
   const [maxFloors, setMaxFloors] = useState(1);
   const [scenario, setScenario] = useState<ScenarioState | null>(null);
   const [presets, setPresets] = useState<ScenarioPreset[]>(() => loadPresets());
@@ -109,6 +110,7 @@ export function ExpeditionDebugger() {
         setDebugCatalog(catalog);
         setEncounters(JSON.parse(encounter_catalog()));
         const catalogDungeons = JSON.parse(dungeon_catalog()) as DungeonCatalog;
+        setDungeonEntries(catalogDungeons.dungeons);
         setMaxFloors(catalogDungeons.dungeons.length);
         setScenario(loadDraft() ?? createDefaultScenario(simCatalog.pieces, pieces, catalog));
         try {
@@ -372,6 +374,7 @@ export function ExpeditionDebugger() {
           compendiumPieces={entries}
           encounterStatuses={encounterStatuses}
           debugStatusEdit={statusEditHook}
+          returnLabel="편성실로 돌아가기 →"
         />
 
         <InGameToolbar
@@ -462,17 +465,20 @@ export function ExpeditionDebugger() {
           <div className="ed-env-item">
             <span>출발 층</span>
             <div className="ed-chip-tabs" role="group" aria-label="출발 층 선택">
-              {Array.from({ length: maxFloors }, (_, index) => index + 1).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={scenario.floor === value ? "is-active" : ""}
-                  aria-pressed={scenario.floor === value}
-                  onClick={() => updateScenario((cur) => ({ ...cur, floor: value }))}
-                >
-                  {floorLabel(value)}
-                </button>
-              ))}
+              {Array.from({ length: maxFloors }, (_, index) => index + 1).map((value) => {
+                const entry = dungeonEntries[value - 1];
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    className={scenario.floor === value ? "is-active" : ""}
+                    aria-pressed={scenario.floor === value}
+                    onClick={() => updateScenario((cur) => ({ ...cur, floor: value }))}
+                  >
+                    {entry ? `${value}층 · ${entry.name}` : floorLabel(value)}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

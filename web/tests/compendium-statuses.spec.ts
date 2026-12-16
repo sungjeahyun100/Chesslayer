@@ -39,7 +39,8 @@ test("compendium status list opens details and filters by name", async ({ page }
   expect(arbiter.effect).toContain("아군과 적군 모든 기물");
   expect(arbiter.effect).toContain("행마한 기물의 진영 턴");
 
-  await page.getByRole("button", { name: /도감 보기/ }).click();
+  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+  await page.getByRole("button", { name: "기물 도감" }).click();
   await page.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: /상태이상/ }).click();
   const list = page.getByRole("navigation", { name: "상태이상 선택" });
   await expect(list.getByRole("button")).toHaveCount(statusCatalog.length + encounterStatuses.length);

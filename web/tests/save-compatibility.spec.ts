@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { startDungeonFromTitle } from "./helpers/uiRuns";
 
 const campaignKey = "chesslayer.run.v1";
 const endlessKey = "chesslayer.endless.run.v1";
@@ -31,8 +32,7 @@ async function stateFor(page: Page) {
 }
 
 async function startRun(page: Page) {
-  await page.getByRole("button", { name: "새 게임 시작" }).click();
-  await expect(page.locator(".act-map-screen")).toBeVisible();
+  await startDungeonFromTitle(page, "오프닝");
 }
 
 test("스키마 및 규칙 불일치는 각 슬롯에서 안내하고 새 원정으로 교체할 수 있다", async ({ page }) => {
@@ -92,4 +92,37 @@ test("메뉴 확인 뒤 손상된 저장도 이어하기에서 다시 검사한�
   await expect(page.locator(".save-notice")).toContainText("저장 데이터가 손상되었을 수 있습니다");
   await expect(resume).toHaveCount(0);
   await expectStorage(page, values);
+});
+
+test("영구 프로필 스키마 불일치 및 손상 시 안내를 표시하고 원본을 덮어쓰지 않는다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+
+  const validProfile = await page.evaluate(async () => {
+    const { default: init, WebProfile } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const profile = new WebProfile();
+    try {
+      return JSON.parse(profile.export_state());
+    } finally {
+      profile.free();
+    }
+  });
+  validProfile.header.schema_version = 999;
+  const mismatchRaw = JSON.stringify(validProfile);
+
+  await writeStorage(page, { "chesslayer.profile.v1": mismatchRaw });
+  await page.reload();
+  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+  await expect(page.locator(".main-hub-screen")).toBeVisible();
+  await expect(page.locator(".save-notice")).toContainText("저장 원본은 보존됩니다");
+  await expect(page.locator(".save-notice")).toContainText(/버전|호환|999/);
+  await expectStorage(page, { "chesslayer.profile.v1": mismatchRaw });
+
+  await writeStorage(page, { "chesslayer.profile.v1": "{broken" });
+  await page.reload();
+  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+  await expect(page.locator(".main-hub-screen")).toBeVisible();
+  await expect(page.locator(".save-notice")).toContainText("저장 원본은 보존됩니다");
+  await expectStorage(page, { "chesslayer.profile.v1": "{broken" });
 });

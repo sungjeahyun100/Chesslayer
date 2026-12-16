@@ -18,6 +18,17 @@ type Config = { encounter: number; seed: number; relics: string[];
   upgrades: { id: number; target: number }[] };
 const emptyCatalog: Catalog = { pieces: [], encounters: [] };
 
+function encounterGroupKey(item: EncounterSummary): string {
+  if (item.final) return "final";
+  if (item.dungeon_id) return `dungeon:${item.dungeon_id}`;
+  return `floor:${item.floor}`;
+}
+
+function encounterGroupLabel(item: EncounterSummary): string {
+  if (item.final) return floorLabel(item.floor, true);
+  return item.dungeon_name ?? floorLabel(item.floor, false);
+}
+
 function descendants(paths: UpgradePath[], root: number) {
   const seen = new Set([root]);
   let changed = true;
@@ -118,8 +129,16 @@ export function SimulatorApp() {
   } : null;
   const shownRelics = availableRelics.filter((relic) =>
     `${relic.name} ${relic.description} ${relic.kind}`.toLowerCase().includes(relicQuery.toLowerCase()));
+  const filterOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const item of content.encounters) {
+      const key = encounterGroupKey(item);
+      if (!seen.has(key)) seen.set(key, encounterGroupLabel(item));
+    }
+    return Array.from(seen, ([key, label]) => ({ key, label }));
+  }, [content.encounters]);
   const shownEncounters = content.encounters.filter((item) =>
-    (floorFilter === "all" || (floorFilter === "final" ? item.final : !item.final && String(item.floor) === floorFilter))
+    (floorFilter === "all" || encounterGroupKey(item) === floorFilter)
     && `${item.name} ${item.id} ${item.description}`.toLowerCase().includes(encounterQuery.toLowerCase()));
 
   const persistBattle = useCallback((battle: SimulatorBattleSave) => {
@@ -215,11 +234,11 @@ export function SimulatorApp() {
         <section className="sim-panel" id="sim-encounters"><h2>전투 상대</h2>
           <div className="sim-filters"><input aria-label="전투 상대 검색" placeholder="이름 검색" value={encounterQuery} onChange={(event) => setEncounterQuery(event.target.value)} />
             <select aria-label="층 필터" value={floorFilter} onChange={(event) => setFloorFilter(event.target.value)}>
-              <option value="all">모든 층</option>{[1, 2, 3, 4].map((floor) => <option key={floor} value={floor}>{floorLabel(floor)}</option>)}<option value="final">최종 결전</option></select></div>
+              <option value="all">모든 던전·층</option>{filterOptions.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}</select></div>
           <div className="sim-encounter-list">{shownEncounters.map((item) => <button key={item.index} className={item.index === encounterId ? "selected" : ""} onClick={() => setEncounterId(item.index)}>
-            <strong>{item.name}</strong><small>{floorLabel(item.floor, item.final)} · {encounterTierNames[item.tier]}</small></button>)}</div>
+            <strong>{item.name}</strong><small>{encounterGroupLabel(item)} · {encounterTierNames[item.tier]}</small></button>)}</div>
           {encounter && <div className="sim-enemy-detail"><h3>{encounter.name}</h3><p>{encounter.description}</p>
-            <p>{floorLabel(encounter.floor, encounter.final)} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
+            <p>{encounterGroupLabel(encounter)} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
             <h4>초기 기물 · {encounter.pieces.length}기</h4><div className="sim-lineup">{encounter.pieces.map((piece) => <span key={piece.id}><PieceImage pieceKey={piece.key} owner={1} />{piece.name}
               {(encounter.random_royal || piece.id === encounter.royal_id || encounter.additional_royal_ids.includes(piece.id)) && " ★"}</span>)}</div>
             <p className="muted">{encounter.random_royal ? "로얄: 전투 시작 시 배치된 적 중 무작위 지정" : `로얄: ${encounter.pieces.filter((piece) => piece.id === encounter.royal_id || encounter.additional_royal_ids.includes(piece.id)).map((piece) => piece.name).join(", ")}`}</p></div>}

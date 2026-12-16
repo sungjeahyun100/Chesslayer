@@ -1,0 +1,158 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { WebProfile } from "../wasm/chesslayer_web";
+import type { ProfileSnapshot } from "../types";
+import { localProfileSaves, type ProfileSaveAdapter } from "./profileSaveAdapter";
+
+const unavailable = "브라우저 저장소를 사용할 수 없어 영구 프로필이 저장되지 않습니다.";
+
+function nextRequestId(prefix: string, counter: { current: number }): string {
+  counter.current += 1;
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}:${crypto.randomUUID()}`;
+  }
+  return `${prefix}:${Date.now()}-${counter.current}`;
+}
+
+export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSaves) {
+  const profileRef = useRef<WebProfile | null>(null);
+  const [profileSnapshot, setProfileSnapshot] = useState<ProfileSnapshot | null>(null);
+  const [profileNotice, setProfileNotice] = useState("");
+  const [profileError, setProfileError] = useState("");
+  const pendingWrite = useRef<Promise<unknown>>(Promise.resolve());
+  const requestCounter = useRef(0);
+  const corruptedRef = useRef(false);
+
+  const installProfile = useCallback((next: WebProfile) => {
+    profileRef.current?.free();
+    profileRef.current = next;
+    setProfileSnapshot(JSON.parse(next.snapshot()));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      profileRef.current?.free();
+      profileRef.current = null;
+    };
+  }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const raw = await adapter.load();
+      if (raw === null) {
+        corruptedRef.current = false;
+        const fresh = new WebProfile();
+        installProfile(fresh);
+        setProfileNotice("");
+        setProfileError("");
+        return;
+      }
+      try {
+        const restored = WebProfile.restore_state(raw);
+        corruptedRef.current = false;
+        installProfile(restored);
+        setProfileNotice("");
+        setProfileError("");
+      } catch (cause) {
+        // Keep unreadable raw storage untouched and prevent mutations from overwriting it.
+        corruptedRef.current = true;
+        const fresh = new WebProfile();
+        installProfile(fresh);
+        setProfileNotice(`${String(cause)} 저장 원본은 보존됩니다.`);
+      }
+    } catch {
+      const fresh = new WebProfile();
+      installProfile(fresh);
+      setProfileNotice(unavailable);
+    }
+  }, [adapter, installProfile]);
+
+  const runMutation = useCallback(
+    <T>(mutate: (profile: WebProfile) => T): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
+      const job = pendingWrite.current.then(async () => {
+        const current = profileRef.current;
+        if (!current) {
+          const message = "영구 프로필이 아직 초기화되지 않았습니다.";
+          setProfileError(message);
+          return { ok: false as const, error: message };
+        }
+        if (corruptedRef.current) {
+          const message = "기존 영구 프로필 저장 원본을 보호하기 위해 변경을 저장하지 않았습니다.";
+          setProfileError(message);
+          return { ok: false as const, error: message };
+        }
+        const previousState = current.export_state();
+        let value: T;
+        try {
+          value = mutate(current);
+        } catch (cause) {
+          const message = String(cause);
+          setProfileError(message);
+          return { ok: false as const, error: message };
+        }
+        const nextState = current.export_state();
+        try {
+          await adapter.save(nextState);
+          setProfileSnapshot(JSON.parse(current.snapshot()));
+          setProfileNotice("");
+          setProfileError("");
+          return { ok: true as const, value };
+        } catch {
+          try {
+            const rolledBack = WebProfile.restore_state(previousState);
+            installProfile(rolledBack);
+          } catch {
+            // If restore somehow fails, keep the previous error message.
+          }
+          const message = "영구 프로필 저장에 실패하여 변경 사항을 되돌렸습니다.";
+          setProfileError(message);
+          return { ok: false as const, error: message };
+        }
+      });
+      pendingWrite.current = job.then(() => undefined, () => undefined);
+      return job;
+    },
+    [adapter, installProfile],
+  );
+
+  const useJoinContract = useCallback(
+    async (ownedPieceId: number, cell: number): Promise<boolean> => {
+      const requestId = nextRequestId("join", requestCounter);
+      const result = await runMutation((profile) =>
+        profile.use_join_contract(BigInt(ownedPieceId), cell, requestId),
+      );
+      return result.ok;
+    },
+    [runMutation],
+  );
+
+  const usePositionSwap = useCallback(
+    async (fromCell: number, toCell: number): Promise<boolean> => {
+      const requestId = nextRequestId("swap", requestCounter);
+      const result = await runMutation((profile) =>
+        profile.use_position_swap(fromCell, toCell, requestId),
+      );
+      return result.ok;
+    },
+    [runMutation],
+  );
+
+  const applyRewardGrant = useCallback(
+    async (grantJson: string): Promise<string | null> => {
+      const result = await runMutation((profile) => profile.apply_reward_grant(grantJson));
+      return result.ok ? result.value : null;
+    },
+    [runMutation],
+  );
+
+  return {
+    profileRef,
+    profileSnapshot,
+    profileNotice,
+    profileError,
+    setProfileError,
+    load,
+    useJoinContract,
+    usePositionSwap,
+    applyRewardGrant,
+  };
+}

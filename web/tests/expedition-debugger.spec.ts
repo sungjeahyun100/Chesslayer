@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { startAtNode } from "./helpers/uiRuns";
 
-test("원정 디버거에서 영웅 퀸의 일반 행마와 포획에 마나가 3씩 든다", async ({ page }) => {
+test("원정 디버거에서 퀸의 일반 행마와 포획에 마나가 3씩 든다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await startAtNode(page, "combat", { encounter: 3 });
   const mana = page.getByTestId("mana-readout");
@@ -71,7 +71,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   expect(saves.campaign).toBe("untouched-campaign");
   const openingSave = JSON.parse(JSON.parse(saves.debugger!).run);
   expect(openingSave).toMatchObject({
-    header: { schema_version: 5, ruleset_id: "chesslayer-r9" },
+    header: { schema_version: 6, ruleset_id: "chesslayer-r9" },
     current: { session: { type: "debugger" } },
   });
 
@@ -191,14 +191,16 @@ test("패배 화면은 전투 입력을 닫고 다음 원정 편성실로 돌아
   const result = page.locator('main[data-phase="defeat"]');
   await expect(result).toBeVisible();
   await expect(result.getByRole("button", { name: "턴 종료" })).toHaveCount(0);
-  await result.getByRole("button", { name: "새 원정 시작" }).click();
+  await result.getByRole("button", { name: /편성실로 돌아가기/ }).click();
   await expect(page.getByRole("heading", { name: "커스텀 원정 편성실" })).toBeVisible();
 });
 
-test("홈 화면의 원정 테스트 버튼이 커스텀 원정 디버거로 연결된다", async ({ page }) => {
+test("메인 허브 설정의 원정 테스트 버튼이 커스텀 원정 디버거로 연결된다", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /기물 테스트장/ })).toHaveCount(0);
-  const entryButton = page.getByRole("button", { name: /원정 테스트/ });
+  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+  await page.getByRole("button", { name: "설정" }).click();
+  await expect(page.getByRole("menuitem", { name: /기물 테스트장/ })).toHaveCount(0);
+  const entryButton = page.getByRole("menuitem", { name: /원정 테스트/ });
   await expect(entryButton).toBeVisible();
   await entryButton.click();
   await expect(page).toHaveURL(/\/expedition-debugger\.html$/);

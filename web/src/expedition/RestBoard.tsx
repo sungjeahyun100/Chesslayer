@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
+import { useAnchoredCellPopover } from "../board/boardDrag";
 import { BoardPiece } from "../board/BoardPiece";
 import { ChessBoard, BoardSquare } from "../board/ChessBoard";
 import { cellSquareName } from "../board/boardCoords";
@@ -11,10 +12,6 @@ export interface HoveredBoardInfo {
   square: string;
   piece?: Piece;
   deadOption?: RestOption;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
 }
 
 export function RestBoard({
@@ -55,7 +52,6 @@ export function RestBoard({
   onRevived: (cell: number) => void;
 }) {
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [popoverStyle, setPopoverStyle] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const [hoveredCell, setHoveredCell] = useState<number | null>(null);
 
   const placementByCell = useMemo(
@@ -91,38 +87,7 @@ export function RestBoard({
   const selectedGhostCost = selectedGhost ? reviveCostById.get(selectedGhost.id) : undefined;
 
   const anchoredCell = pendingConfirm?.placement.cell ?? selectedGhost?.origin ?? null;
-
-  // Position anchored popover (recruit confirmation or dead ghost action) right beside the target cell.
-  useLayoutEffect(() => {
-    if (anchoredCell === null || !boardRef.current) return;
-    const position = () => {
-      const squareEl = boardRef.current?.querySelector<HTMLElement>(`.square[data-cell="${anchoredCell}"]`);
-      const pop = popoverRef.current;
-      if (!squareEl || !pop) return;
-      const sq = squareEl.getBoundingClientRect();
-      const popW = pop.offsetWidth || 280;
-      const popH = pop.offsetHeight || 160;
-      const margin = 12;
-
-      const left = clamp(sq.left + sq.width / 2 - popW / 2, margin, Math.max(margin, window.innerWidth - popW - margin));
-      const aboveTop = sq.top - popH - 12;
-      const belowTop = sq.bottom + 12;
-      const top =
-        aboveTop >= margin
-          ? aboveTop
-          : clamp(belowTop, margin, Math.max(margin, window.innerHeight - popH - margin));
-      setPopoverStyle({ left, top });
-    };
-    position();
-    const raf = window.requestAnimationFrame(position);
-    window.addEventListener("resize", position);
-    window.addEventListener("scroll", position, true);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("resize", position);
-      window.removeEventListener("scroll", position, true);
-    };
-  }, [anchoredCell, boardRef, pendingConfirm, selectedGhost]);
+  const popoverStyle = useAnchoredCellPopover(boardRef, popoverRef, anchoredCell, 280, 160);
 
   const replacedLiving = pendingConfirm?.placement.replace_id != null
     ? state.next_battle_pieces.find((p) => p.id === pendingConfirm.placement.replace_id)

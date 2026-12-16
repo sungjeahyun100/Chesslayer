@@ -23,6 +23,31 @@
 .floor-transition-title small { color: #bda572; font-size: 11px; letter-spacing: .26em; }
 .floor-transition-title strong { font: 700 clamp(68px, 13vw, 150px) Georgia, serif; letter-spacing: .07em; text-shadow: 0 0 40px #cba86055; }
 .floor-transition-title span { font-size: 18px; letter-spacing: .16em; }
+.floor-transition-route {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.floor-transition-route span {
+  font-size: 12px;
+  letter-spacing: .04em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #49665a;
+  color: #9cb3a6;
+}
+.floor-transition-route span.is-done {
+  border-color: #6f947c;
+  color: #cce3d0;
+}
+.floor-transition-route span.is-current {
+  border-color: #d8ba73;
+  background: rgba(216, 186, 115, 0.16);
+  color: #f9efcf;
+  font-weight: 700;
+}
 .floor-transition button { position: absolute; right: 25px; bottom: 24px; padding: 8px 12px; border: 1px solid #bda572; background: #172824; color: #f9efcf; }
 @keyframes floor-cover-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes floor-cover-out { from { opacity: 1; } to { opacity: 0; } }

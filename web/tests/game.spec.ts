@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { startSimulator } from "./helpers/uiRuns";
+import { startDungeonFromTitle, startSimulator } from "./helpers/uiRuns";
 
 test("새 원정에서 전투에 진입하고 저장된 전투를 이어한다", { tag: "@smoke" }, async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 게임 시작" }).click();
+  await startDungeonFromTitle(page, "오프닝");
   await page.getByRole("button", { name: "층 전환 연출 건너뛰기" }).click();
   await page.locator('.map-node:enabled[data-kind="combat"]').first().click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
