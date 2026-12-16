@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { CompendiumPiece } from "../Compendium";
 import type { Snapshot } from "../types";
 import type { GameInput } from "../game/useGameInput";
 import type { BoardDrag } from "../game/useBoardDrag";
@@ -12,8 +13,8 @@ import { PieceInspector } from "../components/PieceInspector";
 import { RelicList } from "../components/RelicList";
 import { PieceImage } from "../PieceImage";
 
-export function BattleScreen({ state, cardState, cardMovement, input, drag, board, battleNotice = null }: { state: Snapshot; cardState: Snapshot;
-  cardMovement: { sequence: number; before: Snapshot; next: Snapshot } | null; input: GameInput; drag: BoardDrag; board: ReactNode; battleNotice?: string | null; }) {
+export function BattleScreen({ state, cardState, cardMovement, input, drag, board, battleNotice = null, compendiumPieces = [] }: { state: Snapshot; cardState: Snapshot;
+  cardMovement: { sequence: number; before: Snapshot; next: Snapshot } | null; input: GameInput; drag: BoardDrag; board: ReactNode; battleNotice?: string | null; compendiumPieces?: CompendiumPiece[]; }) {
   const { enemyInspection, selected, activeAbility, targetCard } = input;
   const inspectedEnemy = state.phase === "combat" ? state.pieces.find((piece) => piece.id === enemyInspection?.piece_id && piece.cell === enemyInspection?.cell) : undefined;
   const selectedPiece = inspectedEnemy || state.pieces.find((piece) => piece.cell === selected);
@@ -29,8 +30,6 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
   const manaRule = cardResources?.mana_rule ?? (recovery && (recovery.kind === "add"
     ? `내 턴 시작 시 남은 마나에 ${recovery.amount}를 더합니다.`
     : `내 턴 시작 시 마나가 ${recovery.amount}로 회복됩니다.`));
-  const moveCosts = [...new Set(state.moves.flatMap((move) =>
-    move.from === selectedPiece?.cell && move.mana_cost !== null ? [move.mana_cost] : []))];
   return <>
     <aside className="battle-hud-left">
       <div className="battle-hud-left-top">
@@ -54,7 +53,8 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         </div>
       )}
     </aside>
-    <section className="battle-area" data-time-stop={timeStopped ? "active" : undefined}>
+    <section className="battle-area" data-time-stop={timeStopped ? "active" : undefined}
+      data-frozen-owner={timeStopped ? state.time_stop?.frozen_owner : undefined}>
       {state.phase === "combat" && battleNotice && <p className="battle-inline-notice" role="status" aria-live="polite">{battleNotice}</p>}
       {board}
       <ActionHint state={state} input={input} />
@@ -68,7 +68,8 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         {state.phase === "combat" && <InventoryPanel state={state} input={input} />}
         {selectedPiece && <PieceInspector piece={selectedPiece} enemy={!!inspectedEnemy} abilities={selectedAbilities}
           activeAbility={activeAbility} canUseAbility={state.turn === 0} inputEnabled={input.policy.act} onAbility={input.chooseAbility}
-          usesMoveRights={state.capabilities.uses_move_rights} moveCosts={moveCosts}
+          usesMoveRights={state.capabilities.uses_move_rights} usesManaMovement={state.capabilities.uses_mana_movement}
+          compendiumPieces={compendiumPieces}
           boss={state.boss} initiativeRemaining={initiativeRemaining} enemyEffects={inspectedEnemy ? enemyInspection?.effects : undefined}
           subspace={state.subspace} timeStop={state.time_stop} corpseCount={corpseCount} />}
         {concealedEnemies.map((concealed) => (
@@ -90,7 +91,7 @@ export function BattleScreen({ state, cardState, cardMovement, input, drag, boar
         ))}
       </div>
       {state.phase === "combat" && state.capabilities.can_end_turn && (
-        <div className="battle-hud-right-actions" data-time-stop={timeStopped ? "active" : undefined}>
+        <div className="battle-hud-right-actions" data-time-stop={state.time_stop?.frozen_owner === 0 ? "active" : undefined}>
           <button
             className="primary turn-end-button"
             disabled={!input.policy.endTurn}

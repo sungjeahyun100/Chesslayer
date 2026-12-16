@@ -314,7 +314,7 @@ pub const ALL: &[PieceDefinition] = &[
     elastic_body::DEFINITION,
 ];
 
-// Monopiece enemies can fight in encounters and have no permanent roster upgrades.
+// Monopiece kinds share the battle catalog and have no authored roster upgrade edges.
 pub const MONOPIECE: &[PieceDefinition] = &[
     killer_queen::DEFINITION,
     nova_phoenix::DEFINITION,
@@ -380,8 +380,9 @@ pub enum PassiveAbility {
     MealImmunity,
     BlessAlliesAtStart,
     EternalBanquet,
-    SecondEnemyAction,
+    SecondSideAction,
     AbsorbCapturedMovement,
+    Initiative,
 }
 
 #[derive(Clone, Copy)]

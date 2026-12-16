@@ -582,7 +582,7 @@ impl Battle {
             let eligible = match ability.condition {
                 AbilityCondition::Always => true,
                 AbilityCondition::AtLastRank => {
-                    at.rank == if actor.owner == PLAYER { 0 } else { 7 }
+                    at.rank == if self.board.direction(actor.owner)? > 0 { 0 } else { self.board.height() as i32 - 1 }
                 }
                 AbilityCondition::WithinSourceRange(range) => {
                     mechanics::distance(source_at, at) <= range

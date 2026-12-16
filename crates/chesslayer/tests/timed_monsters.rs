@@ -243,6 +243,7 @@ fn a_preexisting_explosive_cannot_be_ignited_until_the_guerrilla_returns() {
     };
     game.battle.board.set_piece(queen, Some(ally)).unwrap();
     game.dispatch(Command::UseAbility {
+        copied_kind: None,
         from: 3,
         ability: ActiveAbilityId::PlantExplosive,
         targets: vec![4],
@@ -251,6 +252,7 @@ fn a_preexisting_explosive_cannot_be_ignited_until_the_guerrilla_returns() {
     game.dispatch(Command::EndTurn).unwrap();
     game.dispatch(movement_command(&game, 4, 69)).unwrap();
     let ignite = Command::UseAbility {
+        copied_kind: None,
         from: 3,
         ability: ActiveAbilityId::IgniteExplosives,
         targets: vec![3],
@@ -365,6 +367,7 @@ fn the_world_preserves_card_piles_and_requires_an_unfrozen_player_turn() {
                 promotion: None,
             },
             Command::UseAbility {
+                copied_kind: None,
                 from: 52,
                 ability: ActiveAbilityId::TimeStop,
                 targets: vec![],
@@ -439,6 +442,7 @@ fn player_guerrilla_in_hero_mode_can_expand_enter_and_collapse_subspace() {
     assert!(space_expansion.targets.is_empty());
 
     game.dispatch(Command::UseAbility {
+        copied_kind: None,
         from: 56,
         ability: ActiveAbilityId::SpaceExpansion,
         targets: vec![],
@@ -488,4 +492,45 @@ fn player_guerrilla_in_hero_mode_can_expand_enter_and_collapse_subspace() {
     assert_eq!(game.battle.board.cells().len(), 64);
     let returned = battle_cell(game.battle.piece_position(900).unwrap().0);
     assert!(returned < 64);
+}
+
+#[test]
+fn player_world_keeps_hero_commands_available_and_ai_skips_frozen_turns() {
+    let config: ExpeditionDebugConfig = serde_json::from_value(serde_json::json!({
+        "squad": "hero",
+        "seed": 17,
+        "floor": 1,
+        "roster": { "upsert": [
+            { "id": 900, "kind": pieces::THE_WORLD, "position": { "file": 0, "rank": 7 } }
+        ]}
+    }))
+    .unwrap();
+    let mut game = Game::new_expedition_debugger(&config).unwrap();
+    game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+    assert!(game.snapshot().abilities.iter().any(|ability| {
+        ability.piece_id == 900 && ability.id == ActiveAbilityId::TimeStop
+    }));
+    game.dispatch(Command::UseAbility {
+        from: 56,
+        ability: ActiveAbilityId::TimeStop,
+        targets: vec![],
+        copied_kind: None,
+    })
+    .unwrap();
+    for remaining in (1..=3).rev() {
+        assert_eq!(game.battle.turn, ENEMY);
+        assert_eq!(game.snapshot().time_stop.unwrap().remaining, remaining);
+        assert_eq!(game.snapshot().enemy_intents, [EnemyIntentView::Wait]);
+        assert!(game.enemy_battle_recommendation().unwrap().is_none());
+        let mut restored = Game::restore_state(game.export_state()).unwrap();
+        for next in [&mut game, &mut restored] {
+            next.dispatch(Command::EnemyStep).unwrap();
+            assert_eq!(next.battle.turn, PLAYER);
+            assert!(next.snapshot().moves.iter().any(|movement| movement.from == 56));
+            assert!(next.snapshot().abilities.iter().all(|ability| ability.id != ActiveAbilityId::TimeStop));
+            next.dispatch(Command::EndTurn).unwrap();
+        }
+        assert_eq!(game.export_state(), restored.export_state());
+    }
+    assert!(game.battle.time_stop().is_none());
 }

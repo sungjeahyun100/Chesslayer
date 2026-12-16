@@ -4,8 +4,8 @@ use chesslayer::content::{
     pieces, Relic,
 };
 use chesslayer::game::{
-    Command, DebugResources, DebugStatus, EventKind, ExpeditionDebugConfig, ExpeditionDebugOp,
-    Game, HeroEventKind, NodeSpec, Progress, RunMode, RunPhase, SimulatorConfig,
+    BattleSpec, Command, DebugResources, DebugStatus, EventKind, ExpeditionDebugConfig,
+    ExpeditionDebugOp, Game, HeroEventKind, NodeSpec, Progress, RunMode, RunPhase, SimulatorConfig,
 };
 use chesslayer::map::NodeKind;
 use chesslayer::modes;
@@ -126,6 +126,63 @@ fn start_and_combat_restore_follow_live_commands_and_status_rules() {
             next(&mut game, Command::EnemyStep);
         }
     }
+}
+
+#[test]
+fn hero_promotion_spends_the_source_cost_then_uses_the_new_kind_after_restore() {
+    let mut game = debug("hero", json!({
+        "roster": {
+            "replace_all": true, "king_id": 4,
+            "upsert": [{ "id": 4, "kind": pieces::PAWN, "position": { "file": 0, "rank": 1 } }]
+        }
+    }));
+    enter(
+        &mut game,
+        NodeKind::Elite,
+        Some(NodeSpec::Battle(BattleSpec {
+            encounter: Some(tier_index("hero", EncounterTier::Elite)),
+            ..BattleSpec::default()
+        })),
+    );
+    let opening = game.snapshot();
+    let pawn = opening.pieces.iter().find(|piece| piece.id == 4).unwrap();
+    assert!(pawn.royal);
+    assert_eq!((pawn.kind, pawn.move_mana_cost), (pieces::PAWN, Some(1)));
+    let promotion = opening
+        .moves
+        .iter()
+        .find(|movement| {
+            movement.from == 8
+                && movement.to == 0
+                && movement
+                    .promotion
+                    .as_ref()
+                    .is_some_and(|target| target.kind == pieces::QUEEN)
+        })
+        .unwrap();
+    assert_eq!(promotion.mana_cost, pawn.move_mana_cost);
+    next(
+        &mut game,
+        Command::Move { from: 8, to: 0, promotion: Some(pieces::QUEEN) },
+    );
+    assert_eq!(game.battle.mana(), Some(3));
+
+    let promoted = game.snapshot();
+    let queen = promoted.pieces.iter().find(|piece| piece.id == 4).unwrap();
+    assert!(queen.royal);
+    assert_eq!((queen.kind, queen.move_mana_cost), (pieces::QUEEN, Some(3)));
+    let roster = promoted.next_battle_pieces
+        .iter()
+        .find(|piece| piece.id == 4)
+        .unwrap();
+    assert_eq!((roster.kind, roster.move_mana_cost), (pieces::PAWN, Some(1)));
+    let movement = promoted.moves
+        .iter()
+        .find(|movement| (movement.from, movement.to) == (0, 8))
+        .unwrap();
+    assert_eq!(movement.mana_cost, queen.move_mana_cost);
+    next(&mut game, Command::Move { from: 0, to: 8, promotion: None });
+    assert_eq!(game.battle.mana(), Some(0));
 }
 
 #[test]

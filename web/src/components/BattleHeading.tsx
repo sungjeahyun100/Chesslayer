@@ -6,7 +6,7 @@ export function TurnPill({ state, rewardUpgradeOpen = false }: {
 }) {
   const turn = state.turn === 0;
   const restView = state.phase === "rest" || rewardUpgradeOpen;
-  const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
+  const timeStopped = state.phase === "combat" && state.time_stop?.frozen_owner === state.turn;
   const arbiter = state.pieces.some((piece) => piece.owner === 0 && piece.statuses.some((status) => status.id === "arbiter"));
   return (
     <div
@@ -17,8 +17,8 @@ export function TurnPill({ state, rewardUpgradeOpen = false }: {
         <>
           <i />
           {turn ? "나의 턴" : "적의 턴"}
-          <small>{timeStopped && turn
-            ? `시간정지 · 남은 ${state.time_stop!.remaining}수 · 턴 종료만 가능`
+          <small>{timeStopped && state.time_stop
+            ? `시간정지 · 남은 ${state.time_stop.remaining}수 · 턴 종료만 가능`
             : state.capabilities.uses_move_rights && turn
               ? `행마권 ${state.pieces.reduce((n, p) => n + (p.stats?.move_rights ?? 0), 0)}${arbiter ? " · 행마 후 턴 종료" : " · 수동 턴 종료"}`
               : state.capabilities.uses_mana_movement && turn ? (arbiter ? "행마 후 턴 종료" : "수동 턴 종료")
@@ -36,7 +36,7 @@ export function TurnPill({ state, rewardUpgradeOpen = false }: {
 export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, endTurnDisabled = false, compactCombat = false }: {
   state: Snapshot; rewardUpgradeOpen?: boolean; onEndTurn?: () => void; endTurnDisabled?: boolean; compactCombat?: boolean;
 }) {
-  const timeStopped = state.phase === "combat" && Boolean(state.time_stop);
+  const timeStopped = state.phase === "combat" && state.time_stop?.frozen_owner === 0;
   return (
     <div className="battle-heading" data-time-stop={timeStopped ? "active" : undefined}>
       <div>

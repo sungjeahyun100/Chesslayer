@@ -66,7 +66,7 @@ export function SubspaceRing({
           && (piece?.owner === 1 || (!piece && !!inspectedEnemy) || turn);
         const label = `${cellSquareName(entry.cell, cells)}${piece ? ` ${piece.name}` : " 아공간 빈 칸"}${legal ? " 이동 가능" : ""}${manaCost !== null ? ` 마나 ${manaCost}` : ""}${itemTarget ? " 소모품 대상" : ""}`;
         const pieceTitle = piece
-          ? `${piece.name} · ${piece.owner === 0 ? "아공간(상대 공격·효과 불가)" : "아공간(플레이어 공격 불가)"}`
+          ? `${piece.name} · 아공간(상대 공격·효과 불가)`
           : "아공간 외곽 칸";
         const cellTitle = [manaCost === null ? "" : `행마 마나 ${manaCost}`, pieceTitle].filter(Boolean).join("\n");
         return (

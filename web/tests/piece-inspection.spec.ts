@@ -13,6 +13,8 @@ test("아군과 적군 기물 우클릭 시 비대칭 인스펙션 화면이 열
   const dialog = page.getByRole("dialog", { name: /상세정보/ });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("data-faction", "ally");
+  await expect(dialog.locator('[data-testid="inspection-move-mana"]')).toHaveCount(0);
+  await expect(dialog).not.toContainText("행마 마나");
   await expect(dialog.locator(".inspection-telemetry")).toContainText("아군");
   await expect(dialog.locator(".inspection-telemetry")).toContainText(square!.toUpperCase());
   await expect(dialog.locator(".inspection-mini-board [data-origin=\"true\"]")).toHaveCount(1);
@@ -47,6 +49,8 @@ test("아군과 적군 기물 우클릭 시 비대칭 인스펙션 화면이 열
   await page.locator(".board .square").nth(4).click({ button: "right" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("data-faction", "enemy");
+  await expect(dialog.locator('[data-testid="inspection-move-mana"]')).toHaveCount(0);
+  await expect(dialog).not.toContainText("행마 마나");
   await expect(dialog.locator(".inspection-telemetry")).toContainText("적군");
   await expect(dialog.locator(".inspection-telemetry")).toContainText("로얄");
   await page.keyboard.press("Escape");

@@ -89,19 +89,22 @@ impl Battle {
             .or_else(|| self.piece_definition(piece.kind)?.on_turn_end)
     }
 
-    pub(super) fn enemy_royal_locks_objective(&self, id: PieceId) -> bool {
-        self.is_enemy_royal(id)
-            && self
-                .piece_position(id)
-                .filter(|(_, piece)| piece.owner == ENEMY)
-                .and_then(|(_, piece)| self.piece_definition(piece.kind))
+    pub(super) fn piece_locks_royal_objective(&self, id: PieceId) -> bool {
+        self.piece_position(id).is_some_and(|(_, piece)| {
+            let objective = if piece.owner == PLAYER {
+                piece.id == self.king_id && !self.capture_duel
+            } else {
+                self.is_enemy_royal(id) && piece.owner == ENEMY
+            };
+            objective && self.piece_definition(piece.kind)
                 .is_some_and(|definition| definition.locks_royal_objective)
+        })
     }
 
     pub(super) fn enemy_royal_objective_locked(&self) -> bool {
         std::iter::once(self.royal_id)
             .chain(self.additional_royal_ids.iter().copied())
-            .any(|id| self.enemy_royal_locks_objective(id))
+            .any(|id| self.piece_locks_royal_objective(id))
     }
 
     pub(super) fn advance_turn_end_layers(&mut self, owner: PlayerId) -> Result<(), Error> {
@@ -167,6 +170,7 @@ impl Battle {
 
     pub(super) fn initialize_layered_piece(&mut self, piece: Piece) {
         self.active_layers.remove(&piece.id);
+        self.initialize_boss_piece(piece);
         if let Some((health, attack)) = self
             .piece_definition(piece.kind)
             .filter(|definition| !definition.layers.is_empty())

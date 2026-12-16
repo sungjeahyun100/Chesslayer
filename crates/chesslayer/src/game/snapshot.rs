@@ -68,10 +68,11 @@ impl Game {
     pub fn snapshot(&self) -> Snapshot {
         let catalog = self.battle.piece_catalog();
         let upgrade_tree = self.definition.upgrades();
+        let movement = self.definition.player_movement();
         let time_stop = (self.phase == RunPhase::Combat).then(|| self.battle.time_stop()).flatten();
         let player_can_act = self.phase == RunPhase::Combat
             && self.battle.turn == PLAYER
-            && time_stop.is_none();
+            && !self.battle.is_time_stopped(PLAYER);
         let resting = matches!(
             self.phase,
             RunPhase::Rest | RunPhase::Map | RunPhase::Treasure | RunPhase::Event | RunPhase::Shop
@@ -119,7 +120,9 @@ impl Game {
                         let absorbed_move_kinds = self.battle.absorbed_kinds(p.id);
                         PieceView {
                             id: p.id,
+                            boss: self.boss_view(p.id, |id| fog.hides_piece(id)),
                             kind: p.kind,
+                            move_mana_cost: self.battle.move_mana_cost(p),
                             layer,
                             name: stats.name.clone()
                                 .unwrap_or_else(|| self.battle.active_piece_name(p).into()),
@@ -191,10 +194,6 @@ impl Game {
                 })
                 .flat_map(|p| {
                     let from = battle_position(p.cell).unwrap();
-                    let mana_cost = self.battle.board.piece_at(from)
-                        .ok()
-                        .flatten()
-                        .and_then(|piece| self.battle.move_mana_cost(piece));
                     self.battle
                         .battle_actions(from)
                         .unwrap_or_default()
@@ -209,7 +208,7 @@ impl Game {
                         .map(move |a| MoveView {
                             from: p.cell,
                             to: battle_cell(a.steps().last().unwrap().move_to),
-                            mana_cost,
+                            mana_cost: p.move_mana_cost,
                             promotion: a.steps().last().unwrap().transition.as_ref().and_then(
                                 |key| {
                                     catalog.definition_for_key(key).map(|d| {
@@ -240,7 +239,7 @@ impl Game {
                     targets.retain(|id| {
                         (*id >= 10_000 && *id < 10_064) || pieces.iter().any(|p| p.id == *id)
                     });
-                    let disabled_reason = if time_stop.is_some() && self.battle.turn == PLAYER {
+                    let disabled_reason = if self.battle.is_time_stopped(PLAYER) && self.battle.turn == PLAYER {
                         Some("시간정지 중에는 턴 종료만 할 수 있습니다.")
                     } else if self.battle.pending_choice().is_some() {
                         Some("발동 효과의 대상을 먼저 선택하세요.")
@@ -319,7 +318,9 @@ impl Game {
                                 let (class, score) = self.battle.classify_kind(p.kind);
                                 PieceView {
                                     id: p.id,
+                                    boss: None,
                                     kind: p.kind,
+                                    move_mana_cost: movement.mana_cost_for_kind(p.kind),
                                     layer,
                                     name: definition.display_name(layer).into(),
                                     stats: PieceStatsView::new(self.next_battle_stats(p.id, &opening), false),
@@ -459,14 +460,13 @@ impl Game {
         } else {
             vec![]
         };
-        let movement = self.definition.battle_rules.player_movement;
         let mut view = Snapshot {
             node_actions: vec![],
             game_mode: self.mode_id(),
             capabilities: CapabilitiesView {
                 has_cards: self.card_state().is_some(),
                 can_end_turn: self.phase == RunPhase::Combat && self.battle.phase == Phase::Active,
-                uses_mana_movement: matches!(movement, PlayerMovement::Mana(_)),
+                uses_mana_movement: movement.uses_mana(),
                 uses_move_rights: matches!(movement, PlayerMovement::MoveRights),
                 has_inventory: !self.definition.items().is_empty(),
             },
@@ -492,37 +492,7 @@ impl Game {
             } else {
                 vec![]
             },
-            boss: if self.phase == RunPhase::Combat {
-                self.battle.boss().map(|state| {
-                    let hook = state.hook.and_then(|id| self.battle.piece_position(id));
-                    BossView {
-                        actor_id: self.battle.boss_id,
-                        hp: state.hp,
-                        ammo: state.ammo,
-                        max_ammo: 2,
-                        hook_target: hook.map(|(at, _)| battle_cell(at)),
-                        hook_name: hook.map(|(_, p)| catalog.piece_name(p.kind)),
-                        learned: self
-                            .battle
-                            .absorbed_kinds(self.battle.boss_id)
-                            .into_iter()
-                            .map(|kind| catalog.piece_name(kind))
-                            .collect(),
-                        learned_abilities: self
-                            .battle
-                            .absorbed_kinds(self.battle.boss_id)
-                            .into_iter()
-                            .filter_map(|kind| catalog.definition(kind))
-                            .map(|definition| BossAbilityView {
-                                name: definition.name,
-                                description: definition.description,
-                            })
-                            .collect(),
-                    }
-                })
-            } else {
-                None
-            },
+            boss: self.boss_view(self.battle.boss_id, |id| fog.hides_piece(id)),
             effect_choice: self.battle.pending_choice(),
             squad_id: self.mode_id().into(),
             progress: self.progress.clone(),
@@ -986,6 +956,33 @@ pub struct EnemyMoveView {
     pub captures: Vec<usize>,
     pub route: Option<Vec<usize>>,
 }
+impl Game {
+    fn boss_view(&self, actor_id: PieceId, hidden: impl Fn(PieceId) -> bool) -> Option<BossView> {
+        if self.phase != RunPhase::Combat || hidden(actor_id) {
+            return None;
+        }
+        let state = self.battle.boss_state(actor_id)?;
+        let hook = state.hook.filter(|&id| !hidden(id))
+            .and_then(|id| self.battle.piece_position(id));
+        let catalog = self.battle.piece_catalog();
+        let learned: Vec<_> = self.battle.absorbed_kinds(actor_id).into_iter()
+            .filter_map(|kind| catalog.definition(kind)).collect();
+        Some(BossView {
+            actor_id,
+            hp: state.hp,
+            ammo: state.ammo,
+            max_ammo: pieces::tribal_dictator::MAGAZINE,
+            hook_target: hook.map(|(at, _)| battle_cell(at)),
+            hook_name: hook.map(|(_, piece)| catalog.piece_name(piece.kind)),
+            learned: learned.iter().map(|definition| definition.name).collect(),
+            learned_abilities: learned.iter().map(|definition| BossAbilityView {
+                name: definition.name,
+                description: definition.description,
+            }).collect(),
+        })
+    }
+}
+
 #[derive(Serialize)]
 pub struct BossView {
     pub actor_id: PieceId,
@@ -1146,11 +1143,12 @@ impl From<SubspaceView> for SubspaceSnapshotView {
 #[derive(Serialize)]
 pub struct TimeStopSnapshotView {
     pub actor_id: PieceId,
+    pub frozen_owner: PlayerId,
     pub remaining: u8,
 }
 impl From<TimeStopView> for TimeStopSnapshotView {
     fn from(view: TimeStopView) -> Self {
-        Self { actor_id: view.actor_id, remaining: view.remaining }
+        Self { actor_id: view.actor_id, frozen_owner: view.frozen_owner, remaining: view.remaining }
     }
 }
 impl From<&EffectHit> for EffectHitView {
@@ -1490,6 +1488,8 @@ pub struct RewardOfferView {
 }
 #[derive(Serialize)]
 pub struct PieceView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boss: Option<BossView>,
     pub stats: PieceStatsView,
     pub class: crate::battle::PieceClass,
     pub score: i32,
@@ -1499,6 +1499,8 @@ pub struct PieceView {
     pub dice_roll: Option<u8>,
     pub id: u32,
     pub kind: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_mana_cost: Option<u32>,
     pub layer: pieces::LayerId,
     pub name: String,
     pub key: &'static str,

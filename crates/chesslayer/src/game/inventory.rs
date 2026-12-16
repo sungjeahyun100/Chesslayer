@@ -106,7 +106,7 @@ impl Game {
             || (self.phase == RunPhase::Combat
                 && (self.battle.phase != Phase::Active
                     || self.require_player().is_err()
-                    || self.battle.time_stop().is_some()))
+                    || self.battle.is_time_stopped(PLAYER)))
             || !(item.can_use)(self)
         {
             return vec![];

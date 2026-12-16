@@ -77,12 +77,12 @@ impl PiecePresentation {
     }
 }
 
-pub(super) const SECOND_ENEMY_ACTION: PassivePresentation = PassivePresentation::new(
-    "second_enemy_action",
+pub(super) const SECOND_SIDE_ACTION: PassivePresentation = PassivePresentation::new(
+    "second_side_action",
     "»",
     "이중 지휘",
-    "적 진영 턴에 추가 행동을 1회 더 수행합니다.",
-    Some("적 턴마다"),
+    "행동 횟제로 진행하는 턴에 자신의 진영의 기본 행동 횟수가 최소 2회입니다.",
+    Some("자신의 진영 턴마다"),
 );
 
 pub(super) const LAST_RANK_REMOVAL: PassivePresentation = PassivePresentation::new(

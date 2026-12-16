@@ -21,8 +21,8 @@ pub struct BattleStateSave {
     pub turn: TurnSave,
     pub objectives: ObjectivesSave,
     pub boss_id: PieceId,
-    #[serde(deserialize_with = "crate::save::required")]
-    pub boss: Option<BossSave>,
+    #[serde(with = "crate::save::map")]
+    pub bosses: Map<PieceId, BossSave>,
     pub capture_records: Vec<CaptureSave>,
     pub timed_effects: TimedEffectsSave,
     pub mechanics: MechanicsSave,
@@ -280,7 +280,7 @@ impl Battle {
                     self_defense_target: self.self_defense_target,
                 },
                 boss_id: self.boss_id,
-                boss: self.boss.as_ref().map(BossState::export_state),
+                bosses: self.bosses.iter().map(|(&id, state)| (id, state.export_state())).collect(),
                 capture_records: self
                     .capture_records
                     .iter()
@@ -318,7 +318,7 @@ impl Battle {
             turn,
             objectives,
             boss_id,
-            boss,
+            bosses,
             capture_records,
             timed_effects,
             mechanics,
@@ -403,16 +403,16 @@ impl Battle {
                 .field("objectives.royal_id")
                 .reference(objectives.royal_id));
         }
-        if let Some(boss) = &boss {
-            let kind = board
-                .cells()
-                .iter()
-                .flatten()
-                .find(|piece| piece.id == boss_id)
-                .map(|piece| piece.kind);
-            if boss.max_health < 1 || boss.hp > boss.max_health || kind.is_none() {
-                return Err(ctx.field("boss").invalid("invalid boss state"));
+        for &id in bosses.keys() {
+            let piece = board.cells().iter().flatten().find(|piece| piece.id == id);
+            if !piece.is_some_and(|piece| catalog.has_boss_rules(piece.kind)) {
+                return Err(ctx.field("bosses").index(id).reference(id));
             }
+        }
+        if turn.phase == Phase::Active && board.cells().iter().flatten().any(|piece| {
+            catalog.has_boss_rules(piece.kind) && !bosses.contains_key(&piece.id)
+        }) {
+            return Err(ctx.field("bosses").invalid("missing state for a deployed boss piece"));
         }
         if objectives.capture_duel && (players.len() != 1 || objectives.enemy_racing_goal.is_some())
         {
@@ -421,7 +421,7 @@ impl Battle {
                 .invalid("invalid duel objectives"));
         }
         let mechanics = Mechanics::restore_state(mechanics, len, &ctx.field("mechanics"))?;
-        if mechanics.enemy_bonus_moves != 0 && (turn.turn != ENEMY || boss.is_some()) {
+        if mechanics.enemy_bonus_moves != 0 && (turn.turn != ENEMY || bosses.contains_key(&boss_id)) {
             return Err(ctx
                 .field("mechanics.enemy_bonus_moves")
                 .invalid("allocation requires a non-boss enemy turn"));
@@ -560,7 +560,9 @@ impl Battle {
                     Ok((id, kinds))
                 })
                 .collect::<Result<_, SaveError>>()?,
-            boss: boss.map(BossState::restore_state),
+            bosses: bosses.into_iter().map(|(id, state)| {
+                BossState::restore_state(state, &ctx.field("bosses").index(id)).map(|state| (id, state))
+            }).collect::<Result<_, _>>()?,
             boss_id,
             players,
             programs: Arc::new(programs),

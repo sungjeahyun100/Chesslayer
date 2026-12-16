@@ -240,7 +240,7 @@ impl Sandbox {
         self.use_ability(from, ActiveAbilityId::SelfDestruct, vec![from])
     }
     pub fn progress_effects(&mut self) -> Result<(), String> {
-        let frozen = self.battle.time_stop().is_some();
+        let frozen = self.battle.is_time_stopped(PLAYER);
         self.battle
             .sandbox_progress_effects()
             .map_err(battle_error)?;
@@ -248,7 +248,7 @@ impl Sandbox {
             self.cards.end_turn();
         }
         self.battle.recover_mana(ManaRecovery::Reset(BASE_MANA));
-        if self.battle.time_stop().is_none() {
+        if !self.battle.is_time_stopped(PLAYER) {
             self.cards.begin_turn(&mut self.rng);
         }
         self.resource_effects();
@@ -256,7 +256,7 @@ impl Sandbox {
     }
     fn resource_effects(&mut self) {
         let (draw, mana, ammo) = self.battle.take_resource_effects();
-        if self.battle.time_stop().is_none() {
+        if !self.battle.is_time_stopped(PLAYER) {
             self.cards.draw_cards(draw as usize, &mut self.rng);
         }
         self.battle.adjust_mana(mana).expect("sandbox mana");

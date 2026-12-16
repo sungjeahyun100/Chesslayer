@@ -171,7 +171,7 @@
 
 기존 보드 칸은 계속 0–63을 쓴다. 아공간의 36칸은 64–99를 쓰며 rank -1에서 8까지, 각 줄에서 file -1에서 8까지 외곽 칸을 순서대로 배정한다. 열린 동안 `snapshot.subspace = { actor_id, remaining, cells }`이고 `cells[]`는 `{ cell, file, rank }`다. `snapshot.pieces[].cell`과 게릴라의 이동 및 이벤트에도 같은 칸 ID를 사용한다. 게릴라는 아공간에 진입하거나 그곳에서 움직이고 원래 보드에 나올 수 있다. 상대의 이동과 포획, 사격, 카드, 범위 효과는 외곽에 닿지 않는다.
 
-공간 팽창은 시전 턴을 제외한 양측 턴 종료 두 번 뒤 붕괴한다. 붕괴 시 외곽에 있는 게릴라는 가장 가까운 빈 보드 칸으로 돌아온다. 거리가 같으면 칸 ID가 작은 쪽을 사용한다. 복귀 좌표는 `space_expansion` 종료 사건의 `relocations`에 들어간다. 기본 1행동 전투에서 게릴라가 시전 다음 적 턴에 아공간으로 들어가면 진입과 붕괴가 같은 응답에 담긴다. 아래 WASM 예제에서는 69번 칸에 들어갔다가 3번 칸으로 복귀한다. 첫 예제의 `ring_excerpt`는 실제 `subspace.cells`의 앞부분을 뽑은 것이다.
+공간 팽창은 시전 턴을 제외한 시전자 진영의 턴 종료 두 번 뒤 붕괴한다. 붕괴 시 외곽에 있는 게릴라는 가장 가까운 빈 보드 칸으로 돌아온다. 거리가 같으면 적 시전자는 작은 칸 ID를, 플레이어 시전자는 큰 칸 ID를 사용한다. 복귀 좌표는 `space_expansion` 종료 사건의 `relocations`에 들어간다. 아래 WASM 예제에서는 게릴라가 마지막 남은 수에 69번 칸으로 움직인 뒤 3번 칸으로 복귀한다. 첫 예제의 `ring_excerpt`는 실제 `subspace.cells`의 앞부분을 뽑은 것이다.
 
 ```json
 {"event":[{"kind":"space_expansion","actor_id":100,"remaining":2,"phase":"started"},{"kind":"action_resolved","action_id":"space_expansion","effect_id":"space_expansion","actor_id":100,"from":4,"targets":[],"destination":4,"result":"none","path":[4],"area":[64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99]}],"actor_id":100,"remaining":2,"ring_excerpt":[{"cell":64,"file":-1,"rank":-1},{"cell":65,"file":0,"rank":-1},{"cell":66,"file":1,"rank":-1},{"cell":67,"file":2,"rank":-1},{"cell":68,"file":3,"rank":-1},{"cell":69,"file":4,"rank":-1},{"cell":70,"file":5,"rank":-1}]}
@@ -181,10 +181,10 @@
 [{"kind":"action_resolved","action_id":"move","effect_id":"take_move","actor_id":100,"from":4,"targets":[{"cell":69,"piece_id":null}],"destination":69,"result":"none","path":[4,69],"area":[]},{"kind":"space_expansion","actor_id":100,"remaining":0,"phase":"ended","relocations":[{"piece_id":100,"from":69,"to":3}]}]
 ```
 
-시간정지가 활성화되면 `snapshot.time_stop = { actor_id, remaining }`이 제공된다. 시전 직후 3이며 플레이어 턴 종료마다 하나씩 차감한다. 이 기간에 플레이어는 `end_turn`만 실행할 수 있고 손패는 보존된다. 정상적인 드로우와 턴 종료 손패 처리는 시간정지가 끝난 다음 플레이어 턴부터 재개한다. 정상 플레이어 턴을 한 번 마치면 더 월드가 다시 시전할 수 있다. 상태가 종료되면 해당 스냅샷 필드가 생략되고 `phase: "ended"`, `remaining: 0` 사건이 생긴다.
+시간정지가 활성화되면 `snapshot.time_stop = { actor_id, frozen_owner, remaining }`이 제공된다. 시전 직후 3이며 정지된 상대 진영의 턴 종료마다 하나씩 차감한다. 이 기간에 상대는 턴을 넘기고 카드 부대라면 손패가 보존된다. 드로우와 턴 종료 손패 처리는 다음 정상 턴부터 재개한다. 상대가 정상 턴을 한 번 마치면 같은 진영의 더 월드가 다시 시전할 수 있다. 상태가 종료되면 해당 스냅샷 필드가 생략되고 `phase: "ended"`, `remaining: 0` 사건이 생긴다.
 
 ```json
-{"event":[{"kind":"time_stop","actor_id":100,"remaining":3,"phase":"started"},{"kind":"action_resolved","action_id":"time_stop","effect_id":"time_stop","actor_id":100,"from":4,"targets":[],"destination":4,"result":"none","path":[4],"area":[]}],"time_stop":{"actor_id":100,"remaining":3}}
+{"event":[{"kind":"time_stop","actor_id":100,"remaining":3,"phase":"started"},{"kind":"action_resolved","action_id":"time_stop","effect_id":"time_stop","actor_id":100,"from":4,"targets":[],"destination":4,"result":"none","path":[4],"area":[]}],"time_stop":{"actor_id":100,"frozen_owner":0,"remaining":3}}
 ```
 
 ```json

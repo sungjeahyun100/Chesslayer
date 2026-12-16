@@ -28,7 +28,7 @@ test("카드 없는 마나 모드에서 행마 비용·소모품·보상을 공�
       resources: { mana: { amount: 6, pays_for_movement: true, policy: {
         initial: 6, turn_start: { kind: "add", amount: 4 },
       } } },
-      pieces: base.pieces.filter((piece) => piece.id === king.id || piece.royal && piece.owner === 1),
+      pieces: [{ ...king, move_mana_cost: 3 }, ...base.pieces.filter((piece) => piece.royal && piece.owner === 1)],
       moves: [{ from: 60, to: 61, promotion: null, mana_cost: 3 }],
       inventory: [{
         id: "healing_tonic", name: "회복약", description: "선택한 기물을 회복합니다.",
@@ -85,6 +85,7 @@ test("카드 없는 마나 모드에서 행마 비용·소모품·보상을 공�
   await expect(page.getByTestId("mana-readout").locator("strong")).toHaveText("6");
   await page.locator('.board .square[data-square="e1"]').click();
   await expect(page.locator('.board .square[data-square="f1"]')).toHaveAttribute("data-mana-cost", "3");
+  await expect(page.getByRole("region", { name: "아군 기물 정보" })).toContainText("행마 마나 3");
 
   const inventory = page.getByRole("region", { name: "소모품" });
   await inventory.getByRole("button", { name: /회복약/ }).click();

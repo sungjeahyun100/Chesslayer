@@ -71,7 +71,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   expect(saves.campaign).toBe("untouched-campaign");
   const openingSave = JSON.parse(JSON.parse(saves.debugger!).run);
   expect(openingSave).toMatchObject({
-    header: { schema_version: 2, ruleset_id: "chesslayer-r4" },
+    header: { schema_version: 3, ruleset_id: "chesslayer-r7" },
     current: { session: { type: "debugger" } },
   });
 
@@ -261,6 +261,7 @@ test("영웅 부대 커스텀 원정 디버거에서 아군 4차원 게릴라가
   const targetCell = await legalSubspace.first().getAttribute("data-subspace-cell");
   expect(targetCell).toBeTruthy();
   await legalSubspace.first().click();
+  await expect(page.getByTestId("mana-readout")).toHaveText("1/4");
 
   const guerrillaInSubspace = page.locator(`.board .piece.owner-0[data-cell="${targetCell}"]`);
   await expect(guerrillaInSubspace).toBeVisible();

@@ -147,14 +147,28 @@ fn test_squad_reshuffles_the_entire_discard_pile_during_a_five_card_draw() {
 }
 #[test]
 fn rights_stack_repeat_moves_and_expire_only_at_manual_end() {
-    let mut b = fixture();
+    let mut g = game();
+    let mana = g.battle.mana().unwrap();
     let from = Position::new(0, 4);
-    assert!(b.legal_actions(from).unwrap().is_empty());
-    b.grant_move_rights(1, 1).unwrap();
-    b.grant_move_rights(1, 2).unwrap();
-    move_to(&mut b, from, Position::new(1, 4));
-    move_to(&mut b, Position::new(1, 4), Position::new(2, 4));
+    assert!(g.battle.legal_actions(from).unwrap().is_empty());
+    g.battle.grant_move_rights(1, 1).unwrap();
+    g.battle.grant_move_rights(1, 2).unwrap();
+    let snapshot = g.snapshot();
+    assert!(snapshot.capabilities.uses_move_rights);
+    assert!(!snapshot.capabilities.uses_mana_movement);
+    let piece = snapshot.pieces.iter().find(|piece| piece.id == 1).unwrap();
+    assert_eq!(piece.move_mana_cost, None);
+    let movement = snapshot
+        .moves
+        .iter()
+        .find(|movement| movement.from == piece.cell)
+        .unwrap();
+    assert_eq!(movement.mana_cost, None);
+    let b = &mut g.battle;
+    move_to(b, from, Position::new(1, 4));
+    move_to(b, Position::new(1, 4), Position::new(2, 4));
     assert_eq!(b.turn, PLAYER);
+    assert_eq!(b.mana(), Some(mana));
     assert_eq!(b.stats(1).move_rights, 1);
     b.end_turn().unwrap();
     assert_eq!(b.stats(1).move_rights, 0);

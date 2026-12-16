@@ -156,6 +156,7 @@ export function buildSyntheticInspectPiece(params: {
   return {
     id,
     kind,
+    move_mana_cost: spec?.move_mana_cost,
     layer: spec?.initial_layer,
     name: spec?.name ?? name,
     key: spec?.key ?? key,

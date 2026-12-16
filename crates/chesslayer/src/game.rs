@@ -139,6 +139,8 @@ pub enum Command {
         from: usize,
         ability: ActiveAbilityId,
         targets: Vec<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copied_kind: Option<PieceType>,
     },
     ResolveEffect {
         target: u32,
@@ -607,7 +609,7 @@ impl Game {
     fn resource_effects(&mut self) {
         let (draw, mana, ammo) = self.battle.take_resource_effects();
         if let Some(state) = &mut self.card_state {
-            if self.battle.time_stop().is_none() {
+            if !self.battle.is_time_stopped(PLAYER) {
                 state.combat.draw_cards(draw as usize, &mut self.rng);
             }
         }
@@ -686,13 +688,14 @@ impl Game {
         from: usize,
         id: ActiveAbilityId,
         targets: Vec<usize>,
+        copied_kind: Option<PieceType>,
     ) -> Result<(), String> {
         self.require_player()?;
         let action = AbilityAction {
             from: pos(from)?,
             id,
             targets: targets.into_iter().map(pos).collect::<Result<_, _>>()?,
-            copied_kind: None,
+            copied_kind,
         };
         self.perform_action(|battle| battle.generated_ability_action(action).map(Some))?;
         Ok(())

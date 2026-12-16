@@ -184,8 +184,8 @@
   box-shadow: 0 0 0 3px #9c8a5a, 0 5px 18px #1c1a1638;
 }
 
-.battle-area[data-time-stop="active"] .square.legal,
-.battle-area[data-time-stop="active"] .piece.owner-0 {
+.battle-area[data-frozen-owner="0"] .piece.owner-0,
+.battle-area[data-frozen-owner="1"] .piece.owner-1 {
   opacity: 0.78;
 }
 

@@ -167,7 +167,7 @@ export function GameScreen({ snapshot, cardMovement, displayState: state, send: 
                 encounterStatuses={encounterStatuses} blocked={statusOpen || presentationBusy} />
             : <RestScreen state={state} input={input} board={board} reward={rewardUpgradeOpen}
                 onClose={() => { input.chooseRest(null); if (rewardUpgradeOpen) closeRewardUpgrade(); }} />)
-          : <BattleScreen state={state} cardState={snapshot.phase === "combat" ? snapshot : state} cardMovement={cardMovement} input={input} drag={drag} board={board} battleNotice={battleNotice} />)}
+          : <BattleScreen state={state} cardState={snapshot.phase === "combat" ? snapshot : state} cardMovement={cardMovement} input={input} drag={drag} board={board} battleNotice={battleNotice} compendiumPieces={compendiumPieces} />)}
         {!simulator && state.phase === "event" && state.event && (state.event.hero ? (
           <HeroEventScreen
             key={state.event.instance_id}

@@ -107,11 +107,11 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
     const actor = state.pieces.find((piece) => piece.id === ability.piece_id);
     if (!actor) return;
     if (ability.min_targets === 0 && ability.max_targets === 0) {
-      execute({ type: "use_ability", from: actor.cell, ability: ability.id, targets: [] });
+      execute({ type: "use_ability", from: actor.cell, ability: ability.id, targets: [], copied_kind: ability.copied_kind });
       return;
     }
     if (ability.targets.length < ability.min_targets) return;
-    dispatch(activeAbility?.id === ability.id && activeAbility.piece_id === ability.piece_id
+    dispatch(activeAbility?.id === ability.id && activeAbility.copied_kind === ability.copied_kind && activeAbility.piece_id === ability.piece_id
       ? { type: "cancel-ability" }
       : { type: "select-ability", cell: actor.cell, ability });
   }
@@ -165,7 +165,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
       if (actor && activeAbility.targets.some((target) => target.cell === cell)) {
         if (activeAbility.max_targets > 1) {
           dispatch({ type: "toggle-ability-target", cell, limit: activeAbility.max_targets });
-        } else execute({ type: "use_ability", from: actor.cell, ability: activeAbility.id, targets: [cell] });
+        } else execute({ type: "use_ability", from: actor.cell, ability: activeAbility.id, targets: [cell], copied_kind: activeAbility.copied_kind });
         return;
       }
       dispatch({ type: "cancel-ability" });
@@ -198,7 +198,7 @@ export function useGameInput({ state, gate, rewardUpgradeOpen, send, inspectEnem
     if (!policy.act || !activeAbility || abilityTargets.length < activeAbility.min_targets
         || abilityTargets.length > activeAbility.max_targets) return;
     const actor = state.pieces.find((piece) => piece.id === activeAbility.piece_id);
-    if (actor) execute({ type: "use_ability", from: actor.cell, ability: activeAbility.id, targets: abilityTargets });
+    if (actor) execute({ type: "use_ability", from: actor.cell, ability: activeAbility.id, targets: abilityTargets, copied_kind: activeAbility.copied_kind });
   }
   function confirmPromotion(kind: number) {
     if (policy.blocked || input.mode !== "promotion") return;

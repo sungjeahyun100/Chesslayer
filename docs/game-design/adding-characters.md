@@ -37,6 +37,8 @@
 
 ## 마나 기반 행마
 
-`BattleRules.mana`에 `ManaPolicy`의 초기값과 턴 회복 규칙을 지정한다. 회복은 `ManaRecovery::Reset` 또는 `ManaRecovery::Add`로 등록한다. `player_movement`에 `PlayerMovement::Mana(class_mana_cost)`를 선택하면 폰 1, 마이너 2, 메이저·로얄 3을 적용한다. 모드 전용 비용은 같은 시그니처의 함수로 교체할 수 있다. 아군 능동 능력에도 공용 마나를 소비하려면 `BattleRules.ability_mana_cost`에 `Some(fn(&Battle, Piece, ActiveAbilityId) -> u32)`를 등록한다. 카드 없는 모드는 `cards: None`을 그대로 사용할 수 있다. [전투 규칙](../../crates/chesslayer/src/battle.rs) · [마나 처리](../../crates/chesslayer/src/battle/mana.rs)
+`BattleRules.mana`에 `ManaPolicy`의 초기값과 턴 회복 규칙을 지정한다. 회복은 `ManaRecovery::Reset` 또는 `ManaRecovery::Add`로 등록한다. `PlayerMovement::ManaByKind(fn(PieceType) -> u32)`는 기물 종류별 고정 비용을 적용하며, `PlayerMovement::Mana(fn(&Battle, Piece) -> u32)`는 전투 상태를 참조하는 비용 규칙을 받는다. 아군 능동 능력에도 공용 마나를 소비하려면 `BattleRules.ability_mana_cost`에 `Some(fn(&Battle, Piece, ActiveAbilityId) -> u32)`를 등록한다. 카드 없는 모드는 `cards: None`을 그대로 사용할 수 있다. [전투 규칙](../../crates/chesslayer/src/battle.rs) · [마나 처리](../../crates/chesslayer/src/battle/mana.rs)
+
+영웅 부대는 종류별 고정 비용을 사용하며 기본 퀸의 비용은 2다. 새 기물을 전역 레지스트리에 추가할 때마다 영웅 부대 비용표에 그 종류의 비용을 등록한다. 전투 중 승격하는 행마는 출발 종류의 비용을 지불하고, 이후 행마는 승격된 종류의 비용을 지불한다. 전투 스냅샷의 `pieces[].move_mana_cost`와 `moves[].mana_cost`, 다음 전투 배치의 `next_battle_pieces[].move_mana_cost`, 부대별 도감의 `pieces[].move_mana_cost`는 같은 비용 규칙을 사용한다. 도감 비용은 해당 종류를 아군으로 운용할 때의 값이다. [영웅 부대 행마 비용표](../../crates/chesslayer/src/modes/hero/movement_costs.rs) · [기물 등록](adding-pieces.md)
 
 복원은 현재 등록된 모드 ID와 기물·강화·조우의 키를 사용한다. 지도 및 전투 상태와 난수는 저장된 값을 이어받는다. 부대 고유 상태는 해당 모듈이 저장과 복원을 관리한다. 전역 기물 레지스트리와 부대별 강화·조우는 `cargo test -p chesslayer --test content_contracts`, 공용 UI의 능력 플래그(`capabilities`)·마나·소모품·보상 동작은 `npm run test:e2e --prefix web -- tests/mode-capabilities.spec.ts`로 확인한다. 고유 상태를 추가하거나 바꾸면 해당 상태와 다음 명령을 비교하는 저장 왕복 사례를 추가한다. [왕복 테스트 정책](../development/TESTING.md#저장-변경의-왕복-검증)

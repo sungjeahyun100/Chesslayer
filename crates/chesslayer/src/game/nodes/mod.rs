@@ -179,7 +179,7 @@ impl Game {
 
     pub(super) fn prepare_node_command(&mut self, command: &Command) -> Result<(), String> {
         if self.phase == RunPhase::Combat
-            && self.battle.time_stop().is_some()
+            && self.battle.is_time_stopped(PLAYER)
             && (matches!(command, Command::ResolveEffect { .. })
                 || (self.battle.turn == PLAYER && !matches!(command, Command::EndTurn)))
         {

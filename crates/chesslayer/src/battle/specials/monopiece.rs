@@ -426,7 +426,10 @@ impl Battle {
                 }
             }
             Whirlwind => {
-                let cells = self.whirlwind_cells(actor);
+                let mut cells = self.whirlwind_cells(actor);
+                if self.board.direction(actor.owner)? > 0 {
+                    cells.reverse();
+                }
                 let mut sources = cells.clone();
                 let arity = if cells.len() == 2 { 1 } else { 4 };
                 let mut projected_rng = self.mechanics.floor_one_sample(arity).map(|sample| {
@@ -588,6 +591,9 @@ impl Battle {
     fn unequal_exchange(&mut self, actor: Piece, impact: &mut ActionImpact) -> Result<(), Error> {
         let corpses = self.corpse_cells();
         let mut victims = self.exchange_victims(actor);
+        if self.board.direction(actor.owner)? > 0 {
+            victims.reverse();
+        }
         let count = corpses.len().min(victims.len());
         let occupants = self.floor_one_occupants(&corpses);
         let ids: Vec<_> = occupants.iter().map(|&(_, piece)| piece.id).collect();

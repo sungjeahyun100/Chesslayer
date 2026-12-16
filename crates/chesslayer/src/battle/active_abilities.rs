@@ -365,6 +365,7 @@ enum TurnRule {
     ActionBudget,
     EndAfterShot,
     EndTurn,
+    EndTurnUnlessMoveRights,
 }
 
 /// A stationary active action authored by a piece definition. Each candidate is
@@ -460,7 +461,7 @@ impl ActiveAbilityDefinition {
     pub(crate) const TIME_STOP: Self = Self::floor_one(
         FloorOneAbility::TimeStop,
         "시간정지",
-        "플레이어가 3턴 동안 턴 종료만 할 수 있게 합니다.",
+        "상대의 다음 3턴 동안 턴 종료만 허용합니다. 상대가 카드 부대라면 드로우와 손패 처리도 정지합니다.",
     );
     pub(crate) const SPACE_ERASURE: Self = Self::floor_one(
         FloorOneAbility::SpaceErasure,
@@ -517,7 +518,7 @@ impl ActiveAbilityDefinition {
         mana_cost: 0,
         effect: ActiveAbilityEffect::PlantExplosive,
         action_cost: ActionCost::Standard,
-        turn_rule: TurnRule::EndTurn,
+        turn_rule: TurnRule::EndTurnUnlessMoveRights,
     };
 
     pub(crate) const IGNITE_EXPLOSIVES: Self = Self {
@@ -532,7 +533,7 @@ impl ActiveAbilityDefinition {
         mana_cost: 0,
         effect: ActiveAbilityEffect::IgniteExplosives,
         action_cost: ActionCost::Standard,
-        turn_rule: TurnRule::EndTurn,
+        turn_rule: TurnRule::EndTurnUnlessMoveRights,
     };
 
     pub(crate) const fn shot(profile: ShotProfile) -> Self {

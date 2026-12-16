@@ -332,13 +332,13 @@ test("1층 모노피스 몬스터 8종의 연출 계획은 effect_id와 엔진 �
   ];
   const tsStartSteps = combatPresentationSteps(
     makeState([actor]),
-    makeState([actor], tsStartEvents, { time_stop: { actor_id: 100, remaining: 3 } }),
+    makeState([actor], tsStartEvents, { time_stop: { actor_id: 100, frozen_owner: 0, remaining: 3 } }),
   );
   expect(tsStartSteps).toHaveLength(1);
   expect(tsStartSteps[0].plan).toMatchObject({ kind: "time_stop_start", timeStopRemaining: 3 });
 
   const tsEndSteps = combatPresentationSteps(
-    makeState([actor], [], { time_stop: { actor_id: 100, remaining: 1 } }),
+    makeState([actor], [], { time_stop: { actor_id: 100, frozen_owner: 0, remaining: 1 } }),
     makeState([actor], [{ kind: "time_stop", actor_id: 100, remaining: 0, phase: "ended" }]),
   );
   expect(tsEndSteps).toHaveLength(1);
@@ -374,7 +374,7 @@ test("1층 모노피스 몬스터 8종의 연출 계획은 effect_id와 엔진 �
 test("시간정지 중에는 행동·카드 입력이 막히고 턴 종료와 적 정보 조회만 허용된다", () => {
   const gate = { modalOpen: false, presentationBusy: false };
   const stopped = inputPolicy(
-    { phase: "combat", turn: 0, effect_choice: null, time_stop: { actor_id: 100, remaining: 3 } },
+    { phase: "combat", turn: 0, effect_choice: null, time_stop: { actor_id: 100, frozen_owner: 0, remaining: 3 } },
     idleInput,
     gate,
   );
@@ -386,6 +386,15 @@ test("시간정지 중에는 행동·카드 입력이 막히고 턴 종료와 �
   const normal = inputPolicy({ phase: "combat", turn: 0, effect_choice: null }, idleInput, gate);
   expect(normal.act).toBe(true);
   expect(normal.endTurn).toBe(true);
+
+  const enemyStopped = inputPolicy(
+    { phase: "combat", turn: 0, effect_choice: null, time_stop: { actor_id: 5, frozen_owner: 1, remaining: 2 } },
+    idleInput,
+    gate,
+  );
+  expect(enemyStopped.act).toBe(true);
+  expect(enemyStopped.item).toBe(true);
+  expect(enemyStopped.endTurn).toBe(true);
 });
 
 test("신규 8종 몬스터 기물 에셋이 양 진영 모두 존재하며 누락되지 않는다", async ({ page }) => {
@@ -900,7 +909,7 @@ test("더 월드의 시간정지는 턴 종료만 허용하고 카드 드로우�
     return afterStop;
   });
 
-  expect(timeStopSave.time_stop).toEqual({ actor_id: 100, remaining: 3 });
+  expect(timeStopSave.time_stop).toEqual({ actor_id: 100, frozen_owner: 0, remaining: 3 });
 
   await page.reload();
   await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();

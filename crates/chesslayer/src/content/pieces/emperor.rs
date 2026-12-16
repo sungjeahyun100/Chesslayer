@@ -19,7 +19,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ..PiecePresentation::new("킹")
     },
     monster_only: true,
-    passive_abilities: &[super::PassiveAbility::AbsorbCapturedMovement],
+    passive_abilities: &[super::PassiveAbility::AbsorbCapturedMovement, super::PassiveAbility::Initiative],
     value: 100,
     description:
         "킹처럼 움직입니다. 직접 포획한 기물의 행마법을 전투 동안 흡수하며 선공권을 가집니다.",

@@ -10,7 +10,7 @@ impl Battle {
         })
     }
 
-    pub(super) fn side_has_passive(&self, owner: PlayerId, ability: PassiveAbility) -> bool {
+    pub(in crate::battle) fn side_has_passive(&self, owner: PlayerId, ability: PassiveAbility) -> bool {
         self.board
             .cells()
             .iter()
@@ -38,12 +38,6 @@ impl Battle {
     pub(super) fn configure_piece_rules(&mut self) {
         let blessing = [PLAYER, ENEMY]
             .map(|owner| self.side_has_passive(owner, PassiveAbility::BlessAlliesAtStart));
-        self.mechanics.enemy_actions =
-            if self.side_has_passive(ENEMY, PassiveAbility::SecondEnemyAction) {
-                2
-            } else {
-                1
-            };
         self.refresh_ingredient_aura();
         let pieces: Vec<_> = self.board.cells().iter().flatten().copied().collect();
         for piece in pieces {

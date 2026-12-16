@@ -76,7 +76,7 @@ export function CardHand({ state, movement, selectedCardId, selectedCount, disab
 
   useLayoutEffect(() => {
     const final = { draw: state.draw_count, discard: state.discard_count, exhausted: state.exhausted_count };
-    if (!movement || movement.next !== state || (movement.before.time_stop && movement.next.time_stop) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!movement || movement.next !== state || (movement.before.time_stop?.frozen_owner === 0 && movement.next.time_stop?.frozen_owner === 0) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setVisibleCounts(final);
       return;
     }
@@ -137,7 +137,7 @@ export function CardHand({ state, movement, selectedCardId, selectedCount, disab
     return style;
   }
 
-  return <section className="hand-area" ref={root} data-time-stop={state.time_stop ? "active" : undefined}>
+  return <section className="hand-area" ref={root} data-time-stop={state.time_stop?.frozen_owner === 0 ? "active" : undefined}>
     <div className="card-management">
       <button
         className="card-pile draw-pile"
@@ -153,7 +153,7 @@ export function CardHand({ state, movement, selectedCardId, selectedCount, disab
         <span className="pile-caption">덱</span>
       </button>
       <div className="hand-dock">
-        {state.time_stop && (
+        {state.time_stop?.frozen_owner === 0 && (
           <span className="time-stop-hand-note" data-testid="time-stop-hand-note">
             시간정지 · 드로우 정지 ({state.time_stop.remaining}수)
           </span>

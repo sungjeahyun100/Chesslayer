@@ -1,6 +1,7 @@
 //! The hero expedition's stone progression and captured-piece rewards.
 pub(crate) mod events;
 mod growth;
+mod movement_costs;
 pub(crate) mod rest;
 pub(crate) mod rewards;
 mod services;
@@ -15,7 +16,7 @@ use super::{avenger, ModeDefinition, ModeInfo, RouteRules};
 use crate::content::pieces::{KING, QUEEN};
 use crate::game::{Game, RewardId, RunPhase};
 use crate::{
-    class_mana_cost, BattleRules, ManaPolicy, ManaRecovery, PieceId, PieceType,
+    BattleRules, ManaPolicy, ManaRecovery, PieceId, PieceType,
     PlayerMovement, PlayerPiece, Position,
 };
 use growth::EvolutionStoneKind;
@@ -49,7 +50,7 @@ pub(crate) static DEFINITION: ModeDefinition = ModeDefinition {
     rest_upgrades: false,
     combat_only_upgrades: &[],
     battle_rules: BattleRules {
-        player_movement: PlayerMovement::Mana(class_mana_cost),
+        player_movement: PlayerMovement::ManaByKind(movement_costs::cost),
         mana: Some(ManaPolicy {
             initial: TURN_MANA,
             turn_start: ManaRecovery::Reset(TURN_MANA),

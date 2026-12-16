@@ -98,12 +98,12 @@ fn assert_rejected(game: &mut Game, command: Command) {
 #[test]
 fn expedition_starts_with_only_a_queen_and_royal_king() {
     let mut game = hero(41);
-    let expected = vec![(QUEEN, 59, false), (KING, 60, true)];
+    let expected = vec![(QUEEN, 59, false, Some(3)), (KING, 60, true, Some(3))];
     let allies = |pieces: Vec<crate::game::PieceView>| {
         pieces
             .into_iter()
             .filter(|p| p.owner == PLAYER)
-            .map(|p| (p.kind, p.cell, p.royal))
+            .map(|p| (p.kind, p.cell, p.royal, p.move_mana_cost))
             .collect::<Vec<_>>()
     };
     let map = game.snapshot();
@@ -125,7 +125,7 @@ fn expedition_starts_with_only_a_queen_and_royal_king() {
 }
 
 #[test]
-fn class_costs_gate_moves_without_spending_turns_and_mana_resets() {
+fn piece_costs_gate_moves_without_spending_turns_and_mana_resets() {
     let mut game = hero(41);
     hire(&mut game, PAWN, 0);
     hire(&mut game, KNIGHT, 1);
@@ -146,6 +146,13 @@ fn class_costs_gate_moves_without_spending_turns_and_mana_resets() {
     assert_eq!(game.battle.turn, PLAYER);
     assert!(game.snapshot().capabilities.can_end_turn);
     assert!(game.snapshot().moves.is_empty());
+    let queen = game
+        .snapshot()
+        .pieces
+        .into_iter()
+        .find(|p| p.kind == QUEEN && p.owner == PLAYER)
+        .unwrap();
+    assert_eq!(queen.move_mana_cost, Some(3));
     assert_rejected(&mut game, movement(32, 24));
 
     for _ in 0..2 {
@@ -155,6 +162,40 @@ fn class_costs_gate_moves_without_spending_turns_and_mana_resets() {
         assert_eq!(game.battle.turn, PLAYER);
         assert_eq!(game.battle.mana(), Some(4));
     }
+}
+
+#[test]
+fn evolved_queen_uses_its_own_movement_cost() {
+    let mut game = hero(41);
+    let queen = piece(&game, QUEEN);
+    game.debug_enter_node(NodeKind::Rest, None).unwrap();
+    game.grant_item(PERFECT_EVOLUTION, 1).unwrap();
+    game.dispatch(evolve(queen.id, TEMPEST_QUEEN, "perfect", 1))
+        .unwrap();
+    let rest = game.snapshot();
+    for pieces in [rest.pieces, rest.next_battle_pieces] {
+        let upgraded = pieces
+            .into_iter()
+            .find(|piece| piece.id == queen.id)
+            .unwrap();
+        assert_eq!(
+            (upgraded.kind, upgraded.move_mana_cost),
+            (TEMPEST_QUEEN, Some(3))
+        );
+    }
+    game.dispatch(Command::RestSkip).unwrap();
+    enter_battle(&mut game, NodeKind::Combat, EncounterTier::Normal);
+    let opening = game.snapshot();
+    let published_cost = opening
+        .moves
+        .iter()
+        .find(|movement| (movement.from, movement.to) == (59, 51))
+        .unwrap()
+        .mana_cost;
+    assert_eq!(published_cost, Some(3));
+    let before = game.battle.mana().unwrap();
+    game.dispatch(movement(59, 51)).unwrap();
+    assert_eq!(Some(before - game.battle.mana().unwrap()), published_cost);
 }
 
 #[test]

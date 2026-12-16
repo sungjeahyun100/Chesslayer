@@ -8,13 +8,13 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     presentation: PiecePresentation {
         movement_note: Some("두 칸 이내의 모든 칸으로 중간 기물을 뛰어넘어 도약 이동·포획합니다."),
         passive_abilities: &[
-            super::presentation::SECOND_ENEMY_ACTION,
+            super::presentation::SECOND_SIDE_ACTION,
         ],
         ..PiecePresentation::new("2칸 이내 도약")
     },
     royal: true,
     monster_only: true,
-    passive_abilities: &[super::PassiveAbility::SecondEnemyAction],
+    passive_abilities: &[super::PassiveAbility::SecondSideAction],
     value: 100,
     description: "로얄. 두 칸 이내 모든 칸으로 도약해 이동·포획합니다.",
     ..PieceDefinition::new(

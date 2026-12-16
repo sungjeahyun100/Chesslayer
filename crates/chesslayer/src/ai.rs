@@ -168,10 +168,17 @@ pub(crate) fn diagnostic_action(action: &BattleAction) -> serde_json::Value {
 
 pub(crate) fn legal(battle: &Battle) -> Result<Vec<GeneratedBattleAction<'_>>, Error> {
     let mut all = Vec::new();
+    let fog = battle.fog_for(battle.turn);
     for (i, piece) in battle.board.cells().iter().enumerate() {
         if piece.is_some_and(|p| p.owner == battle.turn) {
             let from = battle.board.position(i).ok_or(Error::IllegalAction)?;
-            all.extend(battle.generated_battle_actions(from)?);
+            all.extend(battle.generated_battle_actions(from)?.into_iter().filter(|candidate| {
+                match candidate.action() {
+                    // Movement can enter a square without selecting its occupant.
+                    BattleAction::Move(_) => true,
+                    BattleAction::Ability(action) => action.targets.iter().all(|&at| !fog.hides_cell(at)),
+                }
+            }));
         }
     }
     Ok(all)

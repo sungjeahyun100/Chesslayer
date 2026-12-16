@@ -1,7 +1,7 @@
 use super::{centaur, double_king, king, movement, nova_phoenix, typhoon_rook, PieceDefinition};
 use crate::ai::{intent::WeightedIntent, EnemyIntent, IntentPolicy};
 use crate::content::pieces::{PassivePresentation, PiecePresentation};
-use crate::{ActiveAbilityDefinition, ActiveAbilityId, Battle, BattleAction, Error, PieceType, PLAYER};
+use crate::{ActiveAbilityDefinition, ActiveAbilityId, Battle, BattleAction, Error, Piece, PieceType};
 
 pub const TELEPORTER: PieceType = 104;
 pub const PREGNANT_GHOST: PieceType = 105;
@@ -75,7 +75,7 @@ pub const STEALTH_BISHOP_DEFINITION: PieceDefinition = PieceDefinition {
                 "conceals_position",
                 "◍",
                 "안개 은신",
-                "플레이어 기물의 행마 시야 밖에 있는 동안 위치와 이동 경로가 숨겨집니다.",
+                "상대 기물의 행마 시야 밖에 있는 동안 위치와 이동 경로가 숨겨집니다.",
                 Some("시야 밖 상시"),
             ),
         ],
@@ -83,7 +83,7 @@ pub const STEALTH_BISHOP_DEFINITION: PieceDefinition = PieceDefinition {
     },
     starting_stats: Some((1, 1)),
     conceals_position: true,
-    description: "킹과 비숍의 행마를 사용합니다. 플레이어 기물의 시야에 들어오면 모습을 드러냅니다.",
+    description: "킹과 비숍의 행마를 사용합니다. 상대 기물의 시야에 들어오면 모습을 드러냅니다.",
     ..PieceDefinition::new(
         STEALTH_BISHOP,
         "stealth_bishop",
@@ -125,7 +125,9 @@ pub const DIMENSIONAL_GUERRILLA_DEFINITION: PieceDefinition = PieceDefinition {
             },
             weight: 1,
             condition: Some(|battle, _, _| {
-                battle.subspace().is_none() && can_enter_after_expansion(battle).unwrap_or(false)
+                battle.subspace().is_none() && battle.piece_position(battle.royal_id).is_some_and(|(_, actor)| {
+                    can_enter_after_expansion(battle, actor).unwrap_or(false)
+                })
             }),
         },
     ])),
@@ -140,8 +142,8 @@ pub const DIMENSIONAL_GUERRILLA_DEFINITION: PieceDefinition = PieceDefinition {
 };
 
 // Check the actual next move on a copy, including turn effects and movement overrides.
-fn can_enter_after_expansion(battle: &Battle) -> Result<bool, Error> {
-    let Some((from, _)) = battle.piece_position(battle.royal_id) else {
+fn can_enter_after_expansion(battle: &Battle, actor: Piece) -> Result<bool, Error> {
+    let Some((from, _)) = battle.piece_position(actor.id) else {
         return Ok(false);
     };
     let Some(cast) = battle.generated_battle_actions(from)?.into_iter().find(|candidate| {
@@ -150,9 +152,12 @@ fn can_enter_after_expansion(battle: &Battle) -> Result<bool, Error> {
         return Ok(false);
     };
     let mut next = cast.project(None, None, 0)?;
-    if next.turn == PLAYER {
+    if next.turn != actor.owner {
         next.end_turn()?;
     }
+    let Some((from, _)) = next.piece_position(actor.id).filter(|_| next.turn == actor.owner) else {
+        return Ok(false);
+    };
     Ok(next.battle_actions(from)?.iter().any(|action| {
         matches!(action, BattleAction::Move(_)) && !next.board.contains_base(action.destination())
     }))
@@ -161,13 +166,16 @@ fn can_enter_after_expansion(battle: &Battle) -> Result<bool, Error> {
 fn guerrilla_move(battle: &Battle, action: &BattleAction) -> bool {
     // Use the first move for cover, but keep attacks on the opposing royal.
     // On the final move the regular search can return, capture or stay outside.
+    let Some(actor) = battle.board.piece_at(action.from()).ok().flatten() else {
+        return false;
+    };
     battle.subspace().is_some_and(|space| {
-            space.actor_id == battle.royal_id && space.remaining > 1
+            space.actor_id == actor.id && space.remaining > 1
         })
         && battle.board.contains_base(action.from())
         && (!battle.board.contains_base(action.destination())
             || battle.board.piece_at(action.target()).ok().flatten().is_some_and(|target| {
-                target.owner == PLAYER && battle.is_royal_piece(target.id)
+                target.owner != actor.owner && battle.is_royal_piece(target.id)
             }))
 }
 
@@ -179,7 +187,7 @@ pub const THE_WORLD_DEFINITION: PieceDefinition = PieceDefinition {
     },
     starting_stats: Some((5, 2)),
     active_abilities: &[ActiveAbilityDefinition::TIME_STOP],
-    description: "시간을 멈춰 플레이어의 행동과 카드 드로우를 제한합니다.",
+    description: "상대의 다음 3턴 동안 턴 종료만 허용합니다. 상대가 카드 부대를 운용하면 드로우와 손패 처리도 정지합니다. 상대가 정상 턴을 한 번 마친 뒤 다시 쓸 수 있습니다.",
     ..PieceDefinition::new(THE_WORLD, "the_world", "더 월드", rook_and_king)
 };
 

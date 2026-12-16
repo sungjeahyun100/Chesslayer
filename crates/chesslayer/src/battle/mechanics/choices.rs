@@ -13,7 +13,7 @@ impl Battle {
         can_finish: bool,
     ) {
         if !targets.is_empty() {
-            let queue = if self.time_stop().is_some() {
+            let queue = if self.is_time_stopped(PLAYER) {
                 &mut self.mechanics.time_stop_choices
             } else {
                 &mut self.mechanics.choices
@@ -30,7 +30,7 @@ impl Battle {
         }
     }
     pub(in crate::battle) fn restore_choices_after_time_stop(&mut self) {
-        if self.turn != PLAYER || self.time_stop().is_some() {
+        if self.turn != PLAYER || self.is_time_stopped(PLAYER) {
             return;
         }
         let deferred = std::mem::take(&mut self.mechanics.time_stop_choices);
@@ -66,7 +66,7 @@ impl Battle {
     }
 
     fn apply_choice(&mut self, target: PieceId) -> Result<(), String> {
-        if self.time_stop().is_some() {
+        if self.is_time_stopped(PLAYER) {
             return Err("시간정지 중에는 턴 종료만 할 수 있습니다.".into());
         }
         let choice = self

@@ -21,7 +21,7 @@ impl Battle {
     }
 
     pub(crate) fn prepare_card_target(&mut self, target: PieceId) {
-        if target == self.boss_id && self.boss.is_some() {
+        if self.bosses.contains_key(&target) {
             self.combat_stats.insert(target, self.stats(target));
         }
     }

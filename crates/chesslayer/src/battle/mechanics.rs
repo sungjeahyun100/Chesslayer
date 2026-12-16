@@ -374,6 +374,15 @@ impl Battle {
     pub fn set_ammunition(&mut self, amount: u32) {
         self.mechanics.ammo = amount;
     }
+    pub(crate) fn adjust_ammunition_stock(&mut self, owner: PlayerId, ammo: i32) -> Result<bool, Error> {
+        // Only the expedition squad has a shared stock. Boss magazines are per piece.
+        if owner != PLAYER {
+            return Ok(false);
+        }
+        self.execute_effect_follow_up(EffectCommand::GrantResources { draw: 0, mana: 0, ammo })?;
+        Ok(true)
+    }
+
     pub fn take_resource_effects(&mut self) -> (u32, i32, i32) {
         (
             std::mem::take(&mut self.mechanics.pending_draw),
@@ -463,7 +472,7 @@ impl Battle {
     }
     /// Extra moves remaining in the current enemy turn, or reserved for the next one.
     pub(crate) fn enemy_bonus_moves(&self) -> u8 {
-        if self.boss.is_some() {
+        if self.boss().is_some() {
             0
         } else if self.turn == ENEMY {
             self.mechanics.enemy_bonus_moves.min(self.actions_left)
@@ -473,15 +482,17 @@ impl Battle {
     }
 
     pub(super) fn side_actions(&self, owner: PlayerId) -> u8 {
-        if owner == ENEMY {
-            if self.boss.is_some() {
-                2
-            } else {
-                self.mechanics.enemy_actions.saturating_add(self.mechanics.enemy_bonus_moves)
-            }
-        } else {
-            self.actions_per_turn
+        if owner == ENEMY && self.boss().is_some() {
+            return 2;
         }
+        let (base, bonus) = if owner == ENEMY {
+            (self.mechanics.enemy_actions, self.mechanics.enemy_bonus_moves)
+        } else {
+            (self.actions_per_turn, 0)
+        };
+        let two_actions = self.side_has_passive(owner, pieces::PassiveAbility::SecondSideAction)
+            || self.bosses.keys().any(|&id| self.piece_position(id).is_some_and(|(_, piece)| piece.owner == owner));
+        base.max(if two_actions { 2 } else { 1 }).saturating_add(bonus)
     }
     pub fn can_act(&self, p: Piece) -> bool {
         self.piece_definition(p.kind)

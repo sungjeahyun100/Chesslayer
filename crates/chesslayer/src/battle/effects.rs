@@ -74,7 +74,7 @@ impl Battle {
         if self.phase != Phase::Active {
             return Err(Error::Finished);
         }
-        if self.time_stop().is_some()
+        if self.is_time_stopped(PLAYER)
             || action.steps().any(|step| {
                 [step.from, step.take, step.move_to]
                     .into_iter()
@@ -129,7 +129,7 @@ impl Battle {
         if self.phase != Phase::Active {
             return Err(Error::Finished);
         }
-        let had_boss = self.boss.is_some();
+        let had_boss = !self.bosses.is_empty();
         let origin = self.capture_origin_or(CaptureCause::Other);
         let mut removed = 0;
         for rank in 0..8 {
@@ -139,7 +139,7 @@ impl Battle {
                     if ids.contains(&piece.id)
                         && (include_royals
                             || (piece.id != self.king_id && !self.is_enemy_royal(piece.id))
-                            || (self.boss.is_some() && piece.id == self.boss_id))
+                            || self.bosses.contains_key(&piece.id))
                     {
                         if !self.boss_hit(piece, pos, None, origin)? {
                             continue;
@@ -181,9 +181,7 @@ impl Battle {
     ) -> Result<(), Error> {
         self.board.set_piece(at, None)?;
         self.boss_on_death(piece, at);
-        if piece.id == self.boss_id {
-            self.boss = None;
-        }
+        self.bosses.remove(&piece.id);
         self.wards.remove(&piece.id);
         Ok(())
     }
@@ -243,8 +241,8 @@ impl Battle {
                 CaptureOrigin::from_piece(CaptureCause::Ability, captor)
             };
             let mut health_after = 0;
-            if self.piece_catalog.has_boss_rules(victim.kind) {
-                let attacker = (is_move || captor.owner == PLAYER).then_some(captor.id);
+            if self.bosses.contains_key(&victim.id) {
+                let attacker = Some(captor.id);
                 let damage = if is_move { self.stats(captor.id).attack.max(0) } else { 1 };
                 if !self.damage_boss(victim, step.take, attacker, damage, origin)? {
                     if is_move {
@@ -285,7 +283,7 @@ impl Battle {
                 // The resolved-card protocol protects royals before their layer may change.
                 if !self.sandbox
                     && (victim.id == self.king_id || self.is_enemy_royal(victim.id))
-                    && !(victim.id == self.royal_id && self.boss.as_ref().is_some_and(|b| b.hp <= 0))
+                    && !self.bosses.get(&victim.id).is_some_and(|b| b.hp <= 0)
                 {
                     return Err(Error::ProtectedRoyal);
                 }
@@ -301,9 +299,7 @@ impl Battle {
             if !is_move {
                 continue;
             }
-            if captor.owner == ENEMY && victim.owner == PLAYER
-                && self.piece_has_passive(captor, pieces::PassiveAbility::AbsorbCapturedMovement)
-            {
+            if self.absorbs_captured_movement(captor, victim) {
                 absorbed.push((captor.id, victim.kind));
             }
             player_captured |= captor.owner == PLAYER && victim.owner == ENEMY;
@@ -334,7 +330,7 @@ impl Battle {
                 .chain(self.additional_royal_ids.iter().copied())
             {
                 if self.piece_position(id).is_none()
-                    && !(id == self.royal_id && self.boss.as_ref().is_some_and(|b| b.hp <= 0))
+                    && !self.bosses.get(&id).is_some_and(|b| b.hp <= 0)
                 {
                     return Err(Error::ProtectedRoyal);
                 }
@@ -373,7 +369,7 @@ impl Battle {
                 self.piece_name(captor.kind)
             ));
         }
-        if source == ActionSource::PieceMove || self.boss.is_some() {
+        if source == ActionSource::PieceMove || !self.bosses.is_empty() {
             self.update_result(if retaliation.is_some() {
                 ResultReason::SelfDefense
             } else {
@@ -384,16 +380,16 @@ impl Battle {
     }
     pub(in crate::battle) fn sync_players(&mut self) {
         self.refresh_ingredient_aura();
-        if self.boss.is_some()
-            && !self
-                .board
-                .cells()
-                .iter()
-                .flatten()
-                .any(|p| p.id == self.boss_id)
-        {
-            self.boss = None;
-        }
+        let catalog = self.piece_catalog;
+        let board = &self.board;
+        let copied = self.copied_piece_kind;
+        self.bosses.retain(|id, _| {
+            board.cells().iter().flatten().any(|piece| {
+                piece.id == *id && catalog.has_boss_rules(
+                    copied.filter(|(copied_id, _)| copied_id == id).map_or(piece.kind, |(_, kind)| kind)
+                )
+            })
+        });
         let previous: Vec<_> = self.players.iter().map(|p| p.position).collect();
         for p in &mut self.players {
             p.position = None;
@@ -485,7 +481,12 @@ impl Battle {
             .and_then(|definition| definition.movement_goal)
             .and_then(|goal| goal(actor, at));
         if let Some(reason) = reason {
-            if actor.owner == PLAYER && self.enemy_royal_objective_locked() {
+            let opposing_objective_locked = if actor.owner == PLAYER {
+                self.enemy_royal_objective_locked()
+            } else {
+                self.piece_locks_royal_objective(self.king_id)
+            };
+            if opposing_objective_locked {
                 return;
             }
             self.result = GameResult::Win {

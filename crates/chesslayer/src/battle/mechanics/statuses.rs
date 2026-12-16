@@ -228,8 +228,8 @@ impl Battle {
         self.mechanics.suppressed.remove(&target);
         let limiter = self.limiter.remove(&target);
         if limiter.is_some_and(|state| state.owner == self.turn)
-            && !(self.turn == PLAYER && self.time_stop().is_some())
-            && !(self.turn == ENEMY && self.boss.is_some())
+            && !(self.is_time_stopped(self.turn))
+            && !(self.turn == ENEMY && self.boss().is_some())
         {
             self.refresh_limiter_budget();
         }
@@ -374,9 +374,7 @@ impl Battle {
         self.advance_turn_end_layers(self.turn)
     }
     pub(in crate::battle) fn start_mechanics_turn(&mut self) -> Result<(), Error> {
-        if self.turn == ENEMY {
-            self.boss_pull_hook()?;
-        }
+        self.boss_pull_hooks()?;
         if self.turn == PLAYER {
             self.mechanics.mobilization_left = 0;
             self.mechanics.revenge_ready = false;
@@ -566,7 +564,7 @@ impl Battle {
         if self.status(id).blessing {
             if owner == PLAYER {
                 self.grant_meal_mana()?;
-            } else if self.boss.is_none() && !self.mechanics.pending_enemy_blessing {
+            } else if self.boss().is_none() && !self.mechanics.pending_enemy_blessing {
                 self.mechanics.pending_enemy_blessing = true;
                 self.events.push(format!(
                     "황충의 축복: 다음 적 턴에 행마 {}회 추가.",
@@ -596,7 +594,7 @@ impl Battle {
         {
             if owner == PLAYER {
                 self.grant_meal_mana()?;
-            } else if self.boss.is_none() {
+            } else if self.boss().is_none() {
                 self.mechanics.pending_enemy_guest_moves += 1;
                 self.events.push("영원한 만찬: 다음 적 턴에 행마 1회 추가.".into());
             }
@@ -642,7 +640,7 @@ impl Battle {
                 .consume_trigger(StatusId::Guilt, runtime.guilt);
             self.apply_status_change(id, StatusChange::Grant(StatusId::Incapacitated, 1))?;
         }
-        if switched && !self.enemy_royal_locks_objective(id) {
+        if switched && !self.piece_locks_royal_objective(id) {
             if let Some((pos, p)) = self.piece_position(id) {
                 let owner = if p.owner == PLAYER { ENEMY } else { PLAYER };
                 self.board.set_piece(pos, Some(Piece { owner, ..p }))?;

@@ -104,6 +104,22 @@ pub enum PlayerMovement {
     MoveRights,
     /// Movement spends the shared mana pool. The player may end the turn explicitly.
     Mana(fn(&Battle, Piece) -> u32),
+    /// Movement spends shared mana at a fixed cost per current piece kind.
+    ManaByKind(fn(PieceType) -> u32),
+}
+
+impl PlayerMovement {
+    pub(crate) fn uses_mana(self) -> bool {
+        matches!(self, Self::Mana(_) | Self::ManaByKind(_))
+    }
+
+    /// The authored cost for an allied kind, also available outside a live battle.
+    pub(crate) fn mana_cost_for_kind(self, kind: PieceType) -> Option<u32> {
+        match self {
+            Self::ManaByKind(cost) => Some(cost(kind)),
+            _ => None,
+        }
+    }
 }
 
 /// A mode selects a combat rule at setup. Encounter and relic options remain per battle.
@@ -296,7 +312,7 @@ pub struct Battle {
     initiative_turns_left: u8,
     enemy_initiative_turns_left: u8,
     absorbed: HashMap<PieceId, HashSet<PieceType>>,
-    boss: Option<BossState>,
+    bosses: BTreeMap<PieceId, BossState>,
     pub(crate) boss_id: PieceId,
     players: Vec<PlayerPiece>,
     programs: Arc<BTreeMap<(PieceType, Option<LayerId>), Program>>,
@@ -449,14 +465,7 @@ impl Battle {
         self.initiative_turns_left.hash(&mut h);
         self.enemy_initiative_turns_left.hash(&mut h);
         self.self_defense_target.hash(&mut h);
-        if let Some(boss) = &self.boss {
-            boss.hp.hash(&mut h);
-            boss.max_health.hash(&mut h);
-            boss.ammo.hash(&mut h);
-            boss.hook.hash(&mut h);
-            boss.movement_used.hash(&mut h);
-            boss.special_used.hash(&mut h);
-        }
+        self.bosses.hash(&mut h);
         self.temporary_upgrades.hash(&mut h);
         for set in [&self.wards, &self.moved_ids] {
             let mut ids: Vec<_> = set.iter().collect();
@@ -591,8 +600,7 @@ impl Battle {
         setup: BattleSetup,
     ) -> Result<Self, Error> {
         let sandbox = matches!(setup, BattleSetup::Sandbox);
-        let requires_mana = matches!(rules.player_movement, PlayerMovement::Mana(_))
-            || rules.ability_mana_cost.is_some();
+        let requires_mana = rules.player_movement.uses_mana() || rules.ability_mana_cost.is_some();
         if options.actions_per_turn == 0 || (requires_mana && rules.mana.is_none()) {
             return Err(Error::InvalidSetup);
         }
@@ -749,25 +757,11 @@ impl Battle {
             temporary_upgrades: BTreeMap::new(),
             limiter: HashMap::new(),
             self_defense_target: None,
-            initiative_turns_left: if options.initiative && !options.enemy_initiative {
-                INITIATIVE_TURNS
-            } else {
-                0
-            },
-            enemy_initiative_turns_left: if options.enemy_initiative && !options.initiative {
-                INITIATIVE_TURNS
-            } else {
-                0
-            },
+            initiative_turns_left: 0,
+            enemy_initiative_turns_left: 0,
             absorbed: HashMap::new(),
             boss_id: start.encounter.royal_id,
-            boss: start
-                .encounter
-                .enemies
-                .iter()
-                .find(|p| p.id == start.encounter.royal_id)
-                .and_then(|p| piece_catalog.definition(p.kind)?.boss)
-                .map(|initialize| initialize()),
+            bosses: BTreeMap::new(),
             actions_left: options.actions_per_turn,
             normal_actions_used: 0,
             limiter_turn: false,
@@ -789,15 +783,11 @@ impl Battle {
             mechanics: mechanics::Mechanics::new(rng.clone()),
             sandbox,
         };
-        if let Some(boss) = &battle.boss {
-            battle.combat_stats.insert(
-                battle.boss_id,
-                CombatStats {
-                    health: boss.hp,
-                    max_health: boss.hp,
-                    ..CombatStats::default()
-                },
-            );
+        if !matches!(setup, BattleSetup::Roster) {
+            let deployed: Vec<_> = battle.board.cells().iter().flatten().copied().collect();
+            for piece in deployed {
+                battle.initialize_boss_piece(piece);
+            }
         }
         battle.initialize_statuses();
         if matches!(setup, BattleSetup::Roster) {
@@ -815,6 +805,18 @@ impl Battle {
             crate::content::statuses::StatusPhase::BattleStart,
         )?;
         battle.mechanics.enemy_actions = options.actions_per_turn;
+        let player_initiative = options.initiative
+            || battle.side_has_passive(PLAYER, pieces::PassiveAbility::Initiative);
+        let enemy_initiative = options.enemy_initiative
+            || battle.side_has_passive(ENEMY, pieces::PassiveAbility::Initiative);
+        if player_initiative != enemy_initiative {
+            battle.initiative_turns_left = if player_initiative { INITIATIVE_TURNS } else { 0 };
+            battle.enemy_initiative_turns_left = if enemy_initiative { INITIATIVE_TURNS } else { 0 };
+        } else {
+            battle.initiative_turns_left = 0;
+            battle.enemy_initiative_turns_left = 0;
+        }
+        battle.reset_turn_budget();
         battle.update_result(ResultReason::Counterattack);
         if options.self_defense && battle.phase == Phase::Active {
             let living: Vec<_> = battle
@@ -915,6 +917,8 @@ impl Battle {
         let piece = self.board.piece_at(at)?.ok_or(Error::IllegalAction)?;
         self.board.set_piece(at, None)?;
         self.active_layers.remove(&piece.id);
+        self.bosses.remove(&piece.id);
+        self.absorbed.remove(&piece.id);
         self.players.retain(|p| p.id != piece.id);
         self.mechanics.statuses.remove(&piece.id);
         self.kind_passives.remove(&piece.id);
@@ -977,7 +981,7 @@ impl Battle {
             return Err(Error::IllegalAction);
         }
         let actor = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
-        if self.time_stop().is_some() && actor.owner == PLAYER {
+        if self.is_time_stopped(actor.owner) {
             return Ok((vec![], vec![]));
         }
         if self.sandbox_uses_move_right(actor) {
@@ -1056,17 +1060,17 @@ impl Battle {
     }
     fn reset_turn_budget(&mut self) {
         self.normal_actions_used = 0;
-        if let Some(boss) = self.boss.as_mut() {
+        for boss in self.bosses.values_mut() {
             boss.movement_used = false;
             boss.special_used = false;
         }
         self.limiter_turn = false;
-        if self.turn == PLAYER && self.time_stop().is_some() {
+        if self.is_time_stopped(self.turn) {
             self.actions_left = 0;
             return;
         }
         self.actions_left = self.side_actions(self.turn);
-        if self.turn == ENEMY && self.boss.is_some() {
+        if self.turn == ENEMY && self.boss().is_some() {
             return;
         }
         self.refresh_limiter_budget();
@@ -1130,6 +1134,7 @@ impl Battle {
         }
         self.combat_stats.clear();
         self.active_layers.clear();
+        self.bosses.clear();
         self.timed_effects = TimedEffects::default();
         self.clear_time_stop_choices();
         self.movement_god_this_turn = false;
@@ -1196,6 +1201,7 @@ impl Battle {
     ) {
         let combat_piece = board_piece.filter(|_| in_combat);
         if let Some(piece) = combat_piece {
+            self.initialize_boss_piece(piece);
             self.roll_gambler_die(piece);
         } else {
             self.gambler_dice.remove(&id);
@@ -1361,7 +1367,7 @@ impl Battle {
         if self.phase != Phase::Active {
             return Err(Error::Finished);
         }
-        if self.turn == PLAYER && self.time_stop().is_some() {
+        if self.is_time_stopped(self.turn) {
             return Err(Error::IllegalAction);
         }
         let piece = self
@@ -1378,7 +1384,7 @@ impl Battle {
         }
         let boss_actor = self.is_boss_actor(piece);
         let boss_movement = Self::boss_battle_action_is_movement(action);
-        if boss_actor && !self.boss_slot_available(boss_movement) {
+        if boss_actor && !self.boss_slot_available(piece.id, boss_movement) {
             return Err(Error::IllegalAction);
         }
         if let BattleAction::Ability(ability) = action {
@@ -1435,7 +1441,7 @@ impl Battle {
             };
         }
         if boss_actor {
-            self.spend_boss_slot(boss_movement);
+            self.spend_boss_slot(piece.id, boss_movement);
         }
         let end_turn_after_move = arbiter_move
             && move_succeeded
@@ -1564,7 +1570,7 @@ impl Battle {
         if !uses_mana_budget {
             self.actions_left = self.actions_left.saturating_sub(1);
         }
-        if self.is_boss_actor(piece) && self.boss_actions_spent() {
+        if self.turn == ENEMY && piece.id == self.boss_id && self.boss_actions_spent(piece.id) {
             self.forced_turn_end = true;
         }
         if limiter_expired && self.phase == Phase::Active {
@@ -1595,14 +1601,14 @@ impl Battle {
             return Err(Error::IllegalAction);
         }
         if let Some(movement) = boss_movement {
-            if !self.boss_slot_available(movement) {
+            if !self.boss_slot_available(self.boss_id, movement) {
                 return Err(Error::IllegalAction);
             }
-            self.spend_boss_slot(movement);
+            self.spend_boss_slot(self.boss_id, movement);
         }
         self.normal_actions_used = self.normal_actions_used.saturating_add(1);
         self.actions_left = self.actions_left.saturating_sub(1);
-        if self.actions_left == 0 || self.boss_actions_spent() {
+        if self.actions_left == 0 || self.boss_actions_spent(self.boss_id) {
             self.advance_turn()?;
         }
         Ok(())
@@ -1647,7 +1653,7 @@ impl Battle {
             return Ok(());
         }
         self.turn = if self.turn == PLAYER { ENEMY } else { PLAYER };
-        self.mechanics.start_enemy_move_budget(self.turn == ENEMY && self.boss.is_none());
+        self.mechanics.start_enemy_move_budget(self.turn == ENEMY && self.boss().is_none());
         self.start_stats_turn()?;
         self.start_mechanics_turn()?;
         self.restore_choices_after_time_stop();
@@ -1886,3 +1892,6 @@ mod dedupe_tests {
 }
 
 pub(crate) mod state;
+
+#[cfg(test)]
+mod faction_tests;

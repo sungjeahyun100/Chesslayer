@@ -52,12 +52,14 @@ export interface PiecePresentation {
   passive_abilities?: PassivePresentation[];
 }
 export interface Piece {
+  boss?: BossState;
   stats?: { health: number; max_health: number; attack: number; move_rights: number; disarmed: boolean; name: string | null;
     dies_next_turn?: boolean };
   class?: "pawn" | "minor" | "major" | "other";
   score?: number;
   id: number;
   kind: number;
+  move_mana_cost?: number;
   layer?: number;
   name: string;
   key: string;
@@ -358,7 +360,7 @@ export interface Snapshot {
   enemy_intents: EnemyIntent[];
   combat_events: CombatEvent[];
   subspace?: { actor_id: number; remaining: number; cells: { cell: number; file: number; rank: number }[] };
-  time_stop?: { actor_id: number; remaining: number };
+  time_stop?: { actor_id: number; frozen_owner: number; remaining: number };
   concealed_enemies?: { id: number; kind: number; key: string; image_key?: string; name: string; description: string;
     royal: boolean; effect_id: "conceal_position" }[];
   phase: Phase;
@@ -492,7 +494,7 @@ export type Command =
   | { type: "shop_incinerate"; id: number }
   | { type: "shop_reroll" }
   | { type: "shop_leave" }
-  | { type: "use_ability"; from: number; ability: Ability["id"]; targets: number[] }
+  | { type: "use_ability"; from: number; ability: Ability["id"]; targets: number[]; copied_kind?: number | null }
   | { type: "protect_hunger"; id: number }
   | { type: "choose_ppongtta_piece"; id: number }
   | { type: "resolve_effect"; target: number };

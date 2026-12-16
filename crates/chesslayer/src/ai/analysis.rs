@@ -199,7 +199,8 @@ impl PositionAnalysis {
 
 fn floor_one_pressure(battle: &Battle, enemy: &SideAnalysis) -> i32 {
     let stopped_turns = battle.time_stop().map_or(0, |effect| i32::from(effect.remaining));
-    let time = stopped_turns * (SCALE / 40 + enemy.attack.max(enemy.access) / 32);
+    let direction = if battle.is_time_stopped(PLAYER) { 1 } else { -1 };
+    let time = direction * stopped_turns * (SCALE / 40 + enemy.attack.max(enemy.access) / 32);
     let cells = battle.board.base_cells();
     let has_ghost = cells.iter().flatten()
         .any(|piece| piece.owner == ENEMY && piece.kind == pieces::PREGNANT_GHOST);
@@ -330,7 +331,7 @@ impl SideAnalysis {
 /// response independently through the engine, without expanding card plays or
 /// summing the granted rights as a multi-move line.
 fn prospective_player_moves(battle: &Battle) -> Result<Option<Battle>, Error> {
-    if battle.turn != PLAYER || !battle.uses_move_rights() || battle.time_stop().is_some() {
+    if battle.turn != PLAYER || !battle.uses_move_rights() || battle.is_time_stopped(PLAYER) {
         return Ok(None);
     }
     let mut projected = None;

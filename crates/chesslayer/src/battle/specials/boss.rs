@@ -1,6 +1,6 @@
 use crate::battle::*;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct BossState {
     pub hp: i32,
     pub max_health: i32,
@@ -15,7 +15,24 @@ use pieces::tribal_dictator::{death_near_boss, hit_boss};
 
 impl Battle {
     pub fn boss(&self) -> Option<&BossState> {
-        self.boss.as_ref()
+        self.boss_state(self.boss_id)
+    }
+
+    pub(in crate::battle) fn initialize_boss_piece(&mut self, piece: Piece) {
+        let initialize = self.piece_definition(piece.kind).and_then(|definition| definition.boss);
+        if let Some(initialize) = initialize {
+            if !self.bosses.contains_key(&piece.id) {
+                let state = initialize();
+                self.set_health(piece.id, state.hp, state.max_health);
+                self.bosses.insert(piece.id, state);
+            }
+        } else if self.bosses.remove(&piece.id).is_some() {
+            self.absorbed.remove(&piece.id);
+        }
+    }
+
+    pub(crate) fn boss_state(&self, id: PieceId) -> Option<&BossState> {
+        self.bosses.get(&id)
     }
 
     pub fn boss_battle_action_candidates(&self) -> Vec<BattleAction> {
@@ -38,14 +55,11 @@ impl Battle {
     }
 
     pub(in crate::battle) fn is_boss_actor(&self, piece: Piece) -> bool {
-        self.boss.is_some()
-            && piece.owner == ENEMY
-            && piece.id == self.boss_id
-            && self.piece_catalog.has_boss_rules(piece.kind)
+        self.bosses.contains_key(&piece.id) && self.piece_catalog.has_boss_rules(piece.kind)
     }
 
-    pub(in crate::battle) fn boss_slot_available(&self, movement: bool) -> bool {
-        self.boss.as_ref().is_some_and(|boss| {
+    pub(in crate::battle) fn boss_slot_available(&self, id: PieceId, movement: bool) -> bool {
+        self.bosses.get(&id).is_some_and(|boss| {
             if movement {
                 !boss.movement_used
             } else {
@@ -54,8 +68,8 @@ impl Battle {
         })
     }
 
-    pub(in crate::battle) fn spend_boss_slot(&mut self, movement: bool) {
-        if let Some(boss) = self.boss.as_mut() {
+    pub(in crate::battle) fn spend_boss_slot(&mut self, id: PieceId, movement: bool) {
+        if let Some(boss) = self.bosses.get_mut(&id) {
             if movement {
                 boss.movement_used = true;
             } else {
@@ -64,9 +78,8 @@ impl Battle {
         }
     }
 
-    pub(in crate::battle) fn boss_actions_spent(&self) -> bool {
-        self.boss
-            .as_ref()
+    pub(in crate::battle) fn boss_actions_spent(&self, id: PieceId) -> bool {
+        self.bosses.get(&id)
             .is_some_and(|boss| boss.movement_used && boss.special_used)
     }
 
@@ -82,7 +95,7 @@ impl Battle {
     ) -> Option<u8> {
         let mut proxy = self.clone();
         let piece = proxy.board.piece_at(from).ok().flatten()?;
-        if piece.id != self.boss_id {
+        if !self.is_boss_actor(piece) {
             return None;
         }
         proxy
@@ -161,8 +174,8 @@ impl Battle {
         toward: Position,
     ) -> (Vec<Position>, Vec<Position>) {
         let profile = self
-            .piece_position(self.boss_id)
-            .and_then(|(_, piece)| self.piece_shot_profile(piece));
+            .board.piece_at(from).ok().flatten()
+            .and_then(|piece| self.piece_shot_profile(piece));
         let Some((directions, profile)) = Self::boss_shot_directions(from, toward).zip(profile)
         else {
             return (vec![], vec![]);
@@ -182,7 +195,7 @@ impl Battle {
     }
 
     pub(in crate::battle) fn boss_hit(&mut self, victim: Piece, at: Position, attacker: Option<PieceId>, origin: CaptureOrigin) -> Result<bool, Error> {
-        if victim.id != self.boss_id {
+        if !self.bosses.contains_key(&victim.id) {
             return Ok(true);
         }
         let damage = attacker.map(|id| self.stats(id).attack).unwrap_or(1);
@@ -191,28 +204,17 @@ impl Battle {
 
     pub(in crate::battle) fn damage_boss(&mut self, victim: Piece, at: Position, attacker: Option<PieceId>, damage: i32, origin: CaptureOrigin) -> Result<bool, Error> {
         let before = self.stats(victim.id).health;
-        let allowed = hit_boss(
-            &mut self.boss,
-            &mut self.events,
-            &self.board,
-            victim,
-            attacker,
-            damage,
-        );
-        let health = self.resolve_piece_damage(victim, at, before, origin.id)?;
-        Ok(if self.boss.is_some() { health <= 0 } else { allowed })
+        let Some(state) = self.bosses.get_mut(&victim.id) else {
+            return Ok(true);
+        };
+        hit_boss(state, &mut self.events, &self.board, victim, attacker, damage);
+        Ok(self.resolve_piece_damage(victim, at, before, origin.id)? <= 0)
     }
 
     pub(in crate::battle) fn boss_on_death(&mut self, victim: Piece, at: Position) {
-        death_near_boss(
-            &mut self.boss,
-            &mut self.absorbed,
-            &mut self.events,
-            self.boss_id,
-            &self.board,
-            victim,
-            at,
-        );
+        for (&id, state) in &mut self.bosses {
+            death_near_boss(state, &mut self.absorbed, &mut self.events, id, &self.board, victim, at);
+        }
     }
 
     pub(in crate::battle) fn boss_copied_action(&mut self, action: &DefaultAction, movement: &mut MoveResolution) -> Result<bool, Error> {
@@ -228,18 +230,11 @@ impl Battle {
         let kind = kind
             .parse::<PieceType>()
             .map_err(|_| Error::IllegalAction)?;
-        if !self
-            .absorbed
-            .get(&self.boss_id)
-            .is_some_and(|kinds| kinds.contains(&kind))
-        {
-            return Err(Error::IllegalAction);
-        }
         let from = action.first.from;
         let Some(piece) = self.board.piece_at(from)? else {
             return Err(Error::IllegalAction);
         };
-        if piece.id != self.boss_id || !self.piece_catalog.has_boss_rules(piece.kind) {
+        if !self.is_boss_actor(piece) || !self.absorbed.get(&piece.id).is_some_and(|kinds| kinds.contains(&kind)) {
             return Err(Error::IllegalAction);
         }
         let mut copied = action.clone();
@@ -274,13 +269,20 @@ impl Battle {
         result
     }
 
-    pub(in crate::battle) fn boss_pull_hook(&mut self) -> Result<(), Error> {
-        let Some(id) = self.boss.as_mut().and_then(|b| b.hook.take()) else {
-            return Ok(());
-        };
-        let Some((boss_at, _)) = self.piece_position(self.boss_id) else {
-            return Ok(());
-        };
+    pub(in crate::battle) fn boss_pull_hooks(&mut self) -> Result<(), Error> {
+        let ids: Vec<_> = self.bosses.keys().copied().collect();
+        for boss_id in ids {
+            let Some((at, piece)) = self.piece_position(boss_id).filter(|(_, p)| p.owner == self.turn) else {
+                continue;
+            };
+            if let Some(id) = self.bosses.get_mut(&boss_id).and_then(|b| b.hook.take()) {
+                self.boss_pull_hook(piece, at, id)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn boss_pull_hook(&mut self, boss: Piece, boss_at: Position, id: PieceId) -> Result<(), Error> {
         let Some((target_at, target)) = self.piece_position(id) else {
             return Ok(());
         };
@@ -301,13 +303,14 @@ impl Battle {
         .map(|(dx, dy)| Position::new(boss_at.file + dx, boss_at.rank + dy))
         .filter(|&p| self.board.contains_base(p) && self.board.piece_at(p).ok().flatten().is_none())
         .collect::<Vec<_>>();
+        let direction = -i32::from(self.board.direction(boss.owner)?);
         empty.sort_by_key(|p| {
             (
                 (p.file - target_at.file)
                     .abs()
                     .max((p.rank - target_at.rank).abs()),
-                p.rank,
-                p.file,
+                direction * p.rank,
+                direction * p.file,
             )
         });
         if let Some(to) = empty.first().copied() {
@@ -315,7 +318,7 @@ impl Battle {
             self.relocate_pieces_with_cell_effects(moves)?;
             self.sync_players();
             self.combat_events.push(CombatEvent::ChainPull {
-                boss_id: self.boss_id,
+                boss_id: boss.id,
                 boss_at,
                 piece_id: id,
                 from: target_at,
@@ -334,8 +337,8 @@ impl Battle {
         Ok(())
     }
 
-    pub(in crate::battle) fn reload_boss(&mut self) -> Result<(), Error> {
-        let boss = self.boss.as_mut().ok_or(Error::IllegalAction)?;
+    pub(in crate::battle) fn reload_boss(&mut self, id: PieceId) -> Result<(), Error> {
+        let boss = self.bosses.get_mut(&id).ok_or(Error::IllegalAction)?;
         boss.ammo = pieces::tribal_dictator::MAGAZINE;
         self.events.push("부족의 독재자: 샷건 재장전 · 2/2.".into());
         Ok(())
@@ -349,7 +352,7 @@ impl Battle {
         profile: ShotProfile,
     ) -> Result<(), Error> {
         let directions = Self::boss_shot_directions(at, toward).ok_or(Error::IllegalAction)?;
-        let boss = self.boss.as_mut().ok_or(Error::IllegalAction)?;
+        let boss = self.bosses.get_mut(&actor.id).ok_or(Error::IllegalAction)?;
         let cost = u8::try_from(profile.ammo_cost).map_err(|_| Error::IllegalAction)?;
         boss.ammo = boss.ammo.checked_sub(cost).ok_or(Error::IllegalAction)?;
         self.events.push(format!(
@@ -385,8 +388,14 @@ impl Battle {
                         } else {
                             let damage = self.stats(actor.id).attack.max(0);
                             let before = self.stats(victim.id).health;
-                            self.stats_mut(victim.id).health = before.saturating_sub(damage);
-                            let health = self.resolve_piece_damage(victim, target, before, Some(actor.id))?;
+                            let origin = CaptureOrigin::from_piece(self.capture_origin_or(CaptureCause::Ability).cause, actor);
+                            let health = if self.bosses.contains_key(&victim.id) {
+                                self.damage_boss(victim, target, Some(actor.id), damage, origin)?;
+                                self.stats(victim.id).health
+                            } else {
+                                self.stats_mut(victim.id).health = before.saturating_sub(damage);
+                                self.resolve_piece_damage(victim, target, before, Some(actor.id))?
+                            };
                             if (health <= 0 || victim.kind == pieces::CORPSE)
                                 && self.board.piece_at(target)? == Some(victim)
                             {
@@ -586,7 +595,7 @@ mod tests {
     #[test]
     fn boss_reload_and_copied_shot_share_special_slot_and_allow_movement() {
         let mut reloading = battle(vec![], vec![]);
-        reloading.boss.as_mut().unwrap().ammo = 0;
+        reloading.bosses.get_mut(&reloading.boss_id).unwrap().ammo = 0;
         reloading.end_turn().unwrap();
         let reload = reloading
             .legal_actions(p(4, 4))
@@ -675,7 +684,7 @@ mod tests {
     #[test]
     fn ordinary_enemy_shooting_still_ends_a_multi_action_turn() {
         let mut battle = battle(vec![player(2, pieces::PAWN, p(4, 6))], vec![]);
-        battle.boss = None;
+        battle.bosses.clear();
         battle
             .board
             .set_piece(
@@ -841,10 +850,11 @@ mod tests {
     #[test]
     fn missing_or_blocked_hook_has_no_pull_event() {
         let mut battle = battle(vec![player(2, pieces::ROOK, p(4, 6))], vec![]);
-        battle.boss_pull_hook().unwrap();
+        battle.turn = ENEMY;
+        battle.boss_pull_hooks().unwrap();
         assert!(battle.combat_events.is_empty());
-        battle.boss.as_mut().unwrap().hook = Some(999);
-        battle.boss_pull_hook().unwrap();
+        battle.bosses.get_mut(&battle.boss_id).unwrap().hook = Some(999);
+        battle.boss_pull_hooks().unwrap();
         assert!(battle.combat_events.is_empty());
         for (index, at) in (3..=5)
             .flat_map(|rank| (3..=5).map(move |file| p(file, rank)))
@@ -863,8 +873,8 @@ mod tests {
                 )
                 .unwrap();
         }
-        battle.boss.as_mut().unwrap().hook = Some(2);
-        battle.boss_pull_hook().unwrap();
+        battle.bosses.get_mut(&battle.boss_id).unwrap().hook = Some(2);
+        battle.boss_pull_hooks().unwrap();
         assert!(battle.combat_events.is_empty());
         assert_eq!(battle.piece_position(2).unwrap().0, p(4, 6));
     }

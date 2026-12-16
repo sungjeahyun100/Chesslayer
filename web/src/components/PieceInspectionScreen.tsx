@@ -4,6 +4,7 @@ import type { CompendiumPiece } from "../Compendium";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
 import { PieceImage } from "../PieceImage";
 import type { EnemyInspection, Piece, Snapshot } from "../types";
+import { ManaIcon } from "./ManaIcon";
 import { MovementMiniBoard } from "./MovementVisualizer";
 import { buildPieceInspectionData } from "./pieceInspectionData";
 
@@ -256,7 +257,7 @@ export function PieceInspectionScreen({
             </p>
             <h2>{data.showcase.name}</h2>
 
-            {(data.showcase.stats || data.showcase.bossStats) && (
+            {(data.showcase.stats || data.showcase.bossStats || data.showcase.moveManaCost) && (
               <div className="inspection-stat-row">
                 {data.showcase.stats && (
                   <>
@@ -277,6 +278,18 @@ export function PieceInspectionScreen({
                     </div>}
                   </>
                 )}
+                {data.showcase.moveManaCost && (
+                  <div
+                    className={`inspection-stat mana${data.showcase.moveManaCost.forRecruit ? " recruit" : ""}`}
+                    data-testid="inspection-move-mana"
+                  >
+                    <span>{data.showcase.moveManaCost.forRecruit ? "영입 시 행마 마나" : "행마 마나"}</span>
+                    <strong aria-label={`행마당 마나 ${data.showcase.moveManaCost.cost}`}>
+                      <ManaIcon className="inspection-mana-icon" />
+                      {data.showcase.moveManaCost.cost}
+                    </strong>
+                  </div>
+                )}
                 {data.showcase.bossStats && (
                   <>
                     <div className="inspection-stat boss">
@@ -294,9 +307,14 @@ export function PieceInspectionScreen({
                 )}
               </div>
             )}
+            {data.showcase.moveManaCost?.forRecruit && (
+              <p className="inspection-mana-note">
+                영입하여 아군으로 사용할 때 행마당 마나 {data.showcase.moveManaCost.cost} 소비
+              </p>
+            )}
             {data.showcase.bossStats?.hookName && (
               <p className="inspection-boss-hook">
-                갈고리 지정: {data.showcase.bossStats.hookName} (다음 적 턴에 끌어옴)
+                갈고리 지정: {data.showcase.bossStats.hookName} (자신의 다음 턴에 끌어옴)
               </p>
             )}
             <p className="inspection-dismiss-hint">ESC · 우클릭 · 배경 클릭으로 복귀</p>

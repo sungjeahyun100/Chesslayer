@@ -2,13 +2,22 @@
 
 모든 부대는 `crates/chesslayer/src/content/pieces/`의 전역 레지스트리를 공유한다. `PieceDefinition`에는 숫자 ID, Chesssembly 키, 표시 메타데이터(`presentation`), 행마, AI 가치와 전투 효과만 1회 작성하며, `upgrades`나 `required_owned` 필드는 갖지 않는다. 각 부대가 `ModeDefinition.tech_tree`에 `UpgradeEdge`로 성장 연결도를 독립 선언한다. [전역 기물 레지스트리](../../crates/chesslayer/src/content/pieces/mod.rs) · [표시 메타데이터 SSOT](../../crates/chesslayer/src/content/pieces/presentation.rs) · [테크트리 타입](../../crates/chesslayer/src/modes/tech_tree.rs) · [복수귀 테크트리](../../crates/chesslayer/src/modes/avenger/tech_tree.rs)
 
+## 진영 독립성 계약
+
+모든 기물은 소유 진영을 바꾸어도 같은 정의와 전투 능력을 사용한다. 행마와 상대 좌표는 보드의 방향을 따르고, 표적·행동 제한·발동 시점·지속시간은 시전자와 대상의 소유자에 상대적으로 정한다. UI 설명에도 자신·아군·상대·소유 진영을 사용한다.
+
+플레이어와 AI는 공용 전투 엔진의 후보에서 행동을 선택한다. 대상 선택 UI, AI 우선순위, 부대 자원, 조우 목표와 원정 보상은 각 담당 모듈에서 결정한다. 종류의 로얄 특성과 편성에서 지정한 전투 목표를 각각 확인한다.
+
+신규 기물의 양쪽 배치와 180도 회전은 전역 레지스트리를 순회하는 [진영 독립성 테스트](../../crates/chesslayer/src/battle/faction_tests.rs)가 확인한다. 후보를 여는 상태와 대상이 필요한 능력은 그 조건을 테스트에 마련한다. 반응형 효과, 종료 시점이나 고유 상태가 있으면 두 진영에서 실제 행동과 결과를 검증하고 저장 직후와 다음 명령 이후를 비교한다.
+
 ## 최소 수정 체크리스트
 
 - [ ] **기물 정의 작성**: `crates/chesslayer/src/content/pieces/<piece>.rs`에 고유 `kind`·`key`·`movement`·`abilities`/`active_abilities`·`presentation`을 작성한다. 프론트엔드 카탈로그 파일(`pieceAbilityCatalog.ts`는 삭제됨)을 따로 수정할 필요가 없다.
-- [ ] **전역 레지스트리 등록**: `crates/chesslayer/src/content/pieces/mod.rs`에 모듈 선언, `pub use`, `ALL` 항목을 추가한다.
+- [ ] **전역 레지스트리 등록**: `crates/chesslayer/src/content/pieces/mod.rs`에 모듈 선언, `pub use`, 정의를 추가한다. 일반·강화 기물은 `ALL`, 모노피스 조우의 기물은 `MONOPIECE`에 등록한다. 양쪽 진영의 전투 정의 조회는 두 배열을 모두 사용한다.
+- [ ] **영웅 부대 행마 비용 등록**. 모든 종류의 기물에 대해 종류 ID와 명시적 비용을 한 번씩 등록한다. 몬스터 전용 기물도 포함한다. [영웅 부대 행마 비용표](../../crates/chesslayer/src/modes/hero/movement_costs.rs)
 - [ ] **SVG 에셋 추가**: `web/src/assets/pieces/<image_key>-white.svg`와 `<image_key>-black.svg`를 추가하고(레이어가 별도 `image_key`를 쓰면 함께 추가) `web/src/assets/pieces/provenance.json`에 출처를 기록한다.
 - [ ] **부대 테크트리 연결 (강화 기물일 때)**: 해당 부대의 `tech_tree` 슬라이스(예: `modes/avenger/tech_tree.rs`)에 `UpgradeEdge`를 추가한다. 이미 등록된 기물끼리 연결할 때는 테크트리만 수정한다.
-- [ ] **계약 검증**: `cargo test -p chesslayer --test content_contracts`와 `cargo test -p chesslayer --test content`를 실행한다.
+- [ ] **계약 검증**. `cargo test -p chesslayer --lib battle::faction_tests`, `cargo test -p chesslayer --test content_contracts`, `cargo test -p chesslayer --test content`를 실행한다.
 
 일반 기물과 능력은 `content/pieces/`에 선언형으로 정의한다. 보드 구조·턴 규칙·기물이나 보스의 고유 상태 자체를 바꾸는 예외적이고 무거운 기믹만 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)(`avenger.rs`, `boss.rs`, `phoenix.rs`, `monopiece.rs`)에 격리한다.
 
@@ -86,6 +95,8 @@ dancer::DEFINITION,
 ```
 
 모든 부대에서 `pieces::DANCER`로 종류 ID를 참조한다. 전투는 각 정의의 `kind`로 프로그램을 조회한다.
+
+영웅 부대의 `COSTS`에 같은 종류 ID와 그 기물의 행마 마나 소비량을 한 줄로 추가한다. 이 값은 기물별로 조정하며, 전투에서 영구 강화나 승격이 적용되면 현재 종류의 항목을 사용한다. `cargo test -p chesslayer --test content compendium_reads_registered_squad_content`는 비용표가 전역 레지스트리와 일대일로 대응하는지 확인한다. [영웅 부대 행마 비용표](../../crates/chesslayer/src/modes/hero/movement_costs.rs)
 
 ### 적 행동 예고 표
 

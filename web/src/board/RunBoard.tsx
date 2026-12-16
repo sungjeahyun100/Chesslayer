@@ -143,7 +143,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
           )}
           {state.time_stop && (
             <span className="timed-badge time-stop" data-testid="time-stop-status">
-              시간정지 · 남은 {state.time_stop.remaining}수 · 턴 종료만 가능
+              시간정지 · {state.time_stop.frozen_owner === 0 ? "아군" : "적군"} · 남은 {state.time_stop.remaining}수
             </span>
           )}
         </div>
@@ -246,7 +246,7 @@ export function RunBoard({ state, input, drag, rewardUpgradeOpen, lastEnemyMove,
               : previewErasureDest ? "erasure_dest"
               : undefined;
             const lastEnemyHighlight = !concealedActive && state.phase === "combat" && (lastEnemyMove?.from === i || lastEnemyMove?.to === i);
-            const timeStopTooltip = timeStopped && piece?.owner === 0 ? "시간정지 중에는 턴 종료만 할 수 있습니다." : undefined;
+            const timeStopTooltip = timeStopped && piece?.owner === state.time_stop?.frozen_owner ? "시간정지 중에는 턴 종료만 할 수 있습니다." : undefined;
             const hatchCountdown = typeof piece?.hatch_turns_remaining === "number"
               ? `부화까지 ${piece.owner === 0 ? "내" : "적"} 턴 종료 ${piece.hatch_turns_remaining}회`
               : "";

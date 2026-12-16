@@ -78,6 +78,9 @@
 .hero-recruit-detail { display: grid; gap: 4px; margin-top: 10px; padding: 10px 12px; border: 1px solid #ccd8c6; border-radius: 6px; background: #f7faf3; font-size: 13px; color: #36503f; }
 .hero-recruit-detail strong { color: #224430; }
 .hero-recruit-detail span { font-size: 12px; color: #5a725e; }
+.hero-recruit-mana { display: inline-flex; align-items: center; gap: 5px; color: #1f568a !important; font-weight: 600; }
+.hero-recruit-mana .mana-icon { width: 13px; height: 13px; flex: none; }
+.hero-recruit-mana strong { color: #194875; }
 .hero-recruit-detail p { margin: 2px 0 0; }
 .hero-recruit-board-wrap { margin-top: 12px; overflow-x: auto; }
 .hero-recruit-board { display: grid; grid-template-columns: repeat(8, minmax(74px, 1fr)); gap: 5px; }

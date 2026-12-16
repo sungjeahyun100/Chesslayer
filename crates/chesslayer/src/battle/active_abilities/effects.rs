@@ -116,7 +116,7 @@ impl Battle {
             ActiveAbilityEffect::BossShot(profile) => {
                 self.fire_boss_shot(actor, from, at, profile)?
             }
-            ActiveAbilityEffect::BossReload => self.reload_boss()?,
+            ActiveAbilityEffect::BossReload => self.reload_boss(actor.id)?,
             ActiveAbilityEffect::Custom { execute, .. } => {
                 impact.result = execute(self, actor, action)?;
             }

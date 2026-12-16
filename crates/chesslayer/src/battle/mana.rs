@@ -74,7 +74,7 @@ impl Battle {
     }
 
     pub fn uses_mana_movement(&self) -> bool {
-        matches!(self.rules.player_movement, PlayerMovement::Mana(_))
+        self.rules.player_movement.uses_mana()
     }
 
     pub(super) fn player_uses_mana_movement(&self) -> bool {
@@ -82,9 +82,12 @@ impl Battle {
     }
 
     pub fn move_mana_cost(&self, piece: Piece) -> Option<u32> {
+        if piece.owner != PLAYER {
+            return None;
+        }
         match self.rules.player_movement {
-            PlayerMovement::Mana(cost) if piece.owner == PLAYER => Some(cost(self, piece)),
-            _ => None,
+            PlayerMovement::Mana(cost) => Some(cost(self, piece)),
+            movement => movement.mana_cost_for_kind(piece.kind),
         }
     }
 

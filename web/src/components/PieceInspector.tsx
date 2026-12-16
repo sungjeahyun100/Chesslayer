@@ -1,8 +1,11 @@
+import type { CompendiumPiece } from "../Compendium";
 import type { Ability, BossState, EnemyInspection, Piece, Snapshot } from "../types";
 import { isSubspaceCell } from "../board/boardCoords";
 import { PieceImage } from "../PieceImage";
 import { PieceStatuses } from "../PieceStatuses";
+import { ManaIcon } from "./ManaIcon";
 import { movementInfo } from "./pieceInfo";
+import { resolvePieceMoveManaCost } from "./pieceInspectionData";
 
 function enemyEffectNote(effect: NonNullable<EnemyInspection["effects"]>[number]): string | null {
   switch (effect.effect_id) {
@@ -27,7 +30,7 @@ function enemyEffectNote(effect: NonNullable<EnemyInspection["effects"]>[number]
     case "space_expansion":
       return `공간 팽창 가능 · 시전 후 게릴라의 두 번째 턴이 끝날 때까지 외곽 ${effect.area.length}칸 개방`;
     case "time_stop":
-      return `시간정지 가능 · 3수 동안 플레이어 행동·드로우 제한`;
+      return `시간정지 가능 · 상대의 다음 3턴 동안 행동 제한`;
     case "space_erasure":
       return `공간 삭제 가능 · 대상 ${effect.targets.length}기 → 인접 빈 칸 ${effect.area.length}칸`;
     case "annihilation":
@@ -46,8 +49,9 @@ export function PieceInspector({
   inputEnabled,
   onAbility,
   usesMoveRights,
-  moveCosts,
-  boss,
+  usesManaMovement = false,
+  compendiumPieces = [],
+  boss: encounterBoss,
   initiativeRemaining,
   enemyEffects,
   subspace,
@@ -62,7 +66,8 @@ export function PieceInspector({
   inputEnabled: boolean;
   onAbility: (ability: Ability) => void;
   usesMoveRights: boolean;
-  moveCosts: number[];
+  usesManaMovement?: boolean;
+  compendiumPieces?: CompendiumPiece[];
   boss: BossState | null;
   initiativeRemaining: number;
   enemyEffects?: EnemyInspection["effects"];
@@ -71,7 +76,9 @@ export function PieceInspector({
   corpseCount?: number;
 }) {
   const selectedMovement = movementInfo(selectedPiece);
+  const boss = selectedPiece.boss ?? (encounterBoss?.actor_id === selectedPiece.id ? encounterBoss : null);
   const inSubspace = isSubspaceCell(selectedPiece.cell);
+  const moveManaCost = resolvePieceMoveManaCost(selectedPiece, compendiumPieces, usesManaMovement);
   return (
     <section className={`selected-piece-info ${inspectedEnemy ? "enemy-piece-info" : ""}`} aria-label={`${inspectedEnemy ? "적" : "아군"} 기물 정보`}>
       <PieceImage
@@ -84,19 +91,27 @@ export function PieceInspector({
         </strong>
         {selectedPiece.stats && <p>체력 {selectedPiece.stats.health}/{selectedPiece.stats.max_health} · 공격력 {selectedPiece.stats.attack}
           {usesMoveRights && ` · 행마권 ${selectedPiece.stats.move_rights}`}<br />분류 {({pawn:"폰",minor:"마이너",major:"메이져",other:"별도"})[selectedPiece.class ?? "other"]} · 기물점수 {selectedPiece.score}{selectedPiece.stats.disarmed ? " · 비무장" : ""}</p>}
-        {moveCosts.length > 0 && <p>행마 마나 {moveCosts.join(" / ")}</p>}
+        {moveManaCost && (
+          <p className={`piece-mana-cost${moveManaCost.forRecruit ? " recruit" : ""}`}>
+            <ManaIcon />
+            <span>
+              행마 마나 {moveManaCost.cost}
+              {moveManaCost.forRecruit ? " (영입 후 아군 사용 시)" : ""}
+            </span>
+          </p>
+        )}
         {selectedMovement && <p><b>행마:</b> {selectedMovement.movement}</p>}
         {selectedMovement?.special && <p>{selectedMovement.special}</p>}
-        {selectedPiece.key === "tribal_dictator" && boss && <small className="effect-note">
+        {boss && <small className="effect-note">
           HP {boss.hp} · 샷건 {boss.ammo}/{boss.max_ammo}
-          {boss.hook_name && ` · 갈고리 대상: ${boss.hook_name} (다음 적 턴에 끌어옴)`}
+          {boss.hook_name && ` · 갈고리 대상: ${boss.hook_name} (자신의 다음 턴에 끌어옴)`}
         </small>}
-        {selectedPiece.key === "tribal_dictator" && boss?.learned.length ? <small className="effect-note">습득 행마: {boss.learned.join(", ")}</small> : null}
-        {selectedPiece.key === "tribal_dictator" && boss?.learned_abilities.map((ability) => <small className="effect-note" key={ability.name}><b>제왕학 · {ability.name}</b> — {ability.description}</small>)}
+        {boss?.learned.length ? <small className="effect-note">습득 행마: {boss.learned.join(", ")}</small> : null}
+        {boss?.learned_abilities.map((ability) => <small className="effect-note" key={ability.name}><b>제왕학 · {ability.name}</b> — {ability.description}</small>)}
         {canUseAbility && !inspectedEnemy && abilities.map((ability) => {
           const targetless = ability.min_targets === 0 && ability.max_targets === 0;
           const usable = targetless || ability.targets.length >= ability.min_targets;
-          return <button key={ability.id} className={`ability-button ${activeAbility?.id === ability.id ? "selected" : ""}`}
+          return <button key={`${ability.copied_kind ?? ""}:${ability.id}`} className={`ability-button ${activeAbility?.id === ability.id && activeAbility.copied_kind === ability.copied_kind ? "selected" : ""}`}
             title={ability.description} onClick={() => onAbility(ability)}
             disabled={!inputEnabled || !usable}>{ability.name}{ability.mana_cost != null && ability.mana_cost > 0 ? ` · 마나 ${ability.mana_cost}` : ""} <span>{targetless ? "즉시 발동" : usable ? "대상 선택 →" : "대상 없음"}</span></button>;
         })}
@@ -109,12 +124,12 @@ export function PieceInspector({
         )}
         {subspace && (subspace.actor_id === selectedPiece.id || inSubspace) && (
           <small className="effect-note timed-note">
-            아공간 활성 · 남은 {subspace.remaining}수{inSubspace ? (selectedPiece.owner === 0 ? " · 현재 아공간 체류 중 (상대 공격·효과 불가)" : " · 현재 아공간 체류 중 (플레이어 공격·카드 불가)") : ""}
+            아공간 활성 · 남은 {subspace.remaining}수{inSubspace ? " · 현재 아공간 체류 중 (상대 공격·효과 불가)" : ""}
           </small>
         )}
         {timeStop && timeStop.actor_id === selectedPiece.id && (
           <small className="effect-note timed-note">
-            시간정지 활성 · 남은 {timeStop.remaining}수 · 플레이어는 턴 종료만 가능
+            시간정지 활성 · 남은 {timeStop.remaining}수 · 상대는 턴 종료만 가능
           </small>
         )}
         {inspectedEnemy && selectedPiece.key === "pregnant_ghost" && corpseCount > 0 && !enemyEffects?.some((effect) => effect.effect_id === "unequal_exchange") && (

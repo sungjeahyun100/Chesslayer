@@ -254,6 +254,7 @@ fn cardless_mana_abilities_pay_their_cost_and_leave_turn_end_to_the_player() {
     let from = Position::new(0, 7);
     let shot_target = Position::new(0, 5);
     let use_ability = |ability, targets| Command::UseAbility {
+        copied_kind: None,
         from: crate::battle_cell(from),
         ability,
         targets,

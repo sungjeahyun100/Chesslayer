@@ -114,6 +114,18 @@
   font-weight: 700;
 }
 .selected-piece-info .effect-note { margin-top: 4px; }
+.selected-piece-info .piece-mana-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: #21578a;
+}
+.selected-piece-info .piece-mana-cost .mana-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
 .selected-piece-info.enemy-piece-info {
   border-color: #8ab1c3;
   background: #f1f8fa;

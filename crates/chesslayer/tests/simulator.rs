@@ -185,6 +185,7 @@ fn stealth_bishop_abilities_and_blind_impacts_do_not_show_its_cell() {
     assert!(target_is_shown(&seen));
 
     hidden.dispatch(Command::UseAbility {
+        copied_kind: None,
         from: 59, ability: ActiveAbilityId::Shoot, targets: vec![35],
     }).unwrap();
     let shot = serde_json::to_value(hidden.snapshot()).unwrap();

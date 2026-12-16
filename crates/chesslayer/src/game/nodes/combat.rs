@@ -82,7 +82,7 @@ impl NodeDefinition for CombatNode {
         if battle.turn == ENEMY {
             return vec!["enemy_step"];
         }
-        if battle.time_stop().is_some() {
+        if battle.is_time_stopped(PLAYER) {
             return vec!["end_turn"];
         }
         if battle.pending_choice().is_some() {
@@ -157,8 +157,9 @@ impl NodeDefinition for CombatNode {
                 from,
                 ability,
                 targets,
+                copied_kind,
             } => {
-                game.use_player_ability(from, ability, targets)?;
+                game.use_player_ability(from, ability, targets, copied_kind)?;
             }
             Command::Reinforce { id } => {
                 if game.phase != RunPhase::Reward
@@ -217,7 +218,7 @@ impl NodeDefinition for CombatNode {
             }
             Command::EndTurn => {
                 game.require_player()?;
-                let frozen = game.battle.time_stop().is_some();
+                let frozen = game.battle.is_time_stopped(PLAYER);
                 game.battle.end_turn().map_err(engine_error)?;
                 game.events();
                 game.check_finish()?;

@@ -165,6 +165,18 @@ fn compendium_reads_registered_squad_content() {
             assert_eq!(shown.monster_only, catalog.is_monster_only(piece.kind)
                 && !shown.starting && !mode.upgrades().has_permanent_path(piece.kind));
             assert_eq!(shown.starting_stats, piece.starting_stats);
+            if entry.id == "hero" {
+                assert!(
+                    shown.move_mana_cost.is_some(),
+                    "{} missing a movement cost",
+                    piece.key
+                );
+                if piece.kind == pieces::QUEEN || catalog.is_monopiece(piece.kind) {
+                    assert_eq!(shown.move_mana_cost, Some(3), "{}", piece.key);
+                }
+            } else {
+                assert_eq!(shown.move_mana_cost, None);
+            }
             assert_eq!(shown.abilities.len(), piece.active_abilities.len());
             let presentation = piece.presentation_view(piece.initial_layer);
             assert_eq!(

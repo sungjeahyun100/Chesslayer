@@ -19,8 +19,8 @@ pub(super) const PRESENTATION: PiecePresentation = PiecePresentation {
             "divine_egg_hatch",
             "✸",
             "신성 부화",
-            "적 턴이 두 번 끝나면 상하좌우 칸에 피해 1을 주고 신성 불사조로 부화합니다.",
-            Some("적 턴 종료 2회"),
+            "자신의 진영 턴이 두 번 끝나면 상하좌우 칸에 피해 1을 주고 신성 불사조로 부화합니다.",
+            Some("자신의 턴 종료 2회"),
         ),
     ],
     ..PiecePresentation::new("이동 불가")

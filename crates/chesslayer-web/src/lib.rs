@@ -300,7 +300,9 @@ pub fn catalog() -> String {
             campaign_floors: mode.campaign_floors(),
             tactics: match mode.player_movement() {
                 PlayerMovement::MoveRights => Some("카드 행마권 · 연속 이동 · 수동 턴 종료"),
-                PlayerMovement::Mana(_) => Some("마나로 이동 · 수동 턴 종료"),
+                PlayerMovement::Mana(_) | PlayerMovement::ManaByKind(_) => {
+                    Some("마나로 이동 · 수동 턴 종료")
+                }
                 PlayerMovement::ActionBudget => None,
             },
         })

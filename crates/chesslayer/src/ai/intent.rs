@@ -122,6 +122,9 @@ pub(crate) fn announce(
     seed: IntentSeed,
     last_used: &BTreeMap<ActiveAbilityId, u32>,
 ) -> Result<Vec<IntentSlot>, Error> {
+    if battle.is_time_stopped(ENEMY) {
+        return Ok(vec![EnemyIntent::Wait.into()]);
+    }
     if let Some(IntentPolicy::Fixed(rounds)) = policy {
         let index = seed.round.saturating_sub(1) as usize % rounds.len().max(1);
         return Ok(rounds
@@ -146,14 +149,11 @@ pub(crate) fn announce(
     }
 
     let boss = projected.boss();
-    let actions = if boss.is_some() {
-        match projected.piece_position(projected.boss_id) {
-            Some((at, _)) => projected.generated_battle_actions(at)?,
-            None => vec![],
-        }
-    } else {
-        legal(&projected)?
-    };
+    let mut actions = legal(&projected)?;
+    if boss.is_some() {
+        let from = projected.piece_position(projected.boss_id).map(|(at, _)| at);
+        actions.retain(|candidate| Some(candidate.action().from()) == from);
+    }
     let legal_slots: BTreeSet<_> = actions
         .iter()
         .map(|action| IntentSlot::from_action(action.action(), boss.is_some()))

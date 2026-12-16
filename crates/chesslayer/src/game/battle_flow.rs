@@ -314,7 +314,7 @@ impl Game {
     }
     pub(super) fn begin_player_turn(&mut self) {
         self.round = self.round.saturating_add(1);
-        if let Some(state) = self.card_state.as_mut().filter(|_| self.battle.time_stop().is_none()) {
+        if let Some(state) = self.card_state.as_mut().filter(|_| !self.battle.is_time_stopped(PLAYER)) {
             state.combat.begin_turn(&mut self.rng);
         }
         self.plan_enemy_turn();

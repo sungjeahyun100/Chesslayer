@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import { cellSquareName } from "../board/boardCoords";
+import { ManaIcon } from "../components/ManaIcon";
 import { PieceImage } from "../PieceImage";
 import type { Command, RewardOffer, Snapshot } from "../types";
 import { getHeroRecruitPlacements, type HeroRecruitPlacement } from "./heroView";
@@ -23,6 +24,9 @@ function candidateTooltip(offer: RewardOffer, spec?: CompendiumPiece): string {
   const lines = [offer.reward.definition.name];
   if (spec?.starting_stats) {
     lines.push(`체력 ${spec.starting_stats[0]} · 공격력 ${spec.starting_stats[1]}`);
+  }
+  if (spec?.move_mana_cost != null) {
+    lines.push(`영입 시 행마 마나 ${spec.move_mana_cost}`);
   }
   const movement = spec?.presentation?.quick_movement ?? spec?.presentation?.movement_archetype;
   if (movement) lines.push(`행마: ${movement}`);
@@ -191,6 +195,12 @@ export function HeroRecruitPanel({ state, send, offers, compendiumPieces = [] }:
                 <span>
                   체력 {activeSpec.starting_stats[0]} · 공격력 {activeSpec.starting_stats[1]}
                   {activeSpec.presentation?.quick_movement ? ` · ${activeSpec.presentation.quick_movement}` : ""}
+                </span>
+              )}
+              {activeSpec?.move_mana_cost != null && (
+                <span className="hero-recruit-mana">
+                  <ManaIcon />
+                  영입 시 행마 마나 <strong>{activeSpec.move_mana_cost}</strong>
                 </span>
               )}
               <p>{activeOffer.reward.definition.description}</p>

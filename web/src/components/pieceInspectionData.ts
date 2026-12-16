@@ -33,6 +33,25 @@ export interface InspectedStatus {
   harmful: boolean;
 }
 
+export interface MoveManaCostInfo {
+  cost: number;
+  forRecruit: boolean;
+}
+
+export function resolvePieceMoveManaCost(
+  piece: Pick<Piece, "kind" | "owner" | "move_mana_cost">,
+  compendiumPieces: CompendiumPiece[],
+  usesManaMovement: boolean,
+): MoveManaCostInfo | null {
+  if (!usesManaMovement || (piece.owner !== 0 && piece.owner !== 1)) {
+    return null;
+  }
+  const cost =
+    piece.move_mana_cost ??
+    compendiumPieces.find((entry) => entry.kind === piece.kind)?.move_mana_cost;
+  return cost == null ? null : { cost, forRecruit: piece.owner === 1 };
+}
+
 export interface PieceInspectionData {
   showcase: {
     name: string;
@@ -43,6 +62,7 @@ export interface PieceInspectionData {
     inSubspace: boolean;
     upgradeTier: UpgradeTierInfo | null;
     stats: Piece["stats"];
+    moveManaCost: MoveManaCostInfo | null;
     classLabel: string | null;
     score: number | undefined;
     bossStats: {
@@ -258,8 +278,13 @@ export function buildPieceInspectionData({
 
   const inSubspace = isSubspaceCell(piece.cell);
   const upgradeTier = computeUpgradeTier(piece, compendiumPieces, state);
+  const moveManaCost = resolvePieceMoveManaCost(
+    piece,
+    compendiumPieces,
+    state.capabilities.uses_mana_movement,
+  );
 
-  const boss: BossState | null = state.boss?.actor_id === piece.id ? state.boss : null;
+  const boss: BossState | null = piece.boss ?? (state.boss?.actor_id === piece.id ? state.boss : null);
   const bossStats = boss
     ? {
         hp: boss.hp,
@@ -422,8 +447,8 @@ export function buildPieceInspectionData({
       id: "mod:hatch",
       icon: "✹",
       name: "부화 대기",
-      description: "부화가 완료되면 상하좌우에 피해를 주고 신성 불사조로 깨어납니다. 부화 전 파괴 시 승리합니다.",
-      remaining: `적 턴 종료 ${piece.hatch_turns_remaining}회`,
+      description: "부화가 완료되면 상하좌우에 피해를 주고 신성 불사조로 깨어납니다. 알이 파괴되면 부화가 취소됩니다.",
+      remaining: `자신의 진영 턴 종료 ${piece.hatch_turns_remaining}회`,
       permanent: false,
       harmful: false,
     });
@@ -435,7 +460,7 @@ export function buildPieceInspectionData({
       icon: "⬚",
       name: inSubspace ? "아공간 체류" : "아공간 전개",
       description: inSubspace
-        ? "보드 외곽 아공간에 머무르고 있어 플레이어의 이동·포획·사격·카드 대상이 되지 않습니다."
+        ? "보드 외곽 아공간에 머무르고 있어 상대의 이동·포획·사격·카드 대상이 되지 않습니다."
         : "보드 외곽 아공간 36칸이 개방되어 있습니다.",
       remaining: `남은 ${state.subspace.remaining}수`,
       permanent: false,
@@ -448,7 +473,7 @@ export function buildPieceInspectionData({
       id: "mod:time_stop",
       icon: "◷",
       name: "시간정지 활성",
-      description: "플레이어는 턴 종료만 실행할 수 있으며 카드 드로우와 턴 종료 손패 처리가 정지됩니다.",
+      description: "상대는 턴 종료만 할 수 있으며, 카드 부대라면 드로우와 턴 종료 손패 처리도 정지합니다.",
       remaining: `남은 ${state.time_stop.remaining}수`,
       permanent: false,
       harmful: false,
@@ -467,13 +492,14 @@ export function buildPieceInspectionData({
     });
   }
 
-  if (state.boss?.hook_target === piece.cell) {
+  if (state.boss?.hook_target === piece.cell
+      || state.pieces.some((actor) => actor.boss?.hook_target === piece.cell)) {
     statuses.push({
       id: "mod:boss_hook",
       icon: "⛓",
       name: "갈고리 표적",
-      description: "다음 적 턴 시작 시 부족의 독재자 곁으로 끌려갑니다.",
-      remaining: "다음 적 턴",
+      description: "갈고리를 건 독재자의 다음 턴 시작에 그 기물 곁으로 끌려갑니다.",
+      remaining: "독재자의 다음 턴",
       permanent: false,
       harmful: true,
     });
@@ -504,6 +530,7 @@ export function buildPieceInspectionData({
       inSubspace,
       upgradeTier,
       stats: piece.stats,
+      moveManaCost,
       classLabel: piece.class ? CLASS_LABELS[piece.class] : null,
       score: piece.score,
       bossStats,

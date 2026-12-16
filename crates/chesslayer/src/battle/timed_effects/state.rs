@@ -8,7 +8,7 @@ pub struct TimedEffectsSave {
     pub subspace: Option<SubspaceSave>,
     #[serde(deserialize_with = "crate::save::required")]
     pub time_stop: Option<TimeStopSave>,
-    pub world_requires_normal_turn: bool,
+    pub world_requires_normal_turn: [bool; 2],
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -24,6 +24,7 @@ pub struct SubspaceSave {
 #[serde(deny_unknown_fields)]
 pub struct TimeStopSave {
     pub actor_id: PieceId,
+    pub frozen_owner: PlayerId,
     pub remaining: u8,
 }
 
@@ -46,6 +47,7 @@ impl TimedEffects {
             }),
             time_stop: self.time_stop.map(|stop| TimeStopSave {
                 actor_id: stop.actor_id,
+                frozen_owner: stop.frozen_owner,
                 remaining: stop.remaining,
             }),
             world_requires_normal_turn: self.world_requires_normal_turn,
@@ -61,7 +63,9 @@ impl TimedEffects {
             .map(|space| {
                 let ctx = ctx.field("subspace");
                 ctx.field("owner").check_side(space.owner)?;
-                if !(1..=SUBSPACE_DURATION).contains(&space.remaining) {
+                if space.remaining > SUBSPACE_DURATION
+                    || (space.casting_turn && space.remaining != SUBSPACE_DURATION)
+                {
                     return Err(ctx
                         .field("remaining")
                         .invalid("invalid space expansion duration"));
@@ -79,6 +83,7 @@ impl TimedEffects {
         let time_stop = state
             .time_stop
             .map(|stop| {
+                ctx.field("time_stop.frozen_owner").check_side(stop.frozen_owner)?;
                 if !(1..=TIME_STOP_DURATION).contains(&stop.remaining) {
                     return Err(ctx
                         .field("time_stop.remaining")
@@ -86,6 +91,7 @@ impl TimedEffects {
                 }
                 Ok(TimeStopView {
                     actor_id: stop.actor_id,
+                    frozen_owner: stop.frozen_owner,
                     remaining: stop.remaining,
                 })
             })

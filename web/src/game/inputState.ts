@@ -99,7 +99,7 @@ export function inputPolicy(
 ) {
   const blocked = gate.modalOpen || gate.presentationBusy;
   const board = !blocked && input.mode !== "promotion" && !(input.mode === "card" && input.focus !== null);
-  const timeStopped = Boolean(state.time_stop);
+  const timeStopped = state.time_stop?.frozen_owner === 0;
   const combatTurn = board && state.phase === "combat" && state.turn === 0 && !state.effect_choice;
   const act = combatTurn && !timeStopped;
   return {

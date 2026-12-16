@@ -113,7 +113,7 @@ impl ShotProfile {
                     ShotPath::Orthogonal => orthogonal,
                     ShotPath::Queen => orthogonal || diagonal,
                     ShotPath::Forward => {
-                        dy.signum() == if actor.owner == PLAYER { -1 } else { 1 }
+                        dy.signum() == -i32::from(board.direction(actor.owner).ok()?)
                             && (dx == 0 || diagonal)
                     }
                     ShotPath::Movement(_) => unreachable!(),

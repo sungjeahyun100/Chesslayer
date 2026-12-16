@@ -62,6 +62,7 @@ pub struct SubspaceView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TimeStopView {
     pub actor_id: PieceId,
+    pub frozen_owner: PlayerId,
     pub remaining: u8,
 }
 
@@ -76,7 +77,7 @@ struct Subspace {
 pub(super) struct TimedEffects {
     subspace: Option<Subspace>,
     time_stop: Option<TimeStopView>,
-    world_requires_normal_turn: bool,
+    world_requires_normal_turn: [bool; 2],
 }
 
 impl Battle {
@@ -86,6 +87,10 @@ impl Battle {
 
     pub fn time_stop(&self) -> Option<TimeStopView> {
         self.timed_effects.time_stop
+    }
+
+    pub fn is_time_stopped(&self, owner: PlayerId) -> bool {
+        self.time_stop().is_some_and(|state| state.frozen_owner == owner)
     }
 
     pub(super) fn can_open_subspace(&self, _actor: Piece) -> bool {
@@ -116,9 +121,9 @@ impl Battle {
     }
 
     pub(super) fn can_stop_time(&self, actor: Piece) -> bool {
-        actor.owner == ENEMY
+        actor.owner <= ENEMY
             && self.time_stop().is_none()
-            && !self.timed_effects.world_requires_normal_turn
+            && !self.timed_effects.world_requires_normal_turn[usize::from(actor.owner)]
     }
 
     pub(super) fn stop_time(&mut self, actor: Piece) -> Result<(), Error> {
@@ -127,6 +132,7 @@ impl Battle {
         }
         self.timed_effects.time_stop = Some(TimeStopView {
             actor_id: actor.id,
+            frozen_owner: 1 - actor.owner,
             remaining: TIME_STOP_DURATION,
         });
         if self.record_action_events {
@@ -139,24 +145,27 @@ impl Battle {
     }
 
     pub(super) fn finish_timed_turn(&mut self) -> Result<(), Error> {
-        if self.turn == PLAYER {
-            if let Some(state) = self.timed_effects.time_stop.as_mut() {
+        let opposing_side = usize::from(1 - self.turn);
+        if let Some(state) = self.timed_effects.time_stop.as_mut()
+            .filter(|state| state.frozen_owner == self.turn)
+        {
+            if self.turn == PLAYER {
                 self.mechanics.pending_draw = 0;
-                state.remaining -= 1;
-                if state.remaining == 0 {
-                    let actor_id = state.actor_id;
-                    self.timed_effects.time_stop = None;
-                    self.timed_effects.world_requires_normal_turn = true;
-                    if self.record_action_events {
-                        self.combat_events.push(CombatEvent::TimeStop {
-                            actor_id,
-                            remaining: 0,
-                        });
-                    }
-                }
-            } else {
-                self.timed_effects.world_requires_normal_turn = false;
             }
+            state.remaining -= 1;
+            if state.remaining == 0 {
+                let actor_id = state.actor_id;
+                self.timed_effects.time_stop = None;
+                self.timed_effects.world_requires_normal_turn[opposing_side] = true;
+                if self.record_action_events {
+                    self.combat_events.push(CombatEvent::TimeStop {
+                        actor_id,
+                        remaining: 0,
+                    });
+                }
+            }
+        } else {
+            self.timed_effects.world_requires_normal_turn[opposing_side] = false;
         }
         let Some(space) = self.timed_effects.subspace.as_mut() else {
             return Ok(());
@@ -176,12 +185,14 @@ impl Battle {
     }
 
     fn collapse_subspace(&mut self) -> Result<(), Error> {
-        let actor_id = self.subspace().unwrap().actor_id;
+        let space = self.timed_effects.subspace.unwrap();
+        let actor_id = space.view.actor_id;
         let mut return_move = None;
         if let Some((from, _)) = self
             .piece_position(actor_id)
             .filter(|(at, _)| !base_cell(*at))
         {
+            let direction = self.board.direction(space.owner)?;
             let to = self
                 .board
                 .base_cells()
@@ -190,7 +201,10 @@ impl Battle {
                 .filter(|(_, piece)| piece.is_none())
                 .filter_map(|(id, _)| battle_position(id))
                 .filter(|&at| self.board.contains_base(at))
-                .min_by_key(|&at| (distance(from, at), battle_cell(at)));
+                .min_by_key(|&at| {
+                    let order = -i32::from(direction) * battle_cell(at) as i32;
+                    (distance(from, at), order)
+                });
             let Some(to) = to else {
                 // Retry at the next turn boundary without overwriting an occupant.
                 return Ok(());

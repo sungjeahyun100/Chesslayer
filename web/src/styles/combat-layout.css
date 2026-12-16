@@ -840,6 +840,10 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
   color: #bcc3b9;
 }
 
+.game-layout[data-phase="combat"] .selected-piece-info .piece-mana-cost {
+  color: #a9e1ff;
+}
+
 .game-layout[data-phase="combat"] .selected-piece-info .royal-info {
   display: inline;
   margin: 0 0 0 4px;

@@ -78,8 +78,8 @@ use crate::{
 };
 use std::fmt;
 
-pub const SCHEMA_VERSION: u32 = 2;
-pub const RULESET_ID: &str = "chesslayer-r4";
+pub const SCHEMA_VERSION: u32 = 3;
+pub const RULESET_ID: &str = "chesslayer-r7";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { CardFace } from "./CardFace";
 import { RelicIcon } from "./ContentArt";
 import { EncounterCompendium } from "./EncounterCompendium";
+import { ManaIcon } from "./components/ManaIcon";
 import { MovementMiniBoard } from "./components/MovementVisualizer";
 import { PieceImage } from "./PieceImage";
 import { UpgradeTree } from "./UpgradeTree";
@@ -18,6 +19,7 @@ export interface CompendiumSquad {
 }
 export interface CompendiumPiece {
   kind: number;
+  move_mana_cost?: number;
   key: string;
   name: string;
   description: string;
@@ -158,6 +160,12 @@ export function Compendium({ choices, entries, encountersByMode, encounterStatus
       {selectedPiece && restPiece && <article className="compendium-piece-detail" key={selectedPiece.kind}>
         <div className="compendium-piece-intro"><PieceImage pieceKey={selectedPiece.key} name={selectedPiece.name} /><div><p className="eyebrow">{pieceRoleLabel(selectedPiece)}</p><h3>{selectedPiece.name}</h3><p>{selectedPiece.description}</p>
           {selectedPiece.starting_stats && <p className="compendium-piece-stats">기본 능력치 · 체력 {selectedPiece.starting_stats[0]} / 공격력 {selectedPiece.starting_stats[1]}</p>}
+          {selectedPiece.move_mana_cost != null && (
+            <p className="compendium-piece-mana">
+              <ManaIcon />
+              <span>아군으로 행마 시 마나 <strong>{selectedPiece.move_mana_cost}</strong></span>
+            </p>
+          )}
         </div></div>
         {selectedAbilities.length > 0 && <>
           <h4>특수 능력</h4>

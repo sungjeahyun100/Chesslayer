@@ -116,7 +116,7 @@ impl Battle {
                 } else {
                     let origin = self.movement_capture_origin(captor);
                     let mut health_after = 0;
-                    if !self.piece_catalog.has_boss_rules(victim.kind) {
+                    if !self.bosses.contains_key(&victim.id) {
                         let damage = self.stats(captor.id).attack.max(0);
                         let catalog = self.piece_catalog;
                         let stats = self.stats_mut(victim.id);
@@ -160,6 +160,9 @@ impl Battle {
                         self.boss_on_death(victim, step.take);
                     }
                     self.record_kill(captor, victim)?;
+                    if self.absorbs_captured_movement(captor, victim) {
+                        self.absorbed.entry(captor.id).or_default().insert(victim.kind);
+                    }
                     if !leaves_corpse {
                         self.resolve_defeat_reaction(victim, step.take)?;
                     }
@@ -183,6 +186,11 @@ impl Battle {
         self.update_result(ResultReason::RoyalCaptured);
         Ok(true)
     }
+    pub(in crate::battle) fn absorbs_captured_movement(&self, captor: Piece, victim: Piece) -> bool {
+        captor.owner <= ENEMY && victim.owner <= ENEMY && victim.owner != captor.owner
+            && self.piece_has_passive(captor, pieces::PassiveAbility::AbsorbCapturedMovement)
+    }
+
     pub(in crate::battle) fn record_kill(
         &mut self,
         captor: Piece,

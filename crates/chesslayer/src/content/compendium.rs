@@ -88,6 +88,9 @@ impl AbilityEntry {
 #[derive(Serialize)]
 pub struct PieceEntry {
     pub kind: PieceType,
+    /// The selected squad's movement cost when fielding this kind as an ally.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_mana_cost: Option<u32>,
     pub key: &'static str,
     pub name: &'static str,
     pub description: &'static str,
@@ -287,6 +290,7 @@ pub fn catalog() -> Vec<SquadEntry> {
                 .collect();
             let initial: BTreeSet<_> = mode.starting_roster().iter().map(|p| p.kind).collect();
             let catalog = mode.piece_catalog();
+            let movement = mode.player_movement();
             let kinds: BTreeSet<_> = catalog
                 .battle_definitions()
                 .map(|definition| definition.kind)
@@ -300,6 +304,7 @@ pub fn catalog() -> Vec<SquadEntry> {
                     let (moves, captures) = movement_preview(catalog, kind, layer);
                     Some(PieceEntry {
                         kind,
+                        move_mana_cost: movement.mana_cost_for_kind(kind),
                         key: definition.key,
                         name: definition.display_name(layer),
                         description: definition.description(layer),

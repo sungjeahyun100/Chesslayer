@@ -187,7 +187,7 @@ fn check_requirement(
     resources: CardResourceView,
     definition: &CardDefinition,
 ) -> Result<(), &'static str> {
-    if battle.time_stop().is_some() {
+    if battle.is_time_stopped(crate::PLAYER) {
         return Err("시간정지 중에는 턴 종료만 할 수 있습니다.");
     }
     if !resources.expedition {

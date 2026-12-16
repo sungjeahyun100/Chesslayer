@@ -332,6 +332,30 @@
   border-left-color: var(--insp-brass);
 }
 
+.inspection-stat.mana {
+  border-left-color: #56cbff;
+}
+
+.inspection-stat.mana strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #cfefff;
+}
+
+.inspection-mana-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.inspection-mana-note {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #9ed4ee;
+}
+
 .inspection-stat span {
   font-size: 10px;
   letter-spacing: 0.06em;

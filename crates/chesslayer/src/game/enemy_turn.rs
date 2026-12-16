@@ -93,6 +93,9 @@ impl Game {
         if self.phase != RunPhase::Combat || self.battle.turn != ENEMY {
             return Err("적의 턴이 아닙니다.".into());
         }
+        if self.battle.is_time_stopped(ENEMY) {
+            return Ok(None);
+        }
         self.enemy_policy
             .tier()
             .choose_intended(
@@ -155,6 +158,13 @@ impl Game {
         {
             return Err("적의 턴이 아닙니다.".into());
         }
+        if self.battle.is_time_stopped(ENEMY) {
+            if selected.is_some() {
+                return Err(engine_error(Error::IllegalAction));
+            }
+            self.battle.end_turn().map_err(engine_error)?;
+            return self.finish_enemy_turn_transition();
+        }
         let slot = self.remaining_enemy_intents().first().copied();
         let acted = self.perform_action(|battle| {
             if let Some(selection) = selected {
@@ -194,6 +204,9 @@ impl Game {
     }
 
     pub(super) fn remaining_enemy_intents(&self) -> Cow<'_, [IntentSlot]> {
+        if self.battle.is_time_stopped(ENEMY) {
+            return Cow::Borrowed(&[IntentSlot { intent: EnemyIntent::Wait, boss_movement: None }]);
+        }
         let base = &self.enemy_intents[self.enemy_intent_step..];
         let bonus = usize::from(self.battle.enemy_bonus_moves());
         if bonus == 0 {

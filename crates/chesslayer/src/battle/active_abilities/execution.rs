@@ -76,7 +76,7 @@ impl Battle {
             });
         }
         if boss_actor {
-            self.spend_boss_slot(action.moves_on_board());
+            self.spend_boss_slot(actor.id, action.moves_on_board());
         }
         if actor.owner == ENEMY
             && !matches!(definition.effect, ActiveAbilityEffect::Reposition { .. })
@@ -84,19 +84,22 @@ impl Battle {
             self.en_passant = None;
         }
         let uses_mana_budget = self.player_uses_mana_movement();
-        self.forced_turn_end |= match definition.turn_rule {
+        let uses_move_rights = self.uses_move_rights() && self.turn == PLAYER;
+        let ends_turn = match definition.turn_rule {
             TurnRule::ActionBudget => false,
             TurnRule::EndAfterShot => !boss_actor && !self.uses_move_rights() && !uses_mana_budget,
             TurnRule::EndTurn => true,
+            TurnRule::EndTurnUnlessMoveRights => !uses_move_rights,
         };
+        self.forced_turn_end |= ends_turn;
         let spend_as_movement = matches!(definition.action_cost, ActionCost::Standard)
-            && !(self.uses_move_rights() && self.turn == PLAYER || uses_mana_budget);
+            && !(uses_move_rights || uses_mana_budget);
         self.complete_action(
             actor,
             spend_as_movement,
             spend_as_movement,
             uses_mana_budget,
-            definition.id.is_custom() && matches!(definition.turn_rule, TurnRule::EndTurn),
+            ends_turn,
         )
     }
 

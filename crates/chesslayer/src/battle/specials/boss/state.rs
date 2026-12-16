@@ -27,14 +27,20 @@ impl BossState {
         }
     }
 
-    pub(in crate::battle) fn restore_state(state: BossSave) -> Self {
-        Self {
+    pub(in crate::battle) fn restore_state(state: BossSave, ctx: &RestoreContext) -> Result<Self, SaveError> {
+        if state.max_health < 1 || state.hp > state.max_health {
+            return Err(ctx.field("hp").invalid("invalid boss health"));
+        }
+        if state.ammo > crate::content::pieces::tribal_dictator::MAGAZINE {
+            return Err(ctx.field("ammo").invalid("invalid boss ammunition"));
+        }
+        Ok(Self {
             hp: state.hp,
             max_health: state.max_health,
             ammo: state.ammo,
             hook: state.hook,
             movement_used: state.movement_used,
             special_used: state.special_used,
-        }
+        })
     }
 }

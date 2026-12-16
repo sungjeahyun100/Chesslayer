@@ -47,8 +47,32 @@ test("영웅 부대 선택, 원정 현황, 카드·행마권 없는 전투 HUD�
   const detail = page.getByRole("dialog", { name: "킹 상세정보" });
   await expect(detail).toBeVisible();
   await expect(detail).not.toContainText("행마권");
+  await expect(detail.locator(".inspection-stat.mana svg.mana-icon")).toBeVisible();
+  await expect(detail.locator(".inspection-stat").filter({ hasText: "행마 마나" }).locator("strong")).toHaveText("3");
+  await expect(detail.locator(".inspection-mana-note")).toHaveCount(0);
   await detail.getByRole("button", { name: "닫기" }).click();
   await expect(detail).toHaveCount(0);
+
+  const enemyCell = Number(await page.locator(".board .piece.owner-1").first().getAttribute("data-cell"));
+  const enemySquare = page.locator(".board .square").nth(enemyCell);
+  await enemySquare.click();
+  const enemyInspector = page.getByRole("region", { name: "적 기물 정보" });
+  await expect(enemyInspector).toBeVisible();
+  await expect(enemyInspector.locator(".piece-mana-cost svg.mana-icon")).toBeVisible();
+  await expect(enemyInspector.locator(".piece-mana-cost")).toContainText(/행마 마나 \d+ \(영입 후 아군 사용 시\)/);
+  await enemySquare.click({ button: "right" });
+  const enemyDetail = page.getByRole("dialog", { name: /상세정보/ });
+  await expect(enemyDetail).toBeVisible();
+  await expect(enemyDetail.locator(".inspection-stat.mana svg.mana-icon")).toBeVisible();
+  await expect(enemyDetail.locator(".inspection-stat.mana")).toContainText("영입 시 행마 마나");
+  await expect(enemyDetail.locator(".inspection-stat.mana strong")).toHaveText(/^\d+$/);
+  await expect(enemyDetail.locator(".inspection-mana-note")).toContainText(/영입하여 아군으로 사용할 때 행마당 마나 \d+ 소비/);
+  await expect(enemyDetail.getByRole("heading", { name: "행마법" })).toBeVisible();
+  await expect(enemyDetail.getByRole("heading", { name: "특수능력" })).toBeVisible();
+  await expect(enemyDetail.getByRole("heading", { name: "상태이상" })).toBeVisible();
+  await enemyDetail.getByRole("button", { name: "닫기" }).click();
+  await expect(enemyDetail).toHaveCount(0);
+
   await e1.click();
   const inspector = page.getByRole("region", { name: "아군 기물 정보" });
   await expect(inspector).toBeVisible();
@@ -62,10 +86,14 @@ test("영웅 부대 선택, 원정 현황, 카드·행마권 없는 전투 HUD�
   const d2 = page.locator('.board .square[data-square="d2"]');
   await expect(d2).toHaveAttribute("data-mana-cost", "3");
   await expect(d2.getByText("마나 3")).toBeVisible();
+  await expect(inspector).toContainText("행마 마나 3");
   await d2.click();
   await expect(mana).toHaveText("1");
   await expect(page.getByTestId("turn")).toContainText("나의 턴");
   await expect(endTurn).toBeEnabled();
+  await e1.click();
+  await expect(inspector).toContainText("행마 마나 3");
+  await expect(f1).not.toHaveAttribute("data-mana-cost", "3");
 
   await page.reload();
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
@@ -257,6 +285,8 @@ test("전투 종료 보상(금화·강화석)과 포획 기물 8x2 영입(드래
   // Click candidate -> click non-royal square d1 shows replacement confirmation
   const bishopOffer = dialog.getByRole("group", { name: "포획 기물" }).getByRole("button", { name: /비숍/ });
   await bishopOffer.click();
+  await expect(dialog.locator(".hero-recruit-detail .hero-recruit-mana svg.mana-icon")).toBeVisible();
+  await expect(dialog.locator(".hero-recruit-detail")).toContainText("영입 시 행마 마나 2");
   const queenSquare = board.locator('.hero-recruit-square[data-square="d1"]');
   await expect(queenSquare).toHaveAttribute("data-slot-kind", "replace");
   await queenSquare.click();
@@ -345,6 +375,8 @@ test("휴식 허브에서 8x8 보드 상호작용, 영입 드래그·미리보�
   await d1.click({ button: "right" });
   const queenDetail = page.getByRole("dialog", { name: "퀸 상세정보" });
   await expect(queenDetail).toBeVisible();
+  await expect(queenDetail.locator(".inspection-stat.mana svg.mana-icon")).toBeVisible();
+  await expect(queenDetail.locator(".inspection-stat.mana strong")).toHaveText("3");
   await queenDetail.getByRole("button", { name: "닫기" }).click();
   await expect(queenDetail).toHaveCount(0);
 
@@ -357,6 +389,8 @@ test("휴식 허브에서 8x8 보드 상호작용, 영입 드래그·미리보�
   await firstOffer.click({ button: "right" });
   const offerDetail = page.getByRole("dialog", { name: /상세정보/ });
   await expect(offerDetail).toBeVisible();
+  await expect(offerDetail.locator(".inspection-stat.mana svg.mana-icon")).toBeVisible();
+  await expect(offerDetail.locator(".inspection-stat.mana strong")).toHaveText(/^\d+$/);
   await offerDetail.getByRole("button", { name: "닫기" }).click();
 
   // 전사 고스트 관리: 룩(b2, 부활 13G > 12G) 자리 비우기, 폰(a2, 부활 7G) 부활
@@ -519,6 +553,25 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
   await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.pawnKind}"]`)).toHaveAttribute("data-ut-status", "current");
   await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`)).toHaveAttribute("data-ut-status", "available");
   await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.typhoonKind}"]`)).toHaveAttribute("data-ut-status", "locked");
+
+  // 기물 종류별 상세정보 비용 확인: 폰(1) vs 도끼 보병(2)
+  await screen.locator(`.ut-node[data-ut-kind="${kinds.pawnKind}"]`).click();
+  const pawnRollout = screen.getByRole("dialog", { name: "폰 강화 정보" });
+  await pawnRollout.getByRole("button", { name: "상세 정보" }).click();
+  const pawnDetail = page.getByRole("dialog", { name: "폰 상세정보" });
+  await expect(pawnDetail.locator(".inspection-stat.mana svg.mana-icon")).toBeVisible();
+  await expect(pawnDetail.locator(".inspection-stat.mana strong")).toHaveText("1");
+  await pawnDetail.getByRole("button", { name: "닫기" }).click();
+  await pawnRollout.getByRole("button", { name: "선택 패널 닫기" }).click();
+
+  await screen.locator(`.ut-node[data-ut-kind="${kinds.axeKind}"]`).click();
+  const axeRollout = screen.getByRole("dialog", { name: /강화 정보/ });
+  await axeRollout.getByRole("button", { name: "상세 정보" }).click();
+  const axeDetail = page.getByRole("dialog", { name: /상세정보/ });
+  await expect(axeDetail.locator(".inspection-stat.mana svg.mana-icon")).toBeVisible();
+  await expect(axeDetail.locator(".inspection-stat.mana strong")).toHaveText("2");
+  await axeDetail.getByRole("button", { name: "닫기" }).click();
+  await axeRollout.getByRole("button", { name: "선택 패널 닫기" }).click();
 
   // 잠긴 노드 클릭 -> 롤아웃 패널 표시 + 강화하기 버튼 비활성화 + 사유 표시
   await screen.locator(`.ut-node[data-ut-kind="${kinds.typhoonKind}"]`).click();

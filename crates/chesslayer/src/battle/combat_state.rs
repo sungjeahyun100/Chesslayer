@@ -90,9 +90,14 @@ impl Battle {
             };
             let stats = self.stats(victim.id);
             let health = stats.health.saturating_sub(damage).max(0);
-            self.set_health(victim.id, health, stats.max_health);
             let origin = self.capture_origin_or(CaptureCause::Other);
-            let remaining = self.resolve_piece_damage(victim, at, stats.health, origin.id)?;
+            let remaining = if damage > 0 && self.bosses.contains_key(&victim.id) {
+                self.damage_boss(victim, at, origin.id, damage, origin)?;
+                self.stats(victim.id).health
+            } else {
+                self.set_health(victim.id, health, stats.max_health);
+                self.resolve_piece_damage(victim, at, stats.health, origin.id)?
+            };
             if remaining <= 0 && self.board.piece_at(at)? == Some(victim) {
                 self.kill_at(at, false)?;
             }
@@ -126,11 +131,9 @@ impl Battle {
 
     pub fn stats(&self, id: PieceId) -> CombatStats {
         let mut stats = self.combat_stats.get(&id).cloned().unwrap_or_default();
-        if id == self.boss_id {
-            if let Some(boss) = &self.boss {
-                stats.health = boss.hp;
-                stats.max_health = stats.max_health.max(boss.max_health).max(boss.hp);
-            }
+        if let Some(boss) = self.bosses.get(&id) {
+            stats.health = boss.hp;
+            stats.max_health = stats.max_health.max(boss.max_health).max(boss.hp);
         }
         stats
     }
@@ -138,11 +141,9 @@ impl Battle {
         let s = self.stats_mut(id);
         s.health = health;
         s.max_health = max_health.max(health);
-        if id == self.boss_id {
-            if let Some(boss) = &mut self.boss {
-                boss.hp = health;
-                boss.max_health = max_health.max(health);
-            }
+        if let Some(boss) = self.bosses.get_mut(&id) {
+            boss.hp = health;
+            boss.max_health = max_health.max(health);
         }
     }
     pub(crate) fn set_attack(&mut self, id: PieceId, attack: i32) {
@@ -384,16 +385,14 @@ impl Battle {
                 }
                 s.name = None;
                 s.max_health -= s.temporary_health;
-                if id == self.boss_id {
-                    if let Some(boss) = &mut self.boss {
-                        s.max_health = s.max_health.max(boss.max_health - s.temporary_health);
-                        if s.temporary_health > 0 {
-                            boss.hp = boss.hp.min(s.max_health);
-                        }
-                        boss.max_health = s.max_health;
-                        s.health = boss.hp;
-                        s.max_health = s.max_health.max(boss.hp);
+                if let Some(boss) = self.bosses.get_mut(&id) {
+                    s.max_health = s.max_health.max(boss.max_health - s.temporary_health);
+                    if s.temporary_health > 0 {
+                        boss.hp = boss.hp.min(s.max_health);
                     }
+                    boss.max_health = s.max_health;
+                    s.health = boss.hp;
+                    s.max_health = s.max_health.max(boss.hp);
                 }
                 s.health = s.health.min(s.max_health);
                 s.attack = s.attack.saturating_sub(s.temporary_attack).max(0);

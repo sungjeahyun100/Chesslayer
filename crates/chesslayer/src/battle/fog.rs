@@ -1,11 +1,12 @@
-//! Player-facing visibility. The board and its legal actions remain authoritative.
+//! Observer-relative visibility. The board and its legal actions remain authoritative.
 use super::*;
 
 pub(super) fn is_stealth_enemy(catalog: &PieceCatalog, piece: Piece) -> bool {
-    piece.owner == ENEMY
-        && catalog
-            .definition(piece.kind)
-            .is_some_and(|definition| definition.conceals_position)
+    piece.owner == ENEMY && conceals_position(catalog, piece)
+}
+
+fn conceals_position(catalog: &PieceCatalog, piece: Piece) -> bool {
+    catalog.definition(piece.kind).is_some_and(|definition| definition.conceals_position)
 }
 
 #[derive(Default)]
@@ -47,13 +48,20 @@ impl Battle {
     }
 
     pub(crate) fn fog_of_war(&self) -> FogOfWar {
+        self.fog_for(PLAYER)
+    }
+
+    pub(crate) fn fog_for(&self, observer: PlayerId) -> FogOfWar {
         let stealth: Vec<_> = self
             .board
             .cells()
             .iter()
             .enumerate()
             .filter_map(|(index, piece)| {
-                let piece = piece.filter(|&piece| self.is_stealth_enemy(piece))?;
+                let piece = piece.filter(|&piece| {
+                    piece.owner <= ENEMY && piece.owner != observer
+                        && conceals_position(self.piece_catalog, piece)
+                })?;
                 Some((piece.id, self.board.position(index)?))
             })
             .collect();
@@ -62,14 +70,15 @@ impl Battle {
         }
         FogOfWar {
             stealth,
-            sight: self.player_sight(),
+            sight: self.side_sight(observer),
         }
     }
 
-    fn player_sight(&self) -> HashSet<Position> {
+    fn side_sight(&self, observer: PlayerId) -> HashSet<Position> {
+        let forward = -i32::from(self.board.direction(observer).expect("registered combat side"));
         let mut sight = HashSet::new();
         for (index, piece) in self.board.cells().iter().enumerate() {
-            let Some(piece) = piece.filter(|p| p.owner == PLAYER && p.kind != pieces::CORPSE)
+            let Some(piece) = piece.filter(|p| p.owner == observer && p.kind != pieces::CORPSE)
             else {
                 continue;
             };
@@ -81,7 +90,7 @@ impl Battle {
             if self.piece_catalog.is_pawn(piece.kind) {
                 sight.extend(
                     [-1, 1]
-                        .map(|dx| Position::new(from.file + dx, from.rank - 1))
+                        .map(|dx| Position::new(from.file + dx, from.rank + forward))
                         .into_iter()
                         .filter(|&at| self.board.contains(at)),
                 );
@@ -107,7 +116,7 @@ impl Battle {
             if before.stealth.is_empty() {
                 return;
             }
-            after.sight = self.player_sight();
+            after.sight = self.side_sight(PLAYER);
         }
         self.combat_events = std::mem::take(&mut self.combat_events)
             .into_iter()

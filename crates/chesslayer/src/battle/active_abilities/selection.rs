@@ -68,7 +68,7 @@ impl Battle {
                 .contains(&AbilityUse::Active(actor.id, definition.id)),
             Condition::BossActor => self.is_boss_actor(actor),
             Condition::BossEmpty => {
-                self.is_boss_actor(actor) && self.boss.as_ref().is_some_and(|boss| boss.ammo == 0)
+                self.is_boss_actor(actor) && self.bosses.get(&actor.id).is_some_and(|boss| boss.ammo == 0)
             }
         };
         condition
@@ -77,7 +77,7 @@ impl Battle {
                     .is_ok_and(|cost| cost.is_none_or(|cost| self.can_afford_mana(cost))))
             && match definition.cost {
                 Cost::None => true,
-                Cost::BossShell => self.boss.as_ref().is_some_and(|boss| {
+                Cost::BossShell => self.bosses.get(&actor.id).is_some_and(|boss| {
                     u32::from(boss.ammo) >= definition.shot_profile().unwrap().ammo_cost
                 }),
                 Cost::Ammunition => {
@@ -189,7 +189,7 @@ impl Battle {
                                 name.contains("템페스트") || name.contains("태풍")
                             }
                         }
-                        Targeting::Enemies { .. } => piece.owner != actor.owner && piece.owner != 2,
+                        Targeting::Enemies { .. } => piece.owner == 1 - actor.owner,
                         _ => unreachable!(),
                     };
                     valid.then_some(at)
@@ -339,7 +339,7 @@ impl Battle {
             || (enforce_turn
                 && (actor.owner != self.turn
                     || self.pending_choice().is_some()
-                    || (self.turn == PLAYER && self.time_stop().is_some())))
+                    || self.is_time_stopped(self.turn)))
             || (!self.player_uses_mana_movement()
                 && self.normal_actions_used >= self.side_actions(actor.owner)
                 && !self.limiter.contains_key(&actor.id))
@@ -353,40 +353,40 @@ impl Battle {
         {
             return vec![];
         }
-        let Some(definition) = self
-            .piece_active_abilities(actor)
-            .iter()
-            .find(|def| matches!(def.targeting, Targeting::Enemies { .. }))
-        else {
-            return vec![];
-        };
         if !self.can_act(actor)
-            || !self.ability_enabled(actor, definition)
-            || (enforce_turn && !self.can_afford_ability_mana(actor, definition.id))
+            || (enforce_turn && self.is_boss_actor(actor) && !self.boss_slot_available(actor.id, false))
         {
             return vec![];
         }
-        let Targeting::Enemies { min, max } = definition.targeting else {
-            unreachable!()
+        let copied = if self.is_boss_actor(actor) {
+            self.absorbed_kinds(actor.id)
+        } else {
+            vec![]
         };
-        let targets: Vec<_> = self
-            .available_ability_targets(actor, from, definition)
-            .into_iter()
-            .filter(|&at| timed_effects::base_cell(at))
-            .collect();
-        if targets.len() < min {
-            return vec![];
-        }
-        vec![AbilityCandidate {
-            from,
-            id: definition.id,
-            copied_kind: None,
-            targets,
-            min_targets: min,
-            max_targets: max,
-            ordered_targets: vec![],
-            definition,
-        }]
+        std::iter::once(None).chain(copied.into_iter().map(Some))
+            .flat_map(|copied_kind| self.active_ability_set(actor, copied_kind).iter()
+                .filter_map(move |definition| {
+                    let Targeting::Enemies { min, max } = definition.targeting else {
+                        return None;
+                    };
+                    if !self.ability_enabled(actor, definition)
+                        || (enforce_turn && !self.can_afford_ability_mana(actor, definition.id))
+                    {
+                        return None;
+                    }
+                    let targets = self.available_ability_targets(actor, from, definition);
+                    (targets.len() >= min).then_some(AbilityCandidate {
+                        from,
+                        id: definition.id,
+                        copied_kind,
+                        targets,
+                        min_targets: min,
+                        max_targets: max,
+                        ordered_targets: vec![],
+                        definition,
+                    })
+                }))
+            .collect()
     }
 
     pub(in crate::battle) fn ability_candidates_from(

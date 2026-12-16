@@ -289,7 +289,7 @@ impl Battle {
         }
         if (enforce_turn
             && (self.pending_choice().is_some()
-                || (self.turn == PLAYER && self.time_stop().is_some())))
+                || self.is_time_stopped(self.turn)))
             || !self.can_act(piece)
         {
             return Ok(vec![]);
@@ -404,11 +404,12 @@ impl Battle {
                 }
             }
         }
+        let forward = self.board.direction(piece.owner)?;
         if !movement_override
             && layer_movement.is_none()
             && (definition.initial_double_step || rolled_kind == Some(pieces::PAWN))
             && !self.moved_ids.contains(&piece.id)
-            && from.rank == if piece.owner == PLAYER { 6 } else { 1 }
+            && from.rank == if forward > 0 { self.board.height() as i32 - 2 } else { 1 }
         {
             let double = self.initial_double_step.execute(&self.board, from)?;
             if let Some(second) = double.get(1) {
@@ -421,7 +422,7 @@ impl Battle {
             .map(BattleAction::Move)
             .chain(self.raw_special_actions(piece, from))
             .chain(later_moves.into_iter().map(BattleAction::Move));
-        let last_rank = if piece.owner == PLAYER { 0 } else { 7 };
+        let last_rank = if forward > 0 { 0 } else { self.board.height() as i32 - 1 };
         let mut moves = Vec::new();
         let mut seen = None;
         let mut order = Vec::new();
@@ -507,7 +508,7 @@ impl Battle {
         }
         if enforce_turn && self.is_boss_actor(piece) {
             result.retain(|action| {
-                self.boss_slot_available(Self::boss_battle_action_is_movement(action))
+                self.boss_slot_available(piece.id, Self::boss_battle_action_is_movement(action))
             });
         }
         Ok(result)
