@@ -135,7 +135,7 @@ impl Game {
             let Reward::Recruit { kind } = offer.reward else {
                 return Err("영입 보상이 아닙니다.".into());
             };
-            place_recruit(game, kind, cell, replace_id)?;
+            place_recruit(game, kind, cell, replace_id, RecruitmentSource::BattleCapture)?;
             let name = game.battle.piece_name(kind);
             game.log(format!("포획 영입 · {name}"));
             Ok(())

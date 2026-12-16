@@ -35,7 +35,7 @@
 
 ## 공통 조회와 누락 처리
 
-Rust 기물 ID → 정의의 고유 key → `PieceImage.tsx::pieceImage(key, owner)` → `<key>-white.svg` 또는 `<key>-black.svg`로 연결한다. 모든 화면에서 `PieceImage`를 사용한다. 전투, 쉼터, 부활·강화 미리보기, 테크트리, 기물 정보, 카드 기물 그림, 홈과 맵의 기물 아이콘도 같은 경로다.
+Rust 기물 ID → 정의의 고유 key → `PieceImage.tsx::pieceImage(key, owner)` → `<key>-white.svg` 또는 `<key>-black.svg`로 연결한다. 모든 화면에서 `PieceImage`를 사용한다. 전투, 쉼터, 부활·강화 미리보기, 테크트리, 기물 정보, 메인 허브와 맵의 기물 아이콘도 같은 경로다.
 
 중립 기물인 시체는 owner 2를 사용하며, 진영과 관계없이 자체 제작 `corpse.svg` 한 파일로 표시한다.
 

@@ -44,15 +44,20 @@ pub use crate::game::rewards::state::{
 };
 pub use crate::game::shop::state::{ProductSave, ShopOfferSave, ShopSave};
 pub use crate::game::state::{
-    GameSave, GameStateSave, ResourcesSave, RunHistorySave, SessionSave,
+    GameSave, GameStateSave, RecruitedPieceSave, ResourcesSave, RunHistorySave, SessionSave,
 };
 pub use crate::map::state::{ActMapSave, MapNodeSave};
+pub use crate::profile::state::{
+    OwnedPieceSave, PermanentInventorySave, ProfileSave, ProfileSaveHeader, StartingPositionSave,
+    StartingSlotSave, PROFILE_SCHEMA_VERSION,
+};
 
 pub use crate::{
     battle::{CaptureCause, Phase},
     content::{Rarity, RngSave},
     game::{CustomBossPolicy, ExpeditionKind, ExpeditionOutcome, RunPhase},
     map::NodeKind,
+    profile::{AcquisitionSource, OwnedPieceId, ProfileCurrencies, RecruitmentSource},
     GameResult as BattleResult, ResultReason,
 };
 pub(crate) type Map<K, V> = std::collections::BTreeMap<K, V>;
@@ -73,7 +78,7 @@ use crate::{
 };
 use std::fmt;
 
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 pub const RULESET_ID: &str = "chesslayer-r9";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -502,7 +507,6 @@ macro_rules! decimal {
     };
 }
 decimal!(u64_string, u64);
-decimal!(i64_string, i64);
 
 /// Wrap payload-free enums whose existing presentation format is a string.
 pub(crate) mod tagged {
@@ -525,46 +529,6 @@ pub(crate) mod tagged {
         deserializer: D,
     ) -> Result<T, D::Error> {
         Ok(Unit::deserialize(deserializer)?.r#type)
-    }
-
-    pub(crate) mod optional {
-        use super::*;
-
-        pub fn serialize<T: Serialize, S: serde::Serializer>(
-            value: &Option<T>,
-            serializer: S,
-        ) -> Result<S::Ok, S::Error> {
-            value
-                .as_ref()
-                .map(|value| Unit { r#type: value })
-                .serialize(serializer)
-        }
-
-        pub fn deserialize<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
-            deserializer: D,
-        ) -> Result<Option<T>, D::Error> {
-            Ok(Option::<Unit<T>>::deserialize(deserializer)?.map(|value| value.r#type))
-        }
-    }
-
-    pub(crate) mod list {
-        use super::*;
-
-        pub fn serialize<T: Serialize, S: serde::Serializer>(
-            values: &[T],
-            serializer: S,
-        ) -> Result<S::Ok, S::Error> {
-            serializer.collect_seq(values.iter().map(|value| Unit { r#type: value }))
-        }
-
-        pub fn deserialize<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
-            deserializer: D,
-        ) -> Result<Vec<T>, D::Error> {
-            Ok(Vec::<Unit<T>>::deserialize(deserializer)?
-                .into_iter()
-                .map(|value| value.r#type)
-                .collect())
-        }
     }
 }
 

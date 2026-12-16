@@ -121,7 +121,6 @@ impl Game {
                             movement: self.battle.piece_movement(p),
                             presentation: definition.presentation_view(layer),
                             active_ability_info: AbilityEntry::for_layer(definition, layer),
-                            movement_override: None,
                             rolled_movement: dice_roll.zip(definition.rolled_movement).and_then(|(roll, rolled)| {
                                 let kind = *rolled.faces.get(usize::from(roll.checked_sub(1)?))?;
                                 if definition.layer(layer).is_some_and(|layer| layer.movement.is_some()) {
@@ -234,7 +233,6 @@ impl Game {
                                     movement: definition.movement_source(layer),
                                     presentation: definition.presentation_view(layer),
                                     active_ability_info: AbilityEntry::for_layer(definition, layer),
-                                    movement_override: None,
                                     rolled_movement: None,
                                     can_act: definition.can_act_on_layer(layer),
                                     description: definition.description(layer),
@@ -293,9 +291,7 @@ impl Game {
                     && !self.reinforcement_used
                     && relics_enable(&self.relics, RunRule::Reinforce)
                     && p.dead
-                    && roster::starting_roster()
-                        .iter()
-                        .any(|base| base.id == p.id)
+                    && p.id < roster::FIRST_RECRUIT_ID
                     && !roster
                         .iter()
                         .any(|r| r.position.is_some() && r.position.map(battle_cell) == p.origin)
@@ -1330,8 +1326,6 @@ pub struct PieceView {
     pub presentation: pieces::PiecePresentationView,
     pub active_ability_info: Vec<AbilityEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub movement_override: Option<MovementOverrideView>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub rolled_movement: Option<RolledMovementView>,
     pub can_act: bool,
     pub description: &'static str,
@@ -1372,13 +1366,6 @@ pub struct RolledMovementView {
     pub name: &'static str,
     pub additional: Option<PieceType>,
     pub additional_name: Option<&'static str>,
-}
-#[derive(Serialize)]
-pub struct MovementOverrideView {
-    pub kind: PieceType,
-    pub name: &'static str,
-    pub summary: &'static str,
-    pub quick: &'static str,
 }
 #[derive(Serialize)]
 pub struct ConcealedEnemyView {

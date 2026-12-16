@@ -20,3 +20,15 @@
 휴식 노드는 방문별 영입 상태를 `Snapshot.rest`로, 진화·변환·추출 조건을 `Snapshot.growth`로 제공한다. `rest_recruit`, `rest_skip_recruit`, `rest_clear_slot`, `rest_revive`, `evolve`, `use_item`을 실행한 후 `rest_skip`으로 나간다. 전투 포획 영입과 휴식·구조 배치는 같은 로스터 검증을 사용한다.
 
 [이벤트 정의](../../crates/chesslayer/src/game/nodes/event.rs) · [이벤트 명령](../../crates/chesslayer/src/game/nodes/event/choices.rs) · [휴식](../../crates/chesslayer/src/game/nodes/rest.rs) · [성장](../../crates/chesslayer/src/game/growth.rs)
+
+## 새로운 이벤트 추가 방법
+
+1. **식별자 및 선택지 정의**: [`game/nodes/event.rs`](../../crates/chesslayer/src/game/nodes/event.rs)의 `EventKind`에 새 이벤트 변형을 추가하고, 출현 가능 조건·초기 방문 상태·선택지(`choices`) 생성을 구현한다.
+2. **명령·서비스 처리 연결**: 고유 입력이나 서비스(영입·강화·제물·소모품·결투 등)가 필요하면 [`game/nodes/event/choices.rs`](../../crates/chesslayer/src/game/nodes/event/choices.rs)의 명령 실행기와 완료 후처리에 분기를 추가하고, 로스터/보상/전투 규칙은 공용 엔진 API(`game/roster.rs`, `game/growth.rs`, `battle_flow.rs`)를 재사용한다.
+3. **스냅샷·저장·디버거 등록**:
+   - [`game/nodes/event/state.rs`](../../crates/chesslayer/src/game/nodes/event/state.rs)에서 저장·복원 계약을 유지하고, [`game/snapshot.rs`](../../crates/chesslayer/src/game/snapshot.rs)의 `EventView` 및 [`web/src/types.ts`](../../web/src/types.ts)와 맞춘다.
+   - [`game/debugger/catalog.rs`](../../crates/chesslayer/src/game/debugger/catalog.rs)의 이벤트 목록에 새 `EventKind`를 등록한다.
+4. **던전 출현 연결 및 UI**:
+   - 출현할 던전 정의([`content/dungeons/`](../../crates/chesslayer/src/content/dungeons/mod.rs))의 `DungeonDefinition.events` 슬라이스에 추가한다(기본 공용 이벤트 목록과 던전별 이벤트 풀로 제어).
+   - UI가 필요하면 [`web/src/expedition/EventScreen.tsx`](../../web/src/expedition/EventScreen.tsx)에 서비스/선택지 UI를 추가한다.
+5. **검증**: `cargo test -p chesslayer events_tests`, `cargo test -p chesslayer --test save_state`, `npm run test:e2e --prefix web -- tests/events.spec.ts`로 상태 전이·왕복 저장을 확인한다.

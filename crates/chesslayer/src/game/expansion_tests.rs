@@ -52,7 +52,7 @@ fn ice_cream_carries_the_selected_stat_across_battles_by_roster_id() {
 }
 
 #[test]
-fn upgrade_lineage_matches_only_traversed_branches_and_gun_formation() {
+fn upgrade_lineage_matches_only_traversed_branches() {
     use content::pieces::*;
     let mut roster = Battle::standard_roster();
     for piece in &mut roster {
@@ -65,10 +65,6 @@ fn upgrade_lineage_matches_only_traversed_branches_and_gun_formation() {
     queen.upgrades = vec!["bouncing".into(), "movement_god".into()];
     queen.position = Some(Position::new(3, 7));
     let qid = queen.id;
-    let mut rooks: Vec<_> = roster.iter_mut().filter(|p| p.kind == ROOK).collect();
-    let front = rooks[0].id;
-    rooks[0].position = Some(Position::new(3, 5));
-    rooks[1].position = Some(Position::new(3, 6));
     let battle = Battle::new(BattleStart {
         players: roster,
         encounter: encounter(0),
@@ -80,10 +76,6 @@ fn upgrade_lineage_matches_only_traversed_branches_and_gun_formation() {
     }
     assert!(!battle.matches_kind(queen, TEMPEST_QUEEN));
     assert!(!battle.matches_kind(queen, BOUNCING_TEMPEST_QUEEN));
-    assert!(battle
-        .gun_formations(PLAYER)
-        .iter()
-        .any(|formation| formation[0] == front));
 }
 
 #[test]

@@ -249,14 +249,6 @@ impl RelicOpening {
     }
 }
 
-pub const RELIC_REWARD_POOL: &[Relic] = &[
-    Relic::SelfDefense,
-    Relic::KingsIndian,
-    Relic::QueensIndian,
-    Relic::Hedgehog,
-    Relic::Initiative,
-    Relic::IceCream,
-];
 pub const INITIATIVE_TURNS: u8 = 10;
 
 // Entries correspond to permanent standard-roster IDs 1..=16, never current kinds.

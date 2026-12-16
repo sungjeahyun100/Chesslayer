@@ -12,8 +12,17 @@ pub struct GameSave {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct RecruitedPieceSave {
+    pub piece_id: PieceId,
+    pub piece: PieceKey,
+    pub source: RecruitmentSource,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GameStateSave {
     pub session: SessionSave,
+    pub expedition_id: String,
     pub route: RouteSave,
     pub seed: u32,
     pub floor: u32,
@@ -24,6 +33,7 @@ pub struct GameStateSave {
     pub resources: ResourcesSave,
     pub inventory: InventorySave,
     pub next_recruit_id: PieceId,
+    pub recruited_pieces: Vec<RecruitedPieceSave>,
     pub nodes: NodeStatesSave,
     pub battle: BattleSave,
     pub enemy: EnemyTurnSave,
@@ -127,6 +137,7 @@ impl Game {
         };
         GameStateSave {
             session,
+            expedition_id: self.expedition_id.clone(),
             route: self.route.export_state(),
             seed: self.seed,
             floor: self.floor,
@@ -150,6 +161,15 @@ impl Game {
             },
             inventory: self.inventory.export_state(),
             next_recruit_id: self.next_recruit_id,
+            recruited_pieces: self
+                .recruited_pieces
+                .iter()
+                .map(|record| RecruitedPieceSave {
+                    piece_id: record.piece_id,
+                    piece: piece_key(record.kind),
+                    source: record.source,
+                })
+                .collect(),
             nodes: self.nodes.export_state(),
             battle: self.battle.export_state(),
             enemy: self.export_enemy_turn(),
@@ -163,6 +183,11 @@ impl Game {
     fn restore_current(state: GameStateSave, ctx: &RestoreContext) -> Result<Self, SaveError> {
         let simulator = matches!(state.session, SessionSave::Simulator);
         let expedition_debugger = matches!(state.session, SessionSave::Debugger(_));
+        if state.expedition_id.trim().is_empty() {
+            return Err(ctx
+                .field("expedition_id")
+                .invalid("expedition_id cannot be empty"));
+        }
         let route = ExpeditionRoute::restore_state(state.route, &ctx.field("route"))?;
         if state.floor == 0 || (!simulator && state.floor != route.current_floor()) {
             return Err(ctx.field("floor").invalid("invalid expedition floor"));
@@ -224,6 +249,31 @@ impl Game {
                 .field("resources.carried_health")
                 .invalid("invalid carried health"));
         }
+        let mut recruited_ids = Set::new();
+        let recruited_pieces = state
+            .recruited_pieces
+            .into_iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                if !recruited_ids.insert(entry.piece_id) {
+                    return Err(ctx
+                        .field("recruited_pieces")
+                        .index(index)
+                        .field("piece_id")
+                        .duplicate(entry.piece_id));
+                }
+                let kind = ctx
+                    .field("recruited_pieces")
+                    .index(index)
+                    .field("piece")
+                    .piece(&entry.piece)?;
+                Ok(RecruitedPieceRecord {
+                    piece_id: entry.piece_id,
+                    kind,
+                    source: entry.source,
+                })
+            })
+            .collect::<Result<Vec<_>, SaveError>>()?;
         if state.history.log.len() > 60 {
             return Err(ctx
                 .field("history.log")
@@ -236,6 +286,8 @@ impl Game {
             debug_events,
             bosses_defeated: traversal.bosses_defeated,
             battle,
+            expedition_id: state.expedition_id,
+            recruited_pieces,
             dungeons: ctx.dungeons,
             route,
             nodes,

@@ -268,7 +268,6 @@ impl NodeDefinition for EventNode {
         match reason {
             NodeExit::Completed => game.complete_event(),
             NodeExit::Departed => game.clear_event(),
-            NodeExit::Defeated => {}
         }
     }
 

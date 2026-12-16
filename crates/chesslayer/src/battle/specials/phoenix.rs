@@ -448,8 +448,6 @@ mod tests {
         battle.board.set_piece(center, Some(hill)).unwrap();
         for _ in 0..2 {
             battle.check_king_goal(hill, Position::new(4, 5));
-            assert!(battle.enemy_royal_candidates().is_empty());
-            assert!(battle.change_enemy_royal(recruit.id).is_err());
             battle
                 .execute_effect(EffectCommand::ChangeStatus {
                     target: BOSS,

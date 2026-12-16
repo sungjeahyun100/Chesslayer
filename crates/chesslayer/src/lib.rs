@@ -4,6 +4,7 @@ mod battle;
 pub mod content;
 pub mod game;
 pub mod map;
+pub mod profile;
 pub mod sandbox;
 pub mod save;
 pub use ai::EnemyIntent;

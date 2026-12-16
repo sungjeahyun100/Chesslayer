@@ -215,6 +215,7 @@ impl Battle {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(in crate::battle) fn clear_status_effects(&mut self, target: PieceId) -> Result<(), Error> {
         for definition in DEFINITIONS.iter().filter(|d| d.cleansable) {
             self.apply_status_change(target, StatusChange::Clear(definition.id))?;

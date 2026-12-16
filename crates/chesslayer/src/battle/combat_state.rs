@@ -196,69 +196,6 @@ impl Battle {
         stats.move_rights = stats.move_rights.saturating_add(count);
         Ok(())
     }
-    /// Exact R-K-Q / P-P-P pattern, relative to each owner's forward direction.
-    pub fn family_formations(&self, owner: PlayerId) -> Vec<[PieceId; 6]> {
-        let forward = if owner == PLAYER { -1 } else { 1 };
-        let mut found = vec![];
-        for rank in 0..8 {
-            for file in 0..6 {
-                let cells = [
-                    (file, rank, ROOK),
-                    (file + 1, rank, KING),
-                    (file + 2, rank, QUEEN),
-                    (file, rank + forward, PAWN),
-                    (file + 1, rank + forward, PAWN),
-                    (file + 2, rank + forward, PAWN),
-                ];
-                let ids: Option<Vec<_>> = cells
-                    .iter()
-                    .map(|&(x, y, kind)| {
-                        self.board
-                            .piece_at(Position::new(x, y))
-                            .ok()
-                            .flatten()
-                            .filter(|p| p.owner == owner && self.matches_kind(*p, kind))
-                            .map(|p| p.id)
-                    })
-                    .collect();
-                if let Some(ids) = ids {
-                    found.push(ids.try_into().unwrap());
-                }
-            }
-        }
-        found
-    }
-    /// R-R-Q, front to back; intervening squares need not be adjacent or empty.
-    pub fn gun_formations(&self, owner: PlayerId) -> Vec<[PieceId; 3]> {
-        let pieces: Vec<_> = self
-            .board
-            .cells()
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| {
-                p.filter(|p| p.owner == owner)
-                    .map(|p| (Position::new(i as i32 % 8, i as i32 / 8), p))
-            })
-            .collect();
-        let ahead = |a: i32, b: i32| if owner == PLAYER { a < b } else { a > b };
-        let mut found = vec![];
-        for &(a, r1) in &pieces {
-            if !self.matches_kind(r1, ROOK) {
-                continue;
-            }
-            for &(b, r2) in &pieces {
-                if a.file != b.file || !ahead(a.rank, b.rank) || !self.matches_kind(r2, ROOK) {
-                    continue;
-                }
-                for &(c, q) in &pieces {
-                    if b.file == c.file && ahead(b.rank, c.rank) && self.matches_kind(q, QUEEN) {
-                        found.push([r1.id, r2.id, q.id]);
-                    }
-                }
-            }
-        }
-        found
-    }
     /// Forced removals bypass health, wards and direct-capture reactions; outcome once at the end.
     pub fn force_remove(&mut self, ids: &[PieceId]) -> Result<usize, Error> {
         self.transact(|battle| battle.force_remove_batch(ids, false))
@@ -296,58 +233,6 @@ impl Battle {
         self.sync_players();
         self.update_result(ResultReason::RoyalCaptured);
         Ok(count)
-    }
-    pub fn change_player_royal(&mut self, id: PieceId) -> Result<(), Error> {
-        let (_, p) = self
-            .piece_position(id)
-            .filter(|(_, p)| p.owner == PLAYER)
-            .ok_or(Error::IllegalAction)?;
-        if p.id == self.king_id {
-            return Err(Error::IllegalAction);
-        }
-        let old = self.king_id;
-        if !self.players.iter().any(|p| p.id == id) {
-            let origin = self
-                .players
-                .iter()
-                .find(|p| p.id == old)
-                .ok_or(Error::IllegalAction)?
-                .origin;
-            self.players.push(PlayerPiece {
-                id,
-                kind: p.kind,
-                origin,
-                position: self.piece_position(id).map(|(at, _)| at),
-                moved: true,
-                upgrades: vec![],
-                persistent: BTreeMap::new(),
-            });
-        }
-        self.king_id = id;
-        for p in &mut self.players {
-            p.persistent.insert("royal".into(), i32::from(p.id == id));
-        }
-        self.force_remove_batch(&[old], false)?;
-        self.players.retain(|p| p.id != old);
-        Ok(())
-    }
-    pub(crate) fn enemy_royal_candidates(&self) -> Vec<PieceId> {
-        if self.enemy_royal_objective_locked() {
-            return vec![];
-        }
-        self.board.cells().iter().flatten()
-            .filter(|piece| piece.owner == ENEMY && !self.is_enemy_royal(piece.id))
-            .map(|piece| piece.id)
-            .collect()
-    }
-    pub fn change_enemy_royal(&mut self, id: PieceId) -> Result<(), Error> {
-        if !self.enemy_royal_candidates().contains(&id) {
-            return Err(Error::IllegalAction);
-        }
-        self.royal_id = id;
-        self.additional_royal_ids.clear();
-        self.update_result(ResultReason::RoyalCaptured);
-        Ok(())
     }
     pub(super) fn finish_stats_turn(&mut self) -> Result<(), Error> {
         let mut dead = vec![];

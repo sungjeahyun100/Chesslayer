@@ -103,6 +103,7 @@ impl Battle {
         )
     }
 
+    #[cfg(test)]
     pub(in crate::battle) fn apply_battle_action_effect_only(
         &mut self,
         action: &BattleAction,
@@ -111,6 +112,7 @@ impl Battle {
         self.with_capture_origin(origin, |battle| battle.apply_follow_up_action(action))
     }
 
+    #[cfg(test)]
     fn apply_follow_up_action(&mut self, action: &BattleAction) -> Result<(), Error> {
         let actor = self.board.piece_at(action.from())?.ok_or(Error::IllegalAction)?;
         if !self.can_act(actor) {

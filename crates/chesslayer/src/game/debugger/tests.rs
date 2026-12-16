@@ -116,13 +116,11 @@ fn custom_node_specs_use_registered_nodes_and_keep_the_map_after_boss() {
         game.dispatch(Command::SelectNode { id: 0 }).unwrap();
         let event = game.snapshot().event.unwrap();
         assert_eq!(event.kind, EventKind::Enhancement);
-        for choice in [event.choices[0].id.as_str()] {
-            game.dispatch(Command::EventChoice {
-                choice: choice.into(),
-                instance_id: event.instance_id,
-            })
-            .unwrap();
-        }
+        game.dispatch(Command::EventChoice {
+            choice: event.choices[0].id.clone(),
+            instance_id: event.instance_id,
+        })
+        .unwrap();
         assert_eq!(game.snapshot().event.unwrap().stage, EventStage::Completed);
 
         game.dispatch(Command::SelectNode { id: 1 }).unwrap();

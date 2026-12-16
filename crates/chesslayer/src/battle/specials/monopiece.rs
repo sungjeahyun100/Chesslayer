@@ -15,248 +15,6 @@ pub(in crate::battle) enum FloorOneAbility {
     Annihilation,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ORIGIN: Position = Position::new(4, 0);
-    const ROYAL: Position = Position::new(4, 7);
-
-    fn battle(kind: PieceType, start: Position, pawns: &[Position]) -> Battle {
-        let players = std::iter::once((KING, ROYAL))
-            .chain(pawns.iter().copied().map(|at| (PAWN, at)))
-            .enumerate()
-            .map(|(index, (kind, at))| PlayerPiece {
-                id: index as PieceId + 1,
-                kind,
-                origin: at,
-                position: Some(at),
-                moved: false,
-                upgrades: vec![],
-                persistent: Default::default(),
-            })
-            .collect();
-        let mut battle = Battle::with_options(
-            BattleStart {
-                players,
-                encounter: Encounter {
-                    enemies: vec![EnemyPiece {
-                        id: 100,
-                        kind,
-                        position: start,
-                    }],
-                    royal_id: 100,
-                    additional_royal_ids: vec![],
-                },
-            },
-            BattleOptions::default(),
-            &mut Rng::new(17),
-        )
-        .unwrap();
-        battle.end_turn().unwrap();
-        battle
-    }
-
-    fn ability(from: Position, id: ActiveAbilityId, targets: &[Position]) -> BattleAction {
-        BattleAction::Ability(AbilityAction {
-            from,
-            id,
-            targets: targets.to_vec(),
-            copied_kind: None,
-        })
-    }
-
-    #[test]
-    fn swap_relocates_both_royals_and_preserves_piece_state() {
-        let mut battle = battle(pieces::TELEPORTER, ORIGIN, &[]);
-        battle.set_health(1, 5, 7);
-        battle.set_health(100, 2, 4);
-        battle
-            .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::PositionShift, &[ROYAL]))
-            .unwrap();
-        assert_eq!(battle.turn, PLAYER);
-        assert_eq!(battle.piece_position(1).unwrap().0, ORIGIN);
-        assert_eq!(battle.piece_position(100).unwrap().0, ROYAL);
-        assert!(battle.is_royal_piece(1) && battle.is_royal_piece(100));
-        assert_eq!(battle.stats(1).health, 5);
-        assert_eq!(battle.stats(100).health, 2);
-        assert!(
-            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved {
-                relocations, ..
-            }) if relocations == &[
-                PieceRelocation { piece_id: 100, from: ORIGIN, to: ROYAL },
-                PieceRelocation { piece_id: 1, from: ROYAL, to: ORIGIN }
-            ])
-        );
-    }
-
-    #[test]
-    fn ghost_leaves_one_corpse_and_exchange_samples_without_replacement() {
-        let pawns = [
-            Position::new(0, 6),
-            Position::new(2, 6),
-            Position::new(4, 6),
-        ];
-        let mut battle = battle(pieces::PREGNANT_GHOST, ORIGIN, &pawns);
-        let to = Position::new(4, 2);
-        let movement = battle
-            .battle_actions(ORIGIN)
-            .unwrap()
-            .into_iter()
-            .find(|action| matches!(action, BattleAction::Move(_)) && action.destination() == to)
-            .unwrap();
-        battle.apply_battle_action(&movement).unwrap();
-        assert_eq!(battle.corpse_cells(), [ORIGIN]);
-        assert!(
-            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved {
-            corpse_changes, ..
-        }) if corpse_changes.len() == 1 && corpse_changes[0].change == CorpseChangeKind::Created)
-        );
-        battle.end_turn().unwrap();
-        let action = ability(to, ActiveAbilityId::UnequalExchange, &[]);
-        let candidate = battle
-            .generated_battle_actions(to)
-            .unwrap()
-            .into_iter()
-            .find(|candidate| candidate.action() == &action)
-            .unwrap();
-        for index in 0..3 {
-            let mut next = candidate.project(None, None, index).unwrap();
-            assert_eq!(next.take_search_random_arity(), Some(3));
-            assert!(next.piece_position(2 + index as PieceId).is_none());
-            assert!(next.corpse_cells().is_empty());
-        }
-        let mut replayed = battle.clone();
-        battle.apply_battle_action(&action).unwrap();
-        replayed.apply_battle_action(&action).unwrap();
-        assert_eq!(battle.board.cells(), replayed.board.cells());
-        assert_eq!(battle.combat_events, replayed.combat_events);
-        assert!(battle.piece_position(1).is_some());
-        assert!(
-            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved {
-            targets, hits, corpse_changes, ..
-        }) if targets.is_empty() && hits.len() == 1 && corpse_changes.len() == 1
-            && corpse_changes[0].change == CorpseChangeKind::Consumed)
-        );
-    }
-
-    #[test]
-    fn vampire_uses_knight_reach_and_can_gain_health_above_its_starting_maximum() {
-        let target = Position::new(5, 2);
-        let mut battle = battle(pieces::VAMPIRE, ORIGIN, &[target]);
-        battle.set_health(2, 3, 3);
-        let action = ability(ORIGIN, ActiveAbilityId::Vampirism, &[target]);
-        assert!(battle.battle_actions(ORIGIN).unwrap().contains(&action));
-        battle.apply_battle_action(&action).unwrap();
-        assert_eq!(battle.turn, PLAYER);
-        assert_eq!(battle.stats(2).health, 1);
-        assert_eq!(battle.stats(100).health, 5);
-        assert_eq!(battle.stats(100).max_health, 5);
-        assert!(
-            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved { hits, .. })
-            if hits.iter().map(|hit| (hit.piece_id, hit.hp_before, hit.hp_after)).collect::<Vec<_>>()
-                == [(2, 3, 1), (100, 3, 5)])
-        );
-    }
-
-    #[test]
-    fn whirlwind_preserves_the_royals_and_escort_requires_a_complete_ordered_pair() {
-        let pawns = [
-            Position::new(0, 6),
-            Position::new(2, 6),
-            Position::new(4, 6),
-        ];
-        let mut battle = battle(pieces::TYPHOON, ORIGIN, &pawns);
-        let mut replayed = battle.clone();
-        let action = ability(ORIGIN, ActiveAbilityId::Whirlwind, &[]);
-        battle.apply_battle_action(&action).unwrap();
-        replayed.apply_battle_action(&action).unwrap();
-        assert_eq!(battle.board.cells(), replayed.board.cells());
-        assert_eq!(battle.piece_position(100).unwrap().0, ORIGIN);
-        assert_eq!(battle.piece_position(1).unwrap().0, ROYAL);
-        assert!(pawns.iter().enumerate().any(|(i, at)| battle
-            .piece_position(2 + i as PieceId)
-            .unwrap()
-            .0
-            != *at));
-        battle.end_turn().unwrap();
-        let target = battle.piece_position(2).unwrap().0;
-        let to = Position::new(3, 1);
-        let before = battle.board.cells().to_vec();
-        for invalid in [&[to, target][..], &[ROYAL, to][..], &[target][..]] {
-            assert!(battle
-                .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::Escort, invalid))
-                .is_err());
-            assert_eq!(battle.board.cells(), &before);
-        }
-        battle
-            .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::Escort, &[target, to]))
-            .unwrap();
-        assert_eq!(battle.piece_position(2).unwrap().0, to);
-    }
-
-    #[test]
-    fn the_hand_can_pull_and_force_remove_a_royal_and_ai_selects_it() {
-        let mut battle = battle(pieces::THE_HAND, ORIGIN, &[]);
-        battle.set_health(1, 20, 20);
-        let to = Position::new(3, 1);
-        battle
-            .apply_battle_action(&ability(
-                ORIGIN,
-                ActiveAbilityId::SpaceErasure,
-                &[ROYAL, to],
-            ))
-            .unwrap();
-        assert_eq!(battle.piece_position(1).unwrap().0, to);
-        battle.end_turn().unwrap();
-        let selected = crate::ai::StandardTier::Elite
-            .choose(&battle)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            selected,
-            ability(ORIGIN, ActiveAbilityId::Annihilation, &[])
-        );
-        battle.apply_battle_action(&selected).unwrap();
-        assert!(matches!(
-            battle.result,
-            GameResult::Win { winner: ENEMY, .. }
-        ));
-        assert!(battle.piece_position(1).is_none());
-        assert!(
-            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved {
-            targets, removals, ..
-        }) if targets.is_empty() && removals == &[PieceRemoval { at: to, piece_id: 1 }])
-        );
-    }
-    #[test]
-    fn annihilation_runs_defeat_reactions_after_the_batch() {
-        let warehouse = Position::new(3, 1);
-        let outside = Position::new(3, 2);
-        let mut battle = battle(pieces::THE_HAND, ORIGIN, &[warehouse, outside]);
-        let piece = battle.board.piece_at(warehouse).unwrap().unwrap();
-        battle
-            .board
-            .set_piece(
-                warehouse,
-                Some(Piece {
-                    kind: pieces::WAREHOUSE,
-                    ..piece
-                }),
-            )
-            .unwrap();
-        battle
-            .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::Annihilation, &[]))
-            .unwrap();
-        assert!(battle.piece_position(2).is_none());
-        assert!(battle.piece_position(3).is_none());
-        assert!(
-            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved { removals, .. })
-            if removals == &[PieceRemoval { at: warehouse, piece_id: 2 }, PieceRemoval { at: outside, piece_id: 3 }])
-        );
-    }
-}
-
 impl FloorOneAbility {
     pub(in crate::battle) const fn id(self) -> ActiveAbilityId {
         match self {
@@ -662,5 +420,247 @@ impl Battle {
             piece_id,
             change: CorpseChangeKind::Created,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ORIGIN: Position = Position::new(4, 0);
+    const ROYAL: Position = Position::new(4, 7);
+
+    fn battle(kind: PieceType, start: Position, pawns: &[Position]) -> Battle {
+        let players = std::iter::once((KING, ROYAL))
+            .chain(pawns.iter().copied().map(|at| (PAWN, at)))
+            .enumerate()
+            .map(|(index, (kind, at))| PlayerPiece {
+                id: index as PieceId + 1,
+                kind,
+                origin: at,
+                position: Some(at),
+                moved: false,
+                upgrades: vec![],
+                persistent: Default::default(),
+            })
+            .collect();
+        let mut battle = Battle::with_options(
+            BattleStart {
+                players,
+                encounter: Encounter {
+                    enemies: vec![EnemyPiece {
+                        id: 100,
+                        kind,
+                        position: start,
+                    }],
+                    royal_id: 100,
+                    additional_royal_ids: vec![],
+                },
+            },
+            BattleOptions::default(),
+            &mut Rng::new(17),
+        )
+        .unwrap();
+        battle.end_turn().unwrap();
+        battle
+    }
+
+    fn ability(from: Position, id: ActiveAbilityId, targets: &[Position]) -> BattleAction {
+        BattleAction::Ability(AbilityAction {
+            from,
+            id,
+            targets: targets.to_vec(),
+            copied_kind: None,
+        })
+    }
+
+    #[test]
+    fn swap_relocates_both_royals_and_preserves_piece_state() {
+        let mut battle = battle(pieces::TELEPORTER, ORIGIN, &[]);
+        battle.set_health(1, 5, 7);
+        battle.set_health(100, 2, 4);
+        battle
+            .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::PositionShift, &[ROYAL]))
+            .unwrap();
+        assert_eq!(battle.turn, PLAYER);
+        assert_eq!(battle.piece_position(1).unwrap().0, ORIGIN);
+        assert_eq!(battle.piece_position(100).unwrap().0, ROYAL);
+        assert!(battle.is_royal_piece(1) && battle.is_royal_piece(100));
+        assert_eq!(battle.stats(1).health, 5);
+        assert_eq!(battle.stats(100).health, 2);
+        assert!(
+            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved {
+                relocations, ..
+            }) if relocations == &[
+                PieceRelocation { piece_id: 100, from: ORIGIN, to: ROYAL },
+                PieceRelocation { piece_id: 1, from: ROYAL, to: ORIGIN }
+            ])
+        );
+    }
+
+    #[test]
+    fn ghost_leaves_one_corpse_and_exchange_samples_without_replacement() {
+        let pawns = [
+            Position::new(0, 6),
+            Position::new(2, 6),
+            Position::new(4, 6),
+        ];
+        let mut battle = battle(pieces::PREGNANT_GHOST, ORIGIN, &pawns);
+        let to = Position::new(4, 2);
+        let movement = battle
+            .battle_actions(ORIGIN)
+            .unwrap()
+            .into_iter()
+            .find(|action| matches!(action, BattleAction::Move(_)) && action.destination() == to)
+            .unwrap();
+        battle.apply_battle_action(&movement).unwrap();
+        assert_eq!(battle.corpse_cells(), [ORIGIN]);
+        assert!(
+            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved {
+            corpse_changes, ..
+        }) if corpse_changes.len() == 1 && corpse_changes[0].change == CorpseChangeKind::Created)
+        );
+        battle.end_turn().unwrap();
+        let action = ability(to, ActiveAbilityId::UnequalExchange, &[]);
+        let candidate = battle
+            .generated_battle_actions(to)
+            .unwrap()
+            .into_iter()
+            .find(|candidate| candidate.action() == &action)
+            .unwrap();
+        for index in 0..3 {
+            let mut next = candidate.project(None, None, index).unwrap();
+            assert_eq!(next.take_search_random_arity(), Some(3));
+            assert!(next.piece_position(2 + index as PieceId).is_none());
+            assert!(next.corpse_cells().is_empty());
+        }
+        let mut replayed = battle.clone();
+        battle.apply_battle_action(&action).unwrap();
+        replayed.apply_battle_action(&action).unwrap();
+        assert_eq!(battle.board.cells(), replayed.board.cells());
+        assert_eq!(battle.combat_events, replayed.combat_events);
+        assert!(battle.piece_position(1).is_some());
+        assert!(
+            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved {
+            targets, hits, corpse_changes, ..
+        }) if targets.is_empty() && hits.len() == 1 && corpse_changes.len() == 1
+            && corpse_changes[0].change == CorpseChangeKind::Consumed)
+        );
+    }
+
+    #[test]
+    fn vampire_uses_knight_reach_and_can_gain_health_above_its_starting_maximum() {
+        let target = Position::new(5, 2);
+        let mut battle = battle(pieces::VAMPIRE, ORIGIN, &[target]);
+        battle.set_health(2, 3, 3);
+        let action = ability(ORIGIN, ActiveAbilityId::Vampirism, &[target]);
+        assert!(battle.battle_actions(ORIGIN).unwrap().contains(&action));
+        battle.apply_battle_action(&action).unwrap();
+        assert_eq!(battle.turn, PLAYER);
+        assert_eq!(battle.stats(2).health, 1);
+        assert_eq!(battle.stats(100).health, 5);
+        assert_eq!(battle.stats(100).max_health, 5);
+        assert!(
+            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved { hits, .. })
+            if hits.iter().map(|hit| (hit.piece_id, hit.hp_before, hit.hp_after)).collect::<Vec<_>>()
+                == [(2, 3, 1), (100, 3, 5)])
+        );
+    }
+
+    #[test]
+    fn whirlwind_preserves_the_royals_and_escort_requires_a_complete_ordered_pair() {
+        let pawns = [
+            Position::new(0, 6),
+            Position::new(2, 6),
+            Position::new(4, 6),
+        ];
+        let mut battle = battle(pieces::TYPHOON, ORIGIN, &pawns);
+        let mut replayed = battle.clone();
+        let action = ability(ORIGIN, ActiveAbilityId::Whirlwind, &[]);
+        battle.apply_battle_action(&action).unwrap();
+        replayed.apply_battle_action(&action).unwrap();
+        assert_eq!(battle.board.cells(), replayed.board.cells());
+        assert_eq!(battle.piece_position(100).unwrap().0, ORIGIN);
+        assert_eq!(battle.piece_position(1).unwrap().0, ROYAL);
+        assert!(pawns.iter().enumerate().any(|(i, at)| battle
+            .piece_position(2 + i as PieceId)
+            .unwrap()
+            .0
+            != *at));
+        battle.end_turn().unwrap();
+        let target = battle.piece_position(2).unwrap().0;
+        let to = Position::new(3, 1);
+        let before = battle.board.cells().to_vec();
+        for invalid in [&[to, target][..], &[ROYAL, to][..], &[target][..]] {
+            assert!(battle
+                .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::Escort, invalid))
+                .is_err());
+            assert_eq!(battle.board.cells(), &before);
+        }
+        battle
+            .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::Escort, &[target, to]))
+            .unwrap();
+        assert_eq!(battle.piece_position(2).unwrap().0, to);
+    }
+
+    #[test]
+    fn the_hand_can_pull_and_force_remove_a_royal_and_ai_selects_it() {
+        let mut battle = battle(pieces::THE_HAND, ORIGIN, &[]);
+        battle.set_health(1, 20, 20);
+        let to = Position::new(3, 1);
+        battle
+            .apply_battle_action(&ability(
+                ORIGIN,
+                ActiveAbilityId::SpaceErasure,
+                &[ROYAL, to],
+            ))
+            .unwrap();
+        assert_eq!(battle.piece_position(1).unwrap().0, to);
+        battle.end_turn().unwrap();
+        let selected = crate::ai::StandardTier::Elite
+            .choose(&battle)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            selected,
+            ability(ORIGIN, ActiveAbilityId::Annihilation, &[])
+        );
+        battle.apply_battle_action(&selected).unwrap();
+        assert!(matches!(
+            battle.result,
+            GameResult::Win { winner: ENEMY, .. }
+        ));
+        assert!(battle.piece_position(1).is_none());
+        assert!(
+            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved {
+            targets, removals, ..
+        }) if targets.is_empty() && removals == &[PieceRemoval { at: to, piece_id: 1 }])
+        );
+    }
+    #[test]
+    fn annihilation_runs_defeat_reactions_after_the_batch() {
+        let warehouse = Position::new(3, 1);
+        let outside = Position::new(3, 2);
+        let mut battle = battle(pieces::THE_HAND, ORIGIN, &[warehouse, outside]);
+        let piece = battle.board.piece_at(warehouse).unwrap().unwrap();
+        battle
+            .board
+            .set_piece(
+                warehouse,
+                Some(Piece {
+                    kind: pieces::WAREHOUSE,
+                    ..piece
+                }),
+            )
+            .unwrap();
+        battle
+            .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::Annihilation, &[]))
+            .unwrap();
+        assert!(battle.piece_position(2).is_none());
+        assert!(battle.piece_position(3).is_none());
+        assert!(
+            matches!(battle.combat_events.last(), Some(CombatEvent::ActionResolved { removals, .. })
+            if removals == &[PieceRemoval { at: warehouse, piece_id: 2 }, PieceRemoval { at: outside, piece_id: 3 }])
+        );
     }
 }

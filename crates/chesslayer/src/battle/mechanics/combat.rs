@@ -234,12 +234,3 @@ impl Battle {
         Ok(())
     }
 }
-
-impl BattleAction {
-    pub(super) fn starts_with_movement(&self) -> bool {
-        match self {
-            Self::Move(action) => action.first.move_to != action.first.from,
-            Self::Ability(action) => action.moves_on_board(),
-        }
-    }
-}

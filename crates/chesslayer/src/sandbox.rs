@@ -3,7 +3,7 @@ use crate::{
     content::{pieces, upgrades},
     game::{AbilityView, CellEffectView},
     AbilityAction, ActiveAbilityId, Battle, BattleAction, CombatStats, Effect,
-    PieceId, PieceType, PlayerId, Position, ENEMY, PLAYER,
+    PieceType, PlayerId, Position, ENEMY, PLAYER,
 };
 use serde::Serialize;
 
@@ -84,12 +84,6 @@ pub struct SandboxSnapshot {
     pub mana: u32,
     pub ammo: u32,
     pub relics: Vec<crate::content::Relic>,
-    pub dead_pawns: Vec<SandboxDeadPawn>,
-}
-#[derive(Serialize)]
-pub struct SandboxDeadPawn {
-    pub id: PieceId,
-    pub name: &'static str,
 }
 #[derive(Serialize)]
 pub struct SandboxFallout {
@@ -378,16 +372,6 @@ impl Sandbox {
             mana: self.battle.mana().expect("sandbox mana"),
             ammo: self.ammo,
             relics: self.battle.sandbox_relics().to_vec(),
-            dead_pawns: self
-                .battle
-                .player_pieces()
-                .iter()
-                .filter(|p| p.position.is_none() && self.battle.piece_catalog().is_pawn(p.kind))
-                .map(|p| SandboxDeadPawn {
-                    id: p.id,
-                    name: self.battle.piece_name(p.kind),
-                })
-                .collect(),
         }
     }
 }

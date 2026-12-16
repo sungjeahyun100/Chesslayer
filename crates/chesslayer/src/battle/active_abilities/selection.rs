@@ -250,6 +250,7 @@ impl Battle {
             .collect()
     }
 
+    #[cfg(test)]
     pub(in crate::battle) fn raw_battle_abilities(
         &self,
         actor: Piece,

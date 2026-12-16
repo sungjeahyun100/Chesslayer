@@ -1,0 +1,315 @@
+//! Serialization and validation for the account-wide persistent `Profile`.
+use super::{
+    AcquisitionSource, OwnedPiece, OwnedPieceId, PermanentInventory, Profile, ProfileCurrencies,
+    StartingPosition, StartingSlot,
+};
+use crate::battle::timed_effects::battle_cell;
+use crate::content::pieces;
+use crate::save::{piece_key, Cell, PieceKey, SaveError, Set};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const PROFILE_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileSaveHeader {
+    pub schema_version: u32,
+    pub game_version: String,
+}
+
+impl ProfileSaveHeader {
+    pub fn new() -> Self {
+        Self {
+            schema_version: PROFILE_SCHEMA_VERSION,
+            game_version: env!("CARGO_PKG_VERSION").into(),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), SaveError> {
+        if self.schema_version != PROFILE_SCHEMA_VERSION {
+            return Err(SaveError::UnsupportedSchema {
+                found: self.schema_version,
+                expected: PROFILE_SCHEMA_VERSION,
+            });
+        }
+        Ok(())
+    }
+}
+
+impl Default for ProfileSaveHeader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileSave {
+    pub header: ProfileSaveHeader,
+    #[serde(with = "crate::save::u64_string")]
+    pub revision: u64,
+    pub currencies: ProfileCurrencies,
+    pub inventory: PermanentInventorySave,
+    pub starting_position: StartingPositionSave,
+    #[serde(with = "crate::save::set")]
+    pub applied_transactions: Set<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermanentInventorySave {
+    #[serde(with = "crate::save::u64_string")]
+    pub next_piece_id: OwnedPieceId,
+    pub pieces: Vec<OwnedPieceSave>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnedPieceSave {
+    #[serde(with = "crate::save::u64_string")]
+    pub id: OwnedPieceId,
+    pub piece: PieceKey,
+    #[serde(deserialize_with = "crate::save::required")]
+    pub source: Option<AcquisitionSource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartingPositionSave {
+    pub slots: Vec<StartingSlotSave>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartingSlotSave {
+    pub cell: Cell,
+    pub piece: PieceKey,
+    #[serde(with = "optional_u64_string")]
+    pub owned_piece_id: Option<OwnedPieceId>,
+    pub royal: bool,
+}
+
+mod optional_u64_string {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(transparent)]
+    struct Wrapped(#[serde(with = "crate::save::u64_string")] u64);
+
+    pub fn serialize<S: Serializer>(value: &Option<u64>, serializer: S) -> Result<S::Ok, S::Error> {
+        value.map(Wrapped).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<u64>, D::Error> {
+        Ok(Option::<Wrapped>::deserialize(deserializer)?.map(|w| w.0))
+    }
+}
+
+impl ProfileSave {
+    pub fn from_json(json: &str) -> Result<Self, SaveError> {
+        #[derive(Deserialize)]
+        struct Envelope {
+            header: HeaderVersion,
+        }
+        #[derive(Deserialize)]
+        struct HeaderVersion {
+            schema_version: u32,
+        }
+        let envelope: Envelope = serde_json::from_str(json).map_err(|err| SaveError::Decode {
+            path: "profile.header".into(),
+            reason: err.to_string(),
+        })?;
+        if envelope.header.schema_version != PROFILE_SCHEMA_VERSION {
+            return Err(SaveError::UnsupportedSchema {
+                found: envelope.header.schema_version,
+                expected: PROFILE_SCHEMA_VERSION,
+            });
+        }
+        serde_json::from_str(json).map_err(|err| SaveError::Decode {
+            path: "profile".into(),
+            reason: err.to_string(),
+        })
+    }
+}
+
+impl Profile {
+    pub fn export_state(&self) -> ProfileSave {
+        ProfileSave {
+            header: ProfileSaveHeader::new(),
+            revision: self.revision,
+            currencies: self.currencies,
+            inventory: PermanentInventorySave {
+                next_piece_id: self.inventory.next_piece_id,
+                pieces: self
+                    .inventory
+                    .pieces
+                    .values()
+                    .map(|piece| OwnedPieceSave {
+                        id: piece.id,
+                        piece: piece_key(piece.kind),
+                        source: piece.source.clone(),
+                    })
+                    .collect(),
+            },
+            starting_position: StartingPositionSave {
+                slots: self
+                    .starting_position
+                    .slots
+                    .iter()
+                    .map(|slot| StartingSlotSave {
+                        cell: battle_cell(slot.position) as u8,
+                        piece: piece_key(slot.kind),
+                        owned_piece_id: slot.owned_piece_id,
+                        royal: slot.royal,
+                    })
+                    .collect(),
+            },
+            applied_transactions: self.applied_transactions.clone(),
+        }
+    }
+
+    pub fn restore_state(save: ProfileSave) -> Result<Self, SaveError> {
+        save.header.validate()?;
+        let registry = pieces::registry();
+
+        if save.inventory.next_piece_id < 1 {
+            return Err(SaveError::InvalidState {
+                path: "profile.inventory.next_piece_id".into(),
+                reason: "next_piece_id must be at least 1".into(),
+            });
+        }
+        let mut pieces = BTreeMap::new();
+        for (index, entry) in save.inventory.pieces.into_iter().enumerate() {
+            let path = format!("profile.inventory.pieces[{index}]");
+            if entry.id == 0 || entry.id >= save.inventory.next_piece_id {
+                return Err(SaveError::InvalidState {
+                    path: format!("{path}.id"),
+                    reason: format!("piece id {} is out of range", entry.id),
+                });
+            }
+            if pieces.contains_key(&entry.id) {
+                return Err(SaveError::DuplicateId {
+                    path: format!("{path}.id"),
+                    id: entry.id.to_string(),
+                });
+            }
+            let def = registry
+                .definition_for_key(&entry.piece.0)
+                .filter(|def| def.kind != pieces::CORPSE)
+                .ok_or_else(|| SaveError::MissingDefinition {
+                    path: format!("{path}.piece"),
+                    registry: "pieces".into(),
+                    id: entry.piece.0.clone(),
+                })?;
+            if let Some(super::AcquisitionSource::ExpeditionRecruit { expedition_id, .. }) =
+                &entry.source
+            {
+                if expedition_id.trim().is_empty() {
+                    return Err(SaveError::InvalidState {
+                        path: format!("{path}.source.expedition_id"),
+                        reason: "expedition_id cannot be empty".into(),
+                    });
+                }
+            }
+            pieces.insert(
+                entry.id,
+                OwnedPiece {
+                    id: entry.id,
+                    kind: def.kind,
+                    source: entry.source,
+                },
+            );
+        }
+
+        if save.starting_position.slots.is_empty() {
+            return Err(SaveError::InvalidState {
+                path: "profile.starting_position.slots".into(),
+                reason: "starting position cannot be empty".into(),
+            });
+        }
+        let mut occupied_cells = BTreeSet::new();
+        let mut deployed_owned_ids = BTreeSet::new();
+        let mut royal_count = 0usize;
+        let mut slots = Vec::with_capacity(save.starting_position.slots.len());
+
+        for (index, slot) in save.starting_position.slots.into_iter().enumerate() {
+            let path = format!("profile.starting_position.slots[{index}]");
+            let position = crate::battle_position(usize::from(slot.cell))
+                .filter(|_| usize::from(slot.cell) < 64)
+                .ok_or_else(|| SaveError::InvalidReference {
+                    path: format!("{path}.cell"),
+                    id: slot.cell.to_string(),
+                })?;
+            if !occupied_cells.insert(slot.cell) {
+                return Err(SaveError::DuplicateId {
+                    path: format!("{path}.cell"),
+                    id: slot.cell.to_string(),
+                });
+            }
+            let def = registry
+                .definition_for_key(&slot.piece.0)
+                .filter(|def| def.kind != pieces::CORPSE)
+                .ok_or_else(|| SaveError::MissingDefinition {
+                    path: format!("{path}.piece"),
+                    registry: "pieces".into(),
+                    id: slot.piece.0.clone(),
+                })?;
+            if let Some(owned_id) = slot.owned_piece_id {
+                let owned = pieces.get(&owned_id).ok_or_else(|| SaveError::InvalidReference {
+                    path: format!("{path}.owned_piece_id"),
+                    id: owned_id.to_string(),
+                })?;
+                if owned.kind != def.kind {
+                    return Err(SaveError::InvalidState {
+                        path: format!("{path}.piece"),
+                        reason: format!(
+                            "slot piece {} does not match owned piece {} kind",
+                            slot.piece.0, owned_id
+                        ),
+                    });
+                }
+                if !deployed_owned_ids.insert(owned_id) {
+                    return Err(SaveError::DuplicateId {
+                        path: format!("{path}.owned_piece_id"),
+                        id: owned_id.to_string(),
+                    });
+                }
+            }
+            if slot.royal {
+                royal_count += 1;
+            }
+            slots.push(StartingSlot {
+                position,
+                kind: def.kind,
+                owned_piece_id: slot.owned_piece_id,
+                royal: slot.royal,
+            });
+        }
+        if royal_count != 1 {
+            return Err(SaveError::InvalidState {
+                path: "profile.starting_position.slots".into(),
+                reason: format!("expected exactly 1 royal slot, found {royal_count}"),
+            });
+        }
+        if save.applied_transactions.iter().any(|id| id.trim().is_empty()) {
+            return Err(SaveError::InvalidState {
+                path: "profile.applied_transactions".into(),
+                reason: "transaction id cannot be empty".into(),
+            });
+        }
+
+        Ok(Self {
+            revision: save.revision,
+            currencies: save.currencies,
+            inventory: PermanentInventory {
+                next_piece_id: save.inventory.next_piece_id,
+                pieces,
+            },
+            starting_position: StartingPosition { slots },
+            applied_transactions: save.applied_transactions,
+        })
+    }
+}

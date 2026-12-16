@@ -235,7 +235,7 @@ pub(crate) fn recruit_starter(
         .recruit_offers
         .get(offer_index)
         .ok_or("유효한 시작 기물 후보를 선택하세요.")?;
-    place_recruit(game, kind, cell, replace_id)?;
+    place_recruit(game, kind, cell, replace_id, RecruitmentSource::Rest)?;
     let mut state = game.rest_state().clone();
     state.recruit_done = true;
     state.recruited_kind = Some(kind);

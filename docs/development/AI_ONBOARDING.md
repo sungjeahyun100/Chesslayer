@@ -1,19 +1,19 @@
 # Chesslayer AI 온보딩
 
-Chesslayer는 체스 행마, 기물 영입과 강화, 분기 원정을 결합한 로그라이크다. 퀸과 킹으로 시작해 마나로 행마하고, 영입한 기물과 함께 세 층을 진행한다. 도감, 전투 시뮬레이터와 원정 디버거는 같은 기물과 규칙을 사용한다. [현재 플레이 범위](../../README.md)
+Chesslayer는 체스 행마, 기물 영입과 강화, 분기 원정과 계정 단위 영구 성장(`Profile`)을 결합한 로그라이크다. 메인 허브에서 시작 포지션을 정비한 뒤 **오프닝·폴리·모노** 기본 던전이나 연속 **크로니클**에 입장하며, 도감, 전투 시뮬레이터와 원정 디버거는 같은 기물과 규칙을 사용한다. [현재 플레이 범위](../../README.md)
 
 ## 설계 결정
 
 | 결정 | 작업에 미치는 영향 |
 | --- | --- |
-| Rust가 전투와 원정의 규칙·표시 메타데이터를 소유한다 | 플레이어·AI·시뮬레이터가 같은 명령 경로를 공유한다. 기물·능력 표시 정보도 [`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs)가 단일 진실 원천(SSOT)이다. WASM은 명령·조회·저장 경계이고 React는 `capabilities`·자원·목록 기반으로 입력과 표현을 담당한다. |
+| Rust가 전투·원정·영구 프로필의 규칙·표시 메타데이터를 소유한다 | 플레이어·AI·시뮬레이터가 같은 명령 경로를 공유한다. 기물·능력 표시 정보도 [`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs)가 단일 진실 원천(SSOT)이다. WASM은 명령·조회·저장 경계(`WebProfile`, `WebGame`)이고 React는 스냅샷·목록 기반으로 입력과 표현을 담당한다. |
 | 체섬블리와 게임 규칙 사이에 경계를 둔다 | 행마 표현식, 공통 보드와 액션은 체섬블리가 담당한다. 비용, 상태, 승패, 보상 및 콘텐츠 고유 효과는 Chesslayer에서 다룬다. |
-| 기물과 원정 책임을 나눈다 | 기물은 [`content/pieces/`](../../crates/chesslayer/src/content/pieces/mod.rs), 강화 연결은 [`content/upgrades.rs`](../../crates/chesslayer/src/content/upgrades.rs), 원정 규칙은 [`game/`](../../crates/chesslayer/src/game.rs)에 둔다. |
+| 기물·던전·원정·프로필 책임을 나눈다 | 기물은 [`content/pieces/`](../../crates/chesslayer/src/content/pieces/mod.rs), 강화 연결은 [`content/upgrades.rs`](../../crates/chesslayer/src/content/upgrades.rs), 던전 정의는 [`content/dungeons/`](../../crates/chesslayer/src/content/dungeons/mod.rs), 원정 규칙은 [`game/`](../../crates/chesslayer/src/game.rs), 영구 인벤토리·시작 포지션은 [`profile.rs`](../../crates/chesslayer/src/profile.rs)에 둔다. |
 | 예외적 무거운 기믹만 `battle/specials/`에 격리한다 | 일반 능력은 선언형 `AbilityDefinition`과 공용 엔진 API로 조합한다. 보드 구조·턴 규칙·고유 상태를 건드리는 예외 기믹은 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)의 해당 구현에 둔다. |
 | 상태·효과를 구조화해 UI에 전달한다 | 전투 이벤트, 상태 ID, 칸 효과, 소모품(`InventoryPanel.tsx`), 보상 후보와 대상 설명은 스냅샷을 통해 조회한다. 표시 문자열은 명시된 이름 기믹에서만 규칙 입력으로 쓰인다. |
-| 원정의 현재 상태를 저장한다 | `GameSave`는 보드·노드·선택·난수를 복원한다. 적 Worker는 `BattleSearchRequest`로 전투 상태와 남은 예고를 받는다. |
+| 원정과 영구 프로필을 분리 저장한다 | `GameSave`(`chesslayer.run.v2`)는 진행 중인 원정을, `ProfileSave`(`chesslayer.profile.v1`)는 영구 인벤토리·재화·시작 포지션을 복원한다. 적 Worker는 `BattleSearchRequest`로 전투 상태와 남은 예고를 받는다. |
 
-[엔진과 상태 흐름](../architecture/ARCHITECTURE.md) · [프론트엔드](../architecture/FRONTEND-ARCHITECTURE.md) · [AI 탐색](../architecture/AI_SEARCH.md) · [계약 테스트와 검증](TESTING.md) · [상태 저장 계약](../roadmap/SAVE_STATE_DESIGN.md)
+[엔진과 상태 흐름](../architecture/ARCHITECTURE.md) · [프론트엔드](../architecture/FRONTEND-ARCHITECTURE.md) · [AI 탐색](../architecture/AI_SEARCH.md) · [계약 테스트와 검증](TESTING.md) · [상태 저장 계약](../architecture/SAVE_STATE_DESIGN.md)
 
 구현 여부는 현재 브랜치의 등록 경로와 실제 실행 코드를 함께 확인한다. 사용자가 확정한 미구현 항목은 결정 근거를 연결한다. 아카이브의 미정 항목과 후속 작업은 당시 맥락으로 읽고, 새 작업으로 채택할 때 사용자 결정을 확인한다.
 

@@ -88,14 +88,6 @@ impl CaptureOrigin {
         }
     }
 
-    pub(crate) fn from_owner(cause: CaptureCause, owner: PlayerId) -> Self {
-        Self {
-            cause,
-            id: None,
-            owner: Some(owner),
-        }
-    }
-
     pub(super) fn from_cell(source: CellEffectSource) -> Self {
         Self {
             cause: CaptureCause::Environment,

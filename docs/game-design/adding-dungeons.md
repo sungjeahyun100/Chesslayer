@@ -47,7 +47,7 @@ Chesslayer의 원정 콘텐츠는 공용 원정 엔진(`Game`), 지도 생성기
 
 ## 4. 저장 호환성 및 검증
 
-- 기존 던전 목록에 단순히 신규 던전을 추가하는 변경만으로는 저장 형식이 깨지지 않지만, 기존 던전의 조우·보상·규칙 해석이나 직렬화 형식을 변경할 때는 `SCHEMA_VERSION` / `RULESET_ID` 갱신 기준을 따른다. [저장 계약](../roadmap/SAVE_STATE_DESIGN.md)
+- 기존 던전 목록에 단순히 신규 던전을 추가하는 변경만으로는 저장 형식이 깨지지 않지만, 기존 던전의 조우·보상·규칙 해석이나 직렬화 형식을 변경할 때는 `SCHEMA_VERSION` / `RULESET_ID` 갱신 기준을 따른다. [저장 계약](../architecture/SAVE_STATE_DESIGN.md)
 - 던전 추가·변경 후 기본 검증:
   - `cargo test -p chesslayer --test dungeons`
   - `cargo test -p chesslayer --test content_contracts`

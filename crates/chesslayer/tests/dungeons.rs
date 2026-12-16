@@ -554,3 +554,22 @@ fn adding_a_new_dungeon_works_without_modifying_engines_and_preserves_in_progres
     gambit_restored.dispatch(Command::ContinueReward).unwrap();
     assert_eq!(gambit_restored.outcome(), Some(ExpeditionOutcome::Victory));
 }
+
+#[test]
+fn extended_registry_catalog_and_settings_arbiter_apply_automatically() {
+    let catalog = EXTENDED_REGISTRY.catalog();
+    let ids: Vec<&str> = catalog.dungeons.iter().map(|entry| entry.id).collect();
+    assert_eq!(ids, vec![OPENING_ID, POLY_ID, MONO_ID, "gambit"]);
+    assert_eq!(
+        catalog.chronicle.dungeon_ids,
+        vec![OPENING_ID, POLY_ID, MONO_ID, "gambit"]
+    );
+
+    let mut gambit = Game::new_dungeon_with_registry(19, "gambit", &EXTENDED_REGISTRY).unwrap();
+    let boss = boss_index_for(&gambit);
+    gambit.debug_enter_node(NodeKind::Boss, Some(boss)).unwrap();
+    assert!(
+        gambit.battle.status(gambit.battle.king_id()).arbiter,
+        "arbiter setting in DungeonDefinition should activate in battle automatically"
+    );
+}

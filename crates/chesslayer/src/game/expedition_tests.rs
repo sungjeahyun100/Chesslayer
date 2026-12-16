@@ -705,8 +705,9 @@ fn capture_claims_and_growth_commands_persist() {
                 battle.force_remove(&[self_removed.id]).unwrap();
             },
         );
+        let player_king = game.battle.piece_position(game.battle.king_id()).unwrap().1;
         game.battle.with_capture_origin(
-            CaptureOrigin::from_owner(CaptureCause::Movement, PLAYER),
+            CaptureOrigin::from_piece(CaptureCause::Movement, player_king),
             |battle| {
                 battle.force_remove(&[royal]).unwrap();
             },

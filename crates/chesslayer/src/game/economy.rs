@@ -72,7 +72,7 @@ pub const fn get_battle_gold(kind: NodeKind, floor: u32) -> u32 {
         NodeKind::Boss => 100,
         _ => 0,
     };
-    let shift = if floor > 1 { floor - 1 } else { 0 };
+    let shift = floor.saturating_sub(1);
     let multiplier = GOLD_SCALE + GOLD_GROWTH_PER_FLOOR * shift as u64;
     let total = base as u64 * multiplier / GOLD_SCALE;
     if total > u32::MAX as u64 {

@@ -647,8 +647,7 @@ mod smoke {
                 .get("hunger"),
             Some(&3)
         );
-        b.execute_effect(EffectCommand::ClearStatuses { target: 1 })
-            .unwrap();
+        b.clear_status_effects(1).unwrap();
         assert!(b.has_ward(1));
         assert_eq!(b.status(1).pest, 0);
         assert!(!b

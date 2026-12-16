@@ -1,24 +1,6 @@
 use chesslayer::content::{encounters::ENCOUNTERS, pieces};
 use chesslayer::game::{UpgradeChoice, Game, SimulatorConfig};
 
-fn assert_snapshot_board_sync(game: &Game) {
-    let engine: Vec<_> = game
-        .battle
-        .board
-        .cells()
-        .iter()
-        .enumerate()
-        .filter_map(|(cell, piece)| piece.map(|piece| (piece.id, cell)))
-        .collect();
-    let snapshot: Vec<_> = game
-        .snapshot()
-        .pieces
-        .iter()
-        .map(|piece| (piece.id, piece.cell))
-        .collect();
-    assert_eq!(engine, snapshot);
-}
-
 fn move_stealth_bishop(game: &mut Game, from: usize, to: usize) {
     use chesslayer::game::Command;
     use chesslayer::{battle_position, BattleAction};

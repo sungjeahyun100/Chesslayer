@@ -82,9 +82,11 @@ impl Game {
                 self.dungeons
                     .by_position(usize::from(rules_floor.saturating_sub(1)))
                     .is_some_and(|dungeon| dungeon.settings.arbiter)
-                    && definition.has_start_rule(encounters::StartRule::Arbiter)
             } else if self.simulator {
-                definition.has_start_rule(encounters::StartRule::Arbiter)
+                self.dungeons
+                    .dungeon_for_encounter_id(definition.id)
+                    .is_some_and(|dungeon| dungeon.settings.arbiter)
+                    || definition.has_start_rule(encounters::StartRule::Arbiter)
             } else {
                 self.active_dungeon().settings.arbiter
             }

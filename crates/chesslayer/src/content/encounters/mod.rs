@@ -16,50 +16,28 @@ mod plain;
 mod simulator_monopiece;
 
 pub const MAHARAJA: usize = 4;
-pub const HORDE: usize = 5;
 pub const STOCKFISH: usize = 6;
 pub const LONDON: usize = 7;
 pub const HOOK_BOSS: usize = 8;
-pub const ELITES: [usize; 3] = [MAHARAJA, STOCKFISH, LONDON];
 pub const FLOOR_TWO_NORMALS: [usize; 4] = [9, 10, 11, 12];
-pub const FLOOR_TWO_ELITES: [usize; 3] = [13, 14, 15];
-pub const FLOOR_TWO_BOSSES: [usize; 2] = [16, 17];
-pub const TWO_AMAZON: usize = 9;
-pub const TWO_UNICORN: usize = 10;
-pub const TWO_LOBSTERS: usize = 11;
-pub const TWO_TEMPEST_PAWNS: usize = 12;
-pub const TWO_TEMPEST_STOCKFISH: usize = 13;
 pub const TWO_EMPEROR: usize = 14;
-pub const TWO_MONGOLS: usize = 15;
-pub const TWO_HORDE: usize = 16;
 pub const TWO_TWINS: usize = 17;
 
 pub const VANGUARD_BOSS: usize = 18;
-pub const HERETIC_BOSS: usize = 19;
-pub const ARTILLERY_BOSS: usize = 20;
-pub const SPECIAL_BOSS: usize = 21;
 pub const DICTATOR_BOSS: usize = 22;
 pub const THREE_RIFLES: usize = 23;
 pub const THREE_DRONES: usize = 24;
 pub const THREE_MORTARS: usize = 25;
 pub const THREE_TANKS: usize = 26;
-pub const THREE_DEPOT: usize = 27;
-pub const THREE_MOBILE: usize = 28;
-pub const THREE_GUNNERS: usize = 29;
 pub const FOUR_SCOUTS: usize = 30;
 pub const FOUR_SNIPERS: usize = 31;
 pub const FOUR_COMMANDOS: usize = 32;
 pub const FOUR_COMMAND: usize = 33;
-pub const FOUR_PHANTOMS: usize = 34;
-pub const FOUR_MARKSMEN: usize = 35;
-pub const FOUR_ELITE: usize = 36;
 
 pub const FLOOR_THREE_NORMALS: [usize; 4] =
     [THREE_RIFLES, THREE_DRONES, THREE_MORTARS, THREE_TANKS];
-pub const FLOOR_THREE_ELITES: [usize; 3] = [THREE_DEPOT, THREE_MOBILE, THREE_GUNNERS];
 pub const FLOOR_FOUR_NORMALS: [usize; 4] =
     [FOUR_SCOUTS, FOUR_SNIPERS, FOUR_COMMANDOS, FOUR_COMMAND];
-pub const FLOOR_FOUR_ELITES: [usize; 3] = [FOUR_PHANTOMS, FOUR_MARKSMEN, FOUR_ELITE];
 
 pub fn floor_normals(floor: u8) -> &'static [usize] {
     match floor {
@@ -67,15 +45,6 @@ pub fn floor_normals(floor: u8) -> &'static [usize] {
         2 => &FLOOR_TWO_NORMALS,
         3 => &FLOOR_THREE_NORMALS,
         _ => &FLOOR_FOUR_NORMALS,
-    }
-}
-
-pub fn floor_elites(floor: u8) -> &'static [usize] {
-    match floor {
-        1 => &ELITES,
-        2 => &FLOOR_TWO_ELITES,
-        3 => &FLOOR_THREE_ELITES,
-        _ => &FLOOR_FOUR_ELITES,
     }
 }
 
@@ -160,9 +129,13 @@ pub(crate) fn extra_simulator_definitions() -> &'static [EncounterDefinition] {
 
 /// Tools can also open encounters outside the campaign pools.
 pub fn simulator_definition(index: usize) -> Option<&'static EncounterDefinition> {
-    ENCOUNTERS
-        .iter()
-        .find(|definition| definition.index == index)
+    crate::content::dungeons::registry()
+        .encounter_by_index(index)
+        .or_else(|| {
+            ENCOUNTERS
+                .iter()
+                .find(|definition| definition.index == index)
+        })
         .or_else(|| simulator_monopiece::definition(index))
 }
 

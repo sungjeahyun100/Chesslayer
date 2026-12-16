@@ -5,11 +5,6 @@ use super::*;
 /// through DefaultAction. Batch operations retain their native resolution order.
 #[derive(Debug)]
 pub(crate) enum EffectCommand<'a> {
-    /// Effect displacement to an empty square, without spending an action.
-    Relocate {
-        target: PieceId,
-        to: Position,
-    },
     /// Bypasses HP and wards, even on royals. Resolves the outcome after the batch.
     ForceRemove {
         targets: &'a [PieceId],
@@ -83,10 +78,6 @@ pub(crate) enum EffectCommand<'a> {
         target: PieceId,
         change: StatusChange,
     },
-    /// Existing cleanse, including pending and persistent statuses. Ward is separate.
-    ClearStatuses {
-        target: PieceId,
-    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,7 +106,6 @@ impl Battle {
         command: EffectCommand<'_>,
     ) -> Result<EffectOutcome, Error> {
         match command {
-            EffectCommand::Relocate { target, to } => self.relocate_for_effect(target, to)?,
             EffectCommand::ForceRemove { targets } => {
                 return self.force_remove_batch(targets, false).map(EffectOutcome::Removed);
             }
@@ -192,10 +182,6 @@ impl Battle {
             EffectCommand::ChangeSelectedStatus { target, change } => {
                 self.apply_status_change(target, change)?
             }
-            EffectCommand::ClearStatuses { target } => {
-                self.require_effect_target(target)?;
-                self.clear_status_effects(target)?;
-            }
         }
         Ok(EffectOutcome::Applied)
     }
@@ -238,16 +224,14 @@ mod tests {
                 target: 999,
                 change: StatusChange::Grant(StatusId::Excited, 1),
             },
-            EffectCommand::Relocate {
-                target: 1,
-                to: Position::new(4, 0),
-            },
-            EffectCommand::Relocate {
-                target: 1,
-                to: Position::new(-1, 4),
-            },
         ] {
             assert!(battle.execute_effect(command).is_err());
+            assert_eq!(battle.board.cells(), before.board.cells());
+            assert_eq!(battle.player_pieces(), before.player_pieces());
+            assert_eq!(battle.debug_state(), before.debug_state());
+        }
+        for bad_to in [Position::new(4, 0), Position::new(-1, 4)] {
+            assert!(battle.relocate_for_effect(1, bad_to).is_err());
             assert_eq!(battle.board.cells(), before.board.cells());
             assert_eq!(battle.player_pieces(), before.player_pieces());
             assert_eq!(battle.debug_state(), before.debug_state());
@@ -255,9 +239,7 @@ mod tests {
 
         let to = Position::new(2, 3);
         let from = battle.piece_position(1).unwrap().0;
-        battle
-            .execute_effect(EffectCommand::Relocate { target: 1, to })
-            .unwrap();
+        battle.relocate_for_effect(1, to).unwrap();
         assert!(battle.board.piece_at(from).unwrap().is_none());
         assert_eq!(battle.piece_position(1).unwrap().0, to);
         assert!(battle
@@ -271,10 +253,6 @@ mod tests {
             .unwrap();
         assert_eq!(battle.phase, Phase::Finished);
         for command in [
-            EffectCommand::Relocate {
-                target: 1,
-                to: from,
-            },
             EffectCommand::ChangeStatus {
                 target: 1,
                 change: StatusChange::Grant(StatusId::Hunger, 1),

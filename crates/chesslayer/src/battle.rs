@@ -1073,7 +1073,12 @@ impl Battle {
                 next.set_piece(Position::new(file, rank), None)?;
             }
         }
+        let mut seen_ids = HashSet::new();
+        let mut seen_origins = HashSet::new();
         for p in &roster {
+            if !seen_ids.insert(p.id) || !seen_origins.insert(p.origin) {
+                return Err(Error::InvalidSetup);
+            }
             if self.piece_definition(p.kind).is_none() {
                 return Err(Error::InvalidSetup);
             }

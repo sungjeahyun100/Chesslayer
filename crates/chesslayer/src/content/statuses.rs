@@ -88,6 +88,7 @@ pub(crate) struct StatusDefinition {
     pub(crate) duration: Duration,
     pub(crate) trigger: Trigger,
     pub(crate) carry: Carry,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) cleansable: bool,
 }
 

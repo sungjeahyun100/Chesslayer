@@ -90,6 +90,7 @@ pub(crate) fn place_recruit(
     kind: PieceType,
     cell: usize,
     replace_id: Option<PieceId>,
+    source: RecruitmentSource,
 ) -> Result<PieceId, String> {
     let origin = crate::battle_position(cell).ok_or("보드 밖의 칸입니다.")?;
     if !recruit_placements(game)
@@ -99,7 +100,7 @@ pub(crate) fn place_recruit(
         return Err("영입 기물을 둘 수 없는 칸입니다.".into());
     }
     game.battle.combat_events.clear();
-    game.recruit_piece(kind, origin, replace_id)
+    game.recruit_piece_with_source(kind, origin, replace_id, source)
 }
 
 pub(crate) fn revivable(roster: &[PlayerPiece], piece: &PlayerPiece, king_id: PieceId) -> bool {
@@ -163,6 +164,16 @@ impl Game {
         origin: Position,
         replace_id: Option<PieceId>,
     ) -> Result<PieceId, String> {
+        self.recruit_piece_with_source(kind, origin, replace_id, RecruitmentSource::Direct)
+    }
+
+    pub fn recruit_piece_with_source(
+        &mut self,
+        kind: PieceType,
+        origin: Position,
+        replace_id: Option<PieceId>,
+        source: RecruitmentSource,
+    ) -> Result<PieceId, String> {
         if matches!(
             self.phase,
             RunPhase::Combat | RunPhase::Victory | RunPhase::Defeat
@@ -218,6 +229,11 @@ impl Game {
             .replace_roster_at_rest(roster)
             .map_err(engine_error)?;
         self.next_recruit_id = id + 1;
+        self.recruited_pieces.push(RecruitedPieceRecord {
+            piece_id: id,
+            kind,
+            source,
+        });
         if let Some(replaced) = replace_id {
             self.clear_roster_piece_resources(replaced);
         }

@@ -2,13 +2,15 @@
 
 ## 세션과 화면
 
-`App`의 새 게임 버튼이 `useGameSession.start`에서 WASM의 `WebGame.start_run(seed, floor)`를 호출한다. WASM 인스턴스가 게임 상태를 소유한다. React는 명령을 보내고 확정 스냅샷을 표시한다. `GameScreen`은 전투, 보상, 원정 지도, 상점·보물, 이벤트와 휴식을 조합한다.
+`App`은 타이틀에서 **메인 허브(`hub/MainHubScreen.tsx`)**와 **던전 선택(`hub/DungeonSelectScreen.tsx`)**으로 진입해 `useProfileStorage`가 소유한 영구 프로필을 표시·편집하고, 선택한 던전·크로니클에 따라 `useGameSession`에서 `WebGame.start_dungeon_with_profile` 또는 `WebGame.start_chronicle`을 호출한다. WASM 인스턴스(`WebProfile`, `WebGame`)가 상태와 규칙을 소유하며, React는 명령을 보내고 확정 스냅샷만 표시한다. 게임 규칙을 프론트엔드에 중복 구현하지 않는다. `GameScreen`은 전투, 보상, 원정 지도, 상점·보물, 이벤트, 휴식을 조합하며, 원정 종료 시 `OutcomeScreen`이 `expedition_summary()` 결과를 표시한다.
 
 | 화면과 입력 | 책임 |
 | --- | --- |
+| `hub/` (`MainHubScreen`, `DungeonSelectScreen`, `HubFormationBoard`, `HubInventoryDock`) | 영구 인벤토리·재화 확인, 합류 계약서·위치 교환서 드래그·확인 및 던전/크로니클 진입 |
 | `game/useGameInput.ts`와 `board/RunBoard.tsx` | 선택, 드래그, 승격, 능력과 소모품 대상 및 우클릭 주석 |
 | `game/useGamePresentation.ts` | 확정 상태와 연출 상태의 진행, 입력 잠금과 적 이동 피드백 |
 | `expedition/` | 영입, 강화, 휴식과 이벤트의 표시 및 대상 선택 |
+| `screens/OutcomeScreen.tsx` | 원정 승패 요약, 영구 보상 반영 여부 표시 및 메인 허브 복귀 |
 | `Compendium.tsx` | 전역 기물·강화, 몬스터 조우와 상태이상 열람 |
 | `game/useEnemyTurn.ts`와 `enemyWorker.ts` | 스냅샷 리비전에 대응하는 적 탐색 및 선택 인계 |
 
@@ -22,7 +24,7 @@
 
 ## 저장과 조사
 
-일반 원정과 디버거의 저장은 `runSaveAdapter.ts`, 시뮬레이터의 시작판·현재판은 `simulator/settings.ts`에서 관리한다. WASM은 버전과 슬롯 종류를 검사한다. 호환되지 않는 이전 슬롯은 메뉴에 안내하며 새 저장은 새 키에 작성한다. [저장 계약](../roadmap/SAVE_STATE_DESIGN.md)
+영구 프로필 저장은 `profileSaveAdapter.ts`(`chesslayer.profile.v1`)와 `useProfileStorage.ts`, 일반 원정과 디버거 저장은 `runSaveAdapter.ts`(`chesslayer.run.v2` 등), 시뮬레이터의 시작판·현재판은 `simulator/settings.ts`에서 관리한다. WASM은 버전과 슬롯 종류를 검사한다. 손상되거나 호환되지 않는 슬롯·프로필 원본은 덮어쓰지 않고 안내를 표시하며(`useProfileStorage`의 `corruptedRef` 및 저장 실패 시 직전 스냅샷 롤백), 새 저장은 현재 스키마 키에 작성한다. [저장 계약](SAVE_STATE_DESIGN.md)
 
 은신 상태에서는 엔진이 공개할 위치·경로·전투 효과를 결정한다. `session_id`, `revision`, `request_id`가 일치하는 Worker 요청의 결과를 현재 명령으로 전달한다. UI 연출은 확정된 `combat_events`와 이벤트 상태를 읽으며 전투 결과를 계산하지 않는다.
 

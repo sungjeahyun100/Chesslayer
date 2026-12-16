@@ -2,23 +2,6 @@
 use super::*;
 
 impl Battle {
-    pub fn volley_shot_count(&self) -> usize {
-        self.volley_shots().len()
-    }
-    pub(in crate::battle) fn volley_shots(&self) -> Vec<(Position, Piece, Position, Piece, u8)> {
-        let mut shots = Vec::new();
-        for (from, shooter) in self.living(PLAYER) {
-            if !self.piece_catalog.is_infantry(shooter.kind) || !self.can_act(shooter) {
-                continue;
-            }
-            for (to, target) in self.living(ENEMY) {
-                if let Some(chance) = self.hit_chance(from, to) {
-                    shots.push((from, shooter, to, target, chance));
-                }
-            }
-        }
-        shots
-    }
     pub(in crate::battle) fn roll_shot(&mut self, chance: u8) -> bool {
         let roll = self.mechanics.rng.index(100);
         self.mechanics
@@ -119,9 +102,7 @@ impl Battle {
     ) -> Result<Vec<Position>, Error> {
         let cells = self.blast_cells(at, shape);
         for &pos in &cells {
-            if let Some(piece) = self.board.piece_at(pos)? {
-                if piece.owner == ENEMY && self.turn == PLAYER {
-                }
+            if self.board.piece_at(pos)?.is_some() {
                 let cause = if self.capture_origin_or(CaptureCause::FollowUp).cause == CaptureCause::SelfDestruct {
                     CaptureCause::SelfDestruct
                 } else {

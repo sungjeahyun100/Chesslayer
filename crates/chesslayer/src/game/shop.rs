@@ -59,6 +59,7 @@ pub(crate) struct ShopState {
 fn default_shop_offers(game: &mut Game, rerolls: u32) -> Vec<ShopOffer> {
     let mut kinds: Vec<_> = pieces::registry()
         .battle_definitions()
+        .filter(|piece| piece.kind != pieces::CORPSE)
         .map(|piece| piece.kind)
         .collect();
     kinds.sort_unstable();
@@ -232,7 +233,7 @@ impl Game {
                 let origin = self
                     .free_recruit_origin()
                     .ok_or("아군 진형에 빈 칸이 없습니다.")?;
-                self.recruit_piece(kind, origin, None)?;
+                self.recruit_piece_with_source(kind, origin, None, RecruitmentSource::Shop)?;
                 self.battle.piece_name(kind)
             }
             ShopProduct::Item { id, quantity } => {

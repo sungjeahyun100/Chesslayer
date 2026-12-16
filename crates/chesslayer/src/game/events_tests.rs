@@ -19,7 +19,7 @@ fn enter(game: &mut Game, kind: EventKind) -> Result<(), String> {
     game.debug_apply(ExpeditionDebugOp::EnterNode {
         kind: NodeKind::Event,
         spec: Some(NodeSpec::Event {
-            kind: kind,
+            kind,
         }),
     })
 }

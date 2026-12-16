@@ -6,6 +6,7 @@ use crate::{
     map::*,
     *,
 };
+use crate::profile::{RecruitmentSource, StartingPosition};
 use serde::{Deserialize, Serialize};
 mod battle_flow;
 pub(crate) mod enemy_turn;
@@ -171,6 +172,32 @@ pub struct SimulatorConfig {
     pub relics: Vec<Relic>,
     pub upgrades: Vec<UpgradeChoice>,
 }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecruitedPieceRecord {
+    pub piece_id: PieceId,
+    pub kind: PieceType,
+    pub source: RecruitmentSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecruitedPieceSummary {
+    pub piece_id: PieceId,
+    pub kind: PieceType,
+    pub key: &'static str,
+    pub name: &'static str,
+    pub source: RecruitmentSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExpeditionSummary {
+    pub expedition_id: String,
+    pub settlement_id: String,
+    pub outcome: Option<ExpeditionOutcome>,
+    pub is_product_run: bool,
+    pub dungeon_ids: Vec<String>,
+    pub recruited_pieces: Vec<RecruitedPieceSummary>,
+}
+
 #[derive(Clone)]
 pub struct Game {
     pub simulator: bool,
@@ -179,6 +206,8 @@ pub struct Game {
     pub debug_events: Vec<serde_json::Value>,
     pub bosses_defeated: u32,
     pub battle: Battle,
+    expedition_id: String,
+    recruited_pieces: Vec<RecruitedPieceRecord>,
     dungeons: &'static content::dungeons::DungeonRegistry,
     route: ExpeditionRoute,
     nodes: nodes::NodeStates,
@@ -265,12 +294,70 @@ impl Game {
         route: ExpeditionRoute,
         dungeons: &'static content::dungeons::DungeonRegistry,
     ) -> Result<Self, String> {
+        Self::new_with_route_and_starting_position(
+            seed,
+            route,
+            dungeons,
+            &StartingPosition::default_formation(),
+            None,
+        )
+    }
+
+    pub fn new_dungeon_with_starting_position(
+        seed: u32,
+        dungeon_id: &str,
+        starting_position: &StartingPosition,
+        expedition_id: Option<String>,
+    ) -> Result<Self, String> {
+        Self::new_with_route_and_starting_position(
+            seed,
+            ExpeditionRoute::dungeon(dungeon_id),
+            content::dungeons::registry(),
+            starting_position,
+            expedition_id,
+        )
+    }
+
+    pub fn new_chronicle_with_starting_position(
+        seed: u32,
+        starting_position: &StartingPosition,
+        expedition_id: Option<String>,
+    ) -> Result<Self, String> {
+        let dungeons = content::dungeons::registry();
+        Self::new_with_route_and_starting_position(
+            seed,
+            ExpeditionRoute::chronicle(dungeons.chronicle_ids()),
+            dungeons,
+            starting_position,
+            expedition_id,
+        )
+    }
+
+    pub fn new_with_route_and_starting_position(
+        seed: u32,
+        route: ExpeditionRoute,
+        dungeons: &'static content::dungeons::DungeonRegistry,
+        starting_position: &StartingPosition,
+        expedition_id: Option<String>,
+    ) -> Result<Self, String> {
         route.validate(dungeons)?;
+        let expedition_id = match expedition_id {
+            Some(id) => {
+                if id.trim().is_empty() {
+                    return Err("원정 식별자는 비어 있을 수 없습니다.".into());
+                }
+                id
+            }
+            None => format!("seed-{seed}"),
+        };
+        let roster = starting_position
+            .materialize_roster()
+            .map_err(|err| err.to_string())?;
         let floor = route.current_floor();
         let dungeon = dungeons
             .get(route.current_dungeon_id())
             .expect("validated route dungeon");
-        let mut battle = Battle::for_roster(roster::starting_roster()).map_err(engine_error)?;
+        let mut battle = Battle::for_roster(roster).map_err(engine_error)?;
         battle.set_mana(0).map_err(engine_error)?;
         let ammo = Some(Self::roster_ammo_capacity(&battle));
         let game = Self {
@@ -280,6 +367,8 @@ impl Game {
             debug_events: vec![],
             bosses_defeated: 0,
             battle,
+            expedition_id,
+            recruited_pieces: vec![],
             dungeons,
             route,
             nodes: nodes::NodeStates::default(),
@@ -324,6 +413,40 @@ impl Game {
         self.dungeons
             .get(self.route.current_dungeon_id())
             .expect("validated active dungeon")
+    }
+
+    pub fn expedition_id(&self) -> &str {
+        &self.expedition_id
+    }
+
+    pub fn recruited_pieces(&self) -> &[RecruitedPieceRecord] {
+        &self.recruited_pieces
+    }
+
+    pub fn expedition_summary(&self) -> ExpeditionSummary {
+        let registry = pieces::registry();
+        let recruited_pieces = self
+            .recruited_pieces
+            .iter()
+            .map(|record| {
+                let def = registry.definition(record.kind);
+                RecruitedPieceSummary {
+                    piece_id: record.piece_id,
+                    kind: record.kind,
+                    key: def.map_or("unknown", |d| d.key),
+                    name: def.map_or("알 수 없는 기물", |d| d.name),
+                    source: record.source,
+                }
+            })
+            .collect();
+        ExpeditionSummary {
+            expedition_id: self.expedition_id.clone(),
+            settlement_id: format!("expedition:{}", self.expedition_id),
+            outcome: self.outcome(),
+            is_product_run: !self.simulator && !self.expedition_debugger,
+            dungeon_ids: self.route.dungeons.clone(),
+            recruited_pieces,
+        }
     }
 
     pub fn outcome(&self) -> Option<ExpeditionOutcome> {

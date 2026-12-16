@@ -87,24 +87,6 @@ impl Battle {
         self.forfeit_enemy_action(Some(Self::boss_battle_action_is_movement(action)))
     }
 
-    pub fn boss_copied_hit_chance(
-        &self,
-        kind: PieceType,
-        from: Position,
-        to: Position,
-    ) -> Option<u8> {
-        let mut proxy = self.clone();
-        let piece = proxy.board.piece_at(from).ok().flatten()?;
-        if !self.is_boss_actor(piece) {
-            return None;
-        }
-        proxy
-            .board
-            .set_piece(from, Some(Piece { kind, ..piece }))
-            .ok()?;
-        proxy.hit_chance(from, to)
-    }
-
     pub(in crate::battle) fn boss_copied_movement_actions(
         &self,
         kind: PieceType,
@@ -579,9 +561,7 @@ mod tests {
         battle.end_turn().unwrap();
         let shot = shotgun(&battle, p(4, 4), p(4, 3));
         battle.apply_piece_action(&shot).unwrap();
-        battle
-            .execute_effect(EffectCommand::ClearStatuses { target: 100 })
-            .unwrap();
+        battle.clear_status_effects(100).unwrap();
         assert_eq!(battle.actions_left, 1);
         assert_eq!(battle.turn, ENEMY);
         assert!(battle.boss().unwrap().special_used);

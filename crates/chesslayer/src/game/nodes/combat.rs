@@ -150,21 +150,35 @@ impl NodeDefinition for CombatNode {
                 {
                     return Err("지금은 충원할 수 없습니다.".into());
                 }
+                if id >= super::super::roster::FIRST_RECRUIT_ID {
+                    return Err("시작 진형의 기물만 충원할 수 있습니다.".into());
+                }
                 let mut roster = game.battle.outcome();
-                let baseline = super::super::roster::starting_roster();
-                let base = baseline
+                let index = roster
                     .iter()
-                    .find(|p| p.id == id)
+                    .position(|p| p.id == id)
                     .ok_or("시작 진형의 기물만 충원할 수 있습니다.")?;
-                if roster.iter().any(|p| p.position == Some(base.origin)) {
+                if roster[index].position.is_some() {
+                    return Err("사망한 기물을 선택하세요.".into());
+                }
+                let origin = roster[index].origin;
+                if roster.iter().any(|p| p.position == Some(origin)) {
                     return Err("초기 칸이 점유되어 있습니다.".into());
                 }
-                let p = roster
-                    .iter_mut()
-                    .find(|p| p.id == id && p.position.is_none())
-                    .ok_or("사망한 기물을 선택하세요.")?;
+                let base_kind = game
+                    .piece_pricing(roster[index].kind)
+                    .map_or(roster[index].kind, |pricing| pricing.base_kind);
+                let p = &mut roster[index];
+                let royal = p.persistent.get("royal").copied();
                 let permanent_incapacitated = p.saved_status(StatusId::Incapacitated);
-                *p = base.clone();
+                p.kind = base_kind;
+                p.position = Some(origin);
+                p.moved = false;
+                p.upgrades.clear();
+                p.persistent.clear();
+                if let Some(value) = royal {
+                    p.persistent.insert("royal".into(), value);
+                }
                 if let Some(value) = permanent_incapacitated {
                     p.set_saved_status(StatusId::Incapacitated, Some(value));
                 }

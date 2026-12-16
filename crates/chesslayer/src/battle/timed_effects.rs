@@ -149,8 +149,6 @@ impl Battle {
         if let Some(state) = self.timed_effects.time_stop.as_mut()
             .filter(|state| state.frozen_owner == self.turn)
         {
-            if self.turn == PLAYER {
-            }
             state.remaining -= 1;
             if state.remaining == 0 {
                 let actor_id = state.actor_id;

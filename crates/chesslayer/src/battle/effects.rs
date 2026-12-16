@@ -309,8 +309,6 @@ impl Battle {
                 self.absorbed.entry(id).or_default().insert(kind);
             }
         }
-        if player_captured {
-        }
         if player_captured && self.initiative_turns_left > 0 {
             self.initiative_turns_left = 0;
             self.events

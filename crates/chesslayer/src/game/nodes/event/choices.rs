@@ -66,7 +66,13 @@ pub(super) fn dispatch(
                 .get(offer_index)
                 .ok_or("유효한 영입 후보를 선택하세요.")?
                 .kind;
-            *recruited_id = Some(roster::place_recruit(game, kind, cell, replace_id)?);
+            *recruited_id = Some(roster::place_recruit(
+                game,
+                kind,
+                cell,
+                replace_id,
+                crate::profile::RecruitmentSource::Event,
+            )?);
             finish(game, Some("recruit"), "구조한 기물을 영입했습니다.", vec![]);
         }
         (

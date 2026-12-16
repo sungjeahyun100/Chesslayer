@@ -43,7 +43,6 @@ pub(crate) enum NodeTransition {
 pub(crate) enum NodeExit {
     Completed,
     Departed,
-    Defeated,
 }
 
 pub(crate) enum NodeState<'a> {

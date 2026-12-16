@@ -107,8 +107,9 @@ impl Game {
     }
 
     fn victory_revives_roster(&self) -> bool {
-        // Boss rewards lead to finish_boss, which revives the roster.
+        // Boss rewards lead to finish_boss, which revives the roster unless a custom map overrides it.
         !self.simulator
+            && self.custom_boss_policy().is_none()
             && self
                 .current_node
                 .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Boss)
