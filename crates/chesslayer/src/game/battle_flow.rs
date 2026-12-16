@@ -76,10 +76,19 @@ impl Game {
                 .has_start_rule(content::encounters::StartRule::EnemyInitiative),
             ..opening.options
         };
-        let rules_floor = spec.and_then(|spec| spec.rules_floor).map_or(self.floor, u32::from);
-        options.arbiter = spec.and_then(|spec| spec.arbiter).unwrap_or(
-            rules_floor == 2 && definition.has_start_rule(encounters::StartRule::Arbiter),
-        );
+        let rules_floor = spec.and_then(|spec| spec.rules_floor);
+        options.arbiter = spec.and_then(|spec| spec.arbiter).unwrap_or_else(|| {
+            if let Some(rules_floor) = rules_floor {
+                self.dungeons
+                    .by_position(usize::from(rules_floor.saturating_sub(1)))
+                    .is_some_and(|dungeon| dungeon.settings.arbiter)
+                    && definition.has_start_rule(encounters::StartRule::Arbiter)
+            } else if self.simulator {
+                definition.has_start_rule(encounters::StartRule::Arbiter)
+            } else {
+                self.active_dungeon().settings.arbiter
+            }
+        });
         self.begin_combat(players, encounter, kind, options, opening)
     }
 

@@ -203,7 +203,7 @@ impl NodeSpec {
                     .transpose()?;
                 if spec
                     .rules_floor
-                    .is_some_and(|floor| !(1..=crate::game::CAMPAIGN_FLOORS).contains(&floor))
+                    .is_some_and(|floor| floor == 0 || usize::from(floor) > ctx.dungeons.all().len())
                 {
                     return Err(ctx
                         .field("rules_floor")

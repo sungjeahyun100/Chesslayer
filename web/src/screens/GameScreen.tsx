@@ -15,7 +15,7 @@ import { BattleRewards } from "../BattleRewards";
 import { ExpeditionStatus } from "../ExpeditionStatus";
 import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
 import { InventoryPanel } from "../components/InventoryPanel";
-import { floorLabel } from "../progress";
+import { expeditionLabel } from "../progress";
 import { BattleScreen } from "./BattleScreen";
 import { OutcomeScreen } from "./OutcomeScreen";
 import { EventScreen } from "../expedition/EventScreen";
@@ -110,7 +110,7 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
     {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} inventory={rewardOpen ? null : inventory} /> : (
       <main className="game-layout" data-phase={state.phase} data-rest-hub={restHub ? "true" : undefined}>
         <nav className="node-navigation" aria-label="원정 위치">
-          <span>{simulator ? `전투 시뮬레이터 · ${state.encounter}` : <>{floorLabel(state.floor)} / {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
+          <span>{simulator ? `전투 시뮬레이터 · ${state.encounter}` : <>{expeditionLabel(state)} / {(state.map.nodes.find((node) => node.current)?.row ?? 0) + 1}번째 지점
             · {state.node_kind && nodeTypes[state.node_kind].label}
             </>}</span>
         </nav>

@@ -85,29 +85,33 @@ fn fixed_rows_and_ordinary_nodes_use_their_assigned_kinds() {
 }
 
 #[test]
-fn floor_encounters_use_their_registered_pools() {
-    for floor in 1..=3 {
+fn dungeon_encounters_use_their_registered_pools() {
+    for dungeon in dungeons::registry().all() {
         let mut saw_combat = false;
         let mut saw_elite = false;
+        let normals: HashSet<_> = dungeon.normal_encounters.iter().map(|e| e.index).collect();
+        let elites: HashSet<_> = dungeon.elite_encounters.iter().map(|e| e.index).collect();
+        let bosses: HashSet<_> = dungeon.boss_encounters.iter().map(|e| e.index).collect();
         for seed in 0..32 {
-            let map = ActMap::generate_for_floor(seed, floor);
+            let map = ActMap::generate_for_dungeon(seed, 1, dungeon);
             for node in &map.nodes {
                 match node.kind {
                     NodeKind::Combat => {
                         let id = node.encounter.unwrap();
-                        assert!(encounters::FloorPool::campaign_for_floor(floor).normals.contains(&id));
+                        assert!(normals.contains(&id));
                         saw_combat = true;
                     }
                     NodeKind::Elite => {
                         let id = node.encounter.unwrap();
-                        assert!(encounters::FloorPool::campaign_for_floor(floor).elites.contains(&id));
+                        assert!(elites.contains(&id));
                         assert!(node.relic.is_none());
                         saw_elite = true;
                     }
                     NodeKind::Boss => {
-                        let boss = &encounters::ENCOUNTERS[node.encounter.unwrap()];
+                        let id = node.encounter.unwrap();
+                        assert!(bosses.contains(&id));
+                        let boss = &encounters::ENCOUNTERS[id];
                         assert_eq!(boss.tier, encounters::EncounterTier::Boss);
-                        assert_eq!(boss.floor, floor);
                     }
                     _ => assert!(node.encounter.is_none()),
                 }
@@ -118,13 +122,16 @@ fn floor_encounters_use_their_registered_pools() {
 }
 
 #[test]
-fn campaign_maps_draw_from_the_authored_pools() {
+fn dungeon_maps_draw_from_the_authored_pools() {
     use chesslayer::game::Game;
 
-    for (floor, prefix, pool_sizes) in [(2, "plain-2F-", [5, 10, 1]), (3, "mono-3F-", [5, 4, 1])] {
+    for (dungeon_id, prefix, pool_sizes) in [
+        (dungeons::POLY_ID, "plain-2F-", [5, 10, 1]),
+        (dungeons::MONO_ID, "mono-3F-", [5, 4, 1]),
+    ] {
         let mut seen: [HashSet<usize>; 3] = Default::default();
         for seed in 0..32 {
-            let game = Game::new_run(seed, floor).unwrap();
+            let game = Game::new_dungeon(seed, dungeon_id).unwrap();
             for node in &game.map.nodes {
                 let tier = match node.kind {
                     NodeKind::Combat => encounters::EncounterTier::Normal,
@@ -137,7 +144,7 @@ fn campaign_maps_draw_from_the_authored_pools() {
                 };
                 let index = node.encounter.unwrap();
                 let definition = encounters::ENCOUNTERS[index];
-                assert_eq!((definition.floor, definition.tier), (floor, tier));
+                assert_eq!(definition.tier, tier);
                 assert!(definition.id.starts_with(prefix));
                 seen[tier as usize].insert(index);
             }

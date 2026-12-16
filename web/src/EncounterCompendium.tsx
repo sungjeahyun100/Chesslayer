@@ -8,11 +8,20 @@ import type { StatusCatalogEntry } from "./game/statusCatalog";
 const tierOrder = { normal: 0, elite: 1, boss: 2 };
 
 function floorKey(encounter: EncounterEntry) {
-  return encounter.final ? "final" : String(encounter.floor);
+  return encounter.final ? "final" : encounter.dungeon_id ?? String(encounter.floor);
 }
 
-function encounterFloorLabel(key: string) {
-  return floorLabel(Number(key), key === "final");
+function encounterGroupLabel(key: string, encounters: EncounterEntry[]) {
+  if (key === "final") return floorLabel(0, true);
+  const sample = encounters.find((encounter) => floorKey(encounter) === key);
+  if (sample?.dungeon_name) return sample.dungeon_name;
+  return floorLabel(Number(key), false);
+}
+
+function encounterMetaLabel(encounter: EncounterEntry) {
+  return encounter.final
+    ? floorLabel(encounter.floor, true)
+    : encounter.dungeon_name ?? floorLabel(encounter.floor, false);
 }
 
 function victoryGoal(encounter: EncounterEntry, targetCount: number) {
@@ -38,7 +47,7 @@ function EncounterDetail({ encounter, encounterStatuses }: { encounter: Encounte
 
   return <article className="compendium-monster-detail">
     <header>
-      <p className="compendium-monster-meta">{floorLabel(encounter.floor, encounter.final)} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
+      <p className="compendium-monster-meta">{encounterMetaLabel(encounter)} · {encounterTierNames[encounter.tier]} · {encounter.id}</p>
       <h3>{encounter.name}</h3>
       <p>{encounter.tier === "normal" && !encounter.authored_formation && <strong>주력 기물 · </strong>}{encounter.description}</p>
     </header>
@@ -117,10 +126,10 @@ export function EncounterCompendium({ encounters, encounterStatuses = [] }: { en
       <input id="compendium-monster-search" type="search" placeholder="이름 또는 전투 ID" value={query}
         onChange={(event) => setQuery(event.target.value)} />
       <div className="compendium-monster-filters">
-        <div><label htmlFor="compendium-monster-floor">층</label>
+        <div><label htmlFor="compendium-monster-floor">던전</label>
           <select id="compendium-monster-floor" value={floor} onChange={(event) => setFloor(event.target.value)}>
-            <option value="all">모든 층</option>
-            {floors.map((key) => <option key={key} value={key}>{encounterFloorLabel(key)}</option>)}
+            <option value="all">모든 던전</option>
+            {floors.map((key) => <option key={key} value={key}>{encounterGroupLabel(key, ordered)}</option>)}
           </select>
         </div>
         <div><label htmlFor="compendium-monster-tier">등급</label>
@@ -135,7 +144,7 @@ export function EncounterCompendium({ encounters, encounterStatuses = [] }: { en
           const group = visible.filter((encounter) => floorKey(encounter) === key);
           if (!group.length) return null;
           return <section key={key}>
-            <h3>{encounterFloorLabel(key)}</h3>
+            <h3>{encounterGroupLabel(key, ordered)}</h3>
             {group.map((encounter) => {
               const active = selected?.index === encounter.index;
               const formation = encounter.formations[0];

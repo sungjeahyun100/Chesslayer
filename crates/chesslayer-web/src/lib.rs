@@ -1,6 +1,6 @@
-use chesslayer::game::{Command, ExpeditionDebugConfig, ExpeditionDebugOp, Game, SimulatorConfig, CAMPAIGN_FLOORS};
+use chesslayer::game::{Command, ExpeditionDebugConfig, ExpeditionDebugOp, Game, SimulatorConfig};
 use chesslayer::map::NodeKind;
-use chesslayer::content::{encounters, pieces};
+use chesslayer::content::{dungeons, encounters, pieces};
 use chesslayer::{ActiveAbilityId, Encounter, Position};
 use chesslayer::save::{BattleSearchRequest, GameSave, SaveError, SearchTicket, SessionSave};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,11 +22,16 @@ pub struct WebGame {
 impl WebGame {
     #[wasm_bindgen(constructor)]
     pub fn new(seed: u32) -> Result<WebGame, JsValue> {
-        Self::start_run(seed, 1)
+        Self::start_dungeon(seed, dungeons::OPENING_ID)
     }
 
-    pub fn start_run(seed: u32, floor: u8) -> Result<WebGame, JsValue> {
-        let game = Game::new_run(seed, floor).map_err(|e| JsValue::from_str(&e))?;
+    pub fn start_dungeon(seed: u32, dungeon_id: &str) -> Result<WebGame, JsValue> {
+        let game = Game::new_dungeon(seed, dungeon_id).map_err(|e| JsValue::from_str(&e))?;
+        Ok(Self::with_game(game, false))
+    }
+
+    pub fn start_chronicle(seed: u32) -> Result<WebGame, JsValue> {
+        let game = Game::new_chronicle(seed).map_err(|e| JsValue::from_str(&e))?;
         Ok(Self::with_game(game, false))
     }
 
@@ -240,8 +245,8 @@ pub fn expedition_debug_catalog() -> String {
 }
 
 #[wasm_bindgen]
-pub fn campaign_floors() -> u8 {
-    CAMPAIGN_FLOORS
+pub fn dungeon_catalog() -> String {
+    serde_json::to_string(&dungeons::catalog()).expect("dungeon catalog is serializable")
 }
 
 #[wasm_bindgen]
@@ -285,9 +290,12 @@ fn encounter_entries<'a>(
             } else {
                 &[]
             };
+            let dungeon = dungeons::registry().dungeon_for_encounter_id(definition.id);
             let mut entry = serde_json::json!({
                 "index": definition.index, "id": definition.id, "name": definition.name,
                 "description": definition.description, "floor": definition.floor,
+                "dungeon_id": dungeon.map(|d| d.id),
+                "dungeon_name": dungeon.map(|d| d.name),
                 "final": definition.has_start_rule(StartRule::FinalBoss),
                 "tier": format!("{:?}", definition.tier).to_lowercase(),
                 "random_royal": random_royal,
@@ -509,14 +517,25 @@ mod save_tests {
     }
 
     #[test]
-    fn campaign_restores_the_current_state() {
-        let mut web = WebGame::start_run(29, 2).unwrap();
+    fn dungeon_and_chronicle_restore_the_current_state() {
+        let mut web = WebGame::start_dungeon(29, dungeons::POLY_ID).unwrap();
         let node = web.game.available_nodes()[0];
         let command = serde_json::json!({"type": "select_node", "id": node});
         web.dispatch(&command.to_string()).unwrap();
         let serialized = web.export_state();
         let restored = WebGame::restore_state(&serialized).unwrap();
         assert_eq!(restored.snapshot(), web.snapshot());
+
+        let chronicle = WebGame::start_chronicle(29).unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&chronicle.snapshot()).unwrap();
+        assert_eq!(snapshot["expedition"]["kind"], "chronicle");
+        assert_eq!(snapshot["expedition"]["total_floors"], 3);
+        let restored_chronicle = WebGame::restore_state(&chronicle.export_state()).unwrap();
+        assert_eq!(restored_chronicle.snapshot(), chronicle.snapshot());
+
+        let catalog: serde_json::Value = serde_json::from_str(&dungeon_catalog()).unwrap();
+        assert_eq!(catalog["dungeons"].as_array().unwrap().len(), 3);
+        assert_eq!(catalog["chronicle"]["dungeon_ids"], serde_json::json!(["opening", "poly", "mono"]));
     }
 
     #[test]

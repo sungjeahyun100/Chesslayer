@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { PieceImage } from "./PieceImage";
 import type { Command, MapNode, NodeKind, Snapshot } from "./types";
-import { floorLabel, floorName } from "./progress";
+import { expeditionLabel, expeditionStageLabel, floorName } from "./progress";
 
 export const nodeTypes: Record<NodeKind, { icon: ReactNode; label: string }> = {
   combat: { icon: "⚔", label: "일반 전투" },
@@ -113,12 +113,12 @@ export function ActMap({
   const chartHeight = 58 + (map.rows - 1) * rowGap + 92;
   const choose = (id: number) => send({ type: "select_node", id });
   return (
-    <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-floor={state.floor} ref={top}>
+    <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-floor={state.floor} data-dungeon={state.expedition?.dungeon_id} ref={top}>
       <div className="map-heading">
         <div>
-          <p className="eyebrow">{state.floor}층</p>
-          <h1>{floorName(state.floor)}</h1>
-          <p>하나의 원정, 당신이 고르는 길. · 금화 {state.gold}</p>
+          <p className="eyebrow">{expeditionStageLabel(state)}</p>
+          <h1>{state.expedition?.dungeon_name ?? floorName(state.floor)}</h1>
+          <p>{state.expedition?.dungeon_description ?? "하나의 원정, 당신이 고르는 길."} · 금화 {state.gold}</p>
         </div>
         <div className="map-progress">
           <strong>{map.nodes.filter((n) => n.visited).length}</strong>
@@ -132,7 +132,7 @@ export function ActMap({
       </div>
       {inventory}
       <div className="map-content">
-        <section className="map-chart" aria-label={`${floorLabel(state.floor)} 전체 경로`} style={{ height: chartHeight }}>
+        <section className="map-chart" aria-label={`${expeditionLabel(state)} 전체 경로`} style={{ height: chartHeight }}>
           <div className="map-direction">보스를 향해 ↑</div>
           <svg
             className="map-connections"

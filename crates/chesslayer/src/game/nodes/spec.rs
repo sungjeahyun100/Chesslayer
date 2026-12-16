@@ -236,22 +236,17 @@ pub(in crate::game) fn node_content(
                     .filter(|encounter| NodeKind::from(encounter.tier) == kind)
                     .ok_or("노드 종류와 전투 상대 등급이 다르거나 조우가 등록되지 않았습니다.")?
             } else {
-                let choices: Vec<_> = content::encounters::campaign_definitions()
-                    .filter(|encounter| {
-                        NodeKind::from(encounter.tier) == kind
-                            && u32::from(encounter.floor) == game.floor
-                    })
-                    .collect();
+                let choices = game.active_dungeon().encounters_for_kind(kind);
                 if choices.is_empty() {
-                    return Err("현재 층과 노드 종류에 맞는 전투 상대가 없습니다.".into());
+                    return Err("현재 던전과 노드 종류에 맞는 전투 상대가 없습니다.".into());
                 }
-                choices[rng.index(choices.len())]
+                &choices[rng.index(choices.len())]
             };
             if battle
                 .and_then(|battle| battle.rules_floor)
-                .is_some_and(|floor| !(1..=crate::game::CAMPAIGN_FLOORS).contains(&floor))
+                .is_some_and(|floor| floor == 0 || usize::from(floor) > game.dungeons.all().len())
             {
-                return Err("전투 규칙의 층이 캠페인 범위를 벗어났습니다.".into());
+                return Err("전투 규칙의 층이 던전 범위를 벗어났습니다.".into());
             }
             if let Some(rewards) = battle.and_then(|battle| battle.rewards.as_ref()) {
                 for reward in rewards {

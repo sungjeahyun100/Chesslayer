@@ -172,14 +172,23 @@ impl NodeDefinition for EventNode {
             Some(NodeSpec::Event { kind }) => Some(*kind),
             _ => None,
         };
+        let allowed = game.active_dungeon().events;
         let last = game.event_state().last;
-        let candidates: Vec<_> = EVENTS
+        let mut candidates: Vec<_> = EVENTS
             .iter()
             .filter(|entry| {
-                specified.map_or(Some(entry.kind) != last, |id| id == entry.kind)
-                    && (entry.eligible)(game)
+                specified.map_or(
+                    allowed.contains(&entry.kind) && Some(entry.kind) != last,
+                    |id| id == entry.kind,
+                ) && (entry.eligible)(game)
             })
             .collect();
+        if candidates.is_empty() && specified.is_none() {
+            candidates = EVENTS
+                .iter()
+                .filter(|entry| allowed.contains(&entry.kind) && (entry.eligible)(game))
+                .collect();
+        }
         if candidates.is_empty() {
             return Err("등록된 이벤트와 진입 조건을 확인하세요.".into());
         }

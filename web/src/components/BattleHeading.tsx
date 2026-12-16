@@ -1,4 +1,4 @@
-import { floorLabel } from "../progress";
+import { expeditionLabel } from "../progress";
 import type { Snapshot } from "../types";
 
 export function TurnPill({ state, rewardUpgradeOpen = false }: {
@@ -39,7 +39,7 @@ export function BattleHeading({ state, rewardUpgradeOpen = false, onEndTurn, end
     <div className="battle-heading" data-time-stop={timeStopped ? "active" : undefined}>
       <div>
         <p className="eyebrow">
-          {floorLabel(state.floor)}
+          {expeditionLabel(state)}
         </p>
         <h1>{state.encounter}</h1>
         {state.phase === "combat" && state.boss && <div className="boss-status" role="status" aria-label="부족의 독재자 상태">

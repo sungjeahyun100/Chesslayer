@@ -1,7 +1,6 @@
-//! Encounter definitions, pools, and deployment.
+//! Encounter definitions and deployment.
 use super::pieces::{KNIGHT, PAWN, ROOK};
-use super::Relic;
-use crate::map::{ActMap, NodeKind};
+use crate::map::NodeKind;
 use crate::{content::Rng, Encounter, EnemyPiece, PieceType, Position};
 
 mod definition;
@@ -80,7 +79,6 @@ pub fn floor_elites(floor: u8) -> &'static [usize] {
     }
 }
 
-const ARCHIVED_PREFIX_END: usize = 37;
 pub const ENCOUNTERS: &[EncounterDefinition] = &[
     floor1::encounter_00::DEFINITION,
     floor1::encounter_01::DEFINITION,
@@ -147,17 +145,9 @@ pub const ENCOUNTERS: &[EncounterDefinition] = &[
     monopiece::CAMPAIGN[9],
 ];
 
-pub(crate) fn is_campaign_encounter(definition: &EncounterDefinition) -> bool {
-    let index = definition.index;
-    index >= ARCHIVED_PREFIX_END
-        || (definition.floor == 1 && !matches!(index, HORDE | HOOK_BOSS))
-}
-
-/// Encounters on the current campaign route.
+/// Encounters registered in the released basic dungeons.
 pub fn campaign_definitions() -> impl Iterator<Item = &'static EncounterDefinition> {
-    ENCOUNTERS
-        .iter()
-        .filter(|definition| is_campaign_encounter(definition))
+    crate::content::dungeons::registry().all_encounters()
 }
 
 pub(crate) fn definition(index: usize) -> Option<&'static EncounterDefinition> {
@@ -187,71 +177,6 @@ pub fn choose_random_royal(index: usize, encounter: &mut Encounter, rng: &mut Rn
 }
 
 pub(crate) const FIRST_ENCOUNTER_PIECE_ID: crate::PieceId = 100;
-
-/// Encounter IDs in catalog order. A separately routed finale is excluded from floor pools.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct FloorPool {
-    pub normals: Vec<usize>,
-    pub elites: Vec<usize>,
-    pub bosses: Vec<usize>,
-}
-
-impl FloorPool {
-    pub fn from_encounters(encounters: &[EncounterDefinition], floor: u8) -> Self {
-        Self::for_floor(encounters.iter(), floor)
-    }
-
-    pub(crate) fn for_floor<'a>(
-        encounters: impl IntoIterator<Item = &'a EncounterDefinition>,
-        floor: u8,
-    ) -> Self {
-        Self::from_definitions(encounters.into_iter().filter(|encounter| {
-            encounter.floor == floor && !encounter.has_start_rule(StartRule::FinalBoss)
-        }))
-    }
-
-    pub fn campaign_for_floor(floor: u8) -> Self {
-        Self::for_floor(campaign_definitions(), floor)
-    }
-
-    pub(crate) fn from_definitions<'a>(
-        encounters: impl IntoIterator<Item = &'a EncounterDefinition>,
-    ) -> Self {
-        let mut pool = Self::default();
-        for encounter in encounters {
-            match encounter.tier {
-                EncounterTier::Normal => &mut pool.normals,
-                EncounterTier::Elite => &mut pool.elites,
-                EncounterTier::Boss => &mut pool.bosses,
-            }
-            .push(encounter.index);
-        }
-        pool
-    }
-
-    pub(crate) fn validate(&self, floor: u8) -> Result<(), String> {
-        if self.normals.is_empty() || self.elites.is_empty() || self.bosses.is_empty() {
-            return Err(format!("{floor}층에 일반·엘리트·보스 조우가 모두 필요합니다."));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn generate(&self, seed: u32, floor: u8, relics: &[Relic]) -> Result<ActMap, String> {
-        self.validate(floor)?;
-        let mut boss_rng = Rng::new(seed ^ 0x3fac_2701 ^ u32::from(floor));
-        Ok(ActMap::generate_floor(
-            seed,
-            floor,
-            |kind, _, rng, elite_rng| match kind {
-                NodeKind::Combat => Some(self.normals[rng.index(self.normals.len())]),
-                NodeKind::Elite => Some(self.elites[elite_rng.index(self.elites.len())]),
-                _ => None,
-            },
-            self.bosses[boss_rng.index(self.bosses.len())],
-            relics,
-        ))
-    }
-}
 
 impl EncounterDefinition {
     pub fn encounter(&self) -> Encounter {

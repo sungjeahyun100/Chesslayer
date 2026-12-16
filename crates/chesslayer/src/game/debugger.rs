@@ -90,10 +90,19 @@ pub enum ExpeditionDebugOp {
     },
 }
 
+fn default_debug_floor() -> u8 {
+    1
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExpeditionDebugConfig {
     pub seed: u32,
+    #[serde(default)]
+    pub dungeon: Option<String>,
+    #[serde(default)]
+    pub chronicle: bool,
+    #[serde(default = "default_debug_floor")]
     pub floor: u8,
     #[serde(default)]
     pub gold: u32,
@@ -132,9 +141,32 @@ pub struct ExpeditionDebugConfig {
 impl Game {
     pub fn new_expedition_debugger(config: &ExpeditionDebugConfig) -> Result<Self, String> {
         Self::validate_relics(&config.relics)?;
-        let mut game = Self::new_run(config.seed, config.floor)?;
+        if config.chronicle && config.dungeon.is_some() {
+            return Err("크로니클과 단일 던전을 동시에 지정할 수 없습니다.".into());
+        }
+        let dungeons = content::dungeons::registry();
+        let route = if config.chronicle {
+            let ids = dungeons.chronicle_ids();
+            let floor = usize::from(config.floor);
+            if !(1..=ids.len()).contains(&floor) {
+                return Err("존재하지 않는 크로니클 층입니다.".into());
+            }
+            ExpeditionRoute::chronicle_at(ids, floor - 1)
+        } else if let Some(dungeon_id) = &config.dungeon {
+            if config.floor != 1 {
+                return Err("단일 던전은 1층으로만 시작할 수 있습니다.".into());
+            }
+            ExpeditionRoute::dungeon(dungeon_id.clone())
+        } else {
+            let floor = usize::from(config.floor);
+            let dungeon = dungeons
+                .by_position(floor.saturating_sub(1))
+                .filter(|_| floor >= 1)
+                .ok_or("존재하지 않는 층입니다.")?;
+            ExpeditionRoute::dungeon(dungeon.id)
+        };
+        let mut game = Self::new_with_route(config.seed, route, dungeons)?;
         game.expedition_debugger = true;
-        game.floor = config.floor.into();
         if let Some(map) = &config.map {
             game.map = map.build(&game)?;
             game.debug.map = Some(Arc::new(map.clone()));
@@ -501,27 +533,66 @@ impl Game {
 
     /// Explicit debugger jump: preserve run resources, but replace traversal position.
     pub fn debug_jump(&mut self, floor: u8, row: usize) -> Result<(), String> {
-        let last_floor = CAMPAIGN_FLOORS;
-        if !(1..=last_floor).contains(&floor) {
-            return Err(format!("층은 1~{last_floor}여야 합니다."));
-        }
         if self.phase == RunPhase::Combat {
             return Err("전투 중에는 강제 이동할 수 없습니다.".into());
         }
         let custom = self.debug.map.is_some();
-        let (floor, map) = if custom {
-            if u32::from(floor) != self.floor {
-                return Err("커스텀 지도는 현재 층에서만 이동할 수 있습니다.".into());
+        let (target_cursor, next_dungeon_id, next_floor, map) = match self.route.kind {
+            ExpeditionKind::Chronicle => {
+                let last_floor = self.route.dungeons.len();
+                let target = usize::from(floor);
+                if !(1..=last_floor).contains(&target) {
+                    return Err(format!("층은 1~{last_floor}여야 합니다."));
+                }
+                if custom {
+                    if u32::from(floor) != self.floor {
+                        return Err("커스텀 지도는 현재 층에서만 이동할 수 있습니다.".into());
+                    }
+                    (self.route.cursor, None, self.floor, self.map.clone())
+                } else {
+                    let cursor = target - 1;
+                    let dungeon = self
+                        .dungeons
+                        .get(&self.route.dungeons[cursor])
+                        .expect("validated route dungeon");
+                    let next_floor = target as u32;
+                    (
+                        cursor,
+                        None,
+                        next_floor,
+                        ActMap::generate_for_dungeon(
+                            self.seed ^ next_floor.wrapping_mul(0x9e37_79b9),
+                            next_floor,
+                            dungeon,
+                        ),
+                    )
+                }
             }
-            (floor, self.map.clone())
-        } else {
-            (
-                floor,
-                ActMap::generate_for_floor(
-                    self.seed ^ u32::from(floor).wrapping_mul(0x9e37_79b9),
-                    floor,
-                ),
-            )
+            ExpeditionKind::Dungeon => {
+                let last_floor = self.dungeons.all().len();
+                let target = usize::from(floor);
+                if !(1..=last_floor).contains(&target) {
+                    return Err(format!("층은 1~{last_floor}여야 합니다."));
+                }
+                if custom {
+                    if u32::from(floor) != self.floor {
+                        return Err("커스텀 지도는 현재 층에서만 이동할 수 있습니다.".into());
+                    }
+                    (self.route.cursor, None, self.floor, self.map.clone())
+                } else {
+                    let dungeon = self.dungeons.by_position(target - 1).unwrap();
+                    (
+                        0,
+                        Some(dungeon.id.to_string()),
+                        1,
+                        ActMap::generate_for_dungeon(
+                            self.seed ^ u32::from(floor).wrapping_mul(0x9e37_79b9),
+                            1,
+                            dungeon,
+                        ),
+                    )
+                }
+            }
         };
         if row >= map.rows {
             return Err("해당 진행 단계가 없습니다.".into());
@@ -540,7 +611,12 @@ impl Game {
         } else {
             None
         };
-        self.floor = floor.into();
+        if let Some(dungeon_id) = next_dungeon_id {
+            self.route = ExpeditionRoute::dungeon(dungeon_id);
+        } else {
+            self.route.cursor = target_cursor;
+        }
+        self.floor = next_floor;
         self.map = map;
         if !custom {
             self.debug.node_override = None;
@@ -555,7 +631,10 @@ impl Game {
         self.clear_event();
         self.debug.checkpoint = None;
         self.phase = RunPhase::Map;
-        self.log(format!("디버거 강제 이동: {floor}층 {row}단계"));
+        self.log(format!(
+            "디버거 강제 이동: {} {row}단계",
+            self.active_dungeon().name
+        ));
         Ok(())
     }
 
@@ -692,6 +771,14 @@ impl Game {
         view["inventory"] = serde_json::json!(self.inventory_view());
         view["king_id"] = serde_json::json!(self.battle.king_id);
         view["opening_statuses"] = serde_json::json!(self.debug.opening_statuses);
+        view["expedition"] = serde_json::json!({
+            "kind": self.route.kind,
+            "dungeon_id": self.active_dungeon().id,
+            "dungeon_name": self.active_dungeon().name,
+            "floor": self.floor,
+            "total_floors": self.route.total_floors(),
+            "outcome": self.outcome(),
+        });
         view
     }
 }

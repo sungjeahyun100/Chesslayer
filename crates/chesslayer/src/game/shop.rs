@@ -159,7 +159,7 @@ impl Game {
 
     pub(super) fn shop_reroll_cost(&self) -> Option<u32> {
         Some(get_shop_reroll_cost(
-            self.floor,
+            self.active_dungeon().settings.economy_tier,
             self.nodes.shop.rerolls?,
         ))
     }

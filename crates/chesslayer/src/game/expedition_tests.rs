@@ -76,8 +76,10 @@ pub(super) fn rng_for_roll(roll: usize) -> Rng {
 }
 
 pub(super) fn enter_battle(game: &mut Game, kind: NodeKind, tier: EncounterTier) {
-    let encounter = campaign_definitions()
-        .find(|encounter| u32::from(encounter.floor) == game.floor && encounter.tier == tier)
+    let encounter = game
+        .active_dungeon()
+        .encounters()
+        .find(|encounter| encounter.tier == tier)
         .unwrap();
     game.debug_enter_node(kind, Some(encounter.index)).unwrap();
 }
@@ -339,8 +341,13 @@ fn victory_gold_guaranteed_items_and_bonus_thresholds() {
 }
 
 #[test]
-fn battle_gold_scales_from_the_actual_floor() {
-    for (floor, expected) in [(1, [14, 50, 100]), (2, [21, 75, 150]), (3, [28, 100, 200])] {
+fn battle_gold_scales_by_dungeon() {
+    use crate::content::dungeons::{MONO_ID, OPENING_ID, POLY_ID};
+    for (dungeon_id, expected) in [
+        (OPENING_ID, [14, 50, 100]),
+        (POLY_ID, [21, 75, 150]),
+        (MONO_ID, [28, 100, 200]),
+    ] {
         for ((kind, tier), gold) in [
             (NodeKind::Combat, EncounterTier::Normal),
             (NodeKind::Elite, EncounterTier::Elite),
@@ -349,7 +356,7 @@ fn battle_gold_scales_from_the_actual_floor() {
         .into_iter()
         .zip(expected)
         {
-            let mut game = Game::new_run(41, floor).unwrap();
+            let mut game = Game::new_dungeon(41, dungeon_id).unwrap();
             assert_eq!(game.gold, 0);
             enter_battle(&mut game, kind, tier);
             game.debug_finish_battle(PLAYER).unwrap();
@@ -360,7 +367,7 @@ fn battle_gold_scales_from_the_actual_floor() {
 
 #[test]
 fn shop_tracks_wares_purchases_incineration_and_rerolls() {
-    let mut game = Game::new_run(41, 2).unwrap();
+    let mut game = Game::new_dungeon(41, crate::content::dungeons::POLY_ID).unwrap();
     let rng = game.rng.clone().index(usize::MAX);
     game.debug_enter_node(NodeKind::Shop, None).unwrap();
     assert_eq!(game.snapshot().shop_reroll_cost, Some(20));

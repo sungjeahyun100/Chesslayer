@@ -68,7 +68,7 @@ impl Game {
                 RewardContinuation::Victory
             };
         }
-        if self.floor < u32::from(CAMPAIGN_FLOORS) {
+        if self.route.has_next_dungeon() {
             RewardContinuation::NextFloor
         } else {
             RewardContinuation::Victory
@@ -147,7 +147,8 @@ impl Game {
             self.log("원정을 완수했습니다.");
             return Ok(());
         }
-        self.floor += 1;
+        self.route.advance();
+        self.floor = self.route.current_floor();
         self.current_node = None;
         self.path.clear();
         self.completed.clear();
@@ -157,7 +158,7 @@ impl Game {
         self.phase = RunPhase::Map;
         let seed = self.seed ^ self.floor.wrapping_mul(0x9e37_79b9);
         self.map = self.generate_map(seed);
-        self.log("다음 층으로 향합니다.");
+        self.log(format!("다음 던전 · {}으로 향합니다.", self.active_dungeon().name));
         self.debug_event("floor_transition_after", None, None, "다음 층 지도 생성 완료");
         Ok(())
     }
@@ -169,12 +170,14 @@ mod tests {
     use content::pieces::RIFLEMAN;
 
     #[test]
-    fn monopiece_encounters_use_the_authored_formation_on_campaign_floor_three() {
-        let mut game = Game::new_run(17, 3).unwrap();
+    fn monopiece_encounters_use_the_authored_formation_in_mono_dungeon() {
+        let mut game = Game::new_dungeon(17, content::dungeons::MONO_ID).unwrap();
         let id = game.available_nodes()[0];
-        let encounter = &ENCOUNTERS[game.map.nodes[id].encounter.unwrap()];
-        assert_eq!(encounter.floor, 3);
+        let encounter = game
+            .encounter_definition(game.map.nodes[id].encounter.unwrap())
+            .unwrap();
         assert_eq!(encounter.tier, content::encounters::EncounterTier::Normal);
+        assert!(encounter.id.starts_with("mono-3F-"));
 
         game.dispatch(Command::SelectNode { id }).unwrap();
         let enemies: Vec<_> = game
@@ -207,7 +210,7 @@ mod tests {
 
     #[test]
     fn ammunition_persists_through_combat_and_refills_on_floor_transition() {
-        let mut game = Game::new(13).unwrap();
+        let mut game = Game::new_chronicle(13).unwrap();
         assert_eq!(
             (game.snapshot().ammo, game.snapshot().ammo_capacity),
             (Some(10), Some(10))

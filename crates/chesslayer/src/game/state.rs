@@ -14,6 +14,7 @@ pub struct GameSave {
 #[serde(deny_unknown_fields)]
 pub struct GameStateSave {
     pub session: SessionSave,
+    pub route: RouteSave,
     pub seed: u32,
     pub floor: u32,
     #[serde(with = "crate::save::tagged")]
@@ -87,9 +88,17 @@ impl Game {
     }
 
     pub fn restore_state(save: GameSave) -> Result<Self, SaveError> {
-        let ctx = save.header.context(
+        Self::restore_state_with_registry(save, content::dungeons::registry())
+    }
+
+    pub fn restore_state_with_registry(
+        save: GameSave,
+        dungeons: &'static content::dungeons::DungeonRegistry,
+    ) -> Result<Self, SaveError> {
+        let ctx = save.header.context_with_dungeons(
             "save",
             !matches!(save.current.session, SessionSave::Run),
+            dungeons,
         )?;
         let mut current = Self::restore_current(save.current, &ctx.field("current"))?;
         if let Some(checkpoint) = save.checkpoint {
@@ -118,6 +127,7 @@ impl Game {
         };
         GameStateSave {
             session,
+            route: self.route.export_state(),
             seed: self.seed,
             floor: self.floor,
             phase: self.phase,
@@ -153,7 +163,8 @@ impl Game {
     fn restore_current(state: GameStateSave, ctx: &RestoreContext) -> Result<Self, SaveError> {
         let simulator = matches!(state.session, SessionSave::Simulator);
         let expedition_debugger = matches!(state.session, SessionSave::Debugger(_));
-        if state.floor == 0 || (!simulator && state.floor > u32::from(CAMPAIGN_FLOORS)) {
+        let route = ExpeditionRoute::restore_state(state.route, &ctx.field("route"))?;
+        if state.floor == 0 || (!simulator && state.floor != route.current_floor()) {
             return Err(ctx.field("floor").invalid("invalid expedition floor"));
         }
         let battle = Battle::restore_in_context(state.battle, &ctx.field("battle"))?;
@@ -225,6 +236,8 @@ impl Game {
             debug_events,
             bosses_defeated: traversal.bosses_defeated,
             battle,
+            dungeons: ctx.dungeons,
+            route,
             nodes,
             debug,
             next_recruit_id: state.next_recruit_id,

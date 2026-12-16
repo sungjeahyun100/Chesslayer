@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Snapshot } from "../types";
 import { PieceImage } from "../PieceImage";
-import { floorLabel } from "../progress";
+import { expeditionLabel } from "../progress";
 import { version } from "../../package.json";
 import { BuildInfo } from "../BuildInfo";
 
@@ -22,7 +22,7 @@ export function AppChrome({ screen, state, onHome }: { screen: AppScreen; state:
         <PieceImage pieceKey="knight" owner={1} /> CHESSLAYER
       </a>
       <div className="top-right">
-        <span className="edition">v{version} / {screen === "sandbox" ? "SANDBOX" : screen === "game" && state ? floorLabel(state.floor) : "EXPEDITION"}</span>
+        <span className="edition">v{version} / {screen === "sandbox" ? "SANDBOX" : screen === "game" && state ? expeditionLabel(state) : "EXPEDITION"}</span>
         {screen !== "sandbox" && <button
           className="text-button"
           onClick={() => setHelp(!help)}

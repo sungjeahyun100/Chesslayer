@@ -1,6 +1,7 @@
 //! Game content definitions and deterministic helpers.
 pub(crate) mod cell_effects;
 pub mod compendium;
+pub mod dungeons;
 pub mod encounters;
 pub mod pieces;
 pub mod relics;

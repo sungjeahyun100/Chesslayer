@@ -6,11 +6,6 @@ use crate::PieceType;
 
 pub const STARTING_GOLD: u32 = 0;
 
-const BATTLE_GOLD: &[(NodeKind, u32)] = &[
-    (NodeKind::Combat, 14),
-    (NodeKind::Elite, 50),
-    (NodeKind::Boss, 100),
-];
 // The floor multiplier is expressed in halves.
 const GOLD_SCALE: u64 = 2;
 const GOLD_GROWTH_PER_FLOOR: u64 = 1;
@@ -70,13 +65,21 @@ impl Game {
     }
 }
 
-pub fn get_battle_gold(kind: NodeKind, floor: u32) -> u32 {
-    let base = BATTLE_GOLD
-        .iter()
-        .find(|&&(tier, _)| tier == kind)
-        .map_or(0, |&(_, price)| price);
-    let multiplier = GOLD_SCALE + GOLD_GROWTH_PER_FLOOR * u64::from(floor.saturating_sub(1));
-    (u64::from(base) * multiplier / GOLD_SCALE).min(u64::from(u32::MAX)) as u32
+pub const fn get_battle_gold(kind: NodeKind, floor: u32) -> u32 {
+    let base = match kind {
+        NodeKind::Combat => 14,
+        NodeKind::Elite => 50,
+        NodeKind::Boss => 100,
+        _ => 0,
+    };
+    let shift = if floor > 1 { floor - 1 } else { 0 };
+    let multiplier = GOLD_SCALE + GOLD_GROWTH_PER_FLOOR * shift as u64;
+    let total = base as u64 * multiplier / GOLD_SCALE;
+    if total > u32::MAX as u64 {
+        u32::MAX
+    } else {
+        total as u32
+    }
 }
 
 pub fn get_piece_price(piece: PiecePricing) -> u32 {

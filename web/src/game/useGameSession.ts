@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import init, { WebGame, campaign_floors, compendium, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
-import type { Command, EnemyInspection, Snapshot } from "../types";
+import init, { WebGame, compendium, dungeon_catalog, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
+import type { Command, DungeonCatalog, EnemyInspection, Snapshot } from "../types";
 import type { CompendiumPiece } from "../Compendium";
 import type { EncounterEntry } from "../encounters";
 import type { StatusCatalogEntry } from "./statusCatalog";
@@ -15,7 +15,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
   const [ready, setReady] = useState(false);
   const [entries, setEntries] = useState<CompendiumPiece[]>([]);
   const [encounters, setEncounters] = useState<EncounterEntry[]>([]);
-  const [floors, setFloors] = useState(1);
+  const [dungeonCatalog, setDungeonCatalog] = useState<DungeonCatalog | null>(null);
   const [encounterStatuses, setEncounterStatuses] = useState<StatusCatalogEntry[]>([]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [lastDispatch, setLastDispatch] = useState<{ sequence: number; before: Snapshot; next: Snapshot } | null>(null);
@@ -33,7 +33,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       if (!mounted) return;
       setEntries(JSON.parse(compendium()));
       setEncounters(JSON.parse(encounter_catalog()));
-      setFloors(campaign_floors());
+      setDungeonCatalog(JSON.parse(dungeon_catalog()));
       setEncounterStatuses(JSON.parse(encounter_status_catalog()));
       await load();
       if (mounted) setReady(true);
@@ -71,11 +71,19 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     if (source === "start") persist(game.export_state(), isDeveloperRun);
     setError("");
   }
-  function start(floor = 1) {
+  function startDungeon(dungeonId = "opening") {
     runRequest.current++;
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      const game = WebGame.start_run(seed, floor);
+      const game = WebGame.start_dungeon(seed, dungeonId);
+      install(game, storage.developerMode, "start");
+    } catch (cause) { setError(String(cause)); }
+  }
+  function startChronicle() {
+    runRequest.current++;
+    try {
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      const game = WebGame.start_chronicle(seed);
       install(game, storage.developerMode, "start");
     } catch (cause) { setError(String(cause)); }
   }
@@ -108,5 +116,8 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       return inspection;
     } catch (cause) { setError(String(cause)); return null; }
   }
-  return { ready, entries, encounters, floors, encounterStatuses, snapshot, lastDispatch, runId, error, setError, send, start, resume, inspectEnemy, storage, presentation };
+  return {
+    ready, entries, encounters, dungeonCatalog, encounterStatuses, snapshot, lastDispatch, runId, error, setError,
+    send, startDungeon, startChronicle, resume, inspectEnemy, storage, presentation,
+  };
 }

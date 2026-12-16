@@ -19,17 +19,20 @@ test("developer upgrade tree changes a piece and restores its original branch", 
   await expect(page.getByRole("button", { name: /아군 퀸$/ })).toBeVisible();
 });
 
-test("개발자 모드에서 시작 층을 선택할 수 있다", async ({ page }) => {
+test("홈 화면에서 기본 던전(오프닝·폴리·모노)과 크로니클을 선택해 시작할 수 있다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  const floors = page.getByRole("combobox", { name: "시작 층" });
-  await expect(floors).toHaveCount(0);
-  const developerMode = page.getByRole("button", { name: "개발자 모드" });
-  await developerMode.click();
-  await expect(floors.getByRole("option")).toHaveText(["1층", "2층", "3층"]);
-  await developerMode.click();
-  await expect(floors).toHaveCount(0);
-  await developerMode.click();
-  await floors.selectOption("3");
+
+  const picker = page.getByRole("group", { name: "던전 선택" });
+  await expect(picker.getByRole("button")).toHaveText(["오프닝", "폴리", "모노"]);
+
+  await picker.getByRole("button", { name: "폴리" }).click();
   await page.getByRole("button", { name: /새 게임 시작/ }).click();
-  await expect(page.locator(".map-heading .eyebrow")).toContainText("3층");
+  await expect(page.locator(".map-heading .eyebrow")).toHaveText("단일 던전");
+  await expect(page.locator(".map-heading h1")).toHaveText("폴리");
+
+  await page.goto("/");
+  await page.getByRole("button", { name: /크로니클 시작/ }).click();
+  await expect(page.locator(".map-heading .eyebrow")).toHaveText("크로니클 · 1/3층");
+  await expect(page.locator(".map-heading h1")).toHaveText("오프닝");
 });

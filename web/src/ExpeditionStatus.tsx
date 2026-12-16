@@ -4,7 +4,7 @@ import { PieceImage } from "./PieceImage";
 import { PieceStatuses } from "./PieceStatuses";
 import { ItemIcon, RelicIcon } from "./ContentArt";
 import { UpgradeTree } from "./UpgradeTree";
-import { floorLabel } from "./progress";
+import { expeditionLabel } from "./progress";
 import { rarityNames } from "./rarity";
 import type { RestOption, Snapshot } from "./types";
 
@@ -80,7 +80,7 @@ export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgr
     <div className="expedition-status-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="expedition-status-dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="expedition-status-title">
         <header className="expedition-status-heading">
-          <div><p className="eyebrow">CHESSLAYER / {floorLabel(state.floor)}</p><h2 id="expedition-status-title">원정 현황</h2></div>
+          <div><p className="eyebrow">CHESSLAYER / {expeditionLabel(state)}</p><h2 id="expedition-status-title">원정 현황</h2></div>
           <button className="expedition-status-close" ref={closeRef} onClick={onClose} aria-label="원정 현황 닫기">닫기 ×</button>
         </header>
         <div className="expedition-status-content">

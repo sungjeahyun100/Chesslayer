@@ -79,25 +79,25 @@ test("킬러 퀸과 신성 불사조 연출 계획은 몬스터 이름이 아니
   expect(blastSteps[0].plan).toMatchObject({ kind: "form_change", effectId: "divine_egg_blast", toPiece: undefined });
 });
 
-test("정규 3층의 15단계 지도와 보스 노드가 저장되고 이어진다", async ({ page }) => {
+test("모노 던전의 15단계 지도와 보스 노드가 저장되고 이어진다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  const { saved: floorThreeSave, bossName } = await page.evaluate(async () => {
+  const { saved: monoSave, bossName } = await page.evaluate(async () => {
     const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const game = WebGame.start_run(19, 3);
+    const game = WebGame.start_dungeon(19, "mono");
     const saved = game.export_state();
     const bossName = (JSON.parse(game.snapshot()) as Snapshot).map.nodes.find((node) => node.kind === "boss")!.name;
     game.free();
     return { saved, bossName };
   });
 
-  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, floorThreeSave]);
+  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, monoSave]);
   await page.reload();
-  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+  await page.getByRole("region", { name: "기본 던전" }).getByRole("button", { name: /이어하기/ }).click();
 
-  await expect(page.locator(".map-heading .eyebrow")).toContainText("3층");
+  await expect(page.locator(".map-heading h1")).toHaveText("모노");
   await expect(page.locator('.map-node[data-row="8"][data-kind="treasure"]').first()).toBeAttached();
   await expect(page.locator('.map-node[data-row="14"][data-kind="rest"]').first()).toBeAttached();
   const boss = page.getByRole("button", { name: /별도 보스 노드/ });
@@ -122,7 +122,7 @@ test("정규 3층의 15단계 지도와 보스 노드가 저장되고 이어진�
   await expect(page.getByRole("group", { name: "체스 보드" })).toBeVisible();
 
   await page.reload();
-  await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+  await page.getByRole("region", { name: "기본 던전" }).getByRole("button", { name: /이어하기/ }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await expect(page.locator(".battle-heading h1")).toHaveText(encounter);
   await expect(page.locator(".combat-effects")).toHaveCount(0);
@@ -269,22 +269,22 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·복원·부화가 
   await expect(page.locator(".hatch-badge")).toHaveText("부화까지 적 턴 종료 2회");
 });
 
-test("정규 원정 세 층의 지도와 전투 헤더에 같은 이름을 표시한다", async ({ page }) => {
+test("세 기본 던전의 지도와 전투 헤더에 같은 이름을 표시한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  for (const [floor, name] of [[1, "오프닝"], [2, "미들"], [3, "엔드"]] as const) {
-    await page.evaluate(async ([key, startFloor]) => {
+  for (const [dungeonId, name] of [["opening", "오프닝"], ["poly", "폴리"], ["mono", "모노"]] as const) {
+    await page.evaluate(async ([key, id]) => {
       const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
       await init();
-      const game = WebGame.start_run(19, startFloor);
+      const game = WebGame.start_dungeon(19, id);
       localStorage.setItem(key, game.export_state());
       game.free();
-    }, [CAMPAIGN_SAVE_KEY, floor] as const);
+    }, [CAMPAIGN_SAVE_KEY, dungeonId] as const);
     await page.reload();
-    await page.getByRole("region", { name: "일반 원정" }).getByRole("button", { name: /이어하기/ }).click();
+    await page.getByRole("region", { name: "기본 던전" }).getByRole("button", { name: /이어하기/ }).click();
     await expect(page.locator(".map-heading h1")).toHaveText(name);
     await page.locator('.map-node[data-row="0"][data-kind="combat"]:enabled').first().click();
-    await expect(page.locator(".battle-heading .eyebrow")).toContainText(`${floor}층 · ${name}`);
+    await expect(page.locator(".battle-heading .eyebrow")).toContainText(name);
   }
 });

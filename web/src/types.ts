@@ -233,12 +233,51 @@ export type EventView = EventService & {
   result: EventResult | null;
 };
 
+export type ExpeditionKind = "dungeon" | "chronicle";
+export type ExpeditionOutcome = "victory" | "defeat";
+
+export interface ExpeditionView {
+  kind: ExpeditionKind;
+  dungeon_id: string;
+  dungeon_name: string;
+  dungeon_description: string;
+  floor: number;
+  total_floors: number;
+  dungeons: { id: string; name: string }[];
+  outcome: ExpeditionOutcome | null;
+}
+
+export interface DungeonCatalogEntry {
+  id: string;
+  name: string;
+  description: string;
+  rows: number;
+  normal_count: number;
+  elite_count: number;
+  boss_count: number;
+  boss_names: string[];
+  arbiter: boolean;
+}
+
+export interface ChronicleCatalogEntry {
+  id: string;
+  name: string;
+  description: string;
+  dungeon_ids: string[];
+  dungeon_names: string[];
+}
+
+export interface DungeonCatalog {
+  dungeons: DungeonCatalogEntry[];
+  chronicle: ChronicleCatalogEntry;
+}
+
 export interface Snapshot {
   can_end_turn: boolean;
   rest: RestHubView | null;
   growth: GrowthView | null;
   recruit_placements: RecruitPlacement[];
-  campaign_last_floor?: number;
+  expedition: ExpeditionView;
   event: EventView | null;
   boss: BossState | null;
   enemy_intents: EnemyIntent[];

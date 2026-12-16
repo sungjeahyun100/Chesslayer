@@ -1,5 +1,5 @@
-use chesslayer::content::{encounters::{self, FloorPool}, pieces, upgrades};
-use chesslayer::{game::{starting_roster, CAMPAIGN_FLOORS}, PieceType};
+use chesslayer::content::{dungeons, encounters, pieces, upgrades};
+use chesslayer::{game::starting_roster, PieceType};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
@@ -116,21 +116,26 @@ fn registered_upgrade_paths_have_known_pieces_and_acyclic_connected_paths() {
 }
 
 #[test]
-fn campaign_floors_have_all_tiers_and_catalogued_enemies() {
+fn registered_dungeons_have_all_tiers_and_catalogued_enemies() {
         let catalog = pieces::registry();
-        for floor in 1..=CAMPAIGN_FLOORS {
-            let pool = FloorPool::campaign_for_floor(floor);
+        let registry = dungeons::registry();
+        assert_eq!(registry.all().len(), 3);
+        for dungeon in registry.all() {
+            dungeon.validate().unwrap();
             assert!(
-                !pool.normals.is_empty(),
-                "floor {floor}: no normal encounters"
+                !dungeon.normal_encounters.is_empty(),
+                "dungeon {}: no normal encounters",
+                dungeon.id
             );
             assert!(
-                !pool.elites.is_empty(),
-                "floor {floor}: no elite encounters"
+                !dungeon.elite_encounters.is_empty(),
+                "dungeon {}: no elite encounters",
+                dungeon.id
             );
             assert!(
-                !pool.bosses.is_empty(),
-                "floor {floor}: no boss encounters"
+                !dungeon.boss_encounters.is_empty(),
+                "dungeon {}: no boss encounters",
+                dungeon.id
             );
         }
         let mut indices = HashSet::new();

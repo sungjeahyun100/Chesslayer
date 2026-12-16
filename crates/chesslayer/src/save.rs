@@ -38,6 +38,7 @@ pub use crate::game::nodes::spec::state::{
 pub use crate::game::nodes::rest::state::RestSave;
 pub use crate::game::nodes::state::{DuelSave, NodeStatesSave};
 pub use crate::game::progression::state::TraversalSave;
+pub use crate::game::route::state::RouteSave;
 pub use crate::game::rewards::state::{
     ItemStack, RewardOfferSave, RewardSave, RewardValue,
 };
@@ -50,7 +51,7 @@ pub use crate::map::state::{ActMapSave, MapNodeSave};
 pub use crate::{
     battle::{CaptureCause, Phase},
     content::{Rarity, RngSave},
-    game::{CustomBossPolicy, RunPhase},
+    game::{CustomBossPolicy, ExpeditionKind, ExpeditionOutcome, RunPhase},
     map::NodeKind,
     GameResult as BattleResult, ResultReason,
 };
@@ -62,13 +63,18 @@ pub(crate) use crate::{content::pieces::LayerId, PieceId, PlayerId};
 pub(crate) use serde_json::Value;
 
 use crate::{
-    content::{encounters::EncounterDefinition, pieces::PieceDefinition, Relic},
+    content::{
+        dungeons::{DungeonDefinition, DungeonRegistry},
+        encounters::EncounterDefinition,
+        pieces::PieceDefinition,
+        Relic,
+    },
     ActiveAbilityId, PieceType, StatusId,
 };
 use std::fmt;
 
-pub const SCHEMA_VERSION: u32 = 4;
-pub const RULESET_ID: &str = "chesslayer-r8";
+pub const SCHEMA_VERSION: u32 = 5;
+pub const RULESET_ID: &str = "chesslayer-r9";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {
@@ -154,10 +160,20 @@ impl SaveHeader {
     }
 
     pub(crate) fn context(&self, path: &str, tools: bool) -> Result<RestoreContext, SaveError> {
+        self.context_with_dungeons(path, tools, crate::content::dungeons::registry())
+    }
+
+    pub(crate) fn context_with_dungeons(
+        &self,
+        path: &str,
+        tools: bool,
+        dungeons: &'static DungeonRegistry,
+    ) -> Result<RestoreContext, SaveError> {
         self.validate()?;
         Ok(RestoreContext {
             path: path.into(),
             tools,
+            dungeons,
         })
     }
 }
@@ -214,6 +230,7 @@ macro_rules! keys {
     )+};
 }
 keys!(
+    DungeonKey,
     PieceKey,
     EncounterKey,
     RelicKey,
@@ -246,6 +263,7 @@ pub(crate) fn piece_key(kind: PieceType) -> PieceKey {
 pub(crate) struct RestoreContext {
     pub(crate) tools: bool,
     pub(crate) path: String,
+    pub(crate) dungeons: &'static DungeonRegistry,
 }
 
 impl RestoreContext {
@@ -316,10 +334,19 @@ impl RestoreContext {
         Ok(self.definition(key)?.kind)
     }
 
+    pub(crate) fn dungeon(&self, key: &DungeonKey) -> Result<&'static DungeonDefinition, SaveError> {
+        self.dungeons
+            .get(&key.0)
+            .ok_or_else(|| self.missing("dungeons", &key.0))
+    }
+
     pub(crate) fn encounter(
         &self,
         key: &EncounterKey,
     ) -> Result<&'static EncounterDefinition, SaveError> {
+        if let Some(definition) = self.dungeons.encounter_by_id(&key.0) {
+            return Ok(definition);
+        }
         let definitions = crate::content::encounters::ENCOUNTERS.iter()
             .chain(self.tools.then(crate::content::encounters::extra_simulator_definitions).into_iter().flatten());
         self.unique(definitions.filter(|definition| definition.id == key.0), &key.0, "encounters")

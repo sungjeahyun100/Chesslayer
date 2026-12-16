@@ -3,7 +3,7 @@ import type { Command, Snapshot } from "../types";
 import { LocationPanel } from "../LocationPanel";
 import { PieceImage } from "../PieceImage";
 import { RelicIcon } from "../ContentArt";
-import { floorLabel } from "../progress";
+import { expeditionLabel } from "../progress";
 import { rarityNames } from "../rarity";
 
 export function OutcomeScreen({ state, send, onRestart, outcomeRef }: {
@@ -42,12 +42,16 @@ export function OutcomeScreen({ state, send, onRestart, outcomeRef }: {
           </p>
           <h2>
             {state.phase === "victory"
-              ? `${floorLabel(state.floor)} 수복 완료`
+              ? state.expedition?.kind === "chronicle"
+                ? "크로니클 완수"
+                : `${expeditionLabel(state)} 수복 완료`
               : state.relics.some(r => r.id === "omnipotence") ? "적 로얄이 결승선에 도착했습니다." : "왕이 쓰러졌습니다."}
           </h2>
           <p>
             {state.phase === "victory"
-              ? `${state.encounter} 보스를 쓰러뜨리고 원정을 완수했습니다.`
+              ? state.expedition?.kind === "chronicle"
+                ? `모든 던전(${state.expedition.dungeons.map((d) => d.name).join(" → ")})을 돌파하고 크로니클을 완수했습니다.`
+                : `${state.encounter} 보스를 쓰러뜨리고 원정을 완수했습니다.`
               : "진형은 여기에서 멈추지만, 다음 원정의 한 수는 달라질 수 있습니다."}
           </p>
           <div className="outcome-actions">

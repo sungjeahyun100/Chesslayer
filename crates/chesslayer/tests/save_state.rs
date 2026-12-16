@@ -347,7 +347,7 @@ fn duel_restores_both_boards_and_resolves_the_original_visit() {
 #[test]
 fn boss_reward_and_floor_transition_keep_progress_and_next_map() {
     {
-        let mut game = Game::new(41).unwrap();
+        let mut game = Game::new_chronicle(41).unwrap();
         game.debug_enter_node(
             NodeKind::Boss,
             Some(tier_index(EncounterTier::Boss)),
@@ -356,6 +356,7 @@ fn boss_reward_and_floor_transition_keep_progress_and_next_map() {
         game.debug_finish_battle(PLAYER).unwrap();
         next(&mut game, Command::ContinueReward);
         assert_eq!(game.floor, 2);
+        assert_eq!(game.active_dungeon().id, chesslayer::content::dungeons::POLY_ID);
         assert_eq!(game.bosses_defeated, 1);
         let node = game.available_nodes()[0];
         next(&mut game, Command::SelectNode { id: node });
@@ -559,7 +560,7 @@ fn boss_search_request_preserves_remaining_slots_and_revival_context() {
                     .any(|piece| piece.kind == pieces::TRIBAL_DICTATOR)
         })
         .unwrap();
-    let mut run = Game::new_run(17, 3).unwrap();
+    let mut run = Game::new_dungeon(17, chesslayer::content::dungeons::MONO_ID).unwrap();
     run.debug_enter_node(NodeKind::Boss, Some(encounter.index))
         .unwrap();
     let simulator = simulator(encounter.index, 17);

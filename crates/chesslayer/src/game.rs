@@ -18,8 +18,10 @@ pub(crate) mod nodes;
 pub(crate) mod progression;
 pub(crate) mod rewards;
 mod roster;
+pub(crate) mod route;
 pub(crate) mod shop;
 mod snapshot;
+pub use route::{ExpeditionKind, ExpeditionOutcome, ExpeditionRoute};
 pub use snapshot::*;
 #[cfg(test)]
 mod expansion_tests;
@@ -36,8 +38,6 @@ pub use nodes::rest::RestHubView;
 pub use roster::{starting_roster, RecruitPlacement};
 pub use shop::{ShopIncinerationView, ShopOffer, ShopOfferView, ShopProduct, ShopRosterView};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
-
-pub const CAMPAIGN_FLOORS: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -179,6 +179,8 @@ pub struct Game {
     pub debug_events: Vec<serde_json::Value>,
     pub bosses_defeated: u32,
     pub battle: Battle,
+    dungeons: &'static content::dungeons::DungeonRegistry,
+    route: ExpeditionRoute,
     nodes: nodes::NodeStates,
     debug: debugger::DebugState,
     next_recruit_id: PieceId,
@@ -232,13 +234,42 @@ impl Game {
     }
 
     pub fn new(seed: u32) -> Result<Self, String> {
-        Self::new_run(seed, 1)
+        Self::new_dungeon(seed, content::dungeons::OPENING_ID)
     }
 
-    pub fn new_run(seed: u32, floor: u8) -> Result<Self, String> {
-        if !(1..=CAMPAIGN_FLOORS).contains(&floor) {
-            return Err("존재하지 않는 층입니다.".into());
-        }
+    pub fn new_dungeon(seed: u32, dungeon_id: &str) -> Result<Self, String> {
+        Self::new_dungeon_with_registry(seed, dungeon_id, content::dungeons::registry())
+    }
+
+    pub fn new_dungeon_with_registry(
+        seed: u32,
+        dungeon_id: &str,
+        dungeons: &'static content::dungeons::DungeonRegistry,
+    ) -> Result<Self, String> {
+        Self::new_with_route(seed, ExpeditionRoute::dungeon(dungeon_id), dungeons)
+    }
+
+    pub fn new_chronicle(seed: u32) -> Result<Self, String> {
+        Self::new_chronicle_with_registry(seed, content::dungeons::registry())
+    }
+
+    pub fn new_chronicle_with_registry(
+        seed: u32,
+        dungeons: &'static content::dungeons::DungeonRegistry,
+    ) -> Result<Self, String> {
+        Self::new_with_route(seed, ExpeditionRoute::chronicle(dungeons.chronicle_ids()), dungeons)
+    }
+
+    pub fn new_with_route(
+        seed: u32,
+        route: ExpeditionRoute,
+        dungeons: &'static content::dungeons::DungeonRegistry,
+    ) -> Result<Self, String> {
+        route.validate(dungeons)?;
+        let floor = route.current_floor();
+        let dungeon = dungeons
+            .get(route.current_dungeon_id())
+            .expect("validated route dungeon");
         let mut battle = Battle::for_roster(roster::starting_roster()).map_err(engine_error)?;
         battle.set_mana(0).map_err(engine_error)?;
         let ammo = Some(Self::roster_ammo_capacity(&battle));
@@ -249,6 +280,8 @@ impl Game {
             debug_events: vec![],
             bosses_defeated: 0,
             battle,
+            dungeons,
+            route,
             nodes: nodes::NodeStates::default(),
             debug: debugger::DebugState::default(),
             next_recruit_id: roster::FIRST_RECRUIT_ID,
@@ -257,12 +290,12 @@ impl Game {
             carried_health: BTreeMap::new(),
             carried_attack: BTreeMap::new(),
             phase: RunPhase::Map,
-            map: ActMap::generate_for_floor(seed, floor),
+            map: ActMap::generate_for_dungeon(seed, floor, dungeon),
             current_node: None,
             path: vec![],
             completed: vec![],
             seed,
-            floor: floor.into(),
+            floor,
             cleared_stages: 0,
             last_counted_node: None,
             gold: economy::STARTING_GOLD,
@@ -283,11 +316,33 @@ impl Game {
         Ok(game)
     }
 
+    pub fn route(&self) -> &ExpeditionRoute {
+        &self.route
+    }
+
+    pub fn active_dungeon(&self) -> &'static content::dungeons::DungeonDefinition {
+        self.dungeons
+            .get(self.route.current_dungeon_id())
+            .expect("validated active dungeon")
+    }
+
+    pub fn outcome(&self) -> Option<ExpeditionOutcome> {
+        match self.phase {
+            RunPhase::Victory => Some(ExpeditionOutcome::Victory),
+            RunPhase::Defeat => Some(ExpeditionOutcome::Defeat),
+            _ => None,
+        }
+    }
+
     pub fn new_simulator(config: &SimulatorConfig) -> Result<Self, String> {
         let definition = encounters::simulator_definition(config.encounter)
             .ok_or("등록되지 않은 전투 상대입니다.")?;
         Self::validate_relics(&config.relics)?;
-        let mut game = Self::new(config.seed)?;
+        let dungeons = content::dungeons::registry();
+        let dungeon_id = dungeons
+            .dungeon_for_encounter_id(definition.id)
+            .map_or(content::dungeons::OPENING_ID, |dungeon| dungeon.id);
+        let mut game = Self::new_dungeon_with_registry(config.seed, dungeon_id, dungeons)?;
         game.simulator = true;
         game.relics = config.relics.clone();
         let mut upgraded = HashSet::new();
@@ -317,14 +372,18 @@ impl Game {
         Ok(game)
     }
     fn generate_map(&self, seed: u32) -> ActMap {
-        ActMap::generate_for_floor(seed, self.floor as u8)
+        ActMap::generate_for_dungeon(seed, self.floor, self.active_dungeon())
     }
 
     fn encounter_definition(&self, index: usize) -> Option<&'static encounters::EncounterDefinition> {
         if self.simulator || self.expedition_debugger {
-            encounters::simulator_definition(index)
+            self.dungeons
+                .encounter_by_index(index)
+                .or_else(|| encounters::simulator_definition(index))
         } else {
-            encounters::definition(index)
+            self.dungeons
+                .encounter_by_index(index)
+                .or_else(|| encounters::definition(index))
         }
     }
 

@@ -22,7 +22,7 @@ pub const ENCOUNTER_STATUSES: &[EncounterStatusEntry] = &[EncounterStatusEntry {
     kind: StatusId::Arbiter,
     name: super::statuses::ARBITER_LABEL,
     icon: "⚖",
-    effect: "미들(정규 2층)의 아군과 적군 모든 기물에 부여됩니다. 전투 중 새로 생성되거나 소환된 기물에도 적용됩니다. 일반·포획 행마에 성공하면 후속 효과와 필수 선택을 모두 처리한 뒤, 행마한 기물의 진영 턴을 종료합니다. 강제 이동과 독립 특수능력은 기존 행동 규칙을 따릅니다.",
+    effect: "폴리 던전의 아군과 적군 모든 기물에 부여됩니다. 전투 중 새로 생성되거나 소환된 기물에도 적용됩니다. 일반·포획 행마에 성공하면 후속 효과와 필수 선택을 모두 처리한 뒤, 행마한 기물의 진영 턴을 종료합니다. 강제 이동과 독립 특수능력은 기존 행동 규칙을 따릅니다.",
     duration: "이번 전투 동안 유지됩니다.",
     stacking: "중첩되지 않으며 행마로 소모되지 않습니다.",
     removal: "전투가 끝나면 사라집니다.",

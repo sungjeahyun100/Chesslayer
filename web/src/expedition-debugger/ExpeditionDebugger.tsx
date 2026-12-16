@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import init, {
   WebGame,
-  campaign_floors,
   compendium,
+  dungeon_catalog,
   encounter_catalog,
   encounter_status_catalog,
   expedition_debug_catalog,
@@ -19,7 +19,7 @@ import { useEnemyTurn } from "../game/useEnemyTurn";
 import { useGamePresentation } from "../game/useGamePresentation";
 import { floorLabel } from "../progress";
 import { GameScreen } from "../screens/GameScreen";
-import type { Command, EnemyInspection, Snapshot } from "../types";
+import type { Command, DungeonCatalog, EnemyInspection, Snapshot } from "../types";
 import {
   allocatePieceId,
   createDefaultMapNodes,
@@ -108,7 +108,8 @@ export function ExpeditionDebugger() {
         setStatusCatalog(statuses);
         setDebugCatalog(catalog);
         setEncounters(JSON.parse(encounter_catalog()));
-        setMaxFloors(campaign_floors());
+        const catalogDungeons = JSON.parse(dungeon_catalog()) as DungeonCatalog;
+        setMaxFloors(catalogDungeons.dungeons.length);
         setScenario(loadDraft() ?? createDefaultScenario(simCatalog.pieces, pieces, catalog));
         try {
           const saved = await localRunSaves.load("debugger");

@@ -1,8 +1,4 @@
 //! Post-battle rewards: gold, evolution stones, and captured-piece recruitment.
-use super::economy::get_battle_gold;
-use super::economy::{
-    EXTRACTION, IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, PERFECT_EVOLUTION, PHILOSOPHERS,
-};
 use super::roster::{place_recruit, recruit_placements};
 use super::*;
 use crate::content::upgrades;
@@ -21,26 +17,6 @@ impl RewardState {
     }
 }
 
-struct BattleDrops {
-    guaranteed: &'static str,
-    bonus: &'static str,
-    chance: usize,
-}
-
-fn drops(kind: Option<NodeKind>) -> Option<BattleDrops> {
-    let (guaranteed, bonus, chance) = match kind? {
-        NodeKind::Combat => (IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, 30),
-        NodeKind::Elite => (PHILOSOPHERS, IMPERFECT_EXTRACTION, 50),
-        NodeKind::Boss => (PERFECT_EVOLUTION, EXTRACTION, 30),
-        _ => return None,
-    };
-    Some(BattleDrops {
-        guaranteed,
-        bonus,
-        chance,
-    })
-}
-
 fn item_reward(game: &Game, id: &'static str, quantity: u32) -> Reward {
     let item = game
         .item_definition(id)
@@ -57,7 +33,7 @@ fn item_reward(game: &Game, id: &'static str, quantity: u32) -> Reward {
 impl Game {
     pub(super) fn victory_gold(&self) -> u32 {
         self.node_kind()
-            .map_or(0, |kind| get_battle_gold(kind, self.floor))
+            .map_or(0, |kind| self.active_dungeon().rewards.battle_gold(kind))
     }
 
     pub(super) fn generate_rewards(&mut self) -> Result<(), String> {
@@ -83,12 +59,15 @@ impl Game {
     }
 
     fn roll_battle_rewards(&mut self) -> Vec<Reward> {
-        let Some(drop) = drops(self.node_kind()) else {
+        let Some(drop) = self
+            .node_kind()
+            .and_then(|kind| self.active_dungeon().rewards.battle_drop(kind))
+        else {
             return vec![];
         };
-        let mut offers = vec![item_reward(self, drop.guaranteed, 1)];
-        if self.rng.index(100) < drop.chance {
-            offers.push(item_reward(self, drop.bonus, 1));
+        let mut offers = vec![item_reward(self, drop.guaranteed_item, 1)];
+        if drop.bonus_chance_percent > 0 && self.rng.index(100) < drop.bonus_chance_percent {
+            offers.push(item_reward(self, drop.bonus_item, 1));
         }
         let mut seen = BTreeSet::new();
         for record in self.capture_records() {

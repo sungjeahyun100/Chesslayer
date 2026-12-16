@@ -343,6 +343,27 @@ impl Game {
         } else {
             vec![]
         };
+        let active_dungeon = self.active_dungeon();
+        let expedition = ExpeditionView {
+            kind: self.route.kind,
+            dungeon_id: active_dungeon.id,
+            dungeon_name: active_dungeon.name,
+            dungeon_description: active_dungeon.description,
+            floor: self.floor,
+            total_floors: self.route.total_floors(),
+            dungeons: self
+                .route
+                .dungeons
+                .iter()
+                .filter_map(|id| {
+                    self.dungeons.get(id).map(|dungeon| ExpeditionDungeonRef {
+                        id: dungeon.id,
+                        name: dungeon.name,
+                    })
+                })
+                .collect(),
+            outcome: self.outcome(),
+        };
         let mut view = Snapshot {
             node_actions: vec![],
             can_end_turn: self.phase == RunPhase::Combat && self.battle.phase == Phase::Active,
@@ -371,7 +392,7 @@ impl Game {
             },
             boss: self.boss_view(self.battle.boss_id, |id| fog.hides_piece(id)),
             effect_choice: self.battle.pending_choice(),
-            campaign_last_floor: (!self.simulator).then_some(CAMPAIGN_FLOORS),
+            expedition,
             gold: self.gold,
             ammo: self.ammo,
             ammo_capacity: self.ammo_capacity(),
@@ -1180,8 +1201,7 @@ pub struct Snapshot {
     pub time_stop: Option<TimeStopSnapshotView>,
     pub boss: Option<BossView>,
     pub effect_choice: Option<crate::EffectChoice>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub campaign_last_floor: Option<u8>,
+    pub expedition: ExpeditionView,
     pub gold: u32,
     pub ammo: Option<u32>,
     pub ammo_capacity: Option<u32>,
@@ -1227,6 +1247,24 @@ pub struct Snapshot {
     pub floor: u32,
     pub cleared_stages: u64,
 }
+#[derive(Clone, Serialize)]
+pub struct ExpeditionDungeonRef {
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+#[derive(Clone, Serialize)]
+pub struct ExpeditionView {
+    pub kind: ExpeditionKind,
+    pub dungeon_id: &'static str,
+    pub dungeon_name: &'static str,
+    pub dungeon_description: &'static str,
+    pub floor: u32,
+    pub total_floors: u32,
+    pub dungeons: Vec<ExpeditionDungeonRef>,
+    pub outcome: Option<ExpeditionOutcome>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RewardContinuation {
