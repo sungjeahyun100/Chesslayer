@@ -113,6 +113,13 @@ fn join_contract_adds_piece_and_rejects_invalid_requests_without_consuming_curre
     );
     assert_eq!(profile.export_state(), snapshot_before);
 
+    // Default policy rejects rank 3+ (internal rank <= 5) without spending currency.
+    assert_eq!(
+        profile.use_join_contract(knight_id, Position::new(3, 5), &policy, Some("j-bad-rank")),
+        Err(ProfileError::PositionOutsidePolicy(Position::new(3, 5)))
+    );
+    assert_eq!(profile.export_state(), snapshot_before);
+
     // Policy violation fails without spending currency.
     let restricted = FormationPolicy {
         max_pieces: Some(2),
@@ -188,6 +195,13 @@ fn position_swap_supports_move_and_swap_and_preserves_currency_on_noop_or_error(
     assert_eq!(
         profile.use_position_swap(Position::new(0, 7), Position::new(1, 7), &policy, Some("s-empty")),
         Err(ProfileError::CellEmpty(Position::new(0, 7)))
+    );
+    assert_eq!(profile.export_state(), before_noop);
+
+    // Default policy rejects moving to rank 3+ (d3 = (3, 5)) without spending currency.
+    assert_eq!(
+        profile.use_position_swap(Position::new(3, 7), Position::new(3, 5), &policy, Some("s-bad-rank")),
+        Err(ProfileError::PositionOutsidePolicy(Position::new(3, 5)))
     );
     assert_eq!(profile.export_state(), before_noop);
 
@@ -1574,7 +1588,7 @@ fn contract_exchange_enforces_costs_updates_balances_and_round_trips() {
 #[test]
 fn permanent_enhancement_and_contract_extension_hooks_default_to_uncommitted_rules() {
     let enhancement_policy = PermanentEnhancementPolicy::default();
-    assert!(!enhancement_policy.enabled);
+    assert!(enhancement_policy.enabled);
 
     let contract_policy = ContractUsePolicy::default();
     assert!(contract_policy.hub_formation_enabled);
@@ -1586,7 +1600,226 @@ fn permanent_enhancement_and_contract_extension_hooks_default_to_uncommitted_rul
 
     let profile = Profile::new();
     let snap = profile.snapshot();
-    assert!(!snap.enhancement_enabled);
+    assert!(snap.enhancement_enabled);
+    assert!(!snap.upgrade_paths.is_empty());
+}
+
+#[test]
+fn enhance_piece_succeeds_upgrades_kind_grants_random_ability_and_roundtrips() {
+    use chesslayer::content::pieces::{
+        BOUNCING_ROOK, KNIGHTRIDER, TEMPEST_ROOK,
+    };
+
+    let mut profile = Profile::new();
+    profile
+        .apply_reward_grant(PermanentRewardGrant {
+            grant_id: "enh-success-setup".into(),
+            pieces: vec![
+                PieceGrant::new(KNIGHT, None),
+                PieceGrant::new(ROOK, None),
+                PieceGrant::new(ROOK, None),
+                PieceGrant::new(ROOK, None),
+            ],
+            join_shards: 0,
+            position_shards: 0,
+            join_contracts: 1,
+            position_swaps: 0,
+        })
+        .unwrap();
+
+    // Deploy target knight onto starting formation to verify slot.kind syncs on success.
+    let target_id = 1;
+    profile
+        .use_join_contract(
+            target_id,
+            Position::new(1, 7),
+            &FormationPolicy::default(),
+            Some("enh-deploy-target"),
+        )
+        .unwrap();
+
+    // Find a deterministic seed that succeeds at 30% (3 * Rook(5) * 2 = 30%).
+    let winning_seed = (0u32..500)
+        .find(|&s| {
+            let mut probe = profile.clone();
+            probe
+                .enhance_piece(target_id, KNIGHTRIDER, &[2, 3, 4], s, Some("probe"))
+                .unwrap()
+                .succeeded
+        })
+        .expect("a seed should succeed at 30%");
+
+    let result = profile
+        .enhance_piece(
+            target_id,
+            KNIGHTRIDER,
+            &[2, 3, 4],
+            winning_seed,
+            Some("enh-win-1"),
+        )
+        .unwrap();
+    assert!(result.succeeded);
+    assert_eq!(result.chance_percent, 30);
+    assert_eq!(result.before_kind, KNIGHT);
+    assert_eq!(result.target_kind, KNIGHTRIDER);
+    assert_eq!(result.consumed_piece_ids, vec![2, 3, 4]);
+    assert!(result.granted_ability.is_some());
+
+    // Materials removed; target upgraded and granted ability.
+    assert_eq!(profile.inventory().len(), 1);
+    let upgraded = profile.inventory().get(target_id).unwrap();
+    assert_eq!(upgraded.kind, KNIGHTRIDER);
+    assert_eq!(upgraded.random_abilities.len(), 1);
+
+    // Deployed slot kind updated to match upgraded owned piece.
+    let slot = profile
+        .starting_position()
+        .slot_at(Position::new(1, 7))
+        .unwrap();
+    assert_eq!(slot.kind, KNIGHTRIDER);
+
+    // Save/restore roundtrip preserves upgraded piece, random ability, and starting slot.
+    let saved = profile.export_state();
+    let restored = Profile::restore_state(saved).expect("roundtrip restore should succeed");
+    assert_eq!(restored.inventory().get(target_id).unwrap().kind, KNIGHTRIDER);
+    assert_eq!(
+        restored.inventory().get(target_id).unwrap().random_abilities,
+        upgraded.random_abilities
+    );
+    assert_eq!(
+        restored
+            .starting_position()
+            .slot_at(Position::new(1, 7))
+            .unwrap()
+            .kind,
+        KNIGHTRIDER
+    );
+
+    // Duplicate request_id is rejected.
+    assert!(matches!(
+        profile.enhance_piece(target_id, TEMPEST_ROOK, &[1], 0, Some("enh-win-1")),
+        Err(ProfileError::DuplicateTransaction(_))
+    ));
+    let _ = BOUNCING_ROOK;
+}
+
+#[test]
+fn enhance_piece_failure_consumes_materials_without_changing_target() {
+    use chesslayer::content::pieces::KNIGHTRIDER;
+
+    let mut profile = Profile::new();
+    let target_id = profile.register_owned_piece(KNIGHT, None).unwrap();
+    let mat_id = profile.register_owned_piece(PAWN, None).unwrap(); // score 1 * 2 -> 2%
+
+    let failing_seed = (0u32..500)
+        .find(|&s| {
+            let mut probe = profile.clone();
+            !probe
+                .enhance_piece(target_id, KNIGHTRIDER, &[mat_id], s, None)
+                .unwrap()
+                .succeeded
+        })
+        .expect("a seed should fail at 2%");
+
+    let result = profile
+        .enhance_piece(target_id, KNIGHTRIDER, &[mat_id], failing_seed, Some("enh-fail"))
+        .unwrap();
+    assert!(!result.succeeded);
+    assert_eq!(result.chance_percent, 2);
+    assert_eq!(result.consumed_piece_ids, vec![mat_id]);
+    assert!(result.granted_ability.is_none());
+
+    assert!(profile.inventory().get(mat_id).is_none());
+    let unchanged = profile.inventory().get(target_id).unwrap();
+    assert_eq!(unchanged.kind, KNIGHT);
+    assert!(unchanged.random_abilities.is_empty());
+
+    let restored = Profile::restore_state(profile.export_state()).unwrap();
+    assert_eq!(restored.inventory().len(), 1);
+    assert_eq!(restored.inventory().get(target_id).unwrap().kind, KNIGHT);
+}
+
+#[test]
+fn enhance_piece_clamps_chance_at_100_and_validates_inputs() {
+    use chesslayer::content::pieces::{
+        BOUNCING_TEMPEST_ROOK, KNIGHTRIDER, TEMPEST_ROOK, TYPHOON_QUEEN,
+    };
+
+    let mut profile = Profile::new();
+    profile
+        .apply_reward_grant(PermanentRewardGrant {
+            grant_id: "enh-validation-setup".into(),
+            pieces: vec![
+                PieceGrant::new(KNIGHT, None),
+                PieceGrant::new(TYPHOON_QUEEN, None),
+                PieceGrant::new(TYPHOON_QUEEN, None),
+                PieceGrant::new(TYPHOON_QUEEN, None),
+                PieceGrant::new(PAWN, None),
+                PieceGrant::new(TEMPEST_ROOK, None),
+            ],
+            join_shards: 0,
+            position_shards: 0,
+            join_contracts: 1,
+            position_swaps: 0,
+        })
+        .unwrap();
+
+    // Deploy piece #5 (pawn) so it cannot be used as material.
+    profile
+        .use_join_contract(5, Position::new(0, 6), &FormationPolicy::default(), None)
+        .unwrap();
+
+    // Empty materials rejected.
+    assert!(matches!(
+        profile.enhance_piece(1, KNIGHTRIDER, &[], 0, None),
+        Err(ProfileError::InvalidEnhancementMaterials(_))
+    ));
+    // >3 materials rejected.
+    assert!(matches!(
+        profile.enhance_piece(1, KNIGHTRIDER, &[2, 3, 4, 6], 0, None),
+        Err(ProfileError::InvalidEnhancementMaterials(_))
+    ));
+    // Duplicate material rejected.
+    assert!(matches!(
+        profile.enhance_piece(1, KNIGHTRIDER, &[2, 2], 0, None),
+        Err(ProfileError::InvalidEnhancementMaterials(_))
+    ));
+    // Target used as material rejected.
+    assert!(matches!(
+        profile.enhance_piece(1, KNIGHTRIDER, &[1], 0, None),
+        Err(ProfileError::InvalidEnhancementMaterials(_))
+    ));
+    // Deployed material rejected.
+    assert!(matches!(
+        profile.enhance_piece(1, KNIGHTRIDER, &[5], 0, None),
+        Err(ProfileError::PieceAlreadyDeployed(5))
+    ));
+    // Invalid upgrade target rejected.
+    assert!(matches!(
+        profile.enhance_piece(1, ROOK, &[2], 0, None),
+        Err(ProfileError::InvalidUpgradeTarget { .. })
+    ));
+    // Unmet required_owned (BOUNCING_TEMPEST_ROOK requires BOUNCING_ROOK + TEMPEST_ROOK).
+    assert!(matches!(
+        profile.enhance_piece(6, BOUNCING_TEMPEST_ROOK, &[2], 0, None),
+        Err(ProfileError::UpgradeRequirementNotMet(_))
+    ));
+
+    // 3x Typhoon Queen (score 9 * 2 each) yields 54% success chance.
+    let winning_seed = (0u32..500)
+        .find(|&s| {
+            let mut probe = profile.clone();
+            probe
+                .enhance_piece(1, KNIGHTRIDER, &[2, 3, 4], s, None)
+                .unwrap()
+                .succeeded
+        })
+        .expect("a seed should succeed at 54%");
+    let result = profile
+        .enhance_piece(1, KNIGHTRIDER, &[2, 3, 4], winning_seed, Some("enh-54"))
+        .unwrap();
+    assert_eq!(result.chance_percent, 54);
+    assert!(result.succeeded);
 }
 
 #[test]

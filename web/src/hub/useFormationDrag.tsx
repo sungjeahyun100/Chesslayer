@@ -16,6 +16,8 @@ import { cellSquareName } from "../board/boardCoords";
 import type { OwnedPieceView, ProfileSnapshot, StartingSlotView } from "../types";
 
 const DRAG_THRESHOLD_PX = 6;
+export const FORMATION_MIN_RANK = 6;
+export const FORMATION_RANK_COUNT = 2;
 
 type DragSource =
   | { kind: "join"; piece: OwnedPieceView }
@@ -72,10 +74,11 @@ function cellCenter(boardEl: HTMLDivElement | null, cell: number): { x: number; 
   const height = surface.clientHeight;
   if (width <= 0 || height <= 0) return null;
   const file = cell % 8;
-  const rank = Math.floor(cell / 8);
+  const localRank = Math.floor(cell / 8) - FORMATION_MIN_RANK;
+  if (localRank < 0 || localRank >= FORMATION_RANK_COUNT) return null;
   return {
     x: left + ((file + 0.5) / 8) * width,
-    y: top + ((rank + 0.5) / 8) * height,
+    y: top + ((localRank + 0.5) / FORMATION_RANK_COUNT) * height,
   };
 }
 
@@ -254,7 +257,10 @@ export function useFormationDrag({
         setSelectedSwapCell(null);
       }
       event.preventDefault();
-      const hit = hitTestBoard(boardRef.current, event.clientX, event.clientY);
+      const hit = hitTestBoard(boardRef.current, event.clientX, event.clientY, {
+        minRank: FORMATION_MIN_RANK,
+        rankCount: FORMATION_RANK_COUNT,
+      });
       cur.x = event.clientX;
       cur.y = event.clientY;
       cur.hoverCell = hit.cell;
@@ -299,7 +305,10 @@ export function useFormationDrag({
         didDragRef.current = false;
       }, 0);
 
-      const hit = hitTestBoard(boardRef.current, event.clientX, event.clientY);
+      const hit = hitTestBoard(boardRef.current, event.clientX, event.clientY, {
+        minRank: FORMATION_MIN_RANK,
+        rankCount: FORMATION_RANK_COUNT,
+      });
       if (hit.cell !== null && hit.center) {
         const { slotsByCell: currentSlots, joinContracts: contracts, positionSwaps: swaps } = latestRef.current;
         if (cur.source.kind === "join") {

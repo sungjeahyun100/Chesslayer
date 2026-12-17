@@ -69,6 +69,10 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   const d2Cell = page.locator('.hub-board-square[data-square="d2"]');
   const e1Cell = page.locator('.hub-board-square[data-square="e1"]');
 
+  // 시작 포지션 보드는 초기 두 랭크(1~2랭크, 16칸)만 표시
+  await expect(page.locator(".hub-board-frame .hub-board-square")).toHaveCount(16);
+  await expect(page.locator('.hub-board-square[data-square="d3"]')).toHaveCount(0);
+
   // 1) 빈 칸(b1) 클릭 -> 기물 합류 선택 팝오버에서 나이트 선택 -> 취소 시 기존 상태 유지
   await b1Cell.click();
   const joinPicker = page.getByRole("dialog", { name: "기물 합류 선택" });
@@ -385,4 +389,189 @@ test("인벤토리는 기본 체스 보드를 재활용해 1:1 비율을 유지�
 
   await page.locator('.inventory-board-square[data-owned-piece-id="2"]').click();
   await expect(page.locator(".sacrifice-detail-panel")).toContainText("룩");
+  await expect(page.locator(".permanent-upgrade-screen")).toBeVisible();
+});
+
+test("강화방에서 기물 테크트리를 열고 드래그·클릭으로 최대 3기 재료를 투입해 영구 강화를 실행한다", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+
+  // 1: knight (target), 2: queen (score 9), 3: rook (score 5), 4: bishop (score 3), 5: pawn (score 1)
+  const seededProfile = await createSeededProfileJson(
+    page,
+    ["knight", "queen", "rook", "bishop", "pawn"],
+    0,
+    0,
+  );
+  await page.evaluate(
+    ({ key, value }) => localStorage.setItem(key, value),
+    { key: PROFILE_KEY, value: seededProfile },
+  );
+  await page.reload();
+  await enterMainHub(page);
+
+  await page.locator(".hub-side-menu").getByRole("button", { name: /인벤토리/ }).click();
+  await page.getByRole("tab", { name: "강화방" }).click();
+
+  // 대상 기물(나이트 #1) 클릭 -> 나이트 테크트리 오픈
+  await page.locator('.inventory-board-square[data-owned-piece-id="1"]').click();
+  const upgradeScreen = page.locator(".permanent-upgrade-screen");
+  await expect(upgradeScreen).toBeVisible();
+
+  // 나이트라이더 노드 클릭 -> 강화하기 -> 영구 강화 메뉴 오픈
+  await upgradeScreen.getByRole("button", { name: "나이트라이더 · 강화 가능" }).click();
+  await upgradeScreen.getByRole("button", { name: "강화하기" }).click();
+
+  const focusPanel = upgradeScreen.locator(".permanent-focus-panel");
+  await expect(focusPanel).toBeVisible();
+  await expect(focusPanel.getByTestId("permanent-enhance-chance")).toHaveText("성공 확률 0%");
+
+  // 1) 클릭-클릭으로 퀸(#2, 9점 * 2 = 18%)을 슬롯 0에 투입 -> 18%
+  await focusPanel.locator('.permanent-material-square[data-material-piece-id="2"]').click();
+  await focusPanel.locator('[data-material-slot="0"]').click();
+  await expect(focusPanel.locator('[data-material-slot="0"]')).toHaveAttribute(
+    "data-occupied-piece-id",
+    "2",
+  );
+  await expect(focusPanel.getByTestId("permanent-enhance-chance")).toHaveText("성공 확률 18%");
+
+  // 2) 드래그 앤 드롭으로 룩(#3, 5점 * 2 = 10%)을 슬롯 1에 투입 -> 28%
+  await focusPanel
+    .locator('.permanent-material-square[data-material-piece-id="3"]')
+    .dragTo(focusPanel.locator('[data-material-slot="1"]'));
+  await expect(focusPanel.locator('[data-material-slot="1"]')).toHaveAttribute(
+    "data-occupied-piece-id",
+    "3",
+  );
+  await expect(focusPanel.getByTestId("permanent-enhance-chance")).toHaveText("성공 확률 28%");
+
+  // 3) 슬롯 클릭 후 보드 기물 클릭(역순 클릭-클릭)으로 비숍(#4, 3점 * 2 = 6%)을 슬롯 2에 투입 -> 34%
+  await focusPanel.locator('[data-material-slot="2"]').click();
+  await focusPanel.locator('.permanent-material-square[data-material-piece-id="4"]').click();
+  await expect(focusPanel.locator('[data-material-slot="2"]')).toHaveAttribute(
+    "data-occupied-piece-id",
+    "4",
+  );
+  await expect(focusPanel.getByTestId("permanent-enhance-chance")).toHaveText("성공 확률 34%");
+
+  // 강화 실행
+  await focusPanel.getByTestId("permanent-enhance-execute").click();
+
+  // 결과 확인: 재료 3기는 인벤토리에서 소멸하고 남은 기물은 2기(#1, #5)여야 함
+  await expect
+    .poll(async () => {
+      const saved = await page.evaluate((key) => localStorage.getItem(key), PROFILE_KEY);
+      if (!saved) return 0;
+      const parsed = JSON.parse(saved);
+      return parsed.inventory?.pieces?.length ?? 0;
+    })
+    .toBe(2);
+
+  const savedAfter = await page.evaluate((key) => {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  }, PROFILE_KEY);
+  const targetAfter = savedAfter.inventory.pieces.find((p: { id: string }) => p.id === "1");
+  expect(targetAfter).toBeTruthy();
+
+  if (targetAfter.piece === "knightrider") {
+    // 성공 시 랜덤 특성 1종 이상 보유 + 트리 성공 토스트 표시
+    expect(targetAfter.random_abilities.length).toBeGreaterThanOrEqual(1);
+    await expect(upgradeScreen.locator(".expedition-upgrade-toast.is-success")).toBeVisible();
+  } else {
+    // 실패 시 대상 기물과 특성 유지 + 실패 안내 표시
+    expect(targetAfter.piece).toBe("knight");
+    expect(targetAfter.random_abilities ?? []).toHaveLength(0);
+    await expect(focusPanel.locator(".expedition-focus-result.is-failure")).toBeVisible();
+  }
+});
+
+test("인벤토리 합류 탭에서 인벤토리 보드와 부대 보드를 나란히 띄워 드래그 앤 드롭으로 합류시킨다", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+
+  const seededProfile = await createSeededProfileJson(page, ["knight", "rook"], 1, 0);
+  await page.evaluate(
+    ({ key, value }) => localStorage.setItem(key, value),
+    { key: PROFILE_KEY, value: seededProfile },
+  );
+  await page.reload();
+  await enterMainHub(page);
+
+  await page.locator(".hub-side-menu").getByRole("button", { name: /인벤토리/ }).click();
+  const invScreen = page.locator(".inventory-screen");
+  await expect(invScreen).toHaveAttribute("data-room-mode", "inventory");
+
+  const invBoard = page.locator(".inventory-board-frame .board");
+  await invBoard.evaluate((el) => {
+    (window as unknown as { __invJoinBoardRef?: Element }).__invJoinBoardRef = el;
+  });
+
+  // 합류 탭 클릭 -> 동일 인벤토리 보드 유지 + 오른쪽에 부대 보드 표시
+  await page.getByRole("tab", { name: "합류" }).click();
+  await expect(invScreen).toHaveAttribute("data-room-mode", "join");
+  expect(
+    await invBoard.evaluate((el) => (window as unknown as { __invJoinBoardRef?: Element }).__invJoinBoardRef === el),
+  ).toBe(true);
+
+  const squadBoard = page.locator(".inventory-squad-panel .hub-board-frame .board");
+  await expect(invBoard).toBeVisible();
+  await expect(squadBoard).toBeVisible();
+  await expect(page.getByTestId("inventory-join-contracts-count")).toHaveText("1장");
+
+  // 두 보드 모두 정사각형(1:1) 비율 유지 확인
+  const invSquareBox = await page.locator(".inventory-board-frame .square").first().boundingBox();
+  const squadSquareBox = await page.locator(".inventory-squad-panel .hub-board-frame .square").first().boundingBox();
+  expect(invSquareBox).not.toBeNull();
+  expect(squadSquareBox).not.toBeNull();
+  expect(Math.abs(invSquareBox!.width - invSquareBox!.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(squadSquareBox!.width - squadSquareBox!.height)).toBeLessThanOrEqual(1);
+
+  // 데스크톱 가로 넘침 없음 확인
+  const desktopOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(desktopOverflow).toBe(false);
+
+  const knightSlot = page.locator('.inventory-board-square[data-owned-piece-id="1"]');
+  const rookSlot = page.locator('.inventory-board-square[data-owned-piece-id="2"]');
+  const b1Cell = page.locator('.inventory-squad-panel .hub-board-square[data-square="b1"]');
+
+  // 1) 인벤토리 나이트 -> 부대 보드 b1 드래그 앤 드롭 -> 취소 시 기존 상태 유지
+  await dragFromTo(page, knightSlot, b1Cell);
+  const joinDialog = page.getByRole("dialog", { name: "합류 계약서 사용 확인" });
+  await expect(joinDialog).toBeVisible();
+  await expect(joinDialog).toContainText("나이트");
+  await expect(joinDialog).toContainText("B1");
+  await joinDialog.getByRole("button", { name: "취소" }).click();
+  await expect(joinDialog).toHaveCount(0);
+  await expect(page.getByTestId("inventory-join-contracts-count")).toHaveText("1장");
+  await expect(b1Cell).toHaveAttribute("aria-label", /빈 칸/);
+
+  // 2) 다시 드래그 앤 드롭 -> 합류 확정 -> 부대 보드 배치 & 인벤토리 배치됨 표시 갱신
+  await dragFromTo(page, knightSlot, b1Cell);
+  await expect(joinDialog).toBeVisible();
+  await joinDialog.getByRole("button", { name: "합류 확정" }).click();
+  await expect(page.getByTestId("inventory-join-contracts-count")).toHaveText("0장");
+  await expect(b1Cell).toHaveAttribute("aria-label", /나이트/);
+  await expect(knightSlot).toHaveClass(/is-deployed/);
+
+  // 3) 계약서 0장 상태에서 미배치 룩 클릭 -> 부족 안내 표시 및 확인 팝오버 미열림
+  await rookSlot.click();
+  await expect(page.locator(".hub-hint-banner")).toContainText("합류 계약서가 부족합니다");
+  await expect(joinDialog).toHaveCount(0);
+
+  // 4) 모바일 뷰포트(390x844)에서도 가로 넘침 없이 두 보드가 모두 표시됨을 확인
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(invBoard).toBeVisible();
+  await expect(squadBoard).toBeVisible();
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(mobileOverflow).toBe(false);
 });

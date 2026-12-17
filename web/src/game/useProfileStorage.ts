@@ -3,6 +3,7 @@ import { WebProfile, type WebGame } from "../wasm/chesslayer_web";
 import type {
   ContractExchangeResult,
   ContractKind,
+  EnhancePieceResult,
   ProfileSnapshot,
   SacrificeResult,
 } from "../types";
@@ -198,6 +199,37 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     [runMutation],
   );
 
+  const enhancePiece = useCallback(
+    async (
+      targetPieceId: number,
+      targetKind: number,
+      materialPieceIds: number[],
+    ): Promise<EnhancePieceResult | null> => {
+      const requestId = nextRequestId("enhance", requestCounter);
+      let seed: number;
+      if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+        const buf = new Uint32Array(1);
+        crypto.getRandomValues(buf);
+        seed = buf[0] ?? 1;
+      } else {
+        seed = Math.floor(Math.random() * 0xffffffff) >>> 0;
+      }
+      const result = await runMutation((profile) => {
+        const raw = profile.enhance_piece(
+          BigInt(targetPieceId),
+          targetKind,
+          JSON.stringify(materialPieceIds),
+          seed,
+          requestId,
+        );
+        const parsed: { result: EnhancePieceResult } = JSON.parse(raw);
+        return parsed.result;
+      });
+      return result.ok ? result.value : null;
+    },
+    [runMutation],
+  );
+
   const developerSetCurrencies = useCallback(
     async (currencies: {
       join_contracts: number;
@@ -244,6 +276,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     claimClearReward,
     sacrificePiece,
     exchangeContract,
+    enhancePiece,
     developerSetCurrencies,
     developerAddOwnedPieces,
   };

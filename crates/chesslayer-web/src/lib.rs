@@ -501,6 +501,43 @@ impl WebProfile {
         Ok(payload.to_string())
     }
 
+    pub fn enhance_piece(
+        &mut self,
+        target_piece_id: u64,
+        target_kind: u16,
+        material_piece_ids_json: &str,
+        seed: Option<u32>,
+        request_id: Option<String>,
+    ) -> Result<String, JsValue> {
+        let material_ids: Vec<u64> = serde_json::from_str(material_piece_ids_json)
+            .map_err(|err| JsValue::from_str(&format!("강화 재료 목록을 읽을 수 없습니다: {err}")))?;
+        let resolved_seed = seed.unwrap_or_else(|| {
+            let mut acc = (self.profile.revision() as u32)
+                .wrapping_mul(0x9e37_79b9)
+                ^ (target_piece_id as u32)
+                ^ u32::from(target_kind);
+            for (idx, id) in material_ids.iter().enumerate() {
+                acc ^= (*id as u32).wrapping_add((idx as u32) << 16);
+            }
+            acc
+        });
+        let result = self
+            .profile
+            .enhance_piece(
+                target_piece_id,
+                target_kind,
+                &material_ids,
+                resolved_seed,
+                request_id.as_deref(),
+            )
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        let payload = serde_json::json!({
+            "result": result,
+            "snapshot": self.profile.snapshot(),
+        });
+        Ok(payload.to_string())
+    }
+
     pub fn developer_set_currencies(
         &mut self,
         join_contracts: u32,
@@ -1169,6 +1206,76 @@ mod save_tests {
         .unwrap();
         assert_eq!(ex2["result"]["shards_spent"], 30);
         assert_eq!(ex2["snapshot"]["currencies"]["position_swaps"], 1);
+    }
+
+    #[test]
+    fn web_profile_enhances_piece_and_updates_snapshot() {
+        use serde_json::{json, Value};
+
+        let mut profile = WebProfile::new();
+        profile
+            .apply_reward_grant(
+                &json!({
+                    "grant_id": "web-enh-grant",
+                    "pieces": [
+                        {"key": "knight"},
+                        {"key": "queen"},
+                        {"key": "queen"},
+                        {"key": "queen"}
+                    ]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        let snap: Value = serde_json::from_str(&profile.snapshot()).unwrap();
+        assert_eq!(snap["enhancement_enabled"], true);
+        assert!(!snap["upgrade_paths"].as_array().unwrap().is_empty());
+
+        let inv = snap["inventory"].as_array().unwrap();
+        let knight_id = inv[0]["id"].as_u64().unwrap();
+        let mat_ids: Vec<u64> = inv[1..4].iter().map(|p| p["id"].as_u64().unwrap()).collect();
+        let knightrider_kind = chesslayer::content::pieces::KNIGHTRIDER;
+
+        let mat_ids_json = serde_json::to_string(&mat_ids).unwrap();
+        let winning_seed = (0u32..500)
+            .find(|&s| {
+                let mut probe = WebProfile::restore_state(&profile.export_state()).unwrap();
+                let payload: Value = serde_json::from_str(
+                    &probe
+                        .enhance_piece(knight_id, knightrider_kind, &mat_ids_json, Some(s), None)
+                        .unwrap(),
+                )
+                .unwrap();
+                payload["result"]["succeeded"] == true
+            })
+            .expect("a seed should succeed at 27%");
+
+        let enh_payload: Value = serde_json::from_str(
+            &profile
+                .enhance_piece(
+                    knight_id,
+                    knightrider_kind,
+                    &mat_ids_json,
+                    Some(winning_seed),
+                    Some("web-enh-1".into()),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(enh_payload["result"]["succeeded"], true);
+        assert_eq!(enh_payload["result"]["chance_percent"], 54);
+        assert_eq!(enh_payload["snapshot"]["inventory"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            enh_payload["snapshot"]["inventory"][0]["kind"],
+            knightrider_kind
+        );
+        assert_eq!(
+            enh_payload["snapshot"]["inventory"][0]["random_abilities"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]

@@ -2,8 +2,12 @@ import { Fragment, type ComponentProps, type ReactNode, type RefObject } from "r
 
 export const squareName = (cell: number) => `${"abcdefgh"[cell % 8]}${8 - Math.floor(cell / 8)}`;
 
+const DEFAULT_RANK_LABELS = ["8", "7", "6", "5", "4", "3", "2", "1"];
+const DEFAULT_BOARD_CELLS = Array.from({ length: 64 }, (_, cell) => cell);
+
 type BoardFrameProps = {
   showCoords?: boolean;
+  rankLabels?: string[];
   className?: string;
   frameRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
@@ -11,6 +15,7 @@ type BoardFrameProps = {
 
 export function BoardFrame({
   showCoords = true,
+  rankLabels = DEFAULT_RANK_LABELS,
   className = "",
   frameRef,
   children,
@@ -22,7 +27,7 @@ export function BoardFrame({
     >
       {showCoords && (
         <div className="rank-labels" aria-hidden="true">
-          {"87654321".split("").map((r) => (
+          {rankLabels.map((r) => (
             <span key={r}>{r}</span>
           ))}
         </div>
@@ -41,6 +46,7 @@ export function BoardFrame({
 
 type ChessBoardProps = Omit<ComponentProps<"div">, "children"> & {
   renderSquare: (cell: number) => ReactNode;
+  cells?: number[];
   subspace?: ReactNode;
   paths?: ReactNode;
   pieces?: ReactNode;
@@ -50,10 +56,10 @@ type ChessBoardProps = Omit<ComponentProps<"div">, "children"> & {
 
 // The same board surface serves combat, rest/upgrade and the sandbox. Callers
 // supply interaction and presentation; this component never reads an engine.
-export function ChessBoard({ renderSquare, subspace, paths, pieces, annotations, effects, className = "", ...props }: ChessBoardProps) {
+export function ChessBoard({ renderSquare, cells = DEFAULT_BOARD_CELLS, subspace, paths, pieces, annotations, effects, className = "", ...props }: ChessBoardProps) {
   return <div {...props} className={`board ${className}`}>
     {subspace}
-    {Array.from({ length: 64 }, (_, cell) => <Fragment key={cell}>{renderSquare(cell)}</Fragment>)}
+    {cells.map((cell) => <Fragment key={cell}>{renderSquare(cell)}</Fragment>)}
     {paths}
     {pieces}
     {annotations}

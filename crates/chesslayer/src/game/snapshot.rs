@@ -1494,7 +1494,7 @@ pub struct RestOption {
     pub dead: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UpgradeView {
     pub key: &'static str,
     pub from: PieceType,
@@ -1509,7 +1509,7 @@ pub struct UpgradeView {
     pub unlocked: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RequiredPieceView {
     pub kind: PieceType,
     pub name: &'static str,

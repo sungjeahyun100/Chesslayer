@@ -221,7 +221,7 @@ impl StartingPosition {
     }
 }
 
-/// Optional policy constraints for formation edits; left permissive for undecided game rules.
+/// Policy constraints for formation edits; player starting pieces are restricted to ranks 1 and 2 (internal ranks 7 and 6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormationPolicy {
     pub max_pieces: Option<usize>,
@@ -233,7 +233,7 @@ impl Default for FormationPolicy {
     fn default() -> Self {
         Self {
             max_pieces: None,
-            allowed_ranks: None,
+            allowed_ranks: Some(vec![6, 7]),
             allow_duplicate_kinds: true,
         }
     }
@@ -324,10 +324,32 @@ pub struct ContractExchangeResult {
     pub contracts_gained: u32,
 }
 
-/// Reserved extension point separating undecided permanent enhancement rules from core state.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Authoritative result of enhancing an owned piece in the Enhancement Room.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EnhancePieceResult {
+    pub target_piece_id: OwnedPieceId,
+    pub before_kind: PieceType,
+    pub before_key: &'static str,
+    pub before_name: &'static str,
+    pub target_kind: PieceType,
+    pub target_key: &'static str,
+    pub target_name: &'static str,
+    pub succeeded: bool,
+    pub chance_percent: u32,
+    pub consumed_piece_ids: Vec<OwnedPieceId>,
+    pub granted_ability: Option<RandomAbilityView>,
+}
+
+/// Extension point separating permanent enhancement rules from core state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PermanentEnhancementPolicy {
     pub enabled: bool,
+}
+
+impl Default for PermanentEnhancementPolicy {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 /// Execution context for contract usage once expedition or additional hub effects are defined.
@@ -471,6 +493,9 @@ pub enum ProfileError {
     ClearRewardMismatch { expected: String, found: String },
     ClearRewardAlreadyClaimed(String),
     InvalidClearRewardCandidate(PieceId),
+    InvalidUpgradeTarget { from: PieceType, to: PieceType },
+    UpgradeRequirementNotMet(PieceType),
+    InvalidEnhancementMaterials(String),
 }
 
 impl fmt::Display for ProfileError {
@@ -530,6 +555,15 @@ impl fmt::Display for ProfileError {
             }
             Self::InvalidClearRewardCandidate(piece_id) => {
                 write!(f, "클리어 보상 후보에 존재하지 않는 기물입니다: {piece_id}")
+            }
+            Self::InvalidUpgradeTarget { from, to } => {
+                write!(f, "해당 기물({from})에서 대상 기물({to})로의 영구 강화 경로가 없습니다.")
+            }
+            Self::UpgradeRequirementNotMet(target) => {
+                write!(f, "강화 대상({target})의 선행 보유 조건을 충족하지 못했습니다.")
+            }
+            Self::InvalidEnhancementMaterials(reason) => {
+                write!(f, "유효하지 않은 강화 재료입니다: {reason}")
             }
         }
     }
@@ -1071,6 +1105,146 @@ impl Profile {
         })
     }
 
+    /// Attempts to permanently evolve `target_piece_id` into `target_kind` by consuming 1..=3
+    /// undeployed inventory pieces. Success chance is `min(100, sum(material piece scores * 2))%`.
+    /// On failure, materials are consumed and the target piece remains unchanged.
+    /// On success, the target evolves to `target_kind` and gains one random ability.
+    pub fn enhance_piece(
+        &mut self,
+        target_piece_id: OwnedPieceId,
+        target_kind: PieceType,
+        material_piece_ids: &[OwnedPieceId],
+        seed: u32,
+        request_id: Option<&str>,
+    ) -> Result<EnhancePieceResult, ProfileError> {
+        let request_id = self.check_request_id(request_id)?.map(str::to_string);
+        let target_piece = self
+            .inventory
+            .get(target_piece_id)
+            .ok_or(ProfileError::PieceNotOwned(target_piece_id))?
+            .clone();
+        ensure_registered_piece(target_piece.kind)?;
+        ensure_registered_piece(target_kind)?;
+
+        let edge = crate::content::upgrades::upgrade_tree()
+            .permanent_from(target_piece.kind)
+            .find(|edge| edge.to == target_kind)
+            .ok_or(ProfileError::InvalidUpgradeTarget {
+                from: target_piece.kind,
+                to: target_kind,
+            })?;
+
+        let requirements_met = edge.required_owned.iter().all(|&required_kind| {
+            self.inventory
+                .pieces()
+                .any(|owned| owned.kind == required_kind)
+        });
+        if !requirements_met {
+            return Err(ProfileError::UpgradeRequirementNotMet(target_kind));
+        }
+
+        if material_piece_ids.is_empty() || material_piece_ids.len() > 3 {
+            return Err(ProfileError::InvalidEnhancementMaterials(
+                "강화 재료는 1기 이상 3기 이하만 투입할 수 있습니다.".into(),
+            ));
+        }
+
+        let mut seen_materials = BTreeSet::new();
+        let mut raw_chance: u32 = 0;
+        for &material_id in material_piece_ids {
+            if material_id == target_piece_id {
+                return Err(ProfileError::InvalidEnhancementMaterials(
+                    "강화 대상 기물은 재료로 사용할 수 없습니다.".into(),
+                ));
+            }
+            if !seen_materials.insert(material_id) {
+                return Err(ProfileError::InvalidEnhancementMaterials(format!(
+                    "중복된 강화 재료 기물입니다: {material_id}"
+                )));
+            }
+            let material = self
+                .inventory
+                .get(material_id)
+                .ok_or(ProfileError::PieceNotOwned(material_id))?;
+            ensure_registered_piece(material.kind)?;
+            if self.starting_position.contains_owned(material_id) {
+                return Err(ProfileError::PieceAlreadyDeployed(material_id));
+            }
+            let (_, score) = crate::battle::combat_state::classification(material.kind);
+            let bonus = u32::try_from(score.max(0))
+                .unwrap_or(0)
+                .saturating_mul(2);
+            raw_chance = raw_chance.saturating_add(bonus);
+        }
+        let chance_percent = raw_chance.min(100);
+
+        let mut rng = crate::content::Rng::new(seed);
+        let succeeded = chance_percent >= 100
+            || (chance_percent > 0 && rng.index(100) < usize::try_from(chance_percent).unwrap_or(100));
+
+        let consumed_piece_ids = material_piece_ids.to_vec();
+        for &material_id in &consumed_piece_ids {
+            self.inventory
+                .remove(material_id)
+                .ok_or(ProfileError::PieceNotOwned(material_id))?;
+        }
+
+        let granted_ability = if succeeded {
+            let candidates: Vec<RandomAbilityId> = crate::content::random_abilities::ALL
+                .iter()
+                .map(|def| def.id)
+                .filter(|id| !target_piece.random_abilities.contains(id))
+                .collect();
+            let chosen = if !candidates.is_empty() {
+                candidates[rng.index(candidates.len())]
+            } else {
+                crate::content::random_abilities::ALL
+                    [rng.index(crate::content::random_abilities::ALL.len())]
+                .id
+            };
+
+            let target_mut = self
+                .inventory
+                .pieces
+                .get_mut(&target_piece_id)
+                .ok_or(ProfileError::PieceNotOwned(target_piece_id))?;
+            target_mut.kind = target_kind;
+            target_mut.random_abilities.push(chosen);
+
+            for slot in &mut self.starting_position.slots {
+                if slot.owned_piece_id == Some(target_piece_id) {
+                    slot.kind = target_kind;
+                }
+            }
+            Some(chosen.view())
+        } else {
+            None
+        };
+
+        if let Some(id) = request_id {
+            self.applied_transactions.insert(id);
+        }
+        self.revision += 1;
+
+        let registry = pieces::registry();
+        let before_def = registry.definition(target_piece.kind);
+        let target_def = registry.definition(target_kind);
+
+        Ok(EnhancePieceResult {
+            target_piece_id,
+            before_kind: target_piece.kind,
+            before_key: before_def.map_or("unknown", |d| d.key),
+            before_name: before_def.map_or("알 수 없는 기물", |d| d.name),
+            target_kind,
+            target_key: target_def.map_or("unknown", |d| d.key),
+            target_name: target_def.map_or("알 수 없는 기물", |d| d.name),
+            succeeded,
+            chance_percent,
+            consumed_piece_ids,
+            granted_ability,
+        })
+    }
+
     pub fn snapshot(&self) -> ProfileSnapshot {
         let registry = pieces::registry();
         let inventory = self
@@ -1156,6 +1330,35 @@ impl Profile {
                 claimed: pending.claimed,
             }
         });
+        let upgrade_paths = crate::content::upgrades::TECH_TREE
+            .iter()
+            .map(|edge| {
+                let from = registry.definition(edge.from).unwrap();
+                let to = registry.definition(edge.to).unwrap();
+                let required_pieces: Vec<_> = edge
+                    .required_owned
+                    .iter()
+                    .map(|&kind| crate::game::RequiredPieceView {
+                        kind,
+                        name: registry.piece_name(kind),
+                        owned: self.inventory.pieces().any(|piece| piece.kind == kind),
+                    })
+                    .collect();
+                crate::game::UpgradeView {
+                    key: edge.key,
+                    from: from.kind,
+                    from_key: from.key,
+                    from_name: from.name,
+                    to: to.kind,
+                    to_key: to.key,
+                    to_name: to.name,
+                    effect: edge.effect,
+                    requirement: edge.requirement,
+                    unlocked: required_pieces.iter().all(|piece| piece.owned),
+                    required_pieces,
+                }
+            })
+            .collect();
         ProfileSnapshot {
             revision: self.revision,
             currencies: self.currencies,
@@ -1164,6 +1367,7 @@ impl Profile {
             inventory,
             starting_position,
             pending_clear_reward,
+            upgrade_paths,
         }
     }
 
@@ -1235,6 +1439,7 @@ pub struct ProfileSnapshot {
     pub inventory: Vec<OwnedPieceView>,
     pub starting_position: Vec<StartingSlotView>,
     pub pending_clear_reward: Option<PendingClearRewardView>,
+    pub upgrade_paths: Vec<crate::game::UpgradeView>,
 }
 
 /// Deterministically resolves the shard kind granted by sacrificing `owned_piece_id` with a 50/50 split.

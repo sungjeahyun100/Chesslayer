@@ -133,8 +133,11 @@ export function App() {
           encounterStatuses={encounterStatuses}
           developerMode={developerMode}
           onClearError={() => profileStorage.setProfileError("")}
+          onUseJoinContract={profileStorage.useJoinContract}
+          onUsePositionSwap={profileStorage.usePositionSwap}
           onSacrificePiece={profileStorage.sacrificePiece}
           onExchangeContract={profileStorage.exchangeContract}
+          onEnhancePiece={profileStorage.enhancePiece}
           onDeveloperSetCurrencies={profileStorage.developerSetCurrencies}
           onDeveloperAddPieces={profileStorage.developerAddOwnedPieces}
           onBack={() => {

@@ -10,6 +10,7 @@ export function hitTestBoard(
   boardEl: HTMLDivElement | null,
   clientX: number,
   clientY: number,
+  options?: { minRank?: number; rankCount?: number },
 ): { cell: number | null; center: { x: number; y: number } | null } {
   const surface = boardEl?.querySelector<HTMLElement>(".board");
   if (!surface) return { cell: null, center: null };
@@ -19,17 +20,20 @@ export function hitTestBoard(
   const width = surface.clientWidth;
   const height = surface.clientHeight;
   if (width <= 0 || height <= 0) return { cell: null, center: null };
+  const minRank = options?.minRank ?? 0;
+  const rankCount = options?.rankCount ?? 8;
   const file = Math.floor(((clientX - left) / width) * 8);
-  const rank = Math.floor(((clientY - top) / height) * 8);
-  if (file < 0 || file >= 8 || rank < 0 || rank >= 8) {
+  const localRank = Math.floor(((clientY - top) / height) * rankCount);
+  if (file < 0 || file >= 8 || localRank < 0 || localRank >= rankCount) {
     return { cell: null, center: null };
   }
+  const rank = minRank + localRank;
   const cell = rank * 8 + file;
   return {
     cell,
     center: {
       x: left + ((file + 0.5) / 8) * width,
-      y: top + ((rank + 0.5) / 8) * height,
+      y: top + ((localRank + 0.5) / rankCount) * height,
     },
   };
 }

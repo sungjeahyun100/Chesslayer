@@ -493,6 +493,20 @@ export interface ContractExchangeResult {
   contracts_gained: number;
 }
 
+export interface EnhancePieceResult {
+  target_piece_id: number;
+  before_kind: number;
+  before_key: string;
+  before_name: string;
+  target_kind: number;
+  target_key: string;
+  target_name: string;
+  succeeded: boolean;
+  chance_percent: number;
+  consumed_piece_ids: number[];
+  granted_ability: RandomAbilityView | null;
+}
+
 export type AcquisitionSource =
   | {
       type: "expedition_recruit";
@@ -556,6 +570,7 @@ export interface ProfileSnapshot {
   inventory: OwnedPieceView[];
   starting_position: StartingSlotView[];
   pending_clear_reward: PendingClearRewardView | null;
+  upgrade_paths?: UpgradePath[];
 }
 
 export interface RecruitedPieceSummary {

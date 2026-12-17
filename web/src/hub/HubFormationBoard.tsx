@@ -7,7 +7,26 @@ import { cellSquareName } from "../board/boardCoords";
 import { buildSyntheticInspectPiece } from "../expedition/expeditionView";
 import { PieceImage } from "../PieceImage";
 import type { OwnedPieceView, Piece, ProfileSnapshot, StartingSlotView } from "../types";
-import type { FormationDragController } from "./useFormationDrag";
+import {
+  FORMATION_MIN_RANK,
+  FORMATION_RANK_COUNT,
+  type FormationDragController,
+} from "./useFormationDrag";
+
+const FORMATION_RANK_LABELS = ["2", "1"];
+const FORMATION_CELLS = Array.from(
+  { length: 8 * FORMATION_RANK_COUNT },
+  (_, index) => FORMATION_MIN_RANK * 8 + index,
+);
+
+function formationCellStyle(cell: number): { left: string; top: string } {
+  const file = cell % 8;
+  const localRank = Math.floor(cell / 8) - FORMATION_MIN_RANK;
+  return {
+    left: `${file * 12.5}%`,
+    top: `${(localRank / FORMATION_RANK_COUNT) * 100}%`,
+  };
+}
 
 export interface HubHoverInfo {
   square?: string;
@@ -22,6 +41,7 @@ export function HubFormationBoard({
   drag,
   landingCells,
   inspectingPieceId,
+  enableEmptyCellJoinPicker = true,
   onInspectPiece,
   onHoverInfo,
   onHint,
@@ -32,6 +52,7 @@ export function HubFormationBoard({
   drag: FormationDragController;
   landingCells: ReadonlySet<number>;
   inspectingPieceId: number | null;
+  enableEmptyCellJoinPicker?: boolean;
   onInspectPiece: (piece: Piece, rect: DOMRect | null, lookupSelector: string) => void;
   onHoverInfo?: (info: HubHoverInfo | null) => void;
   onHint: (message: string) => void;
@@ -134,18 +155,22 @@ export function HubFormationBoard({
     <div className="expedition-board-stage-wrap hub-board-stage-wrap">
       <BoardFrame
         showCoords
+        rankLabels={FORMATION_RANK_LABELS}
         frameRef={boardRef}
         className={`expedition-board-frame hub-board-frame ${isModeActive ? "is-recruit-active" : ""}`}
       >
         <ChessBoard
           role="group"
           aria-label="시작 포지션 체스보드"
+          cells={FORMATION_CELLS}
           onContextMenu={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect();
             const file = Math.floor(((event.clientX - bounds.left) / bounds.width) * 8);
-            const rank = Math.floor(((event.clientY - bounds.top) / bounds.height) * 8);
-            if (file < 0 || file >= 8 || rank < 0 || rank >= 8) return;
-            const cell = rank * 8 + file;
+            const localRank = Math.floor(
+              ((event.clientY - bounds.top) / bounds.height) * FORMATION_RANK_COUNT,
+            );
+            if (file < 0 || file >= 8 || localRank < 0 || localRank >= FORMATION_RANK_COUNT) return;
+            const cell = (FORMATION_MIN_RANK + localRank) * 8 + file;
             const piece = pieceByCell.get(cell);
             if (!piece) return;
             event.preventDefault();
@@ -202,7 +227,7 @@ export function HubFormationBoard({
               Boolean(slot) ||
               drag.selectedJoinId !== null ||
               drag.selectedSwapCell !== null ||
-              availableInventoryPieces.length > 0;
+              (enableEmptyCellJoinPicker && availableInventoryPieces.length > 0);
 
             return (
               <BoardSquare
@@ -241,6 +266,7 @@ export function HubFormationBoard({
                 onClick={() => {
                   if (drag.consumeSuppressedClick()) return;
                   if (
+                    enableEmptyCellJoinPicker &&
                     !slot &&
                     drag.selectedJoinId === null &&
                     drag.selectedSwapCell === null &&
@@ -257,7 +283,9 @@ export function HubFormationBoard({
           }}
           pieces={
             <div className="piece-layer">
-              {boardPieces.map(({ slot, piece }) => {
+              {boardPieces
+                .filter(({ slot }) => slot.cell >= FORMATION_MIN_RANK * 8)
+                .map(({ slot, piece }) => {
                 const isOriginDragged =
                   drag.isDragging && drag.draggingSwapCell === slot.cell;
                 const replacedPreview =
@@ -280,6 +308,7 @@ export function HubFormationBoard({
                       piece={piece}
                       usesMoveRights={false}
                       inspectHidden={inspectingPieceId === piece.id}
+                      positionStyle={formationCellStyle(piece.cell)}
                     />
                   </div>
                 );
@@ -289,10 +318,7 @@ export function HubFormationBoard({
                 <span
                   className={`piece expedition-recruit-preview ${drag.previewIsExchange ? "is-replace" : "is-empty"}`}
                   data-preview-cell={drag.previewCell}
-                  style={{
-                    left: `${(drag.previewCell % 8) * 12.5}%`,
-                    top: `${Math.floor(drag.previewCell / 8) * 12.5}%`,
-                  }}
+                  style={formationCellStyle(drag.previewCell)}
                   aria-hidden="true"
                 >
                   <PieceImage pieceKey={drag.previewPiece.key} owner={0} />
@@ -305,10 +331,7 @@ export function HubFormationBoard({
               {drag.blockedHoverCell !== null && drag.activeMode === "join" && slotsByCell.has(drag.blockedHoverCell) && (
                 <span
                   className="expedition-board-cell-overlay"
-                  style={{
-                    left: `${(drag.blockedHoverCell % 8) * 12.5}%`,
-                    top: `${Math.floor(drag.blockedHoverCell / 8) * 12.5}%`,
-                  }}
+                  style={formationCellStyle(drag.blockedHoverCell)}
                   aria-hidden="true"
                 >
                   <span className="expedition-board-locked-badge">이미 배치됨</span>
