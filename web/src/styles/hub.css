@@ -104,10 +104,27 @@
 }
 
 .hub-board-currencies {
-  grid-column: 1;
-  grid-row: 1;
+  position: fixed;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: auto;
+  max-width: calc(100vw - 32px);
+  justify-content: center;
+}
+
+.hub-board-title {
+  margin: 0;
+  justify-self: center;
   width: 100%;
-  justify-content: flex-start;
+  max-width: 560px;
+  font-family: "Noto Serif KR", serif;
+  font-size: clamp(28px, 3vw, 40px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  color: var(--ink);
 }
 
 .hub-board-caption {
@@ -809,6 +826,13 @@
   .hub-side-menu {
     grid-column: 1;
     grid-row: auto;
+  }
+
+  .hub-board-currencies {
+    position: static;
+    transform: none;
+    width: 100%;
+    justify-content: center;
   }
 
   .hub-board-column {

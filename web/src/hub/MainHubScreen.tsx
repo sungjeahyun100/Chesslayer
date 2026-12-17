@@ -196,6 +196,7 @@ export function MainHubScreen({
           </div>
         </div>
         <div className="hub-board-column">
+          <h1 className="hub-board-title">부대 편성</h1>
           <HubFormationBoard
             snapshot={snapshot}
             compendiumPieces={compendiumPieces}
