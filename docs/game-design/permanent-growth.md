@@ -1,6 +1,12 @@
 # 영구 성장 시스템 (Permanent Growth)
 
-원정과 독립된 플레이어 영구 프로필(`Profile`), 영구 인벤토리, 시작 포지션, 합류 계약서/위치 교환서, 원정 정산 경계 및 저장 계약을 정의한다.
+원정과 독립된 플레이어 영구 프로필(`Profile`), 영구 인벤토리, 시작 포지션, 합류 계약서/위치 교환서, 던전 클리어 보상, 제물방·강화방·메인 허브 및 저장 계약을 정의한다.
+
+## 0. 메인 허브 및 전체 플레이 순환
+
+- **메인 허브 (`MainHubScreen`)**: 중앙 시작 진형 체스 보드(`HubFormationBoard`), 좌측 프로필·업적/진형 요약 영역, 우측 인벤토리 도크(`HubInventoryDock`), 상단 메뉴(**던전**, **인벤토리**, **도감**, **설정**)로 구성된다.
+- **영구 인벤토리 화면 (`InventoryScreen`)**: 획득한 기물을 8×8 체스 보드(64칸 초과 시 페이지네이션, 저장 수량 제한 없음)로 표시하고, 기물 종류·행마법·고유 특수능력·쿨타임·개체별 랜덤 특수능력·기물 점수 및 `PieceInspectionScreen` 상세창과 제물방/강화방 이동을 제공한다.
+- **설정 메뉴**: `개발자 모드`, `원정 레코드` (`expedition-debugger.html`), `전투 레코드` (`battle-simulator.html`), `기물 테스트`, `타이틀 화면으로 돌아가기`에 접근한다.
 
 ## 1. 책임 분리와 의존 방향
 
@@ -22,6 +28,9 @@
 | `StartingSlot` | 시작 배치 슬롯 | `position: Position`, `kind: PieceType`, `owned_piece_id: Option<OwnedPieceId>`, `royal: bool` |
 | `FormationPolicy` | 미확정 편성 규칙용 정책 훅 | `max_pieces: Option<usize>`, `allowed_ranks: Option<Vec<i32>>`, `allow_duplicate_kinds: bool` |
 | `ProfileCurrencies` | 영구 재화 | `join_shards: u32` (합류 조각), `position_shards: u32` (위치 조각), `join_contracts: u32` (합류 계약서), `position_swaps: u32` (위치 계약서/교환서) |
+| `ShardKind` / `ContractKind` | 제물·교환 자원 식별자 | `JoinShard` / `PositionShard`, `JoinContract` / `PositionContract` |
+| `ContractExchangeRates` | 계약서 교환 비용 설정 | `join_contract_cost: 50`, `position_contract_cost: 30` (`ProfileSnapshot::exchange_rates`에 노출) |
+| `SacrificeResult` / `ContractExchangeResult` | 제물·교환 결과 | `sacrificed_piece_id`, `shard_kind`, `shard_amount` / `contract`, `shards_spent`, `contracts_gained` |
 | `PermanentRewardGrant` | 멱등 보상 지급 번들 | `grant_id: String`, `pieces: Vec<PieceGrant>`, `join_shards`, `position_shards`, `join_contracts`, `position_swaps` |
 | `ExpeditionSurvivor` | 승리 원정의 생존 기물 추출 스냅샷 | `source_piece_id`, `kind`, `random_abilities`, `royal`, `is_starting`, `from_permanent_inventory` |
 | `ClearRewardPolicy` | 미확정 클리어 보상 규칙 분리 정책 | `candidate_count`, `include_royal`, `include_starting_pieces`, `include_deployed_owned_pieces`, `random_ability_policy` |
@@ -89,6 +98,12 @@ let summary = game.expedition_summary();
 3. `ALL` 상수 슬라이스에 `RandomAbilityDefinition`(키·아이콘·이름·설명·효과)을 등록한다.
 4. 생성 확률·개수·부여 시점 규칙은 `RandomAbilityPolicy`에 분리해 관리한다.
 
+### 영구 자원 추가 및 비용 조정 방법 (`crates/chesslayer/src/profile.rs`)
+
+1. 새로운 계정 단위 영구 자원을 추가할 때는 `ProfileCurrencies`에 필드를 추가하고 `ProfileCurrenciesSave`/`Profile::restore_state` 및 `PermanentRewardGrant`/`SettlementReceipt`와 동기화한다.
+2. 계약서 교환 비용은 `ContractExchangeRates` 구조체(`Default`: 합류 50, 위치 30)에서 관리하며 `ProfileSnapshot::exchange_rates`를 통해 UI에 전달한다.
+3. 제물방은 `Profile::sacrifice_piece`가 기물 제거와 `determine_sacrifice_shard_kind` 기반 단일 조각 지급(기물 점수 `combat_state::classification` 참조, 50/50 확률, 랜덤 특수능력 추가 보상 없음)을 원자적으로 처리한다.
+
 ### WASM API (`crates/chesslayer-web/src/lib.rs`)
 
 - `new WebProfile()` / `WebProfile.restore_state(saved)` / `profile.export_state()` / `profile.snapshot()`
@@ -96,6 +111,7 @@ let summary = game.expedition_summary();
 - `profile.use_position_swap(fromCell, toCell, requestId)`
 - `profile.apply_reward_grant(grantJson)` — `{ grant_id, pieces: [{ key, random_abilities?, source? }], join_shards, position_shards, join_contracts, position_swaps }`
 - `profile.prepare_clear_reward(game)` / `profile.claim_clear_reward(expeditionId, sourcePieceId)`
+- `profile.sacrifice_piece(BigInt(ownedPieceId), requestId)` / `profile.exchange_shards_for_contract(contractKind, requestId)`
 - `WebGame.start_dungeon_with_profile(seed, dungeonId, profile, expeditionId)` / `WebGame.start_chronicle_with_profile(seed, profile, expeditionId)`
 - `game.expedition_summary()`
 
@@ -114,14 +130,13 @@ let summary = game.expedition_summary();
 
 ## 5. 미확정 게임 규칙 (미결 사항)
 
-아래 규칙은 기획 확정 전까지 임의로 고정하지 않았으며, 공용 기반과 정책 훅(`FormationPolicy`, `ClearRewardPolicy`, `RandomAbilityPolicy`, `ExpeditionSummary`, `apply_reward_grant`)만 제공한다.
+아래 규칙은 기획 확정 전까지 임의로 고정하지 않았으며, 공용 기반과 정책 훅(`FormationPolicy`, `ClearRewardPolicy`, `RandomAbilityPolicy`, `PermanentEnhancementPolicy`, `ContractUsePolicy`, `ExpeditionSummary`, `apply_reward_grant`)만 제공한다.
 
 1. **생존 기물 3기 미만일 때의 보상 처리**: `ClearRewardPolicy::candidate_count`는 최대 3기이며 생존 기물이 3기 미만이면 남은 생존 기물 수만큼 후보로 제시된다(0기이면 자동 완료 처리). 별도 보정 규칙은 미확정.
 2. **킹/로얄·시작 기물·외부 투입 기물의 보상 후보 포함 여부**: `ClearRewardPolicy`에서 `include_royal`, `include_starting_pieces`, `include_deployed_owned_pieces`를 기본 `true`로 분리해 추후 조정할 수 있다.
-3. **강화된 기물의 강화 상태 및 랜덤 특수능력 계승·생성 시점**: 현행 `OwnedPiece`와 `StartingSlot`은 기본 `PieceType`과 `random_abilities`를 보관하며, 원정 중 승격/강화 이월 여부 및 랜덤 특수능력 생성 시점(`RandomAbilityPolicy`)은 미확정.
-4. **원정 실패 시 기물 획득 여부**: 패배 시 영구 인벤토리 반출 또는 부분 보상 지급 여부 미확정.
-5. **시작 기물의 최대 개수**: `FormationPolicy::max_pieces`가 `None`으로 열려 있음.
-6. **시작 포지션의 허용 배치 범위**: `FormationPolicy::allowed_ranks`가 `None`으로 열려 있으며 현재는 기술적 8×8 보드 범위만 검증함.
-7. **동일 기물의 중복 배치 가능 여부**: `FormationPolicy::allow_duplicate_kinds`가 `true`로 열려 있음.
-8. **시작 기물 제거 및 재배치 정책**: 현재는 합류 계약서(추가)와 위치 교환서(이동·교환)만 제공하며 제거/교체 UI 및 정책은 미확정.
-9. **던전별 계약서 지급량**: 던전/보스 클리어 시 합류 계약서·위치 교환서 지급 수량 미확정(현재 자동 지급 규칙 없음).
+3. **영구 강화방 규칙 (`PermanentEnhancementPolicy`)**: 강화 방식, 필요 자원, 강화 단계, 기존 기물 테크트리·랜덤 특수능력·원정 내부 강화와의 관계는 미확정(`enhancement_enabled = false`, UI는 인벤토리 내 접근 경로와 `PermanentEnhancement` 구조체만 제공).
+4. **계약서 원정·추가 사용 규칙 (`ContractUsePolicy`, `ContractUseContext`)**: 현재는 허브 시작 포지션 합류/이동·교환만 활성화되어 있으며, 원정 중 계약서 사용 및 추가 제한 규칙은 미확정(`expedition_item_bridge_enabled = false`).
+5. **강화된 기물의 강화 상태 및 랜덤 특수능력 계승·생성 시점**: 현행 `OwnedPiece`와 `StartingSlot`은 기본 `PieceType`과 `random_abilities`를 보관하며, 원정 중 승격/강화 이월 여부 및 랜덤 특수능력 생성 시점(`RandomAbilityPolicy`)은 미확정.
+6. **원정 실패 시 기물 획득 여부**: 패배 시 영구 인벤토리 반출 또는 부분 보상 지급 여부 미확정.
+7. **시작 기물의 최대 개수·배치 범위·중복 배치·제거 정책**: `FormationPolicy`의 `max_pieces`, `allowed_ranks`, `allow_duplicate_kinds`로 분리되어 있으며, 배치된 기물 해제/제거 규칙은 미확정.
+8. **던전별 계약서 및 조각 지급량**: 던전/보스 클리어 시 합류 계약서·위치 교환서 자동 지급 수량 미확정(제물방을 통한 조각 획득 및 50/30 교환만 확정).

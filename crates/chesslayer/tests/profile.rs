@@ -3,9 +3,10 @@ use chesslayer::content::pieces::{BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK};
 use chesslayer::game::{starting_roster, Command, Game};
 use chesslayer::map::NodeKind;
 use chesslayer::profile::{
-    AcquisitionSource, ClearRewardPolicy, ExpeditionSurvivor, FormationPolicy,
-    PermanentRewardGrant, PieceGrant, Profile, ProfileError, RecruitmentSource, StartingPosition,
-    StartingSlot,
+    determine_sacrifice_shard_kind, AcquisitionSource, ClearRewardPolicy, ContractExchangeRates,
+    ContractKind, ContractUseContext, ContractUsePolicy, ExpeditionSurvivor, FormationPolicy,
+    PermanentEnhancementPolicy, PermanentRewardGrant, PieceGrant, Profile, ProfileError,
+    RecruitmentSource, ShardKind, StartingPosition, StartingSlot,
 };
 use chesslayer::save::{
     ClearRewardCandidateSave, GameSave, PendingClearRewardSave, ProfileSave, SaveError,
@@ -1372,4 +1373,218 @@ fn clear_reward_policy_filters_deduplicates_and_validates_run_state() {
     assert_eq!(pending.candidates[0].source_piece_id, 3_000_001);
     assert_eq!(pending.candidates[0].kind, BISHOP);
     assert!(!pending.claimed);
+}
+
+#[test]
+fn sacrifice_piece_removes_atomically_grants_single_shard_type_at_50_50_and_round_trips() {
+    let mut profile = Profile::new();
+    let policy = FormationPolicy::default();
+
+    // Register Queen (score 9 with random ability -> still grants exact score 9),
+    // Rook (score 5), and deployed Knight (score 3, cannot sacrifice while deployed).
+    let queen_id = profile
+        .register_owned_piece_with_abilities(QUEEN, vec![RandomAbilityId::MaxManaPlus1], None)
+        .unwrap();
+    let rook_id = profile.register_owned_piece(ROOK, None).unwrap();
+    let receipt = profile
+        .apply_reward_grant(PermanentRewardGrant {
+            grant_id: "setup-deployed-knight".into(),
+            pieces: vec![PieceGrant::new(KNIGHT, None)],
+            join_shards: 0,
+            position_shards: 0,
+            join_contracts: 1,
+            position_swaps: 0,
+        })
+        .unwrap();
+    let deployed_knight_id = receipt.registered_piece_ids[0];
+    profile
+        .use_join_contract(deployed_knight_id, Position::new(1, 7), &policy, Some("deploy-knight"))
+        .unwrap();
+
+    // Deployed piece must be rejected without touching inventory or shards.
+    assert_eq!(
+        profile.sacrifice_piece(deployed_knight_id, Some("sac-deployed")),
+        Err(ProfileError::PieceAlreadyDeployed(deployed_knight_id))
+    );
+    assert!(profile.inventory().get(deployed_knight_id).is_some());
+    assert_eq!(profile.currencies().join_shards, 0);
+    assert_eq!(profile.currencies().position_shards, 0);
+
+    // Verify 50/50 split uniformity across 1,000 piece IDs and determinism.
+    let mut join_count = 0usize;
+    let mut pos_count = 0usize;
+    for id in 1u64..=1000 {
+        let first = determine_sacrifice_shard_kind(id, ROOK);
+        let second = determine_sacrifice_shard_kind(id, ROOK);
+        assert_eq!(first, second);
+        match first {
+            ShardKind::JoinShard => join_count += 1,
+            ShardKind::PositionShard => pos_count += 1,
+        }
+    }
+    assert!((450..=550).contains(&join_count), "join_count={join_count}");
+    assert_eq!(join_count + pos_count, 1000);
+
+    // Sacrifice Queen (score 9, NO extra reward for MaxManaPlus1) and verify single shard kind only.
+    let queen_score = profile
+        .snapshot()
+        .inventory
+        .iter()
+        .find(|piece| piece.id == queen_id)
+        .unwrap()
+        .score;
+    assert_eq!(queen_score, 9);
+    let expected_shard = determine_sacrifice_shard_kind(queen_id, QUEEN);
+    let result = profile
+        .sacrifice_piece(queen_id, Some("sac-queen"))
+        .unwrap();
+    assert_eq!(result.sacrificed_piece_id, queen_id);
+    assert_eq!(result.shard_kind, expected_shard);
+    assert_eq!(result.shard_amount, 9);
+    assert!(profile.inventory().get(queen_id).is_none());
+
+    match expected_shard {
+        ShardKind::JoinShard => {
+            assert_eq!(profile.currencies().join_shards, 9);
+            assert_eq!(profile.currencies().position_shards, 0);
+        }
+        ShardKind::PositionShard => {
+            assert_eq!(profile.currencies().join_shards, 0);
+            assert_eq!(profile.currencies().position_shards, 9);
+        }
+    }
+
+    // Repeated sacrifice of same piece or duplicate request_id must fail without side effects.
+    let currencies_after = profile.currencies();
+    assert_eq!(
+        profile.sacrifice_piece(queen_id, Some("sac-queen-again")),
+        Err(ProfileError::PieceNotOwned(queen_id))
+    );
+    assert_eq!(
+        profile.sacrifice_piece(rook_id, Some(" sac-queen ")),
+        Err(ProfileError::DuplicateTransaction("sac-queen".into()))
+    );
+    assert_eq!(profile.currencies(), currencies_after);
+    assert!(profile.inventory().get(rook_id).is_some());
+
+    // Save/restore round-trip and compare after identical next sacrifice command.
+    let saved = profile.export_state();
+    let mut restored =
+        Profile::restore_state(ProfileSave::from_json(&serde_json::to_string(&saved).unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(restored.export_state(), saved);
+
+    let live_res = profile.sacrifice_piece(rook_id, Some("sac-rook")).unwrap();
+    let restored_res = restored.sacrifice_piece(rook_id, Some("sac-rook")).unwrap();
+    assert_eq!(live_res, restored_res);
+    assert_eq!(profile.export_state(), restored.export_state());
+    assert_eq!(profile.snapshot(), restored.snapshot());
+}
+
+#[test]
+fn contract_exchange_enforces_costs_updates_balances_and_round_trips() {
+    let mut profile = Profile::new();
+    let rates = ContractExchangeRates::default();
+    assert_eq!(rates.join_contract_cost, 50);
+    assert_eq!(rates.position_contract_cost, 30);
+
+    // Seed 49 join shards and 29 position shards -> both exchanges must fail without mutating state.
+    profile
+        .apply_reward_grant(PermanentRewardGrant {
+            grant_id: "short-shards".into(),
+            pieces: vec![],
+            join_shards: 49,
+            position_shards: 29,
+            join_contracts: 0,
+            position_swaps: 0,
+        })
+        .unwrap();
+    assert_eq!(
+        profile.exchange_shards_for_contract(ContractKind::JoinContract, &rates, Some("ex-fail-1")),
+        Err(ProfileError::InsufficientCurrency)
+    );
+    assert_eq!(
+        profile.exchange_shards_for_contract(
+            ContractKind::PositionContract,
+            &rates,
+            Some("ex-fail-2")
+        ),
+        Err(ProfileError::InsufficientCurrency)
+    );
+    assert_eq!(profile.currencies().join_shards, 49);
+    assert_eq!(profile.currencies().position_shards, 29);
+
+    // Top up +1/+1 to reach exact 50 / 30 thresholds, exchange both contracts, then round-trip.
+    profile
+        .apply_reward_grant(PermanentRewardGrant {
+            grant_id: "exact-shards".into(),
+            pieces: vec![],
+            join_shards: 10,
+            position_shards: 1,
+            join_contracts: 0,
+            position_swaps: 0,
+        })
+        .unwrap();
+    assert_eq!(profile.currencies().join_shards, 59);
+    assert_eq!(profile.currencies().position_shards, 30);
+
+    let join_ex = profile
+        .exchange_shards_for_contract(ContractKind::JoinContract, &rates, Some("ex-join-1"))
+        .unwrap();
+    assert_eq!(join_ex.shards_spent, 50);
+    assert_eq!(join_ex.contracts_gained, 1);
+    assert_eq!(profile.currencies().join_shards, 9);
+    assert_eq!(profile.currencies().join_contracts, 1);
+
+    // Insufficient again after spending 50 (9 < 50).
+    assert_eq!(
+        profile.exchange_shards_for_contract(ContractKind::JoinContract, &rates, Some("ex-join-2")),
+        Err(ProfileError::InsufficientCurrency)
+    );
+
+    let saved = profile.export_state();
+    let mut restored =
+        Profile::restore_state(ProfileSave::from_json(&serde_json::to_string(&saved).unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(restored.export_state(), saved);
+
+    let pos_live = profile
+        .exchange_shards_for_contract(ContractKind::PositionContract, &rates, Some("ex-pos-1"))
+        .unwrap();
+    let pos_restored = restored
+        .exchange_shards_for_contract(ContractKind::PositionContract, &rates, Some("ex-pos-1"))
+        .unwrap();
+    assert_eq!(pos_live, pos_restored);
+    assert_eq!(profile.currencies().position_shards, 0);
+    assert_eq!(profile.currencies().position_swaps, 1);
+    assert_eq!(profile.export_state(), restored.export_state());
+
+    // Custom rates override works without touching engine rules.
+    let discounted = ContractExchangeRates {
+        join_contract_cost: 9,
+        position_contract_cost: 10,
+    };
+    profile
+        .exchange_shards_for_contract(ContractKind::JoinContract, &discounted, Some("ex-discount"))
+        .unwrap();
+    assert_eq!(profile.currencies().join_shards, 0);
+    assert_eq!(profile.currencies().join_contracts, 2);
+}
+
+#[test]
+fn permanent_enhancement_and_contract_extension_hooks_default_to_uncommitted_rules() {
+    let enhancement_policy = PermanentEnhancementPolicy::default();
+    assert!(!enhancement_policy.enabled);
+
+    let contract_policy = ContractUsePolicy::default();
+    assert!(contract_policy.hub_formation_enabled);
+    assert!(!contract_policy.expedition_item_bridge_enabled);
+    assert_ne!(
+        ContractUseContext::HubFormation,
+        ContractUseContext::Expedition
+    );
+
+    let profile = Profile::new();
+    let snap = profile.snapshot();
+    assert!(!snap.enhancement_enabled);
 }

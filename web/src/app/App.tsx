@@ -3,7 +3,10 @@ import { useGameSession } from "../game/useGameSession";
 import { Compendium } from "../Compendium";
 import { PieceSandbox } from "../PieceSandbox";
 import { DungeonSelectScreen } from "../hub/DungeonSelectScreen";
+import { EnhancementRoomScreen } from "../hub/EnhancementRoomScreen";
+import { InventoryScreen } from "../hub/InventoryScreen";
 import { MainHubScreen } from "../hub/MainHubScreen";
+import { SacrificeRoomScreen } from "../hub/SacrificeRoomScreen";
 import { HomeScreen } from "../screens/HomeScreen";
 import { GameScreen } from "../screens/GameScreen";
 import { AppChrome, type AppScreen } from "./AppChrome";
@@ -87,6 +90,21 @@ export function App() {
             setError("");
             setScreen("dungeons");
           }}
+          onOpenInventory={() => {
+            setError("");
+            profileStorage.setProfileError("");
+            setScreen("inventory");
+          }}
+          onOpenSacrifice={() => {
+            setError("");
+            profileStorage.setProfileError("");
+            setScreen("sacrifice");
+          }}
+          onOpenEnhancement={() => {
+            setError("");
+            profileStorage.setProfileError("");
+            setScreen("enhancement");
+          }}
           onOpenCompendium={() => {
             setError("");
             setScreen("compendium");
@@ -115,6 +133,59 @@ export function App() {
           onResume={session.resume}
           onStartDungeon={(dungeonId) => session.startDungeon(dungeonId)}
           onStartChronicle={session.startChronicle}
+        />
+      )}
+      {screen === "inventory" && (
+        <InventoryScreen
+          snapshot={profileStorage.profileSnapshot}
+          compendiumPieces={entries}
+          encounterStatuses={encounterStatuses}
+          onOpenSacrifice={() => {
+            setError("");
+            profileStorage.setProfileError("");
+            setScreen("sacrifice");
+          }}
+          onOpenEnhancement={() => {
+            setError("");
+            profileStorage.setProfileError("");
+            setScreen("enhancement");
+          }}
+          onBack={() => {
+            setError("");
+            profileStorage.setProfileError("");
+            setScreen("hub");
+          }}
+        />
+      )}
+      {screen === "sacrifice" && (
+        <SacrificeRoomScreen
+          snapshot={profileStorage.profileSnapshot}
+          error={profileStorage.profileError}
+          onClearError={() => profileStorage.setProfileError("")}
+          onSacrificePiece={profileStorage.sacrificePiece}
+          onExchangeContract={profileStorage.exchangeContract}
+          onBack={() => {
+            setError("");
+            profileStorage.setProfileError("");
+            setScreen("hub");
+          }}
+        />
+      )}
+      {screen === "enhancement" && (
+        <EnhancementRoomScreen
+          snapshot={profileStorage.profileSnapshot}
+          compendiumPieces={entries}
+          encounterStatuses={encounterStatuses}
+          onOpenSacrifice={() => {
+            setError("");
+            profileStorage.setProfileError("");
+            setScreen("sacrifice");
+          }}
+          onBack={() => {
+            setError("");
+            profileStorage.setProfileError("");
+            setScreen("hub");
+          }}
         />
       )}
       {screen === "compendium" && (

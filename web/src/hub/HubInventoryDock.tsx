@@ -12,12 +12,18 @@ export function HubInventoryDock({
   drag,
   onInspectPiece,
   onHoverPiece,
+  onOpenInventory,
+  onOpenSacrifice,
+  onOpenEnhancement,
 }: {
   snapshot: ProfileSnapshot | null;
   compendiumPieces: CompendiumPiece[];
   drag: FormationDragController;
   onInspectPiece: (piece: Piece, rect: DOMRect | null, lookupSelector: string) => void;
   onHoverPiece: (piece: Piece | null) => void;
+  onOpenInventory?: () => void;
+  onOpenSacrifice?: () => void;
+  onOpenEnhancement?: () => void;
 }) {
   const compendiumByKind = useMemo(
     () => new Map(compendiumPieces.map((entry) => [entry.kind, entry])),
@@ -154,6 +160,26 @@ export function HubInventoryDock({
           ? "합류 계약서가 0장입니다. 보유 기물을 보드에 합류시키려면 합류 계약서 1장이 필요합니다."
           : "미배치 기물을 보드 빈 칸으로 드래그하면 합류 계약서 1장을 사용해 합류시킬 수 있습니다."}
       </p>
+
+      {(onOpenInventory || onOpenSacrifice || onOpenEnhancement) && (
+        <div className="hub-dock-actions">
+          {onOpenInventory && (
+            <button type="button" className="secondary" onClick={onOpenInventory}>
+              인벤토리 보드 열기 →
+            </button>
+          )}
+          {onOpenSacrifice && (
+            <button type="button" className="secondary" onClick={onOpenSacrifice}>
+              제물방 이동 →
+            </button>
+          )}
+          {onOpenEnhancement && (
+            <button type="button" className="secondary" onClick={onOpenEnhancement}>
+              강화방 이동 →
+            </button>
+          )}
+        </div>
+      )}
     </aside>
   );
 }

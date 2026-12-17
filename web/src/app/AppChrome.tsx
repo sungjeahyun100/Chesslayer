@@ -5,7 +5,16 @@ import { expeditionLabel } from "../progress";
 import { version } from "../../package.json";
 import { BuildInfo } from "../BuildInfo";
 
-export type AppScreen = "title" | "hub" | "dungeons" | "game" | "compendium" | "sandbox";
+export type AppScreen =
+  | "title"
+  | "hub"
+  | "dungeons"
+  | "inventory"
+  | "sacrifice"
+  | "enhancement"
+  | "game"
+  | "compendium"
+  | "sandbox";
 
 function screenEditionLabel(screen: AppScreen, state: Snapshot | null): string {
   switch (screen) {
@@ -15,6 +24,12 @@ function screenEditionLabel(screen: AppScreen, state: Snapshot | null): string {
       return "MAIN HUB";
     case "dungeons":
       return "DUNGEONS";
+    case "inventory":
+      return "INVENTORY";
+    case "sacrifice":
+      return "SACRIFICE ROOM";
+    case "enhancement":
+      return "ENHANCEMENT ROOM";
     case "compendium":
       return "COMPENDIUM";
     case "sandbox":

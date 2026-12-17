@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WebProfile, type WebGame } from "../wasm/chesslayer_web";
-import type { ProfileSnapshot } from "../types";
+import type {
+  ContractExchangeResult,
+  ContractKind,
+  ProfileSnapshot,
+  SacrificeResult,
+} from "../types";
 import { localProfileSaves, type ProfileSaveAdapter } from "./profileSaveAdapter";
 
 const unavailable = "브라우저 저장소를 사용할 수 없어 영구 프로필이 저장되지 않습니다.";
@@ -167,6 +172,32 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     [runMutation],
   );
 
+  const sacrificePiece = useCallback(
+    async (ownedPieceId: number): Promise<SacrificeResult | null> => {
+      const requestId = nextRequestId("sacrifice", requestCounter);
+      const result = await runMutation((profile) => {
+        const raw = profile.sacrifice_piece(BigInt(ownedPieceId), requestId);
+        const parsed: { result: SacrificeResult } = JSON.parse(raw);
+        return parsed.result;
+      });
+      return result.ok ? result.value : null;
+    },
+    [runMutation],
+  );
+
+  const exchangeContract = useCallback(
+    async (contractKind: ContractKind): Promise<ContractExchangeResult | null> => {
+      const requestId = nextRequestId("exchange", requestCounter);
+      const result = await runMutation((profile) => {
+        const raw = profile.exchange_shards_for_contract(contractKind, requestId);
+        const parsed: { result: ContractExchangeResult } = JSON.parse(raw);
+        return parsed.result;
+      });
+      return result.ok ? result.value : null;
+    },
+    [runMutation],
+  );
+
   return {
     profileRef,
     profileSnapshot,
@@ -179,5 +210,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     applyRewardGrant,
     prepareClearReward,
     claimClearReward,
+    sacrificePiece,
+    exchangeContract,
   };
 }

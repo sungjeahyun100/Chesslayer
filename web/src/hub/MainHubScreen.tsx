@@ -30,6 +30,9 @@ export function MainHubScreen({
   onUsePositionSwap,
   onResume,
   onOpenDungeons,
+  onOpenInventory,
+  onOpenSacrifice,
+  onOpenEnhancement,
   onOpenCompendium,
   onOpenSandbox,
   onOpenTitle,
@@ -49,6 +52,9 @@ export function MainHubScreen({
   onUsePositionSwap: (fromCell: number, toCell: number) => Promise<boolean>;
   onResume: () => void;
   onOpenDungeons: () => void;
+  onOpenInventory: () => void;
+  onOpenSacrifice: () => void;
+  onOpenEnhancement: () => void;
   onOpenCompendium: () => void;
   onOpenSandbox: () => void;
   onOpenTitle: () => void;
@@ -133,6 +139,8 @@ export function MainHubScreen({
     return el?.getBoundingClientRect() ?? inspection.sourceRect;
   }, [inspection]);
 
+  const joinShards = snapshot?.currencies.join_shards ?? 0;
+  const positionShards = snapshot?.currencies.position_shards ?? 0;
   const joinContracts = snapshot?.currencies.join_contracts ?? 0;
   const positionSwaps = snapshot?.currencies.position_swaps ?? 0;
   const startingSlots = snapshot?.starting_position ?? [];
@@ -174,7 +182,15 @@ export function MainHubScreen({
               disabled={!ready}
               onClick={onOpenDungeons}
             >
-              던전 선택 →
+              던전 →
+            </button>
+            <button
+              type="button"
+              className="resume-button"
+              disabled={!ready}
+              onClick={onOpenInventory}
+            >
+              인벤토리
             </button>
             <button
               type="button"
@@ -182,7 +198,7 @@ export function MainHubScreen({
               disabled={!ready}
               onClick={onOpenCompendium}
             >
-              기물 도감
+              도감
             </button>
             <div className="hub-settings-wrap" ref={settingsRef}>
               <button
@@ -214,7 +230,18 @@ export function MainHubScreen({
                       window.location.assign("./expedition-debugger.html");
                     }}
                   >
-                    <span>원정 테스트</span>
+                    <span>원정 레코드</span>
+                    <small>↗</small>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      window.location.assign("./battle-simulator.html");
+                    }}
+                  >
+                    <span>전투 레코드</span>
                     <small>↗</small>
                   </button>
                   <button
@@ -237,7 +264,7 @@ export function MainHubScreen({
                       onOpenTitle();
                     }}
                   >
-                    <span>타이틀 화면</span>
+                    <span>타이틀 화면으로 돌아가기</span>
                     <small>←</small>
                   </button>
                 </div>
@@ -326,6 +353,23 @@ export function MainHubScreen({
               </div>
             )}
           </div>
+          <section className="hub-profile-card" aria-label="프로필 및 업적">
+            <span className="expedition-rest-summary-eyebrow">프로필 · 업적</span>
+            <dl className="hub-profile-stats">
+              <div>
+                <dt>합류 조각</dt>
+                <dd>{joinShards}개</dd>
+              </div>
+              <div>
+                <dt>위치 조각</dt>
+                <dd>{positionShards}개</dd>
+              </div>
+            </dl>
+            <div className="hub-achievement-stub">
+              <strong>업적</strong>
+              <span>업적 시스템 확장 예정</span>
+            </div>
+          </section>
         </aside>
 
         <div className="expedition-rest-board-column">
@@ -347,6 +391,9 @@ export function MainHubScreen({
           drag={drag}
           onInspectPiece={inspectPiece}
           onHoverPiece={setHoveredInventory}
+          onOpenInventory={onOpenInventory}
+          onOpenSacrifice={onOpenSacrifice}
+          onOpenEnhancement={onOpenEnhancement}
         />
       </div>
 

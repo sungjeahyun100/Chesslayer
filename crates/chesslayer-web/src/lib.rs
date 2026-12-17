@@ -2,8 +2,8 @@ use chesslayer::game::{Command, ExpeditionDebugConfig, ExpeditionDebugOp, Game, 
 use chesslayer::map::NodeKind;
 use chesslayer::content::{dungeons, encounters, pieces};
 use chesslayer::profile::{
-    AcquisitionSource, ClearRewardPolicy, FormationPolicy, PermanentRewardGrant, PieceGrant,
-    Profile,
+    AcquisitionSource, ClearRewardPolicy, ContractExchangeRates, ContractKind, FormationPolicy,
+    PermanentRewardGrant, PieceGrant, Profile,
 };
 use chesslayer::{ActiveAbilityId, Encounter, Position, RandomAbilityId};
 use chesslayer::save::{
@@ -440,6 +440,47 @@ impl WebProfile {
             .map_err(|err| JsValue::from_str(&err.to_string()))?;
         let payload = serde_json::json!({
             "owned_piece_id": owned_piece_id,
+            "snapshot": self.profile.snapshot(),
+        });
+        Ok(payload.to_string())
+    }
+
+    pub fn sacrifice_piece(
+        &mut self,
+        owned_piece_id: u64,
+        request_id: Option<String>,
+    ) -> Result<String, JsValue> {
+        let result = self
+            .profile
+            .sacrifice_piece(owned_piece_id, request_id.as_deref())
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        let payload = serde_json::json!({
+            "result": result,
+            "snapshot": self.profile.snapshot(),
+        });
+        Ok(payload.to_string())
+    }
+
+    pub fn exchange_shards_for_contract(
+        &mut self,
+        contract_kind: &str,
+        request_id: Option<String>,
+    ) -> Result<String, JsValue> {
+        let contract = match contract_kind {
+            "join_contract" => ContractKind::JoinContract,
+            "position_contract" => ContractKind::PositionContract,
+            _ => return Err(JsValue::from_str("알 수 없는 계약서 종류입니다.")),
+        };
+        let result = self
+            .profile
+            .exchange_shards_for_contract(
+                contract,
+                &ContractExchangeRates::default(),
+                request_id.as_deref(),
+            )
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        let payload = serde_json::json!({
+            "result": result,
             "snapshot": self.profile.snapshot(),
         });
         Ok(payload.to_string())
@@ -1028,6 +1069,56 @@ mod save_tests {
             .profile
             .claim_clear_reward("web-clear-exp", chosen_source_id)
             .is_err());
+    }
+
+    #[test]
+    fn web_profile_sacrifices_piece_and_exchanges_contracts() {
+        use serde_json::{json, Value};
+
+        let mut profile = WebProfile::new();
+        profile
+            .apply_reward_grant(
+                &json!({
+                    "grant_id": "web-sac-grant",
+                    "pieces": [{"key": "queen"}],
+                    "join_shards": 50,
+                    "position_shards": 30
+                })
+                .to_string(),
+            )
+            .unwrap();
+        let snap: Value = serde_json::from_str(&profile.snapshot()).unwrap();
+        assert_eq!(snap["exchange_rates"]["join_contract_cost"], 50);
+        assert_eq!(snap["exchange_rates"]["position_contract_cost"], 30);
+        let queen_id = snap["inventory"][0]["id"].as_u64().unwrap();
+
+        let sac_payload: Value = serde_json::from_str(
+            &profile
+                .sacrifice_piece(queen_id, Some("web-sac-1".into()))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(sac_payload["result"]["sacrificed_piece_id"], queen_id);
+        assert_eq!(sac_payload["result"]["shard_amount"], 9);
+        assert_eq!(sac_payload["snapshot"]["inventory"].as_array().unwrap().len(), 0);
+
+        let ex1: Value = serde_json::from_str(
+            &profile
+                .exchange_shards_for_contract("join_contract", Some("web-ex-1".into()))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ex1["result"]["shards_spent"], 50);
+        assert_eq!(ex1["snapshot"]["currencies"]["join_contracts"], 1);
+
+        let ex2: Value = serde_json::from_str(
+            &profile
+                .exchange_shards_for_contract("position_contract", Some("web-ex-2".into()))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ex2["result"]["shards_spent"], 30);
+        assert_eq!(ex2["snapshot"]["currencies"]["position_swaps"], 1);
     }
 
     #[test]

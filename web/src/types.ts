@@ -468,6 +468,31 @@ export interface ProfileCurrencies {
   position_swaps: number;
 }
 
+export type ShardKind = "join_shard" | "position_shard";
+
+export type ContractKind = "join_contract" | "position_contract";
+
+export interface ContractExchangeRates {
+  join_contract_cost: number;
+  position_contract_cost: number;
+}
+
+export interface SacrificeResult {
+  sacrificed_piece_id: number;
+  kind: number;
+  key: string;
+  name: string;
+  shard_kind: ShardKind;
+  shard_amount: number;
+}
+
+export interface ContractExchangeResult {
+  contract: ContractKind;
+  shard_kind: ShardKind;
+  shards_spent: number;
+  contracts_gained: number;
+}
+
 export type AcquisitionSource =
   | {
       type: "expedition_recruit";
@@ -526,6 +551,8 @@ export interface StartingSlotView {
 export interface ProfileSnapshot {
   revision: number;
   currencies: ProfileCurrencies;
+  exchange_rates?: ContractExchangeRates;
+  enhancement_enabled?: boolean;
   inventory: OwnedPieceView[];
   starting_position: StartingSlotView[];
   pending_clear_reward: PendingClearRewardView | null;

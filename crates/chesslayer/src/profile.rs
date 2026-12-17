@@ -263,6 +263,97 @@ pub struct ProfileCurrencies {
     pub position_swaps: u32,
 }
 
+/// Shard currency type granted by sacrificing an owned piece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShardKind {
+    JoinShard,
+    PositionShard,
+}
+
+/// Contract currency type obtained by exchanging shards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContractKind {
+    JoinContract,
+    PositionContract,
+}
+
+/// Configurable shard costs required to exchange for contracts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContractExchangeRates {
+    pub join_contract_cost: u32,
+    pub position_contract_cost: u32,
+}
+
+impl Default for ContractExchangeRates {
+    fn default() -> Self {
+        Self {
+            join_contract_cost: 50,
+            position_contract_cost: 30,
+        }
+    }
+}
+
+impl ContractExchangeRates {
+    pub fn cost_for(&self, contract: ContractKind) -> u32 {
+        match contract {
+            ContractKind::JoinContract => self.join_contract_cost,
+            ContractKind::PositionContract => self.position_contract_cost,
+        }
+    }
+}
+
+/// Authoritative result of sacrificing a permanent piece in the Sacrifice Room.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SacrificeResult {
+    pub sacrificed_piece_id: OwnedPieceId,
+    pub kind: PieceType,
+    pub key: &'static str,
+    pub name: &'static str,
+    pub shard_kind: ShardKind,
+    pub shard_amount: u32,
+}
+
+/// Authoritative result of exchanging shards for a contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ContractExchangeResult {
+    pub contract: ContractKind,
+    pub shard_kind: ShardKind,
+    pub shards_spent: u32,
+    pub contracts_gained: u32,
+}
+
+/// Reserved extension point separating undecided permanent enhancement rules from core state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PermanentEnhancementPolicy {
+    pub enabled: bool,
+}
+
+/// Execution context for contract usage once expedition or additional hub effects are defined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContractUseContext {
+    HubFormation,
+    Expedition,
+}
+
+/// Extension point separating future contract activation contexts from shard exchange rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContractUsePolicy {
+    pub hub_formation_enabled: bool,
+    pub expedition_item_bridge_enabled: bool,
+}
+
+impl Default for ContractUsePolicy {
+    fn default() -> Self {
+        Self {
+            hub_formation_enabled: true,
+            expedition_item_bridge_enabled: false,
+        }
+    }
+}
+
 /// Piece reward entry included in a `PermanentRewardGrant`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PieceGrant {
@@ -865,6 +956,115 @@ impl Profile {
         Ok(owned_id)
     }
 
+    /// Atomically removes an undeployed permanent piece and grants shards equal to its piece score.
+    pub fn sacrifice_piece(
+        &mut self,
+        owned_piece_id: OwnedPieceId,
+        request_id: Option<&str>,
+    ) -> Result<SacrificeResult, ProfileError> {
+        let request_id = self.check_request_id(request_id)?.map(str::to_string);
+        let piece = self
+            .inventory
+            .get(owned_piece_id)
+            .ok_or(ProfileError::PieceNotOwned(owned_piece_id))?
+            .clone();
+        ensure_registered_piece(piece.kind)?;
+        if self.starting_position.contains_owned(owned_piece_id) {
+            return Err(ProfileError::PieceAlreadyDeployed(owned_piece_id));
+        }
+
+        let (_, raw_score) = crate::battle::combat_state::classification(piece.kind);
+        let shard_amount = u32::try_from(raw_score.max(0)).unwrap_or(0);
+        let shard_kind = determine_sacrifice_shard_kind(owned_piece_id, piece.kind);
+
+        let next_shard_total = match shard_kind {
+            ShardKind::JoinShard => self
+                .currencies
+                .join_shards
+                .checked_add(shard_amount)
+                .ok_or(ProfileError::CurrencyOverflow)?,
+            ShardKind::PositionShard => self
+                .currencies
+                .position_shards
+                .checked_add(shard_amount)
+                .ok_or(ProfileError::CurrencyOverflow)?,
+        };
+
+        let def = pieces::registry().definition(piece.kind);
+        let removed = self
+            .inventory
+            .remove(owned_piece_id)
+            .ok_or(ProfileError::PieceNotOwned(owned_piece_id))?;
+        match shard_kind {
+            ShardKind::JoinShard => self.currencies.join_shards = next_shard_total,
+            ShardKind::PositionShard => self.currencies.position_shards = next_shard_total,
+        }
+        if let Some(id) = request_id {
+            self.applied_transactions.insert(id);
+        }
+        self.revision += 1;
+
+        Ok(SacrificeResult {
+            sacrificed_piece_id: removed.id,
+            kind: removed.kind,
+            key: def.map_or("unknown", |d| d.key),
+            name: def.map_or("알 수 없는 기물", |d| d.name),
+            shard_kind,
+            shard_amount,
+        })
+    }
+
+    /// Atomically spends shards according to `rates` to grant 1 contract of `contract`.
+    pub fn exchange_shards_for_contract(
+        &mut self,
+        contract: ContractKind,
+        rates: &ContractExchangeRates,
+        request_id: Option<&str>,
+    ) -> Result<ContractExchangeResult, ProfileError> {
+        let request_id = self.check_request_id(request_id)?.map(str::to_string);
+        let cost = rates.cost_for(contract);
+        let (shard_kind, current_shards, current_contracts) = match contract {
+            ContractKind::JoinContract => (
+                ShardKind::JoinShard,
+                self.currencies.join_shards,
+                self.currencies.join_contracts,
+            ),
+            ContractKind::PositionContract => (
+                ShardKind::PositionShard,
+                self.currencies.position_shards,
+                self.currencies.position_swaps,
+            ),
+        };
+        let next_shards = current_shards
+            .checked_sub(cost)
+            .ok_or(ProfileError::InsufficientCurrency)?;
+        let next_contracts = current_contracts
+            .checked_add(1)
+            .ok_or(ProfileError::CurrencyOverflow)?;
+
+        match contract {
+            ContractKind::JoinContract => {
+                self.currencies.join_shards = next_shards;
+                self.currencies.join_contracts = next_contracts;
+            }
+            ContractKind::PositionContract => {
+                self.currencies.position_shards = next_shards;
+                self.currencies.position_swaps = next_contracts;
+            }
+        }
+        if let Some(id) = request_id {
+            self.applied_transactions.insert(id);
+        }
+        self.revision += 1;
+
+        Ok(ContractExchangeResult {
+            contract,
+            shard_kind,
+            shards_spent: cost,
+            contracts_gained: 1,
+        })
+    }
+
     pub fn snapshot(&self) -> ProfileSnapshot {
         let registry = pieces::registry();
         let inventory = self
@@ -953,6 +1153,8 @@ impl Profile {
         ProfileSnapshot {
             revision: self.revision,
             currencies: self.currencies,
+            exchange_rates: ContractExchangeRates::default(),
+            enhancement_enabled: PermanentEnhancementPolicy::default().enabled,
             inventory,
             starting_position,
             pending_clear_reward,
@@ -1022,9 +1224,26 @@ pub struct StartingSlotView {
 pub struct ProfileSnapshot {
     pub revision: u64,
     pub currencies: ProfileCurrencies,
+    pub exchange_rates: ContractExchangeRates,
+    pub enhancement_enabled: bool,
     pub inventory: Vec<OwnedPieceView>,
     pub starting_position: Vec<StartingSlotView>,
     pub pending_clear_reward: Option<PendingClearRewardView>,
+}
+
+/// Deterministically resolves the shard kind granted by sacrificing `owned_piece_id` with a 50/50 split.
+pub fn determine_sacrifice_shard_kind(owned_piece_id: OwnedPieceId, kind: PieceType) -> ShardKind {
+    let mut x = owned_piece_id
+        .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ (u64::from(kind).wrapping_mul(0xbf58_476d_1ce4_e5b9));
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^= x >> 31;
+    if (x & 1) == 0 {
+        ShardKind::JoinShard
+    } else {
+        ShardKind::PositionShard
+    }
 }
 
 fn ensure_registered_piece(kind: PieceType) -> Result<(), ProfileError> {
