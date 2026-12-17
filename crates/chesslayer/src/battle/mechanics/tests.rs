@@ -78,14 +78,14 @@ mod smoke {
         battle.resolve_choice(101).unwrap();
         battle.eat_corpse(1).unwrap();
         assert!(battle.pending_choice().is_none());
-        assert_eq!(battle.take_resource_effects(), (4, 0));
+        assert_eq!(battle.take_resource_effects(), 4);
         assert_eq!(battle.status(101).hunger, 2);
 
         battle.end_turn().unwrap();
         battle.end_turn().unwrap();
         battle.eat_corpse(1).unwrap();
         assert!(battle.pending_choice().is_none());
-        assert_eq!(battle.take_resource_effects(), (3, 0));
+        assert_eq!(battle.take_resource_effects(), 3);
         assert_eq!(battle.status(101).hunger, 2);
     }
 
@@ -567,7 +567,7 @@ mod smoke {
         }
         b.eat_corpse(1).unwrap();
         b.eat_corpse(1).unwrap();
-        assert_eq!(b.take_resource_effects(), (2, 0));
+        assert_eq!(b.take_resource_effects(), 2);
         assert_eq!(b.actions_left, 1);
         b.end_turn().unwrap();
         b.eat_corpse(101).unwrap();
@@ -660,26 +660,20 @@ mod smoke {
     }
 
     #[test]
-    fn shooting_requires_and_spends_ammunition_without_moving() {
+    fn shooting_applies_cooldown_without_moving_and_allows_movement() {
         let mut b = fixture(pieces::RIFLEMAN);
         b.force_search_shot(true);
         b.grant_ward(101).unwrap();
         let from = Position::new(3, 4);
-        b.set_ammunition(0);
-        assert!(b.special_actions(from).is_empty());
-        b.set_ammunition(1);
         let shot = b
             .special_actions(from)
             .into_iter()
             .find(|a| a.first.effect == Effect::Catch && a.first.take == Position::new(3, 3))
             .unwrap();
-        b.set_ammunition(0);
-        assert_eq!(b.apply_piece_action(&shot), Err(Error::IllegalAction));
-        assert_eq!(b.turn, PLAYER);
-        b.set_ammunition(1);
         b.apply_piece_action(&shot).unwrap();
         assert_eq!(b.board.piece_at(from).unwrap().unwrap().id, 1);
-        assert_eq!(b.take_resource_effects().1, -1);
+        assert_eq!(b.take_resource_effects(), 0);
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 1);
         assert!(matches!(
             b.combat_events.last(),
             Some(CombatEvent::ActionResolved {
@@ -694,6 +688,214 @@ mod smoke {
             b.board.piece_at(Position::new(3, 3)).unwrap().unwrap().kind,
             PAWN
         );
+
+        // Next owner turn decrements 1 -> 0 so shooting is available again.
+        assert_eq!(b.turn, ENEMY);
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 1);
+        b.end_turn().unwrap();
+        assert_eq!(b.turn, PLAYER);
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 0);
+        assert!(!b.special_actions(from).is_empty());
+    }
+
+    #[test]
+    fn tank_cooldown_is_independent_per_instance_blocks_ability_allows_move_and_resets() {
+        let mut b = Battle::new(BattleStart {
+            players: vec![
+                PlayerPiece {
+                    id: 1,
+                    kind: pieces::TANK,
+                    origin: Position::new(2, 6),
+                    position: Some(Position::new(2, 6)),
+                    moved: false,
+                    upgrades: vec![],
+                    persistent: BTreeMap::new(),
+                    random_abilities: vec![],
+                },
+                PlayerPiece {
+                    id: 2,
+                    kind: pieces::TANK,
+                    origin: Position::new(5, 6),
+                    position: Some(Position::new(5, 6)),
+                    moved: false,
+                    upgrades: vec![],
+                    persistent: BTreeMap::new(),
+                    random_abilities: vec![],
+                },
+                PlayerPiece {
+                    id: 3,
+                    kind: KING,
+                    origin: Position::new(4, 7),
+                    position: Some(Position::new(4, 7)),
+                    moved: false,
+                    upgrades: vec![],
+                    persistent: BTreeMap::new(),
+                    random_abilities: vec![],
+                },
+            ],
+            encounter: Encounter {
+                enemies: vec![
+                    EnemyPiece {
+                        id: 100,
+                        kind: KING,
+                        position: Position::new(7, 0),
+                    },
+                    EnemyPiece {
+                        id: 101,
+                        kind: PAWN,
+                        position: Position::new(2, 3),
+                    },
+                    EnemyPiece {
+                        id: 102,
+                        kind: PAWN,
+                        position: Position::new(5, 3),
+                    },
+                ],
+                royal_id: 100,
+                additional_royal_ids: vec![],
+            },
+        })
+        .unwrap();
+        b.force_search_shot(false);
+        let shot1 = b
+            .ability_candidates(Position::new(2, 6))
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == ActiveAbilityId::Shoot)
+            .unwrap()
+            .action(vec![Position::new(2, 3)]);
+        b.apply_battle_action(&BattleAction::Ability(shot1.clone())).unwrap();
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 2);
+        assert_eq!(b.ability_cooldown(2, ActiveAbilityId::Shoot), 0);
+
+        // Enemy turn start does not decrement player cooldowns.
+        assert_eq!(b.turn, ENEMY);
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 2);
+        b.end_turn().unwrap();
+
+        // Player turn 2: Tank 1 decrements 2 -> 1; still blocked from shooting, but can move. Tank 2 can shoot.
+        assert_eq!(b.turn, PLAYER);
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 1);
+        assert_eq!(b.ability_cooldown(2, ActiveAbilityId::Shoot), 0);
+        assert!(b.ability_candidates(Position::new(2, 6)).unwrap().is_empty());
+        assert_eq!(
+            b.apply_battle_action(&BattleAction::Ability(shot1)),
+            Err(Error::IllegalAction)
+        );
+        assert!(!b.battle_actions(Position::new(2, 6)).unwrap().is_empty());
+        assert!(!b.ability_candidates(Position::new(5, 6)).unwrap().is_empty());
+
+        // Normal move is allowed while on cooldown.
+        let move1 = b
+            .battle_actions(Position::new(2, 6))
+            .unwrap()
+            .into_iter()
+            .find(|a| matches!(a, BattleAction::Move(_)) && a.destination() == Position::new(2, 5))
+            .unwrap();
+        b.apply_battle_action(&move1).unwrap();
+
+        // Enemy turn start (auto-ended after 1 action): player cooldown stays 1.
+        assert_eq!(b.turn, ENEMY);
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 1);
+        b.end_turn().unwrap();
+
+        // Player turn 3: Tank 1 decrements 1 -> 0; shooting is available again.
+        assert_eq!(b.turn, PLAYER);
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 0);
+        assert!(!b.ability_candidates(Position::new(2, 5)).unwrap().is_empty());
+
+        // Resetting roster for a new battle clears cooldowns.
+        b.apply_battle_action(&BattleAction::Ability(
+            b.ability_candidates(Position::new(2, 5))
+                .unwrap()
+                .into_iter()
+                .find(|c| c.id == ActiveAbilityId::Shoot)
+                .unwrap()
+                .action(vec![Position::new(2, 3)]),
+        ))
+        .unwrap();
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 2);
+        let roster = b.outcome();
+        b.phase = Phase::Finished;
+        b.replace_roster_at_rest(roster).unwrap();
+        assert_eq!(b.ability_cooldown(1, ActiveAbilityId::Shoot), 0);
+    }
+
+    #[test]
+    fn enemy_pieces_follow_identical_cooldown_rules() {
+        let mut b = Battle::new(BattleStart {
+            players: vec![
+                PlayerPiece {
+                    id: 1,
+                    kind: KING,
+                    origin: Position::new(4, 7),
+                    position: Some(Position::new(4, 7)),
+                    moved: false,
+                    upgrades: vec![],
+                    persistent: BTreeMap::new(),
+                    random_abilities: vec![],
+                },
+                PlayerPiece {
+                    id: 2,
+                    kind: PAWN,
+                    origin: Position::new(3, 5),
+                    position: Some(Position::new(3, 5)),
+                    moved: false,
+                    upgrades: vec![],
+                    persistent: BTreeMap::new(),
+                    random_abilities: vec![],
+                },
+            ],
+            encounter: Encounter {
+                enemies: vec![
+                    EnemyPiece {
+                        id: 100,
+                        kind: KING,
+                        position: Position::new(7, 0),
+                    },
+                    EnemyPiece {
+                        id: 101,
+                        kind: pieces::MORTAR,
+                        position: Position::new(3, 1),
+                    },
+                ],
+                royal_id: 100,
+                additional_royal_ids: vec![],
+            },
+        })
+        .unwrap();
+        b.end_turn().unwrap();
+        assert_eq!(b.turn, ENEMY);
+        b.force_search_shot(false);
+        let shot = b
+            .ability_candidates(Position::new(3, 1))
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == ActiveAbilityId::Shoot)
+            .unwrap()
+            .action(vec![Position::new(3, 5)]);
+        b.apply_battle_action(&BattleAction::Ability(shot)).unwrap();
+        assert_eq!(b.ability_cooldown(101, ActiveAbilityId::Shoot), 3);
+
+        // Player turn start does not reduce enemy cooldown.
+        assert_eq!(b.turn, PLAYER);
+        assert_eq!(b.ability_cooldown(101, ActiveAbilityId::Shoot), 3);
+        b.end_turn().unwrap();
+
+        // Enemy turn 2: decrements 3 -> 2; shot blocked, move allowed.
+        assert_eq!(b.turn, ENEMY);
+        assert_eq!(b.ability_cooldown(101, ActiveAbilityId::Shoot), 2);
+        assert!(b.ability_candidates(Position::new(3, 1)).unwrap().is_empty());
+        assert!(!b.battle_actions(Position::new(3, 1)).unwrap().is_empty());
+
+        b.end_turn().unwrap();
+        b.end_turn().unwrap();
+        assert_eq!(b.ability_cooldown(101, ActiveAbilityId::Shoot), 1);
+
+        b.end_turn().unwrap();
+        b.end_turn().unwrap();
+        assert_eq!(b.ability_cooldown(101, ActiveAbilityId::Shoot), 0);
+        assert!(!b.ability_candidates(Position::new(3, 1)).unwrap().is_empty());
     }
     #[test]
     fn weakness_follows_the_recorded_upgrade_path() {
@@ -747,7 +949,7 @@ mod smoke {
             for n in 1..=4 {
                 battle.eat_corpse(guest).unwrap();
                 if owner == PLAYER {
-                    assert_eq!(battle.take_resource_effects(), (if n <= 3 { 2 } else { 1 }, 0));
+                    assert_eq!(battle.take_resource_effects(), if n <= 3 { 2 } else { 1 });
                 } else {
                     assert!(battle.mechanics.pending_enemy_blessing);
                     assert_eq!(battle.mechanics.pending_enemy_guest_moves, n.min(3));
@@ -758,7 +960,6 @@ mod smoke {
     #[test]
     fn missed_shot_ends_turn_despite_remaining_actions() {
         let mut b = fixture(pieces::RIFLEMAN);
-        b.set_ammunition(1);
         b.actions_left = 3;
         b.force_search_shot(false);
         let from = Position::new(3, 4);
@@ -777,7 +978,6 @@ mod smoke {
     #[test]
     fn resolved_shot_and_corpse_capture_end_turn() {
         let mut shot = fixture(pieces::RIFLEMAN);
-        shot.set_ammunition(1);
         shot.actions_left = 3;
         shot.force_search_shot(false);
         shot.free_counterattack(1, 101, true).unwrap();

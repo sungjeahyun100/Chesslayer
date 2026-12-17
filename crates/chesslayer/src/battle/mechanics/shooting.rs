@@ -254,12 +254,6 @@ impl Battle {
             .shot_hit_chance(from, to, profile)
             .ok_or(Error::IllegalAction)?;
         if actor.owner == PLAYER {
-            let cost = profile.ammo_cost;
-            if self.mechanics.ammo < cost {
-                return Err(Error::IllegalAction);
-            }
-            self.mechanics.ammo -= cost;
-            self.mechanics.pending_ammo -= cost as i32;
             *self.mechanics.shot_counts.entry(actor.id).or_default() += 1;
         }
         let impact = if self.roll_shot(chance) {
@@ -412,7 +406,6 @@ mod tests {
         battle
             .sandbox_place(3, pieces::PAWN, ENEMY, target)
             .unwrap();
-        battle.set_ammunition(2);
 
         let action = battle
             .ability_candidates(from)
@@ -446,7 +439,7 @@ mod tests {
                 ..
             }) if targets == &[(target, Some(3))] && *landed == from && area.is_empty()
         ));
-        assert_eq!(battle.take_resource_effects().1, -2);
+        assert_eq!(battle.take_resource_effects(), 0);
         assert_eq!(battle.piece_position(3).unwrap().0, target);
     }
 

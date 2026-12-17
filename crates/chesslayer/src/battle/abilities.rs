@@ -109,7 +109,6 @@ mod tests {
                             AbilityEffect::GrantStatus(StatusId::Madness, 1),
                             AbilityEffect::Resources {
                                 mana: 2,
-                                ammo: 0,
                             },
                         ],
                     ),
@@ -136,8 +135,7 @@ mod tests {
                             AbilityEffect::Damage(1),
                             AbilityEffect::Heal(2),
                             AbilityEffect::Resources {
-                                mana: 0,
-                                ammo: 1,
+                                mana: 1,
                             },
                         ],
                     ),
@@ -177,6 +175,7 @@ mod tests {
             moved: false,
             upgrades: vec![],
             persistent: BTreeMap::new(),
+            random_abilities: vec![],
         };
         let enemy = |id, kind, position| EnemyPiece { id, kind, position };
         let mut battle = Battle::with_rules(
@@ -206,7 +205,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(battle.status(MOVER_ID).madness, 1);
-        assert_eq!(battle.take_resource_effects(), (2, 0));
+        assert_eq!(battle.take_resource_effects(), 2);
 
         let action = |battle: &Battle, from| {
             battle
@@ -226,7 +225,7 @@ mod tests {
         assert!(presentation.passive_abilities[0].show_in_compendium);
         assert_eq!(battle.stats(MOVER_ID).move_rights, 1);
         assert_eq!(battle.stats(MOVER_ID).health, 3);
-        assert_eq!(battle.take_resource_effects(), (0, 1));
+        assert_eq!(battle.take_resource_effects(), 1);
         assert!(battle
             .cell_effects_at(TO)
             .any(|(effect, _)| effect.id == PLAGUE));
@@ -241,7 +240,7 @@ mod tests {
             .unwrap();
         assert_eq!(battle.board.piece_at(TO).unwrap(), Some(mover));
         assert_eq!(battle.stats(MOVER_ID).health, 3);
-        assert_eq!(battle.take_resource_effects(), (0, 1));
+        assert_eq!(battle.take_resource_effects(), 1);
     }
 }
 
@@ -313,7 +312,6 @@ pub enum AbilityEffect {
     TransitionLayer(LayerId),
     Resources {
         mana: i32,
-        ammo: i32,
     },
 }
 
@@ -778,30 +776,19 @@ impl Battle {
                     if owner != PLAYER {
                         continue;
                     }
-                    let (mana, ammo) = if self.mechanics.player_artillery {
-                        (0, amount)
-                    } else {
-                        (amount, 0)
-                    };
-                    EffectCommand::GrantResources {
-                        mana,
-                        ammo,
-                    }
+                    EffectCommand::GrantResources { mana: amount }
                 }
                 AbilityEffect::PlayerResources { mana } => {
                     if owner != PLAYER {
                         continue;
                     }
-                    EffectCommand::GrantResources {
-                        mana,
-                        ammo: 0,
-                    }
+                    EffectCommand::GrantResources { mana }
                 }
-                AbilityEffect::Resources { mana, ammo } => {
+                AbilityEffect::Resources { mana } => {
                     if owner != PLAYER {
                         continue;
                     }
-                    EffectCommand::GrantResources { mana, ammo }
+                    EffectCommand::GrantResources { mana }
                 }
                 AbilityEffect::Damage(amount) => {
                     if amount > 0 {

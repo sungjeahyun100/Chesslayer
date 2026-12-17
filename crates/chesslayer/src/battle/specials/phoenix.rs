@@ -386,7 +386,6 @@ mod tests {
     fn phoenix_shot_and_zero_health_effect_resolve_one_form_at_a_time() {
         let mut battle = encounter_with_ally(pieces::RIFLEMAN);
         battle.stats_mut(ROOK_ID).attack = 3;
-        battle.mechanics.ammo = 1;
         battle.force_search_shot(true);
         battle
             .apply_battle_action(&BattleAction::Ability(AbilityAction {

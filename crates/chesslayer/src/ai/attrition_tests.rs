@@ -17,6 +17,7 @@ fn scene(players: &[(PieceType, Position)], enemies: &[(PieceType, Position)]) -
             moved: false,
             upgrades: vec![],
             persistent: Default::default(),
+            random_abilities: vec![],
         })
         .collect();
     let enemies = enemies

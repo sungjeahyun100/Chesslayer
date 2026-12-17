@@ -540,6 +540,7 @@ impl Battle {
                 moved: false,
                 upgrades: vec![],
                 persistent: BTreeMap::new(),
+                random_abilities: vec![],
             });
         }
         let ingredient = self.has_ingredient_lord();

@@ -7,13 +7,13 @@ pub const RIFLEMAN: PieceType = 70;
 
 pub const DEFINITION: PieceDefinition = PieceDefinition {
     presentation: PiecePresentation {
-        quick_special: Some("전방 3방향 사격 · 탄약 1"),
+        quick_special: Some("전방 3방향 사격 · 쿨타임 1턴"),
         passive_abilities: &[
             PassivePresentation::new(
                 "rifleman_profile",
                 "⌖",
                 "전열 소총 사격",
-                "전방 세 방향 6칸 이내 사격(명중 95%, 추가 거리당 5%p 감소, 탄약 1 소모).",
+                "전방 세 방향 6칸 이내 사격(명중 95%, 추가 거리당 5%p 감소, 쿨타임 1턴).",
                 Some("사격 시"),
             ),
         ],
@@ -22,11 +22,11 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     infantry: true,
     active_abilities: &[ActiveAbilityDefinition::shot(ShotProfile {
         falloff_start: 0,
-        ammo_cost: 1,
         ..ShotProfile::new(100, 5, 6, ShotPath::Forward)
-    })],
+    })
+    .with_cooldown(1)],
     value: 25,
-    description: "상하좌우 한 칸 이동·포획. 전방 세 방향 6칸 이내 제자리 사격, 명중 95%에서 추가 거리마다 5%p 감소, 탄약 1 소모.",
+    description: "상하좌우 한 칸 이동·포획. 전방 세 방향 6칸 이내 제자리 사격, 명중 95%에서 추가 거리마다 5%p 감소, 쿨타임 1턴.",
     ..PieceDefinition::new(RIFLEMAN, "rifleman", "소총수", movement)
 };
 

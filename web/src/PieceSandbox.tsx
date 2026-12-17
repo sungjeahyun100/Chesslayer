@@ -12,7 +12,7 @@ type BoardAction = { index: number; target: number; capture: boolean; special: b
 type BoardSnapshot = {
   pieces: BoardPiece[]; actions: BoardAction[]; abilities: Ability[]; choice: { name: string; targets: number[]; can_finish: boolean } | null;
   cell_effects: CellEffect[];
-  events: string[]; relics: string[]; mana: number; ammo: number;
+  events: string[]; relics: string[]; mana: number;
 };
 
 function rootFor(pieces: CompendiumPiece[], kind: number) {
@@ -166,7 +166,7 @@ function SandboxBoard({ engine, pieces }: { engine: WebSandbox; pieces: Compendi
       </aside>
       <section className="sandbox-v2-center">
         <div className="sandbox-v2-toolbar"><div role="group" aria-label="배치 진영"><button className={owner === 0 ? "selected" : ""} onClick={() => { setOwner(0); setPlacing(true); setSelected(null); setAbilityChoice(null); }}>백 배치</button><button className={owner === 1 ? "selected" : ""} onClick={() => { setOwner(1); setPlacing(true); setSelected(null); setAbilityChoice(null); }}>흑 배치</button></div>
-          <span className="sandbox-resources">마나 {snapshot.mana} · 포탄량 {snapshot.ammo} / 10</span>
+          <span className="sandbox-resources">마나 {snapshot.mana}</span>
           <button className={placing ? "selected" : ""} onClick={() => { setPlacing(true); setSelected(null); setAbilityChoice(null); }}>기물 배치</button>
           <button onClick={() => run(() => engine.progress_effects(), true)}>효과 진행</button>
           <button onClick={() => { if (run(() => engine.clear())) origins.current.clear(); }}>보드 초기화</button></div>

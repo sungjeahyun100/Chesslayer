@@ -332,11 +332,27 @@ impl Battle {
         self.advance_turn_end_layers(self.turn)
     }
     pub(in crate::battle) fn start_mechanics_turn(&mut self) -> Result<(), Error> {
+        self.tick_turn_cooldowns(self.turn);
         self.boss_pull_hooks()?;
         resolve_phase(self, StatusPhase::OwnerTurnStart)?;
         self.sync_players();
         self.update_result(ResultReason::RoyalCaptured);
         Ok(())
+    }
+    fn tick_turn_cooldowns(&mut self, owner: PlayerId) {
+        let owner_pieces: HashSet<PieceId> = self
+            .living(owner)
+            .into_iter()
+            .map(|(_, piece)| piece.id)
+            .collect();
+        self.mechanics.ability_cooldowns.retain(|(piece_id, _), remaining| {
+            if owner_pieces.contains(piece_id) {
+                *remaining = remaining.saturating_sub(1);
+                *remaining > 0
+            } else {
+                true
+            }
+        });
     }
     pub(crate) fn advance_pest(&mut self) -> Result<(), Error> {
         // Snapshot the counts before spreading. A reinfection must not change another
@@ -557,10 +573,7 @@ impl Battle {
         Ok(())
     }
     fn grant_meal_mana(&mut self) -> Result<(), Error> {
-        self.execute_effect_follow_up(EffectCommand::GrantResources {
-            mana: 1,
-            ammo: 0,
-        })?;
+        self.execute_effect_follow_up(EffectCommand::GrantResources { mana: 1 })?;
         Ok(())
     }
 

@@ -442,6 +442,7 @@ mod tests {
                 moved: false,
                 upgrades: vec![],
                 persistent: Default::default(),
+                random_abilities: vec![],
             })
             .collect();
         let mut battle = Battle::with_options(

@@ -5,8 +5,6 @@ const MAX_VISIBLE_ORBS = 6;
 export function CombatResources({
   mana: manaResource,
   baseMana = 3,
-  ammo,
-  ammoCapacity,
   round,
   turn,
   encounter,
@@ -14,8 +12,6 @@ export function CombatResources({
 }: {
   mana: number | null;
   baseMana?: number;
-  ammo: number | null;
-  ammoCapacity: number | null;
   round: number;
   turn: number;
   encounter: string;
@@ -41,10 +37,7 @@ export function CombatResources({
   const overflowMana = Math.max(0, mana - MAX_VISIBLE_ORBS);
   const compactOrbs = maxMana > 4;
 
-  const ariaLabel = [
-    manaResource !== null && `마나 ${mana} / ${maxMana}`,
-    ammo !== null && `포탄량 ${ammo} / ${ammoCapacity ?? 10}`,
-  ].filter(Boolean).join(", ");
+  const ariaLabel = manaResource !== null ? `마나 ${mana} / ${maxMana}` : "";
 
   return (
     <div
@@ -72,37 +65,6 @@ export function CombatResources({
           <small>/{maxMana}</small>
         </span>
       </div>}
-      {ammo !== null && (
-        <div
-          className="ammo-resource"
-          title={`포탄량 ${ammo} / ${ammoCapacity ?? 10}`}
-          aria-label={`포탄량 ${ammo} / ${ammoCapacity ?? 10}`}
-        >
-          <svg
-            className="ammo-icon"
-            viewBox="0 0 16 16"
-            width="13"
-            height="13"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M6.2 13.5h3.6V6.8L8 2.2 6.2 6.8v6.7Z"
-              fill="currentColor"
-              fillOpacity="0.9"
-            />
-            <path
-              d="M5.4 13.5h5.2"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinecap="round"
-            />
-          </svg>
-          <span className="ammo-count">
-            <b>{ammo}</b>/{ammoCapacity ?? 10}
-          </span>
-        </div>
-      )}
     </div>
   );
 }

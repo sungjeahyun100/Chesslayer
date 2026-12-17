@@ -390,7 +390,7 @@ impl Relic {
             Self::GoldenTray => "턴마다 아군의 첫 시체 포획 시 마나 1을 얻습니다.",
             Self::SmilingMask => "전투당 한 번, 아군의 시체 포획 시 적 비로얄 하나의 허기를 한 단계 악화합니다.",
             Self::EternalFeastBell => "전투당 한 번, 아군의 세 번째 시체 포획 시 마나 1을 회복합니다.",
-            Self::FireControl => "아군의 사격 명중률이 10%p 증가합니다. 탄약은 창고에 저장되며 턴마다 회복되지 않습니다.",
+            Self::FireControl => "아군의 사격 명중률이 10%p 증가합니다.",
             Self::BallisticComputer => "기물별로 한 전투에서 두 번째 사격부터 명중률이 10%p 증가합니다.",
             Self::ReconScope => "아군 사격 명중률이 15%p 증가합니다.",
             Self::Silencer => "전투마다 아군의 첫 막히지 않은 사격 명중 시 마나 1을 얻습니다.",

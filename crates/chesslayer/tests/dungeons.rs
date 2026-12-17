@@ -227,7 +227,6 @@ fn chronicle_progresses_across_all_basic_dungeons_preserving_run_state() {
     // Acquire persistent progression across floors: gold, item, relic, and recruit.
     game.grant_item("imperfect_evolution_stone", 1).unwrap();
     game.relics.push(Relic::Initiative);
-    game.ammo = Some(4);
     game.debug_enter_node(NodeKind::Combat, Some(0)).unwrap();
     // Mark queen dead before finishing boss to verify boss transition revival.
     game.battle.force_remove(&[4]).unwrap();
@@ -252,7 +251,6 @@ fn chronicle_progresses_across_all_basic_dungeons_preserving_run_state() {
     assert_eq!(game.gold, expected_gold_after_f1);
     assert_eq!(game.relics, vec![Relic::Initiative]);
     assert_eq!(game.inventory().quantity("imperfect_evolution_stone"), 1);
-    assert_eq!(game.ammo, game.snapshot().ammo_capacity);
     assert!(game
         .battle
         .outcome()

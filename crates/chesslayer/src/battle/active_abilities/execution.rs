@@ -172,6 +172,11 @@ impl Battle {
                 .turn_used
                 .insert(AbilityUse::Active(actor.id, definition.id));
         }
+        if definition.cooldown() > 0 {
+            self.mechanics
+                .ability_cooldowns
+                .insert((actor.id, definition.id), definition.cooldown());
+        }
         if matches!(definition.cost, Cost::CorpseBag) {
             self.execute_effect_follow_up(EffectCommand::ChangeSelectedStatus {
                 target: actor.id,

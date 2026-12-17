@@ -2,7 +2,7 @@ import type { CompendiumPiece } from "../Compendium";
 import { isSubspaceCell } from "../board/boardCoords";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
 import { statusDefinitions, statusVisuals, type StatusKind } from "../game/statusVisuals";
-import type { BossState, EnemyInspection, Piece, Snapshot } from "../types";
+import type { BossState, EnemyInspection, Piece, RandomAbilityView, Snapshot } from "../types";
 
 export type FactionKey = "ally" | "enemy" | "neutral";
 
@@ -18,6 +18,7 @@ export interface InspectedAbility {
   name: string;
   description: string;
   condition?: string;
+  cooldown?: string;
   availability?: string;
 }
 
@@ -80,6 +81,7 @@ export interface PieceInspectionData {
     absorbedPieces: { name: string; piece: CompendiumPiece | null }[];
   };
   abilities: InspectedAbility[];
+  randomAbilities: RandomAbilityView[];
   statuses: InspectedStatus[];
 }
 
@@ -288,10 +290,23 @@ export function buildPieceInspectionData({
   const isPlayerTurn = state?.phase === "combat" && state?.turn === 0;
   const liveStatus = (targetCount: number) => targetCount ? `현재 대상 ${targetCount}곳` : "현재 대상 없음";
   const seenActive = new Set<string>();
+  const cooldownById = new Map((piece.ability_cooldowns ?? []).map((entry) => [entry.id, entry]));
   for (const active of piece.active_ability_info ?? definition?.abilities ?? []) {
     if (seenActive.has(active.id)) continue;
     seenActive.add(active.id);
     const live = livePieceAbilities.find((candidate) => candidate.id === active.id && candidate.copied_kind == null);
+    const cd = cooldownById.get(active.id);
+    const baseCooldown = active.cooldown ?? cd?.cooldown ?? 0;
+    const remainingCooldown = cd?.remaining ?? 0;
+    const availability = remainingCooldown > 0
+      ? `쿨타임 ${remainingCooldown}턴 남음`
+      : piece.owner === 1
+        ? enemyEffectStatusText(active.id, active.effect_id, enemyEffects) ?? (baseCooldown > 0 ? "사용 가능" : undefined)
+        : piece.owner === 0 && isPlayerTurn && live
+          ? liveStatus(live.targets.length)
+          : baseCooldown > 0
+            ? "사용 가능"
+            : undefined;
     abilities.push({
       id: `active:${active.id}`,
       kind: "active",
@@ -299,15 +314,15 @@ export function buildPieceInspectionData({
       name: active.name,
       description: active.description,
       condition: active.condition,
-      availability: piece.owner === 1
-        ? enemyEffectStatusText(active.id, active.effect_id, enemyEffects)
-        : piece.owner === 0 && isPlayerTurn && live ? liveStatus(live.targets.length) : undefined,
+      cooldown: baseCooldown > 0 ? `쿨타임 ${baseCooldown}턴` : undefined,
+      availability,
     });
   }
   for (const live of livePieceAbilities) {
     const key = live.copied_kind == null ? live.id : `${live.copied_kind}:${live.id}`;
     if (seenActive.has(key)) continue;
     seenActive.add(key);
+    const baseCooldown = live.cooldown ?? 0;
     abilities.push({
       id: `live-active:${key}`,
       kind: "active",
@@ -315,6 +330,7 @@ export function buildPieceInspectionData({
       name: live.name,
       description: live.description,
       condition: live.condition,
+      cooldown: baseCooldown > 0 ? `쿨타임 ${baseCooldown}턴` : undefined,
       availability: isPlayerTurn ? liveStatus(live.targets.length) : undefined,
     });
   }
@@ -509,6 +525,7 @@ export function buildPieceInspectionData({
       absorbedPieces,
     },
     abilities,
+    randomAbilities: piece.random_abilities ?? [],
     statuses,
   };
 }

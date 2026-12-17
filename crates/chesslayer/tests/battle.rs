@@ -12,6 +12,7 @@ fn player(id: u32, kind: u16, pos: Position) -> PlayerPiece {
         moved: false,
         upgrades: vec!["veteran".into()],
         persistent: Default::default(),
+        random_abilities: vec![],
     }
 }
 fn enemy(id: u32, kind: u16, pos: Position) -> EnemyPiece {

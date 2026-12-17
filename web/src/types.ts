@@ -23,6 +23,20 @@ export interface ActiveAbilityInfo {
   name: string;
   description: string;
   condition?: string;
+  cooldown?: number;
+}
+export interface AbilityCooldownView {
+  id: string;
+  name: string;
+  cooldown: number;
+  remaining: number;
+}
+export interface RandomAbilityView {
+  id: string;
+  key: string;
+  icon: string;
+  name: string;
+  description: string;
 }
 export interface PiecePresentation {
   movement_archetype?: string;
@@ -48,6 +62,8 @@ export interface Piece {
   movement?: string | null;
   presentation?: PiecePresentation;
   active_ability_info?: ActiveAbilityInfo[];
+  random_abilities?: RandomAbilityView[];
+  ability_cooldowns?: AbilityCooldownView[];
   rolled_movement?: { kind: number; name: string; additional: number | null; additional_name: string | null };
   can_act?: boolean;
   description: string;
@@ -72,6 +88,7 @@ export interface Ability {
   effect_id?: string;
   icon?: string;
   condition?: string;
+  cooldown?: number;
   copied_kind?: number | null;
   mana_cost?: number | null;
   min_targets: number;
@@ -335,8 +352,6 @@ export interface Snapshot {
   shop_reroll_cost?: number;
   reinforcement_options: RestOption[];
   hunger_protection_options: RestOption[];
-  ammo: number | null;
-  ammo_capacity: number | null;
   abilities: Ability[];
   cell_effects: CellEffect[];
   effect_choice: { name: string; targets: number[]; can_finish: boolean } | null;
@@ -447,6 +462,8 @@ export interface Promotion {
 }
 
 export interface ProfileCurrencies {
+  join_shards: number;
+  position_shards: number;
   join_contracts: number;
   position_swaps: number;
 }
@@ -458,6 +475,11 @@ export type AcquisitionSource =
       source: "battle_capture" | "rest" | "shop" | "event" | "direct";
     }
   | {
+      type: "dungeon_clear";
+      expedition_id: string;
+      dungeon_id: string;
+    }
+  | {
       type: "grant";
       label: string;
     };
@@ -467,8 +489,26 @@ export interface OwnedPieceView {
   kind: number;
   key: string;
   name: string;
+  score: number;
+  random_abilities: RandomAbilityView[];
   deployed: boolean;
   source: AcquisitionSource | null;
+}
+
+export interface ClearRewardCandidateView {
+  source_piece_id: number;
+  kind: number;
+  key: string;
+  name: string;
+  score: number;
+  random_abilities: RandomAbilityView[];
+}
+
+export interface PendingClearRewardView {
+  expedition_id: string;
+  dungeon_id: string;
+  candidates: ClearRewardCandidateView[];
+  claimed: boolean;
 }
 
 export interface StartingSlotView {
@@ -480,6 +520,7 @@ export interface StartingSlotView {
   name: string;
   owned_piece_id: number | null;
   royal: boolean;
+  random_abilities?: RandomAbilityView[];
 }
 
 export interface ProfileSnapshot {
@@ -487,6 +528,7 @@ export interface ProfileSnapshot {
   currencies: ProfileCurrencies;
   inventory: OwnedPieceView[];
   starting_position: StartingSlotView[];
+  pending_clear_reward: PendingClearRewardView | null;
 }
 
 export interface RecruitedPieceSummary {

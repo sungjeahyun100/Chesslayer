@@ -12,11 +12,11 @@ pub struct MechanicsSave {
     pub used: Set<AbilityUseSave>,
     #[serde(with = "crate::save::set")]
     pub turn_used: Set<AbilityUseSave>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ability_cooldowns: Vec<AbilityCooldownSave>,
     pub corpse_eaten: [u32; 2],
     pub bell_targets: [Option<PieceId>; 2],
     pub pending_mana: i32,
-    pub pending_ammo: i32,
-    pub ammo: u32,
     pub player_artillery: bool,
     pub enemy_actions: u8,
     pub pending_enemy_blessing: bool,
@@ -64,6 +64,14 @@ pub struct ShootingSave {
     #[serde(with = "crate::save::map")]
     pub shot_counts: Map<PieceId, u32>,
     pub shot_hits_this_turn: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AbilityCooldownSave {
+    pub piece_id: PieceId,
+    pub ability: ActiveKey,
+    pub remaining: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -203,11 +211,18 @@ impl Mechanics {
                 .iter()
                 .map(|use_key| use_key.export_state())
                 .collect(),
+            ability_cooldowns: self
+                .ability_cooldowns
+                .iter()
+                .map(|(&(piece_id, ability), &remaining)| AbilityCooldownSave {
+                    piece_id,
+                    ability: ActiveKey(enum_key(ability)),
+                    remaining,
+                })
+                .collect(),
             corpse_eaten: self.corpse_eaten,
             bell_targets: self.bell_targets,
             pending_mana: self.pending_mana,
-            pending_ammo: self.pending_ammo,
-            ammo: self.ammo,
             player_artillery: self.player_artillery,
             enemy_actions: self.enemy_actions,
             pending_enemy_blessing: self.pending_enemy_blessing,
@@ -308,6 +323,22 @@ impl Mechanics {
                 .collect::<Result<_, _>>()?;
             cell_effects.insert(usize::from(cell), effects);
         }
+        let mut ability_cooldowns = Map::new();
+        for (index, entry) in state.ability_cooldowns.into_iter().enumerate() {
+            let entry_ctx = ctx.field("ability_cooldowns").index(index);
+            if entry.remaining == 0 {
+                return Err(entry_ctx
+                    .field("remaining")
+                    .invalid("cooldown remaining must be greater than zero"));
+            }
+            let ability = entry_ctx.field("ability").active(&entry.ability)?;
+            if ability_cooldowns
+                .insert((entry.piece_id, ability), entry.remaining)
+                .is_some()
+            {
+                return Err(entry_ctx.duplicate(format!("{}:{:?}", entry.piece_id, ability)));
+            }
+        }
         Ok(Self {
             statuses: state
                 .statuses
@@ -323,11 +354,10 @@ impl Mechanics {
                 .collect::<Result<_, _>>()?,
             used: restore_uses(state.used, &ctx.field("used"))?,
             turn_used: restore_uses(state.turn_used, &ctx.field("turn_used"))?,
+            ability_cooldowns,
             corpse_eaten: state.corpse_eaten,
             bell_targets: state.bell_targets,
             pending_mana: state.pending_mana,
-            pending_ammo: state.pending_ammo,
-            ammo: state.ammo,
             player_artillery: state.player_artillery,
             enemy_actions: state.enemy_actions,
             pending_enemy_blessing: state.pending_enemy_blessing,

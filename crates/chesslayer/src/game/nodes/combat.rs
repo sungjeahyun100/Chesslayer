@@ -279,7 +279,6 @@ impl Game {
                 let events = std::mem::take(&mut self.battle.combat_events);
                 self.battle = std::sync::Arc::unwrap_or_clone(duel.expedition);
                 self.battle.combat_events = events;
-                self.ammo = duel.ammo;
                 self.round = duel.round;
                 self.phase = RunPhase::Event;
                 self.plan_enemy_turn();

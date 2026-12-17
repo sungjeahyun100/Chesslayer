@@ -27,6 +27,7 @@ fn battle(
                     moved: false,
                     upgrades: vec![],
                     persistent: Default::default(),
+                    random_abilities: vec![],
                 })
                 .collect(),
             encounter: Encounter {
@@ -285,16 +286,16 @@ fn corpse_rewards_share_a_trigger_but_keep_their_own_limits_and_budgets() {
     battle.enable_move_rights();
     battle.grant_move_rights(2, 1).unwrap();
     move_piece(&mut battle, at(2, 5), at(2, 4));
-    assert_eq!(battle.take_resource_effects(), (3, 0));
+    assert_eq!(battle.take_resource_effects(), 3);
     assert_eq!(battle.stats(2).move_rights, 1);
 
     move_piece(&mut battle, at(2, 4), at(2, 3));
-    assert_eq!(battle.take_resource_effects(), (1, 0));
+    assert_eq!(battle.take_resource_effects(), 1);
     battle.end_turn().unwrap();
     battle.end_turn().unwrap();
     assert_eq!(battle.stats(2).move_rights, 0);
 
     battle.grant_move_rights(2, 1).unwrap();
     move_piece(&mut battle, at(2, 3), at(2, 2));
-    assert_eq!(battle.take_resource_effects(), (3, 0));
+    assert_eq!(battle.take_resource_effects(), 3);
 }

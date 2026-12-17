@@ -157,7 +157,6 @@ impl Game {
         self.nodes.duel = Some(nodes::EventDuel {
             expedition: std::sync::Arc::new(self.battle.clone()),
             round: self.round,
-            ammo: self.ammo,
             instance_id,
         });
         let options = BattleOptions { capture_duel: true, ..BattleOptions::default() };

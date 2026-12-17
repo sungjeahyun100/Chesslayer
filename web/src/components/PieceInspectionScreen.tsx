@@ -433,6 +433,9 @@ export function PieceInspectionScreen({
                         {ability.condition && (
                           <span className="meta-tag">{ability.condition}</span>
                         )}
+                        {ability.cooldown && (
+                          <span className="meta-tag stack">{ability.cooldown}</span>
+                        )}
                         {ability.availability && (
                           <span className="meta-tag live">{ability.availability}</span>
                         )}
@@ -446,6 +449,31 @@ export function PieceInspectionScreen({
               <p className="inspection-empty">고유 특수능력 없음</p>
             )}
           </div>
+
+          {data.randomAbilities.length > 0 && (
+            <div className="inspection-section" style={{ "--stagger": "140ms" } as CSSProperties}>
+              <div className="inspection-section-head">
+                <h3>개체별 랜덤 특수능력</h3>
+                <span className="inspection-section-count">{data.randomAbilities.length}개</span>
+              </div>
+              <ul className="inspection-list">
+                {data.randomAbilities.map((ability) => (
+                  <li key={`random:${ability.id}`} className="inspection-item ability-passive" data-random-ability={ability.key}>
+                    <span className="inspection-item-icon" aria-hidden="true">
+                      {ability.icon}
+                    </span>
+                    <div className="inspection-item-body">
+                      <div className="inspection-item-title">
+                        <strong>{ability.name}</strong>
+                        <span className="meta-tag permanent">개체 고유</span>
+                      </div>
+                      <p>{ability.description}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* 3. 상태이상 */}
           <div className="inspection-section" style={{ "--stagger": "165ms" } as CSSProperties}>

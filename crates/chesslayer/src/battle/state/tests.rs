@@ -24,6 +24,7 @@ fn time_stop_defers_choices_and_keeps_outer_cells_and_effect_sequences() {
             moved: false,
             upgrades: vec![],
             persistent: Map::new(),
+            random_abilities: vec![],
         }],
         encounter: Encounter {
             enemies: vec![EnemyPiece {

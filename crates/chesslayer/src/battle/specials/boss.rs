@@ -335,8 +335,7 @@ impl Battle {
     ) -> Result<(), Error> {
         let directions = Self::boss_shot_directions(at, toward).ok_or(Error::IllegalAction)?;
         let boss = self.bosses.get_mut(&actor.id).ok_or(Error::IllegalAction)?;
-        let cost = u8::try_from(profile.ammo_cost).map_err(|_| Error::IllegalAction)?;
-        boss.ammo = boss.ammo.checked_sub(cost).ok_or(Error::IllegalAction)?;
+        boss.ammo = boss.ammo.checked_sub(1).ok_or(Error::IllegalAction)?;
         self.events.push(format!(
             "부족의 독재자: 3갈래 샷건 발사 · 탄약 {}/2.",
             boss.ammo
@@ -444,6 +443,7 @@ mod tests {
             moved: false,
             upgrades: vec![],
             persistent: BTreeMap::new(),
+            random_abilities: vec![],
         }
     }
     fn battle(extra_players: Vec<PlayerPiece>, extra_enemies: Vec<EnemyPiece>) -> Battle {

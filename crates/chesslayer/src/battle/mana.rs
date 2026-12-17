@@ -1,4 +1,5 @@
 use super::{ActiveAbilityId, Battle, Error, Piece, PieceClass, PlayerMovement, PLAYER};
+use crate::{RandomAbilityEffect, RandomAbilityId};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -27,16 +28,57 @@ pub fn class_mana_cost(battle: &Battle, piece: Piece) -> u32 {
 }
 
 impl Battle {
+    pub fn piece_random_abilities(&self, id: crate::PieceId) -> &[RandomAbilityId] {
+        self.players
+            .iter()
+            .find(|piece| piece.id == id)
+            .map_or(&[], |piece| piece.random_abilities.as_slice())
+    }
+
+    pub(crate) fn piece_move_mana_delta(&self, id: crate::PieceId) -> i32 {
+        self.piece_random_abilities(id)
+            .iter()
+            .map(|ability| match ability.definition().effect {
+                RandomAbilityEffect::MoveManaCostDelta(delta) => delta,
+                RandomAbilityEffect::MaxManaBonus(_) => 0,
+            })
+            .sum()
+    }
+
+    pub(crate) fn living_player_max_mana_bonus(&self) -> i32 {
+        self.living(PLAYER)
+            .into_iter()
+            .flat_map(|(_, piece)| self.piece_random_abilities(piece.id).iter())
+            .map(|ability| match ability.definition().effect {
+                RandomAbilityEffect::MaxManaBonus(bonus) => bonus,
+                RandomAbilityEffect::MoveManaCostDelta(_) => 0,
+            })
+            .sum()
+    }
+
     pub fn configure_mana(&mut self, policy: ManaPolicy) {
         if self.rules.mana != Some(policy) {
             self.save_rules = None;
         }
         self.rules.mana = Some(policy);
-        self.mana = policy.initial;
+        self.mana = self
+            .effective_mana_policy()
+            .map_or(policy.initial, |effective| effective.initial);
     }
 
     pub fn mana_policy(&self) -> Option<ManaPolicy> {
         self.rules.mana
+    }
+
+    pub fn effective_mana_policy(&self) -> Option<ManaPolicy> {
+        let mut policy = self.rules.mana?;
+        let bonus = self.living_player_max_mana_bonus();
+        policy.initial = policy.initial.saturating_add_signed(bonus);
+        policy.turn_start = match policy.turn_start {
+            ManaRecovery::Reset(amount) => ManaRecovery::Reset(amount.saturating_add_signed(bonus)),
+            ManaRecovery::Add(amount) => ManaRecovery::Add(amount.saturating_add_signed(bonus)),
+        };
+        Some(policy)
     }
 
     pub fn mana(&self) -> Option<u32> {
@@ -85,10 +127,11 @@ impl Battle {
         if piece.owner != PLAYER {
             return None;
         }
-        match self.rules.player_movement {
-            PlayerMovement::Mana(cost) => Some(cost(self, piece)),
-            movement => movement.mana_cost_for_kind(piece.kind),
-        }
+        let base = match self.rules.player_movement {
+            PlayerMovement::Mana(cost) => cost(self, piece),
+            movement => movement.mana_cost_for_kind(piece.kind)?,
+        };
+        Some(base.saturating_add_signed(self.piece_move_mana_delta(piece.id)))
     }
 
     pub fn ability_mana_cost(&self, piece: Piece, ability: ActiveAbilityId) -> Option<u32> {

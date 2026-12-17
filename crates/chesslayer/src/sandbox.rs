@@ -82,7 +82,6 @@ pub struct SandboxSnapshot {
     pub choice: Option<SandboxChoice>,
     pub events: Vec<String>,
     pub mana: u32,
-    pub ammo: u32,
     pub relics: Vec<crate::content::Relic>,
 }
 #[derive(Serialize)]
@@ -94,18 +93,15 @@ pub struct SandboxFallout {
 pub struct Sandbox {
     battle: Battle,
     next_id: u32,
-    ammo: u32,
 }
 impl Sandbox {
     pub fn new() -> Result<Self, String> {
-        let mut battle = Battle::sandbox_with_catalog(
+        let battle = Battle::sandbox_with_catalog(
             pieces::registry(), upgrades::upgrade_tree(), crate::battle::movement_costs::expedition_rules(),
         ).map_err(battle_error)?;
-        battle.set_ammunition(10);
         Ok(Self {
             battle,
             next_id: 1,
-            ammo: 10,
         })
     }
     pub fn clear(&mut self) -> Result<(), String> {
@@ -114,8 +110,6 @@ impl Sandbox {
         self.battle = Battle::sandbox_with_catalog(catalog, self.battle.upgrade_tree(), crate::battle::movement_costs::expedition_rules())
             .map_err(battle_error)?;
         self.battle.set_mana(mana).map_err(battle_error)?;
-        self.ammo = 10;
-        self.battle.set_ammunition(self.ammo);
         Ok(())
     }
     pub fn set_relic(&mut self, relic: crate::content::Relic, enabled: bool) -> Result<(), String> {
@@ -192,10 +186,8 @@ impl Sandbox {
     }
 
     fn resource_effects(&mut self) {
-        let (mana, ammo) = self.battle.take_resource_effects();
+        let mana = self.battle.take_resource_effects();
         self.battle.adjust_mana(mana).expect("sandbox mana");
-        self.ammo = self.ammo.saturating_add_signed(ammo).min(10);
-        self.battle.set_ammunition(self.ammo);
     }
 
     pub fn set_mana(&mut self, amount: u32) {
@@ -370,7 +362,6 @@ impl Sandbox {
             choice,
             events: self.battle.events.clone(),
             mana: self.battle.mana().expect("sandbox mana"),
-            ammo: self.ammo,
             relics: self.battle.sandbox_relics().to_vec(),
         }
     }

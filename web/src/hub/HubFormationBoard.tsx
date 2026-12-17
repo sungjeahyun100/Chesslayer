@@ -61,6 +61,7 @@ export function HubFormationBoard({
             cell: slot.cell,
             spec,
             royal: slot.royal,
+            randomAbilities: slot.random_abilities,
           }),
         };
       }),

@@ -2,9 +2,10 @@ use chesslayer::game::{Command, ExpeditionDebugConfig, ExpeditionDebugOp, Game, 
 use chesslayer::map::NodeKind;
 use chesslayer::content::{dungeons, encounters, pieces};
 use chesslayer::profile::{
-    AcquisitionSource, FormationPolicy, PermanentRewardGrant, PieceGrant, Profile,
+    AcquisitionSource, ClearRewardPolicy, FormationPolicy, PermanentRewardGrant, PieceGrant,
+    Profile,
 };
-use chesslayer::{ActiveAbilityId, Encounter, Position};
+use chesslayer::{ActiveAbilityId, Encounter, Position, RandomAbilityId};
 use chesslayer::save::{
     BattleSearchRequest, GameSave, ProfileSave, SaveError, SearchTicket, SessionSave,
 };
@@ -41,10 +42,10 @@ impl WebGame {
         profile: &WebProfile,
         expedition_id: Option<String>,
     ) -> Result<WebGame, JsValue> {
-        let game = Game::new_dungeon_with_starting_position(
+        let game = Game::new_dungeon_with_profile(
             seed,
             dungeon_id,
-            profile.profile.starting_position(),
+            &profile.profile,
             expedition_id,
         )
         .map_err(|e| JsValue::from_str(&e))?;
@@ -53,6 +54,16 @@ impl WebGame {
 
     pub fn start_chronicle(seed: u32) -> Result<WebGame, JsValue> {
         let game = Game::new_chronicle(seed).map_err(|e| JsValue::from_str(&e))?;
+        Ok(Self::with_game(game, false))
+    }
+
+    pub fn start_chronicle_with_profile(
+        seed: u32,
+        profile: &WebProfile,
+        expedition_id: Option<String>,
+    ) -> Result<WebGame, JsValue> {
+        let game = Game::new_chronicle_with_profile(seed, &profile.profile, expedition_id)
+            .map_err(|e| JsValue::from_str(&e))?;
         Ok(Self::with_game(game, false))
     }
 
@@ -346,6 +357,8 @@ impl WebProfile {
         struct GrantPieceInput {
             key: String,
             #[serde(default)]
+            random_abilities: Vec<String>,
+            #[serde(default)]
             source: Option<AcquisitionSource>,
         }
         #[derive(serde::Deserialize)]
@@ -354,6 +367,10 @@ impl WebProfile {
             grant_id: String,
             #[serde(default)]
             pieces: Vec<GrantPieceInput>,
+            #[serde(default)]
+            join_shards: u32,
+            #[serde(default)]
+            position_shards: u32,
             #[serde(default)]
             join_contracts: u32,
             #[serde(default)]
@@ -368,8 +385,16 @@ impl WebProfile {
             let def = registry
                 .definition_for_key(&entry.key)
                 .ok_or_else(|| JsValue::from_str(&format!("등록되지 않은 기물입니다: {}", entry.key)))?;
+            let mut random_abilities = Vec::with_capacity(entry.random_abilities.len());
+            for key in entry.random_abilities {
+                let ability = RandomAbilityId::from_key(&key).ok_or_else(|| {
+                    JsValue::from_str(&format!("등록되지 않은 랜덤 특수능력입니다: {key}"))
+                })?;
+                random_abilities.push(ability);
+            }
             pieces.push(PieceGrant {
                 kind: def.kind,
+                random_abilities,
                 source: entry.source,
             });
         }
@@ -378,6 +403,8 @@ impl WebProfile {
             .apply_reward_grant(PermanentRewardGrant {
                 grant_id: input.grant_id,
                 pieces,
+                join_shards: input.join_shards,
+                position_shards: input.position_shards,
                 join_contracts: input.join_contracts,
                 position_swaps: input.position_swaps,
             })
@@ -393,6 +420,29 @@ impl WebProfile {
             .register_owned_piece(def.kind, None)
             .map_err(|err| JsValue::from_str(&err.to_string()))?;
         Ok(self.snapshot())
+    }
+
+    pub fn prepare_clear_reward(&mut self, game: &WebGame) -> Result<String, JsValue> {
+        self.profile
+            .prepare_clear_reward_from_game(&game.game, &ClearRewardPolicy::default())
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        Ok(self.snapshot())
+    }
+
+    pub fn claim_clear_reward(
+        &mut self,
+        expedition_id: &str,
+        source_piece_id: u32,
+    ) -> Result<String, JsValue> {
+        let owned_piece_id = self
+            .profile
+            .claim_clear_reward(expedition_id, source_piece_id)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        let payload = serde_json::json!({
+            "owned_piece_id": owned_piece_id,
+            "snapshot": self.profile.snapshot(),
+        });
+        Ok(payload.to_string())
     }
 }
 
@@ -846,7 +896,9 @@ mod save_tests {
             .apply_reward_grant(
                 &json!({
                     "grant_id": "web-grant-1",
-                    "pieces": [{"key": "knight", "source": {"type": "grant", "label": "테스트"}}],
+                    "pieces": [{"key": "knight", "random_abilities": ["max_mana_plus_1"], "source": {"type": "grant", "label": "테스트"}}],
+                    "join_shards": 10,
+                    "position_shards": 5,
                     "join_contracts": 1,
                     "position_swaps": 1
                 })
@@ -855,6 +907,9 @@ mod save_tests {
             .unwrap();
         let granted_val: Value = serde_json::from_str(&profile.snapshot()).unwrap();
         let knight_id = granted_val["inventory"][0]["id"].as_u64().unwrap();
+        assert_eq!(granted_val["inventory"][0]["random_abilities"][0]["key"], "max_mana_plus_1");
+        assert_eq!(granted_val["currencies"]["join_shards"], 10);
+        assert_eq!(granted_val["currencies"]["position_shards"], 5);
 
         // Invalid out-of-bounds join and duplicate grant must fail on inner Profile without touching state.
         let policy = chesslayer::profile::FormationPolicy::default();
@@ -872,6 +927,8 @@ mod save_tests {
             .apply_reward_grant(chesslayer::profile::PermanentRewardGrant {
                 grant_id: " web-grant-1 ".into(),
                 pieces: vec![],
+                join_shards: 0,
+                position_shards: 0,
                 join_contracts: 1,
                 position_swaps: 0,
             })
@@ -910,6 +967,67 @@ mod save_tests {
         let summary: Value = serde_json::from_str(&game.expedition_summary()).unwrap();
         assert_eq!(summary["expedition_id"], "web-exp-1");
         assert_eq!(summary["dungeon_ids"], json!([dungeons::OPENING_ID]));
+
+        let chronicle = WebGame::start_chronicle_with_profile(
+            17,
+            &restored,
+            Some("web-chronicle-1".into()),
+        )
+        .unwrap();
+        let c_snap: Value = serde_json::from_str(&chronicle.snapshot()).unwrap();
+        assert_eq!(c_snap["next_battle_pieces"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn web_profile_prepares_and_claims_clear_reward_once() {
+        use chesslayer::map::NodeKind;
+        use serde_json::Value;
+
+        let mut profile = WebProfile::new();
+        let mut game = WebGame::start_dungeon_with_profile(
+            41,
+            dungeons::OPENING_ID,
+            &profile,
+            Some("web-clear-exp".into()),
+        )
+        .unwrap();
+        let boss_encounter = game
+            .game
+            .map
+            .nodes
+            .iter()
+            .find(|node| node.kind == NodeKind::Boss)
+            .and_then(|node| node.encounter);
+        game.game
+            .debug_enter_node(NodeKind::Boss, boss_encounter)
+            .unwrap();
+        game.game.debug_finish_battle(chesslayer::PLAYER).unwrap();
+        game.game.dispatch(Command::ContinueReward).unwrap();
+
+        let snap_json = profile.prepare_clear_reward(&game).unwrap();
+        let snap: Value = serde_json::from_str(&snap_json).unwrap();
+        let candidates = snap["pending_clear_reward"]["candidates"].as_array().unwrap();
+        assert_eq!(candidates.len(), 2); // Default Queen + King
+        let chosen_source_id = candidates[0]["source_piece_id"].as_u64().unwrap() as u32;
+
+        let claim_json = profile
+            .claim_clear_reward("web-clear-exp", chosen_source_id)
+            .unwrap();
+        let claim: Value = serde_json::from_str(&claim_json).unwrap();
+        let owned_id = claim["owned_piece_id"].as_u64().unwrap();
+        assert_eq!(claim["snapshot"]["inventory"].as_array().unwrap().len(), 1);
+        assert_eq!(claim["snapshot"]["inventory"][0]["id"].as_u64(), Some(owned_id));
+        assert_eq!(claim["snapshot"]["pending_clear_reward"]["claimed"], true);
+
+        // Reload and verify prepare_clear_reward keeps claimed state and re-claim fails.
+        let mut restored = WebProfile::restore_state(&profile.export_state()).unwrap();
+        let restored_snap: Value =
+            serde_json::from_str(&restored.prepare_clear_reward(&game).unwrap()).unwrap();
+        assert_eq!(restored_snap["pending_clear_reward"]["claimed"], true);
+        assert!(restored
+            .profile
+            .claim_clear_reward("web-clear-exp", chosen_source_id)
+            .is_err());
     }
 
     #[test]

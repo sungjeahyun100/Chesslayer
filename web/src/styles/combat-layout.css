@@ -679,31 +679,6 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
   font-size: 10px;
 }
 
-.ammo-resource {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: rgba(24, 24, 22, 0.82);
-  border: 1px solid rgba(214, 173, 94, 0.42);
-  color: #efd498;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
-}
-
-.ammo-icon {
-  color: #e4b55c;
-  flex-shrink: 0;
-}
-
-.ammo-count b {
-  color: #fff2cf;
-  font-weight: 800;
-}
-
 /* Right HUD: Turn pill, Relics, Piece inspector, Turn End */
 .game-layout[data-phase="combat"] .turn-pill {
   border-radius: 999px;

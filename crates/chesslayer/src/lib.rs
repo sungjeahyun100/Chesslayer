@@ -9,6 +9,10 @@ pub mod sandbox;
 pub mod save;
 pub use ai::EnemyIntent;
 pub use battle::*;
+pub use content::random_abilities::{
+    RandomAbilityDefinition, RandomAbilityEffect, RandomAbilityId, RandomAbilityPolicy,
+    RandomAbilityView,
+};
 pub use chessembly::{
     apply_default_action, ActionError, ActionStep, Board, BoardError, DefaultAction, Effect, Piece,
     PieceId, PieceType, PlayerId, Position,

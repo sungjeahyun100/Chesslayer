@@ -29,6 +29,7 @@ export function BoardPiece({
 }) {
   const overhealed = Boolean(piece.stats && piece.stats.health > piece.stats.max_health);
   const inSubspace = isSubspaceCell(piece.cell);
+  const activeCooldowns = (piece.ability_cooldowns ?? []).filter((cd) => cd.remaining > 0);
   return (
     <span
       className={`piece owner-${piece.owner} ${piece.royal ? "royal-piece" : ""} ${piece.ward ? "warded" : ""} ${focused ? "rest-focused" : ""} ${dragGhost ? "drag-ghost" : ""} ${noTransition ? "no-transition" : ""} ${inspectHidden ? "inspect-hidden" : ""} ${overhealed ? "overhealed" : ""}`}
@@ -57,6 +58,15 @@ export function BoardPiece({
         </span>
       )}
       {piece.dice_roll && <span className="dice-mark" title={`주사위 ${piece.dice_roll} · 현재 행마`}>🎲{piece.dice_roll}</span>}
+      {activeCooldowns.length > 0 && (
+        <span
+          className="cooldown-mark"
+          data-cooldown={activeCooldowns[0].remaining}
+          title={activeCooldowns.map((cd) => `${cd.name} 쿨타임 ${cd.remaining}/${cd.cooldown}턴`).join(" · ")}
+        >
+          ⏳{activeCooldowns.map((cd) => cd.remaining).join("/")}
+        </span>
+      )}
       <StatusBadges piece={piece} onSelect={onSelect} onHoverStatus={onHoverStatus} />
       {piece.self_defense && <span className="self-defense-mark">◆</span>}
     </span>

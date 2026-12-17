@@ -1,12 +1,17 @@
 use chesslayer::content::dungeons::OPENING_ID;
 use chesslayer::content::pieces::{BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK};
 use chesslayer::game::{starting_roster, Command, Game};
+use chesslayer::map::NodeKind;
 use chesslayer::profile::{
-    AcquisitionSource, FormationPolicy, PermanentRewardGrant, PieceGrant, Profile, ProfileError,
-    RecruitmentSource, StartingPosition, StartingSlot,
+    AcquisitionSource, ClearRewardPolicy, ExpeditionSurvivor, FormationPolicy,
+    PermanentRewardGrant, PieceGrant, Profile, ProfileError, RecruitmentSource, StartingPosition,
+    StartingSlot,
 };
-use chesslayer::save::{GameSave, ProfileSave, SaveError};
-use chesslayer::{PieceType, Position};
+use chesslayer::save::{
+    ClearRewardCandidateSave, GameSave, PendingClearRewardSave, ProfileSave, SaveError,
+    PROFILE_SCHEMA_VERSION,
+};
+use chesslayer::{PieceType, Position, RandomAbilityId};
 
 fn grant(
     grant_id: &str,
@@ -18,8 +23,10 @@ fn grant(
         grant_id: grant_id.to_string(),
         pieces: pieces
             .into_iter()
-            .map(|(kind, source)| PieceGrant { kind, source })
+            .map(|(kind, source)| PieceGrant::new(kind, source))
             .collect(),
+        join_shards: 0,
+        position_shards: 0,
         join_contracts,
         position_swaps,
     }
@@ -30,8 +37,11 @@ fn initial_profile_starting_position_matches_baseline_roster() {
     let profile = Profile::new();
     assert_eq!(profile.revision(), 0);
     assert!(profile.inventory().is_empty());
+    assert_eq!(profile.currencies().join_shards, 0);
+    assert_eq!(profile.currencies().position_shards, 0);
     assert_eq!(profile.currencies().join_contracts, 0);
     assert_eq!(profile.currencies().position_swaps, 0);
+    assert!(profile.pending_clear_reward().is_none());
 
     let materialized = profile.starting_position().materialize_roster().unwrap();
     assert_eq!(materialized, starting_roster());
@@ -304,9 +314,11 @@ fn reward_settlement_is_atomic_and_idempotent_across_retries_and_save_mismatches
         profile.apply_reward_grant(PermanentRewardGrant {
             grant_id: "bad-grant".into(),
             pieces: vec![
-                PieceGrant { kind: PAWN, source: None },
-                PieceGrant { kind: 9999, source: None },
+                PieceGrant::new(PAWN, None),
+                PieceGrant::new(9999, None),
             ],
+            join_shards: 0,
+            position_shards: 0,
             join_contracts: 2,
             position_swaps: 1,
         }),
@@ -323,13 +335,15 @@ fn reward_settlement_is_atomic_and_idempotent_across_retries_and_save_mismatches
     // Suppose the run finished and permanent rewards are granted under settlement_id.
     let reward_bundle = PermanentRewardGrant {
         grant_id: summary.settlement_id.clone(),
-        pieces: vec![PieceGrant {
-            kind: BISHOP,
-            source: Some(AcquisitionSource::ExpeditionRecruit {
+        pieces: vec![PieceGrant::new(
+            BISHOP,
+            Some(AcquisitionSource::ExpeditionRecruit {
                 expedition_id: summary.expedition_id.clone(),
                 source: RecruitmentSource::Rest,
             }),
-        }],
+        )],
+        join_shards: 0,
+        position_shards: 0,
         join_contracts: 1,
         position_swaps: 1,
     };
@@ -416,7 +430,7 @@ fn profile_save_rejects_corrupted_references_and_invalid_formations() {
     let bad_schema_json = serde_json::to_string(&bad_schema).unwrap();
     assert!(matches!(
         ProfileSave::from_json(&bad_schema_json),
-        Err(SaveError::UnsupportedSchema { found: 999, expected: 1 })
+        Err(SaveError::UnsupportedSchema { found: 999, expected: PROFILE_SCHEMA_VERSION })
     ));
 
     // Dangling owned_piece_id reference in starting_position
@@ -894,4 +908,468 @@ fn chronicle_with_starting_position_round_trips_and_recruited_save_rejects_dupli
         Game::restore_state(corrupted),
         Err(SaveError::DuplicateId { .. })
     ));
+}
+
+#[test]
+fn permanent_inventory_stores_over_64_pieces_with_independent_random_abilities_and_round_trips() {
+    let mut profile = Profile::new();
+    let policy = FormationPolicy::default();
+
+    // Register 70 knights (> 64 board squares) to verify no arbitrary 64-piece cap exists.
+    let mut ids = Vec::new();
+    for i in 0..70 {
+        let abilities = if i % 2 == 0 {
+            vec![RandomAbilityId::MaxManaPlus1]
+        } else {
+            vec![RandomAbilityId::MoveManaMinus1]
+        };
+        let id = profile
+            .register_owned_piece_with_abilities(KNIGHT, abilities, None)
+            .unwrap();
+        ids.push(id);
+    }
+    assert_eq!(profile.inventory().len(), 70);
+    assert_eq!(profile.inventory().count_kind(KNIGHT), 70);
+    assert_eq!(
+        profile.inventory().get(ids[0]).unwrap().random_abilities,
+        vec![RandomAbilityId::MaxManaPlus1]
+    );
+    assert_eq!(
+        profile.inventory().get(ids[1]).unwrap().random_abilities,
+        vec![RandomAbilityId::MoveManaMinus1]
+    );
+
+    // Grant all 4 currencies and verify overflow protection + round-trip.
+    let receipt = profile
+        .apply_reward_grant(PermanentRewardGrant {
+            grant_id: "shards-and-contracts".into(),
+            pieces: vec![],
+            join_shards: 15,
+            position_shards: 20,
+            join_contracts: 1,
+            position_swaps: 1,
+        })
+        .unwrap();
+    assert_eq!(receipt.join_shards_added, 15);
+    assert_eq!(receipt.position_shards_added, 20);
+    assert_eq!(profile.currencies().join_shards, 15);
+    assert_eq!(profile.currencies().position_shards, 20);
+
+    let overflow = profile.apply_reward_grant(PermanentRewardGrant {
+        grant_id: "overflow-shards".into(),
+        pieces: vec![],
+        join_shards: u32::MAX,
+        position_shards: 0,
+        join_contracts: 0,
+        position_swaps: 0,
+    });
+    assert_eq!(overflow, Err(ProfileError::CurrencyOverflow));
+    assert_eq!(profile.currencies().join_shards, 15);
+
+    // Save -> Restore round-trip and compare after identical next command.
+    let saved = profile.export_state();
+    assert_eq!(saved.header.schema_version, PROFILE_SCHEMA_VERSION);
+    let json = serde_json::to_string(&saved).unwrap();
+    let mut restored = Profile::restore_state(ProfileSave::from_json(&json).unwrap()).unwrap();
+    assert_eq!(restored.export_state(), saved);
+    assert_eq!(restored.snapshot(), profile.snapshot());
+
+    profile
+        .use_join_contract(ids[0], Position::new(1, 7), &policy, Some("join-0"))
+        .unwrap();
+    restored
+        .use_join_contract(ids[0], Position::new(1, 7), &policy, Some("join-0"))
+        .unwrap();
+    assert_eq!(profile.export_state(), restored.export_state());
+    assert_eq!(profile.snapshot(), restored.snapshot());
+}
+
+#[test]
+fn pending_clear_reward_and_schema_validation_reject_corrupted_or_old_saves() {
+    let mut save = Profile::new().export_state();
+    save.pending_clear_reward = Some(PendingClearRewardSave {
+        expedition_id: "exp-clear-1".into(),
+        dungeon_id: OPENING_ID.into(),
+        candidates: vec![
+            ClearRewardCandidateSave {
+                source_piece_id: 4,
+                piece: "queen".into(),
+                random_abilities: vec!["max_mana_plus_1".into()],
+            },
+            ClearRewardCandidateSave {
+                source_piece_id: 6,
+                piece: "rook".into(),
+                random_abilities: vec![],
+            },
+        ],
+        claimed: false,
+    });
+    let json = serde_json::to_string(&save).unwrap();
+    let restored = Profile::restore_state(ProfileSave::from_json(&json).unwrap()).unwrap();
+    let pending = restored.pending_clear_reward().unwrap();
+    assert_eq!(pending.expedition_id, "exp-clear-1");
+    assert_eq!(pending.dungeon_id, OPENING_ID);
+    assert_eq!(pending.candidates.len(), 2);
+    assert!(!pending.claimed);
+    assert_eq!(restored.export_state(), save);
+
+    // Reject duplicate candidate source_piece_id.
+    let mut dup_cand = save.clone();
+    dup_cand.pending_clear_reward.as_mut().unwrap().candidates[1].source_piece_id = 4;
+    assert!(matches!(
+        Profile::restore_state(dup_cand),
+        Err(SaveError::DuplicateId { .. })
+    ));
+
+    // Reject CORPSE in clear reward candidates.
+    let mut corpse_cand = save.clone();
+    corpse_cand.pending_clear_reward.as_mut().unwrap().candidates[0].piece = "corpse".into();
+    assert!(matches!(
+        Profile::restore_state(corpse_cand),
+        Err(SaveError::MissingDefinition { .. })
+    ));
+
+    // Reject empty random ability key in inventory.
+    let mut bad_ability = save.clone();
+    let mut p = Profile::new();
+    p.register_owned_piece(ROOK, None).unwrap();
+    let mut s = p.export_state();
+    s.inventory.pieces[0].random_abilities.push("  ".into());
+    assert!(matches!(
+        Profile::restore_state(s),
+        Err(SaveError::InvalidState { .. })
+    ));
+    let _ = &mut bad_ability;
+
+    // Reject schema v1 save explicitly.
+    let mut old_schema = save;
+    old_schema.header.schema_version = 1;
+    let old_json = serde_json::to_string(&old_schema).unwrap();
+    assert!(matches!(
+        ProfileSave::from_json(&old_json),
+        Err(SaveError::UnsupportedSchema {
+            found: 1,
+            expected: PROFILE_SCHEMA_VERSION
+        })
+    ));
+
+    // Reject unknown random ability key on restore.
+    let mut unknown_ability = p.export_state();
+    unknown_ability.inventory.pieces[0]
+        .random_abilities
+        .push("nonexistent_random_ability".into());
+    assert!(matches!(
+        Profile::restore_state(unknown_ability),
+        Err(SaveError::MissingDefinition { .. })
+    ));
+}
+
+#[test]
+fn random_abilities_apply_per_instance_in_battle_without_mutating_piece_kind_and_round_trip() {
+    let mut profile = Profile::new();
+    let policy = FormationPolicy::default();
+    let receipt = profile
+        .apply_reward_grant(PermanentRewardGrant {
+            grant_id: "random-ability-test".into(),
+            pieces: vec![
+                PieceGrant {
+                    kind: KNIGHT,
+                    random_abilities: vec![RandomAbilityId::MaxManaPlus1],
+                    source: None,
+                },
+                PieceGrant {
+                    kind: KNIGHT,
+                    random_abilities: vec![RandomAbilityId::MoveManaMinus1],
+                    source: None,
+                },
+            ],
+            join_shards: 0,
+            position_shards: 0,
+            join_contracts: 2,
+            position_swaps: 0,
+        })
+        .unwrap();
+    let mana_knight = receipt.registered_piece_ids[0];
+    let swift_knight = receipt.registered_piece_ids[1];
+    profile
+        .use_join_contract(mana_knight, Position::new(1, 7), &policy, Some("j1"))
+        .unwrap();
+    profile
+        .use_join_contract(swift_knight, Position::new(6, 7), &policy, Some("j2"))
+        .unwrap();
+
+    let mut game = Game::new_dungeon_with_profile(
+        19,
+        OPENING_ID,
+        &profile,
+        Some("exp-random-abilities".into()),
+    )
+    .unwrap();
+    let node = game.available_nodes()[0];
+    game.dispatch(Command::SelectNode { id: node }).unwrap();
+
+    let snap = game.snapshot();
+    // Base turn mana is 4, +1 from surviving MaxManaPlus1 knight = 5.
+    assert_eq!(snap.mana, 5);
+    assert_eq!(snap.resources.mana.as_ref().unwrap().policy.initial, 5);
+
+    // b1 (57) knight has MaxManaPlus1 (normal knight cost 2), g1 (62) knight has MoveManaMinus1 (cost 1).
+    let b1 = snap.pieces.iter().find(|p| p.cell == 57).unwrap();
+    let g1 = snap.pieces.iter().find(|p| p.cell == 62).unwrap();
+    assert_eq!(b1.move_mana_cost, Some(2));
+    assert_eq!(b1.random_abilities.len(), 1);
+    assert_eq!(b1.random_abilities[0].key, "max_mana_plus_1");
+    assert_eq!(g1.move_mana_cost, Some(1));
+    assert_eq!(g1.random_abilities.len(), 1);
+    assert_eq!(g1.random_abilities[0].key, "move_mana_minus_1");
+
+    // Moving swift knight (g1 -> f3) spends only 1 mana (5 -> 4).
+    game.dispatch(Command::Move {
+        from: 62,
+        to: 45,
+        promotion: None,
+    })
+    .unwrap();
+    assert_eq!(game.battle.mana(), Some(4));
+
+    // Round-trip GameSave while random abilities are active.
+    let saved = game.export_state();
+    let json = serde_json::to_string(&saved).unwrap();
+    let mut restored = Game::restore_state(GameSave::from_json(&json).unwrap()).unwrap();
+    assert_eq!(restored.export_state(), saved);
+    assert_eq!(
+        restored.snapshot().pieces.iter().find(|p| p.cell == 45).unwrap().move_mana_cost,
+        Some(1)
+    );
+
+    // Next turn recovers 5 mana on both live and restored games.
+    game.dispatch(Command::EndTurn).unwrap();
+    restored.dispatch(Command::EndTurn).unwrap();
+    game.dispatch(Command::EnemyStep).unwrap();
+    restored.dispatch(Command::EnemyStep).unwrap();
+    assert_eq!(game.battle.mana(), Some(5));
+    assert_eq!(restored.battle.mana(), Some(5));
+
+    // Removing the MaxManaPlus1 knight reverts max mana back to baseline 4 on next turn.
+    let mana_knight_battle_id = b1.id;
+    game.battle.force_remove(&[mana_knight_battle_id]).unwrap();
+    game.dispatch(Command::EndTurn).unwrap();
+    game.dispatch(Command::EnemyStep).unwrap();
+    assert_eq!(game.battle.mana(), Some(4));
+}
+
+#[test]
+fn clear_reward_excludes_dead_pieces_prevents_reroll_and_blocks_duplicate_claims() {
+    let mut profile = Profile::new();
+    let policy = FormationPolicy::default();
+    let receipt = profile
+        .apply_reward_grant(PermanentRewardGrant {
+            grant_id: "clear-setup".into(),
+            pieces: vec![
+                PieceGrant {
+                    kind: KNIGHT,
+                    random_abilities: vec![RandomAbilityId::MaxManaPlus1],
+                    source: None,
+                },
+                PieceGrant {
+                    kind: ROOK,
+                    random_abilities: vec![RandomAbilityId::MoveManaMinus1],
+                    source: None,
+                },
+            ],
+            join_shards: 0,
+            position_shards: 0,
+            join_contracts: 2,
+            position_swaps: 0,
+        })
+        .unwrap();
+    profile
+        .use_join_contract(receipt.registered_piece_ids[0], Position::new(1, 7), &policy, Some("c-j1"))
+        .unwrap();
+    profile
+        .use_join_contract(receipt.registered_piece_ids[1], Position::new(0, 7), &policy, Some("c-j2"))
+        .unwrap();
+
+    let mut game = Game::new_dungeon_with_profile(
+        29,
+        OPENING_ID,
+        &profile,
+        Some("exp-clear-flow".into()),
+    )
+    .unwrap();
+    let boss_encounter = game
+        .map
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Boss)
+        .and_then(|n| n.encounter);
+    game.debug_enter_node(NodeKind::Boss, boss_encounter).unwrap();
+    // Kill the starting Queen (piece_id = 4) before finishing the boss battle.
+    game.battle.force_remove(&[4]).unwrap();
+    game.debug_finish_battle(chesslayer::PLAYER).unwrap();
+    game.dispatch(Command::ContinueReward).unwrap();
+    assert_eq!(
+        game.outcome(),
+        Some(chesslayer::game::ExpeditionOutcome::Victory)
+    );
+
+    // Victory must NOT revive dead Queen, so survivors exclude source_piece_id == 4.
+    let survivors = game.surviving_pieces();
+    assert!(survivors.iter().all(|s| s.source_piece_id != 4));
+    assert_eq!(survivors.len(), 3); // King + Knight + Rook
+
+    let prepared = profile
+        .prepare_clear_reward_from_game(&game, &ClearRewardPolicy::default())
+        .unwrap()
+        .clone();
+    assert_eq!(prepared.expedition_id, "exp-clear-flow");
+    assert_eq!(prepared.dungeon_id, OPENING_ID);
+    assert!(!prepared.claimed);
+    assert_eq!(prepared.candidates.len(), 3);
+    assert!(prepared.candidates.iter().all(|c| c.source_piece_id != 4));
+
+    // Candidates must contain unique source_piece_ids.
+    let unique_ids: std::collections::BTreeSet<_> =
+        prepared.candidates.iter().map(|c| c.source_piece_id).collect();
+    assert_eq!(unique_ids.len(), prepared.candidates.len());
+
+    // Save/load before claiming must preserve exact candidates and never re-roll.
+    let saved_pending = profile.export_state();
+    let mut restored_pending =
+        Profile::restore_state(ProfileSave::from_json(&serde_json::to_string(&saved_pending).unwrap()).unwrap())
+            .unwrap();
+    let prepared_again = restored_pending
+        .prepare_clear_reward_from_game(&game, &ClearRewardPolicy::default())
+        .unwrap()
+        .clone();
+    assert_eq!(prepared_again, prepared);
+
+    // Claim the Knight candidate (kind == KNIGHT) which carries MaxManaPlus1.
+    let chosen = prepared
+        .candidates
+        .iter()
+        .find(|c| c.kind == KNIGHT)
+        .unwrap()
+        .clone();
+    let before_count = profile.inventory().len();
+    let owned_id = profile
+        .claim_clear_reward("exp-clear-flow", chosen.source_piece_id)
+        .unwrap();
+    assert_eq!(profile.inventory().len(), before_count + 1);
+    let owned = profile.inventory().get(owned_id).unwrap();
+    assert_eq!(owned.kind, KNIGHT);
+    assert_eq!(owned.random_abilities, vec![RandomAbilityId::MaxManaPlus1]);
+    assert_eq!(
+        owned.source,
+        Some(AcquisitionSource::DungeonClear {
+            expedition_id: "exp-clear-flow".into(),
+            dungeon_id: OPENING_ID.into(),
+        })
+    );
+    assert!(profile.pending_clear_reward().unwrap().claimed);
+
+    // Duplicate claim on the same expedition must be rejected.
+    let other_id = prepared
+        .candidates
+        .iter()
+        .find(|c| c.source_piece_id != chosen.source_piece_id)
+        .unwrap()
+        .source_piece_id;
+    assert_eq!(
+        profile.claim_clear_reward("exp-clear-flow", other_id),
+        Err(ProfileError::ClearRewardAlreadyClaimed("exp-clear-flow".into()))
+    );
+    assert_eq!(profile.inventory().len(), before_count + 1);
+
+    // After reload, duplicate claim or re-prepare of the same expedition cannot grant another piece.
+    let saved_claimed = profile.export_state();
+    let mut restored_claimed =
+        Profile::restore_state(ProfileSave::from_json(&serde_json::to_string(&saved_claimed).unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(restored_claimed.export_state(), saved_claimed);
+    assert_eq!(
+        restored_claimed.claim_clear_reward("exp-clear-flow", chosen.source_piece_id),
+        Err(ProfileError::ClearRewardAlreadyClaimed("exp-clear-flow".into()))
+    );
+    let still_claimed = restored_claimed
+        .prepare_clear_reward_from_game(&game, &ClearRewardPolicy::default())
+        .unwrap();
+    assert!(still_claimed.claimed);
+}
+
+#[test]
+fn clear_reward_policy_filters_deduplicates_and_validates_run_state() {
+    let mut profile = Profile::new();
+
+    // Non-victorious run rejected.
+    let ongoing = Game::new_dungeon_with_profile(5, OPENING_ID, &profile, Some("exp-ongoing".into()))
+        .unwrap();
+    assert_eq!(
+        profile.prepare_clear_reward_from_game(&ongoing, &ClearRewardPolicy::default()),
+        Err(ProfileError::ExpeditionNotVictorious)
+    );
+
+    // Simulator run rejected.
+    let mut sim = Game::new_simulator(&chesslayer::game::SimulatorConfig {
+        encounter: 0,
+        seed: 5,
+        relics: vec![],
+        upgrades: vec![],
+    })
+    .unwrap();
+    sim.debug_finish_battle(chesslayer::PLAYER).ok();
+    assert_eq!(
+        profile.prepare_clear_reward_from_game(&sim, &ClearRewardPolicy::default()),
+        Err(ProfileError::NonProductRun)
+    );
+
+    // Filter out royal, starting pieces, deployed owned pieces, and duplicate IDs.
+    let survivors = vec![
+        ExpeditionSurvivor {
+            source_piece_id: 5,
+            kind: KING,
+            random_abilities: vec![],
+            royal: true,
+            is_starting: true,
+            from_permanent_inventory: false,
+        },
+        ExpeditionSurvivor {
+            source_piece_id: 4,
+            kind: QUEEN,
+            random_abilities: vec![],
+            royal: false,
+            is_starting: true,
+            from_permanent_inventory: true,
+        },
+        ExpeditionSurvivor {
+            source_piece_id: 3_000_001,
+            kind: BISHOP,
+            random_abilities: vec![RandomAbilityId::MoveManaMinus1],
+            royal: false,
+            is_starting: false,
+            from_permanent_inventory: false,
+        },
+        ExpeditionSurvivor {
+            source_piece_id: 3_000_001,
+            kind: BISHOP,
+            random_abilities: vec![RandomAbilityId::MoveManaMinus1],
+            royal: false,
+            is_starting: false,
+            from_permanent_inventory: false,
+        },
+    ];
+    let strict_policy = ClearRewardPolicy {
+        candidate_count: 3,
+        include_royal: false,
+        include_starting_pieces: false,
+        include_deployed_owned_pieces: false,
+        ..ClearRewardPolicy::default()
+    };
+    let pending = profile
+        .prepare_clear_reward("exp-policy", OPENING_ID, &survivors, 99, &strict_policy)
+        .unwrap();
+    assert_eq!(pending.candidates.len(), 1);
+    assert_eq!(pending.candidates[0].source_piece_id, 3_000_001);
+    assert_eq!(pending.candidates[0].kind, BISHOP);
+    assert!(!pending.claimed);
 }

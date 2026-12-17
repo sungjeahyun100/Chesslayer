@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { WebProfile } from "../wasm/chesslayer_web";
+import { WebProfile, type WebGame } from "../wasm/chesslayer_web";
 import type { ProfileSnapshot } from "../types";
 import { localProfileSaves, type ProfileSaveAdapter } from "./profileSaveAdapter";
 
@@ -144,6 +144,29 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     [runMutation],
   );
 
+  const prepareClearReward = useCallback(
+    async (game: WebGame): Promise<boolean> => {
+      const result = await runMutation((profile) => profile.prepare_clear_reward(game));
+      return result.ok;
+    },
+    [runMutation],
+  );
+
+  const claimClearReward = useCallback(
+    async (
+      expeditionId: string,
+      sourcePieceId: number,
+    ): Promise<{ ownedPieceId: number; snapshot: ProfileSnapshot } | null> => {
+      const result = await runMutation((profile) => {
+        const raw = profile.claim_clear_reward(expeditionId, sourcePieceId);
+        const parsed: { owned_piece_id: number; snapshot: ProfileSnapshot } = JSON.parse(raw);
+        return { ownedPieceId: parsed.owned_piece_id, snapshot: parsed.snapshot };
+      });
+      return result.ok ? result.value : null;
+    },
+    [runMutation],
+  );
+
   return {
     profileRef,
     profileSnapshot,
@@ -154,5 +177,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     useJoinContract,
     usePositionSwap,
     applyRewardGrant,
+    prepareClearReward,
+    claimClearReward,
   };
 }

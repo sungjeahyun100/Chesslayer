@@ -1,15 +1,17 @@
 //! Serialization and validation for the account-wide persistent `Profile`.
 use super::{
-    AcquisitionSource, OwnedPiece, OwnedPieceId, PermanentInventory, Profile, ProfileCurrencies,
-    StartingPosition, StartingSlot,
+    AcquisitionSource, ClearRewardCandidate, OwnedPiece, OwnedPieceId, PendingClearReward,
+    PermanentEnhancement, PermanentInventory, Profile, ProfileCurrencies, StartingPosition,
+    StartingSlot,
 };
 use crate::battle::timed_effects::battle_cell;
 use crate::content::pieces;
 use crate::save::{piece_key, Cell, PieceKey, SaveError, Set};
+use crate::{PieceId, RandomAbilityId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROFILE_SCHEMA_VERSION: u32 = 1;
+pub const PROFILE_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,8 +54,28 @@ pub struct ProfileSave {
     pub currencies: ProfileCurrencies,
     pub inventory: PermanentInventorySave,
     pub starting_position: StartingPositionSave,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_clear_reward: Option<PendingClearRewardSave>,
     #[serde(with = "crate::save::set")]
     pub applied_transactions: Set<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClearRewardCandidateSave {
+    pub source_piece_id: PieceId,
+    pub piece: PieceKey,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub random_abilities: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PendingClearRewardSave {
+    pub expedition_id: String,
+    pub dungeon_id: String,
+    pub candidates: Vec<ClearRewardCandidateSave>,
+    pub claimed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +92,10 @@ pub struct OwnedPieceSave {
     #[serde(with = "crate::save::u64_string")]
     pub id: OwnedPieceId,
     pub piece: PieceKey,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub random_abilities: Vec<String>,
+    #[serde(default)]
+    pub permanent_enhancement: PermanentEnhancement,
     #[serde(deserialize_with = "crate::save::required")]
     pub source: Option<AcquisitionSource>,
 }
@@ -150,6 +176,12 @@ impl Profile {
                     .map(|piece| OwnedPieceSave {
                         id: piece.id,
                         piece: piece_key(piece.kind),
+                        random_abilities: piece
+                            .random_abilities
+                            .iter()
+                            .map(|id| id.key().to_string())
+                            .collect(),
+                        permanent_enhancement: piece.permanent_enhancement.clone(),
                         source: piece.source.clone(),
                     })
                     .collect(),
@@ -167,6 +199,26 @@ impl Profile {
                     })
                     .collect(),
             },
+            pending_clear_reward: self.pending_clear_reward.as_ref().map(|pending| {
+                PendingClearRewardSave {
+                    expedition_id: pending.expedition_id.clone(),
+                    dungeon_id: pending.dungeon_id.clone(),
+                    candidates: pending
+                        .candidates
+                        .iter()
+                        .map(|candidate| ClearRewardCandidateSave {
+                            source_piece_id: candidate.source_piece_id,
+                            piece: piece_key(candidate.kind),
+                            random_abilities: candidate
+                                .random_abilities
+                                .iter()
+                                .map(|id| id.key().to_string())
+                                .collect(),
+                        })
+                        .collect(),
+                    claimed: pending.claimed,
+                }
+            }),
             applied_transactions: self.applied_transactions.clone(),
         }
     }
@@ -204,21 +256,45 @@ impl Profile {
                     registry: "pieces".into(),
                     id: entry.piece.0.clone(),
                 })?;
-            if let Some(super::AcquisitionSource::ExpeditionRecruit { expedition_id, .. }) =
-                &entry.source
-            {
-                if expedition_id.trim().is_empty() {
-                    return Err(SaveError::InvalidState {
-                        path: format!("{path}.source.expedition_id"),
-                        reason: "expedition_id cannot be empty".into(),
-                    });
+            match &entry.source {
+                Some(super::AcquisitionSource::ExpeditionRecruit { expedition_id, .. }) => {
+                    if expedition_id.trim().is_empty() {
+                        return Err(SaveError::InvalidState {
+                            path: format!("{path}.source.expedition_id"),
+                            reason: "expedition_id cannot be empty".into(),
+                        });
+                    }
                 }
+                Some(super::AcquisitionSource::DungeonClear {
+                    expedition_id,
+                    dungeon_id,
+                }) => {
+                    if expedition_id.trim().is_empty() {
+                        return Err(SaveError::InvalidState {
+                            path: format!("{path}.source.expedition_id"),
+                            reason: "expedition_id cannot be empty".into(),
+                        });
+                    }
+                    if dungeon_id.trim().is_empty() {
+                        return Err(SaveError::InvalidState {
+                            path: format!("{path}.source.dungeon_id"),
+                            reason: "dungeon_id cannot be empty".into(),
+                        });
+                    }
+                }
+                Some(super::AcquisitionSource::Grant { .. }) | None => {}
             }
+            let random_abilities = parse_random_abilities(
+                entry.random_abilities,
+                &format!("{path}.random_abilities"),
+            )?;
             pieces.insert(
                 entry.id,
                 OwnedPiece {
                     id: entry.id,
                     kind: def.kind,
+                    random_abilities,
+                    permanent_enhancement: entry.permanent_enhancement,
                     source: entry.source,
                 },
             );
@@ -301,6 +377,57 @@ impl Profile {
             });
         }
 
+        let pending_clear_reward = if let Some(pending) = save.pending_clear_reward {
+            if pending.expedition_id.trim().is_empty() {
+                return Err(SaveError::InvalidState {
+                    path: "profile.pending_clear_reward.expedition_id".into(),
+                    reason: "expedition_id cannot be empty".into(),
+                });
+            }
+            if pending.dungeon_id.trim().is_empty() {
+                return Err(SaveError::InvalidState {
+                    path: "profile.pending_clear_reward.dungeon_id".into(),
+                    reason: "dungeon_id cannot be empty".into(),
+                });
+            }
+            let mut seen_candidate_ids = BTreeSet::new();
+            let mut candidates = Vec::with_capacity(pending.candidates.len());
+            for (index, candidate) in pending.candidates.into_iter().enumerate() {
+                let path = format!("profile.pending_clear_reward.candidates[{index}]");
+                if !seen_candidate_ids.insert(candidate.source_piece_id) {
+                    return Err(SaveError::DuplicateId {
+                        path: format!("{path}.source_piece_id"),
+                        id: candidate.source_piece_id.to_string(),
+                    });
+                }
+                let def = registry
+                    .definition_for_key(&candidate.piece.0)
+                    .filter(|def| def.kind != pieces::CORPSE)
+                    .ok_or_else(|| SaveError::MissingDefinition {
+                        path: format!("{path}.piece"),
+                        registry: "pieces".into(),
+                        id: candidate.piece.0.clone(),
+                    })?;
+                let random_abilities = parse_random_abilities(
+                    candidate.random_abilities,
+                    &format!("{path}.random_abilities"),
+                )?;
+                candidates.push(ClearRewardCandidate {
+                    source_piece_id: candidate.source_piece_id,
+                    kind: def.kind,
+                    random_abilities,
+                });
+            }
+            Some(PendingClearReward {
+                expedition_id: pending.expedition_id,
+                dungeon_id: pending.dungeon_id,
+                candidates,
+                claimed: pending.claimed,
+            })
+        } else {
+            None
+        };
+
         Ok(Self {
             revision: save.revision,
             currencies: save.currencies,
@@ -309,7 +436,31 @@ impl Profile {
                 pieces,
             },
             starting_position: StartingPosition { slots },
+            pending_clear_reward,
             applied_transactions: save.applied_transactions,
         })
     }
+}
+
+fn parse_random_abilities(
+    keys: Vec<String>,
+    base_path: &str,
+) -> Result<Vec<RandomAbilityId>, SaveError> {
+    keys.into_iter()
+        .enumerate()
+        .map(|(index, key)| {
+            let path = format!("{base_path}[{index}]");
+            if key.trim().is_empty() {
+                return Err(SaveError::InvalidState {
+                    path,
+                    reason: "random ability key cannot be empty".into(),
+                });
+            }
+            RandomAbilityId::from_key(&key).ok_or_else(|| SaveError::MissingDefinition {
+                path,
+                registry: "random_abilities".into(),
+                id: key,
+            })
+        })
+        .collect()
 }

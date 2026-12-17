@@ -52,7 +52,6 @@ fn reward_offer_claim_rolls_back_on_error_and_reopens_from_map() {
         dead: vec![],
         cleared_stages: 0,
         bosses_defeated: 0,
-        ammo: None,
         reinforcement_used: false,
         hunger_protection_used: false,
         last_event: None,

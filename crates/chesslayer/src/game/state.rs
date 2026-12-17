@@ -63,8 +63,6 @@ pub struct ResourcesSave {
     #[serde(with = "crate::save::map")]
     pub carried_attack: Map<PieceId, i32>,
     pub gold: u32,
-    #[serde(deserialize_with = "crate::save::required")]
-    pub ammo: Option<u32>,
     pub reinforcement_used: bool,
     pub hunger_protection_used: bool,
 }
@@ -155,7 +153,6 @@ impl Game {
                 carried_health: self.carried_health.clone(),
                 carried_attack: self.carried_attack.clone(),
                 gold: self.gold,
-                ammo: self.ammo,
                 reinforcement_used: self.reinforcement_used,
                 hunger_protection_used: self.hunger_protection_used,
             },
@@ -311,7 +308,6 @@ impl Game {
             cleared_stages: traversal.cleared_stages,
             last_counted_node: traversal.last_counted_node.map(|id| id as usize),
             gold: resources.gold,
-            ammo: resources.ammo,
             reinforcement_used: resources.reinforcement_used,
             hunger_protection_used: resources.hunger_protection_used,
             log: state.history.log,

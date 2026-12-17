@@ -115,7 +115,6 @@ export interface ScenarioState {
   floor: number;
   seed: number;
   gold: number;
-  ammo: number | null;
   relics: string[];
   inventory: Record<string, number>;
   roster: EditorRosterPiece[];

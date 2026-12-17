@@ -76,6 +76,8 @@ pub struct PlayerPieceSave {
     pub upgrades: Vec<UpgradeKey>,
     #[serde(with = "crate::save::map")]
     pub persistent: Map<String, i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub random_abilities: Vec<crate::RandomAbilityId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -609,6 +611,7 @@ impl PlayerPiece {
             moved: self.moved,
             upgrades: self.upgrades.iter().cloned().map(UpgradeKey).collect(),
             persistent: self.persistent.clone(),
+            random_abilities: self.random_abilities.clone(),
         }
     }
 
@@ -655,6 +658,7 @@ impl PlayerPiece {
             moved: state.moved,
             upgrades,
             persistent: state.persistent,
+            random_abilities: state.random_abilities,
         })
     }
 }

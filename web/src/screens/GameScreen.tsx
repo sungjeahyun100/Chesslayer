@@ -7,6 +7,7 @@ import type {
   EnemyInspection,
   ExpeditionSettlementResult,
   ExpeditionSummary,
+  ProfileSnapshot,
   Snapshot,
 } from "../types";
 import type { BoardMove } from "../game/useGamePresentation";
@@ -52,11 +53,15 @@ interface Props {
   debugStatusEdit?: DebugStatusEdit;
   expeditionSummary?: ExpeditionSummary | null;
   settlement?: ExpeditionSettlementResult | null;
+  profileSnapshot?: ProfileSnapshot | null;
+  profileError?: string;
+  onClaimClearReward?: (expeditionId: string, sourcePieceId: number) => Promise<boolean>;
+  onClearProfileError?: () => void;
   returnLabel?: string;
 }
 
 export function GameScreen({ snapshot, lastDispatch, displayState: state, send: dispatchCommand, inspectEnemy, setError, onRestart,
-  developerMode, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], eventPresentation = null, onSkipEventPresentation, debugStatusEdit, expeditionSummary = null, settlement = null, returnLabel }: Props) {
+  developerMode, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], eventPresentation = null, onSkipEventPresentation, debugStatusEdit, expeditionSummary = null, settlement = null, profileSnapshot = null, profileError = "", onClaimClearReward, onClearProfileError, returnLabel }: Props) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [rewardGoldEarned, setRewardGoldEarned] = useState<number | null>(null);
   const [inspection, setInspection] = useState<{ pieceId: number; sourceRect: DOMRect | null } | null>(null);
@@ -152,6 +157,12 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
         {!simulator && !["combat", "rest", "reward", "event"].includes(state.phase) && <OutcomeScreen state={state} send={send}
           summary={expeditionSummary}
           settlement={settlement}
+          profileSnapshot={profileSnapshot}
+          profileError={profileError}
+          compendiumPieces={compendiumPieces}
+          encounterStatuses={encounterStatuses}
+          onClaimClearReward={onClaimClearReward}
+          onClearProfileError={onClearProfileError}
           returnLabel={returnLabel}
           onRestart={() => { if (!statusOpen && !presentationBusy) onRestart(); }}
           outcomeRef={outcomeRef} />}

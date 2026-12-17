@@ -1,5 +1,17 @@
 import type { CompendiumPiece } from "../Compendium";
-import type { Command, EventView, EventAction, EventCommand, GrowthAction, Piece, PieceStatus, Snapshot, UpgradePath } from "../types";
+import type {
+  Command,
+  EventView,
+  EventAction,
+  EventCommand,
+  GrowthAction,
+  Piece,
+  PieceStatus,
+  RandomAbilityView,
+  RestOption,
+  Snapshot,
+  UpgradePath,
+} from "../types";
 
 export type { EventView } from "../types";
 
@@ -102,8 +114,9 @@ export function buildSyntheticInspectPiece(params: {
   spec?: CompendiumPiece;
   statuses?: PieceStatus[];
   royal?: boolean;
+  randomAbilities?: RandomAbilityView[];
 }): Piece {
-  const { id, kind, key, name, description, square, cell = 35, spec, statuses = [], royal = false } = params;
+  const { id, kind, key, name, description, square, cell = 35, spec, statuses = [], royal = false, randomAbilities } = params;
   const stats = spec?.starting_stats
     ? {
         health: spec.starting_stats[0],
@@ -126,6 +139,7 @@ export function buildSyntheticInspectPiece(params: {
     movement: spec?.movement ?? null,
     presentation: spec?.presentation,
     active_ability_info: spec?.abilities,
+    random_abilities: randomAbilities,
     can_act: false,
     description: spec?.description ?? description,
     owner: 0,

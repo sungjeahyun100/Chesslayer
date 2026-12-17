@@ -119,7 +119,7 @@ export function Compendium({ pieces, encounters, encounterStatuses = [], onBack 
         {selectedAbilities.length > 0 && <>
           <h4>특수 능력</h4>
           <ul className="compendium-piece-abilities">
-            {selectedAbilities.map((ability) => <li key={ability.key}><strong>{ability.name}</strong><span>{ability.description}</span></li>)}
+            {selectedAbilities.map((ability) => <li key={ability.key}><strong>{ability.name}{"cooldown" in ability && ability.cooldown ? ` · 쿨타임 ${ability.cooldown}턴` : ""}</strong><span>{ability.description}</span></li>)}
           </ul>
         </>}
         <h4>이동과 포획</h4><MovementBoard piece={selectedPiece} />

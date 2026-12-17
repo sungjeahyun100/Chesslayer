@@ -104,7 +104,6 @@ export function createDefaultScenario(
     floor: 1,
     seed: 1,
     gold: 100,
-    ammo: null,
     relics: [],
     inventory: {},
     roster,
@@ -326,7 +325,6 @@ export function buildExpeditionDebugConfig(
     dead: [],
     cleared_stages: Math.max(0, Math.floor(state.flags.clearedStages)),
     bosses_defeated: Math.max(0, Math.floor(state.flags.bossesDefeated)),
-    ammo: state.ammo !== null ? Math.max(0, Math.floor(state.ammo)) : null,
     reinforcement_used: state.flags.reinforcementUsed,
     hunger_protection_used: state.flags.hungerProtectionUsed,
     roster: {

@@ -121,6 +121,22 @@ impl Game {
                             movement: self.battle.piece_movement(p),
                             presentation: definition.presentation_view(layer),
                             active_ability_info: AbilityEntry::for_layer(definition, layer),
+                            random_abilities: if p.owner == PLAYER {
+                                self.battle
+                                    .piece_random_abilities(p.id)
+                                    .iter()
+                                    .copied()
+                                    .map(crate::RandomAbilityId::view)
+                                    .collect()
+                            } else {
+                                vec![]
+                            },
+                            ability_cooldowns: piece_ability_cooldowns(
+                                &self.battle,
+                                p.id,
+                                definition,
+                                layer,
+                            ),
                             rolled_movement: dice_roll.zip(definition.rolled_movement).and_then(|(roll, rolled)| {
                                 let kind = *rolled.faces.get(usize::from(roll.checked_sub(1)?))?;
                                 if definition.layer(layer).is_some_and(|layer| layer.movement.is_some()) {
@@ -195,7 +211,7 @@ impl Game {
             vec![]
         };
         let mana_policy = if self.phase == RunPhase::Combat || self.simulator {
-            self.battle.mana_policy()
+            self.battle.effective_mana_policy()
         } else {
             self.configured_mana_policy()
         };
@@ -222,7 +238,12 @@ impl Game {
                                     id: p.id,
                                     boss: None,
                                     kind: p.kind,
-                                    move_mana_cost: Some(crate::battle::movement_costs::cost(p.kind)),
+                                    move_mana_cost: Some(
+                                        crate::battle::movement_costs::cost(p.kind)
+                                            .saturating_add_signed(
+                                                self.battle.piece_move_mana_delta(p.id),
+                                            ),
+                                    ),
                                     layer,
                                     name: definition.display_name(layer).into(),
                                     stats: PieceStatsView::new(self.next_battle_stats(p.id, &opening)),
@@ -233,6 +254,23 @@ impl Game {
                                     movement: definition.movement_source(layer),
                                     presentation: definition.presentation_view(layer),
                                     active_ability_info: AbilityEntry::for_layer(definition, layer),
+                                    random_abilities: p
+                                        .random_abilities
+                                        .iter()
+                                        .copied()
+                                        .map(crate::RandomAbilityId::view)
+                                        .collect(),
+                                    ability_cooldowns: definition
+                                        .active_abilities_on_layer(layer)
+                                        .iter()
+                                        .filter(|ability| ability.cooldown() > 0)
+                                        .map(|ability| AbilityCooldownView {
+                                            id: ability.id(),
+                                            name: ability.name(),
+                                            cooldown: ability.cooldown(),
+                                            remaining: 0,
+                                        })
+                                        .collect(),
                                     rolled_movement: None,
                                     can_act: definition.can_act_on_layer(layer),
                                     description: definition.description(layer),
@@ -390,8 +428,6 @@ impl Game {
             effect_choice: self.battle.pending_choice(),
             expedition,
             gold: self.gold,
-            ammo: self.ammo,
-            ammo_capacity: self.ammo_capacity(),
             shop_products: vec![],
             shop_roster: None,
             shop_reroll_cost: None,
@@ -652,6 +688,7 @@ pub struct AbilityView {
     pub icon: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<&'static str>,
+    pub cooldown: u8,
     pub targets: Vec<AbilityTarget>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ordered_targets: Vec<Vec<usize>>,
@@ -681,6 +718,7 @@ impl AbilityView {
                 effect_id: candidate.effect_id(),
                 icon: candidate.icon(),
                 condition: candidate.presentation_condition(),
+                cooldown: candidate.cooldown(),
                 ordered_targets: candidate.ordered_targets.iter().map(|selection| {
                     selection.iter().copied().map(battle_cell).collect()
                 }).collect(),
@@ -1199,8 +1237,6 @@ pub struct Snapshot {
     pub effect_choice: Option<crate::EffectChoice>,
     pub expedition: ExpeditionView,
     pub gold: u32,
-    pub ammo: Option<u32>,
-    pub ammo_capacity: Option<u32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shop_products: Vec<ShopOfferView>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1325,6 +1361,10 @@ pub struct PieceView {
     pub movement: Option<String>,
     pub presentation: pieces::PiecePresentationView,
     pub active_ability_info: Vec<AbilityEntry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub random_abilities: Vec<crate::RandomAbilityView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ability_cooldowns: Vec<AbilityCooldownView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rolled_movement: Option<RolledMovementView>,
     pub can_act: bool,
@@ -1339,6 +1379,33 @@ pub struct PieceView {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub absorbed_move_kinds: Vec<PieceType>,
 }
+#[derive(Serialize)]
+pub struct AbilityCooldownView {
+    pub id: ActiveAbilityId,
+    pub name: &'static str,
+    pub cooldown: u8,
+    pub remaining: u8,
+}
+
+fn piece_ability_cooldowns(
+    battle: &Battle,
+    piece_id: PieceId,
+    definition: &pieces::PieceDefinition,
+    layer: pieces::LayerId,
+) -> Vec<AbilityCooldownView> {
+    definition
+        .active_abilities_on_layer(layer)
+        .iter()
+        .filter(|ability| ability.cooldown() > 0)
+        .map(|ability| AbilityCooldownView {
+            id: ability.id(),
+            name: ability.name(),
+            cooldown: ability.cooldown(),
+            remaining: battle.ability_cooldown(piece_id, ability.id()),
+        })
+        .collect()
+}
+
 #[derive(Serialize)]
 pub struct PieceStatsView {
     pub health: i32,

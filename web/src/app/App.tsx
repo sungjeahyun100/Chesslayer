@@ -133,6 +133,10 @@ export function App() {
           displayState={displayState}
           expeditionSummary={expeditionSummary}
           settlement={settlement}
+          profileSnapshot={profileStorage.profileSnapshot}
+          profileError={profileStorage.profileError}
+          onClaimClearReward={session.claimClearReward}
+          onClearProfileError={() => profileStorage.setProfileError("")}
           lastDispatch={session.lastDispatch}
           send={session.send}
           inspectEnemy={session.inspectEnemy}

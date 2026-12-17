@@ -6,24 +6,20 @@ import type { DebugCatalog, EditorFlags } from "./types";
 export function ResourcePanel({
   debugCatalog,
   gold,
-  ammo,
   relics,
   inventory,
   flags,
   onChangeGold,
-  onChangeAmmo,
   onChangeRelics,
   onChangeInventory,
   onChangeFlags,
 }: {
   debugCatalog: DebugCatalog;
   gold: number;
-  ammo: number | null;
   relics: string[];
   inventory: Record<string, number>;
   flags: EditorFlags;
   onChangeGold: (next: number) => void;
-  onChangeAmmo: (next: number | null) => void;
   onChangeRelics: (next: string[]) => void;
   onChangeInventory: (id: string, qty: number) => void;
   onChangeFlags: (next: Partial<EditorFlags>) => void;
@@ -57,28 +53,6 @@ export function ResourcePanel({
           <button type="button" onClick={() => onChangeGold(gold + 50)}>+50</button>
           <button type="button" onClick={() => onChangeGold(gold + 100)}>+100</button>
         </div>
-      </div>
-
-      <div className="ed-resource-block">
-        <div className="ed-resource-head">
-          <h4>탄약</h4>
-          <button
-            type="button"
-            className={`ed-toggle-pill${ammo !== null ? " is-on" : ""}`}
-            onClick={() => onChangeAmmo(ammo === null ? 10 : null)}
-          >
-            {ammo === null ? "기본값 자동" : `${ammo}발`}
-          </button>
-        </div>
-        {ammo !== null && (
-          <div className="ed-quick-steppers">
-            <button type="button" disabled={ammo <= 0} onClick={() => onChangeAmmo(Math.max(0, ammo - 5))}>−5</button>
-            <button type="button" disabled={ammo <= 0} onClick={() => onChangeAmmo(Math.max(0, ammo - 1))}>−1</button>
-            <button type="button" onClick={() => onChangeAmmo(ammo + 1)}>+1</button>
-            <button type="button" onClick={() => onChangeAmmo(ammo + 5)}>+5</button>
-            <button type="button" onClick={() => onChangeAmmo(ammo + 20)}>+20</button>
-          </div>
-        )}
       </div>
 
       {debugCatalog.items.length > 0 && (

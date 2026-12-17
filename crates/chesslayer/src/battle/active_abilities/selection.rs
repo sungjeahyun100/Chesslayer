@@ -72,18 +72,13 @@ impl Battle {
             }
         };
         condition
+            && self.ability_cooldown(actor.id, definition.id) == 0
             && (definition.mana_cost == 0
                 || self.total_ability_mana_cost(actor, definition)
                     .is_ok_and(|cost| cost.is_none_or(|cost| self.can_afford_mana(cost))))
             && match definition.cost {
                 Cost::None => true,
-                Cost::BossShell => self.bosses.get(&actor.id).is_some_and(|boss| {
-                    u32::from(boss.ammo) >= definition.shot_profile().unwrap().ammo_cost
-                }),
-                Cost::Ammunition => {
-                    actor.owner != PLAYER
-                        || self.mechanics.ammo >= definition.shot_profile().unwrap().ammo_cost
-                }
+                Cost::BossShell => self.bosses.get(&actor.id).is_some_and(|boss| boss.ammo > 0),
                 Cost::CorpseBag => self.status(actor.id).corpse_bags > 0,
             }
     }

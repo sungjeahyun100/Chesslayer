@@ -15,6 +15,7 @@ fn setup_battle(king_kind: u16) -> Battle {
             moved: false,
             upgrades: vec![],
             persistent: Default::default(),
+            random_abilities: vec![],
         }],
         encounter: Encounter {
             enemies: vec![

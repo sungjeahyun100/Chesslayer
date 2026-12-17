@@ -700,12 +700,10 @@ export function ExpeditionDebugger() {
           <ResourcePanel
             debugCatalog={debugCatalog}
             gold={scenario.gold}
-            ammo={scenario.ammo}
             relics={scenario.relics}
             inventory={scenario.inventory}
             flags={scenario.flags}
             onChangeGold={(gold) => updateScenario((cur) => ({ ...cur, gold }))}
-            onChangeAmmo={(ammo) => updateScenario((cur) => ({ ...cur, ammo }))}
             onChangeRelics={(relics) => updateScenario((cur) => ({ ...cur, relics }))}
             onChangeInventory={(id, qty) =>
               updateScenario((cur) => {

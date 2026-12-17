@@ -35,7 +35,8 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
   const storage = useRunStorage();
   const profileStorage = useProfileStorage();
   const { load, persist } = storage;
-  const { load: loadProfile } = profileStorage;
+  const { load: loadProfile, prepareClearReward, claimClearReward: claimProfileClearReward, profileRef } = profileStorage;
+  const preparedClearExpeditionRef = useRef<string | null>(null);
   const presentation = useGamePresentation(onEnterGame);
   const { present } = presentation;
 
@@ -55,23 +56,48 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
 
   const syncOutcomeSummary = useCallback((game: WebGame, nextSnapshot: Snapshot) => {
     if (nextSnapshot.phase === "victory" || nextSnapshot.phase === "defeat") {
+      let summary: ExpeditionSummary | null = null;
       try {
-        const summary: ExpeditionSummary = JSON.parse(game.expedition_summary());
+        summary = JSON.parse(game.expedition_summary());
         setExpeditionSummary(summary);
       } catch {
         setExpeditionSummary(null);
       }
-      setSettlement({
-        confirmed: false,
-        permanentPieces: [],
-        joinContractsAdded: 0,
-        positionSwapsAdded: 0,
-      });
+      if (
+        nextSnapshot.phase === "victory" &&
+        summary?.is_product_run &&
+        profileRef.current
+      ) {
+        if (preparedClearExpeditionRef.current !== summary.expedition_id) {
+          preparedClearExpeditionRef.current = summary.expedition_id;
+          void prepareClearReward(game).then((ok) => {
+            if (!ok && preparedClearExpeditionRef.current === summary?.expedition_id) {
+              preparedClearExpeditionRef.current = null;
+            }
+          });
+        }
+      }
+      const existingClaimed = summary
+        ? profileStorage.profileSnapshot?.inventory
+            .filter(
+              (piece) =>
+                piece.source?.type === "dungeon_clear" &&
+                piece.source.expedition_id === summary.expedition_id,
+            )
+            .map((piece) => ({ id: piece.id, key: piece.key, name: piece.name })) ?? []
+        : [];
+      setSettlement((prev) => ({
+        confirmed: existingClaimed.length > 0 || Boolean(prev?.confirmed),
+        permanentPieces: existingClaimed.length > 0 ? existingClaimed : (prev?.permanentPieces ?? []),
+        joinContractsAdded: prev?.joinContractsAdded ?? 0,
+        positionSwapsAdded: prev?.positionSwapsAdded ?? 0,
+      }));
     } else {
+      preparedClearExpeditionRef.current = null;
       setExpeditionSummary(null);
       setSettlement(null);
     }
-  }, []);
+  }, [prepareClearReward, profileRef, profileStorage.profileSnapshot]);
 
   // A new run frees the previous engine. Do not free live state during Vite HMR;
   // the browser releases this WASM instance when the document closes.
@@ -123,7 +149,13 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     runRequest.current++;
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      const game = WebGame.start_chronicle(seed);
+      const profile = profileStorage.profileRef.current;
+      const expeditionId = typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `run-${Date.now()}-${seed}`;
+      const game = profile
+        ? WebGame.start_chronicle_with_profile(seed, profile, expeditionId)
+        : WebGame.start_chronicle(seed);
       install(game, storage.developerMode, "start");
     } catch (cause) { setError(String(cause)); }
   }
@@ -156,8 +188,31 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       return inspection;
     } catch (cause) { setError(String(cause)); return null; }
   }
+  const claimClearReward = useCallback(
+    async (expeditionId: string, sourcePieceId: number): Promise<boolean> => {
+      const result = await claimProfileClearReward(expeditionId, sourcePieceId);
+      if (!result) return false;
+      const registered = result.snapshot.inventory.find(
+        (piece) => piece.id === result.ownedPieceId,
+      );
+      if (registered) {
+        setSettlement((prev) => ({
+          confirmed: true,
+          permanentPieces: [
+            ...(prev?.permanentPieces.filter((p) => p.id !== registered.id) ?? []),
+            { id: registered.id, key: registered.key, name: registered.name },
+          ],
+          joinContractsAdded: prev?.joinContractsAdded ?? 0,
+          positionSwapsAdded: prev?.positionSwapsAdded ?? 0,
+        }));
+      }
+      return true;
+    },
+    [claimProfileClearReward],
+  );
+
   return {
     ready, entries, encounters, dungeonCatalog, encounterStatuses, snapshot, expeditionSummary, settlement, lastDispatch, runId, error, setError,
-    send, startDungeon, startChronicle, resume, inspectEnemy, storage, profileStorage, presentation,
+    send, startDungeon, startChronicle, resume, inspectEnemy, claimClearReward, storage, profileStorage, presentation,
   };
 }

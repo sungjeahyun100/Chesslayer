@@ -48,6 +48,7 @@ export function HubInventoryDock({
       square: deployedCell !== undefined ? `${cellSquareName(deployedCell).toUpperCase()} 배치됨` : "영구 인벤토리",
       cell: deployedCell ?? 35,
       spec,
+      randomAbilities: owned.random_abilities,
     });
   };
 
@@ -135,7 +136,12 @@ export function HubInventoryDock({
                 </span>
                 <span className="hub-inventory-meta">
                   <strong>{owned.name}</strong>
-                  <small>{statusText}</small>
+                  <small>
+                    {statusText}
+                    {owned.random_abilities.length > 0
+                      ? ` · ${owned.random_abilities.map((a) => a.name).join(", ")}`
+                      : ""}
+                  </small>
                 </span>
               </button>
             );

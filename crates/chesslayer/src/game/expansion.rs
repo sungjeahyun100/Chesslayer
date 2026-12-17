@@ -3,7 +3,10 @@ use super::*;
 impl Game {
     pub(super) fn configure_expansion(&mut self, opening: &RelicOpening) -> Result<(), String> {
         if let Some(mana) = opening.initial_mana.filter(|_| self.battle.mana().is_some()) {
-            self.battle.set_mana(mana).map_err(engine_error)?;
+            let bonus = self.battle.living_player_max_mana_bonus();
+            self.battle
+                .set_mana(mana.saturating_add_signed(bonus))
+                .map_err(engine_error)?;
         }
         let allies: Vec<_> = self
             .battle

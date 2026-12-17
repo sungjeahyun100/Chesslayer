@@ -104,6 +104,12 @@ impl Game {
             return Ok(());
         }
         self.debug_event("floor_transition_before", None, None, "보스 격파 후 층 처리 시작");
+        let continuation = self.boss_reward_continuation();
+        if continuation == RewardContinuation::Victory {
+            self.phase = RunPhase::Victory;
+            self.log("원정을 완수했습니다.");
+            return Ok(());
+        }
         let mut roster = self.battle.outcome();
         let mut occupied: HashSet<_> = roster.iter().filter_map(|p| p.position).collect();
         let mut revived = 0;
@@ -130,9 +136,6 @@ impl Game {
                 "보스 격파: 아군 기물 {revived}기가 회복되었습니다."
             ));
         }
-        if let Some(capacity) = self.ammo_capacity() {
-            self.ammo = Some(capacity);
-        }
         // Incapacitation lasts within one floor, across its battles.
         let mut roster = self.battle.outcome();
         for piece in &mut roster {
@@ -141,12 +144,6 @@ impl Game {
         self.battle
             .replace_roster_at_rest(roster)
             .map_err(engine_error)?;
-        let continuation = self.boss_reward_continuation();
-        if continuation == RewardContinuation::Victory {
-            self.phase = RunPhase::Victory;
-            self.log("원정을 완수했습니다.");
-            return Ok(());
-        }
         self.route.advance();
         self.floor = self.route.current_floor();
         self.current_node = None;
@@ -209,12 +206,8 @@ mod tests {
     }
 
     #[test]
-    fn ammunition_persists_through_combat_and_refills_on_floor_transition() {
+    fn cooldowns_reset_between_battles_and_floor_transitions_advance_map() {
         let mut game = Game::new_chronicle(13).unwrap();
-        assert_eq!(
-            (game.snapshot().ammo, game.snapshot().ammo_capacity),
-            (Some(10), Some(10))
-        );
         let mut players = Battle::standard_roster();
         for p in &mut players {
             if p.kind != KING && p.kind != BISHOP {
@@ -245,7 +238,6 @@ mod tests {
             },
         })
         .unwrap();
-        battle.set_ammunition(10);
         battle.configure_mana(ManaPolicy {
             initial: BASE_MANA,
             turn_start: ManaRecovery::Reset(BASE_MANA),
@@ -260,10 +252,8 @@ mod tests {
             .unwrap();
         game.battle.apply_piece_action(&shot).unwrap();
         game.resource_effects();
-        assert_eq!(game.ammo, Some(9));
+        assert_eq!(game.battle.ability_cooldown(rifle_id(&game), ActiveAbilityId::Shoot), 1);
         assert_eq!(game.battle.mana(), Some(3));
-        game.ammo = Some(0);
-        game.battle.set_ammunition(0);
         assert!(game.battle.special_actions(from).is_empty());
         game.current_node = game
             .map
@@ -272,9 +262,9 @@ mod tests {
             .position(|node| node.encounter.is_some());
         game.start_battle().unwrap();
         assert_eq!(
-            game.snapshot().ammo,
-            Some(0),
-            "shells persist between battles"
+            game.battle.ability_cooldown(rifle_id(&game), ActiveAbilityId::Shoot),
+            0,
+            "cooldowns reset at battle start"
         );
         game.battle.phase = Phase::Finished;
         game.phase = RunPhase::Map;
@@ -288,8 +278,16 @@ mod tests {
         assert_eq!((game.phase, game.floor), (RunPhase::Map, 2));
         assert!(game.current_node.is_none());
         assert!(!game.available_nodes().is_empty());
-        assert_eq!(game.ammo, game.ammo_capacity());
         assert_eq!(game.gold, gold);
+    }
+
+    fn rifle_id(game: &Game) -> PieceId {
+        game.battle
+            .outcome()
+            .into_iter()
+            .find(|piece| piece.kind == RIFLEMAN)
+            .unwrap()
+            .id
     }
 }
 

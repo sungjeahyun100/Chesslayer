@@ -190,6 +190,7 @@ fn independent_battle_restores_with_programs_and_live_rng() {
             moved: false,
             upgrades: vec![],
             persistent: Default::default(),
+            random_abilities: vec![],
         }],
         encounter: chesslayer::Encounter {
             royal_id: 100,
@@ -490,6 +491,7 @@ fn queued_piece_reactions_restore_the_source_and_apply_in_order() {
         moved: false,
         upgrades: vec![],
         persistent: Default::default(),
+        random_abilities: vec![],
     };
     let enemy = |id, kind, position| EnemyPiece { id, kind, position };
     let mut battle = Battle::with_options(
@@ -766,4 +768,69 @@ fn treasure_round_trips() {
     next(&mut game, Command::ClaimTreasure);
 
     round_trip(&game);
+}
+
+#[test]
+fn ability_cooldown_round_trips_and_advances_across_turns() {
+    let mut game = debug(json!({
+        "roster": {
+            "replace_all": true,
+            "upsert": [
+                { "id": 4, "kind": pieces::KING, "origin": { "file": 4, "rank": 7 }, "position": { "file": 4, "rank": 7 } },
+                { "id": 5, "kind": pieces::MORTAR, "origin": { "file": 3, "rank": 5 }, "position": { "file": 3, "rank": 5 } }
+            ]
+        }
+    }));
+    enter(&mut game, NodeKind::Combat, Some(NodeSpec::Battle(BattleSpec {
+        encounter: Some(0),
+        rewards: None,
+        rules_floor: None,
+        arbiter: None,
+    })));
+    let target = game
+        .snapshot()
+        .abilities
+        .iter()
+        .find(|ability| ability.piece_id == 5 && ability.id == ActiveAbilityId::Shoot)
+        .unwrap()
+        .targets[0]
+        .cell;
+    next(&mut game, Command::UseAbility {
+        from: 43,
+        ability: ActiveAbilityId::Shoot,
+        targets: vec![target],
+        copied_kind: None,
+    });
+    assert_eq!(game.battle.ability_cooldown(5, ActiveAbilityId::Shoot), 3);
+
+    // Round-trip while on cooldown (manual end turn -> enemy turn -> player turn decrements 3 -> 2).
+    let mut restored = round_trip(&game);
+    assert_eq!(
+        restored.battle.ability_cooldown(5, ActiveAbilityId::Shoot),
+        3
+    );
+    apply_both(&mut game, &mut restored, Command::EndTurn);
+    assert_eq!(game.battle.ability_cooldown(5, ActiveAbilityId::Shoot), 3);
+    apply_both(&mut game, &mut restored, Command::EnemyStep);
+    assert_eq!(game.battle.ability_cooldown(5, ActiveAbilityId::Shoot), 2);
+    assert_eq!(
+        restored.battle.ability_cooldown(5, ActiveAbilityId::Shoot),
+        2
+    );
+
+    // Reject zero or duplicate cooldown entries on restore.
+    let mut zero_cd = game.export_state();
+    zero_cd.current.battle.state.mechanics.ability_cooldowns[0].remaining = 0;
+    assert!(matches!(
+        Game::restore_state(zero_cd),
+        Err(SaveError::InvalidState { .. })
+    ));
+
+    let mut dup_cd = game.export_state();
+    let copy = dup_cd.current.battle.state.mechanics.ability_cooldowns[0].clone();
+    dup_cd.current.battle.state.mechanics.ability_cooldowns.push(copy);
+    assert!(matches!(
+        Game::restore_state(dup_cd),
+        Err(SaveError::DuplicateId { .. })
+    ));
 }

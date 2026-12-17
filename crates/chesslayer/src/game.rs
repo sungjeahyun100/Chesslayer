@@ -6,7 +6,9 @@ use crate::{
     map::*,
     *,
 };
-use crate::profile::{RecruitmentSource, StartingPosition};
+use crate::profile::{
+    ExpeditionSurvivor, RecruitmentSource, StartingPosition, FIRST_STARTING_PIECE_ID,
+};
 use serde::{Deserialize, Serialize};
 mod battle_flow;
 pub(crate) mod enemy_turn;
@@ -228,7 +230,6 @@ pub struct Game {
     pub cleared_stages: u64,
     last_counted_node: Option<usize>,
     pub gold: u32,
-    pub ammo: Option<u32>,
     reinforcement_used: bool,
     hunger_protection_used: bool,
     pub log: Vec<String>,
@@ -303,6 +304,42 @@ impl Game {
         )
     }
 
+    pub fn new_dungeon_with_profile(
+        seed: u32,
+        dungeon_id: &str,
+        profile: &crate::profile::Profile,
+        expedition_id: Option<String>,
+    ) -> Result<Self, String> {
+        let roster = profile
+            .materialize_starting_roster()
+            .map_err(|err| err.to_string())?;
+        Self::new_with_route_and_roster(
+            seed,
+            ExpeditionRoute::dungeon(dungeon_id),
+            content::dungeons::registry(),
+            roster,
+            expedition_id,
+        )
+    }
+
+    pub fn new_chronicle_with_profile(
+        seed: u32,
+        profile: &crate::profile::Profile,
+        expedition_id: Option<String>,
+    ) -> Result<Self, String> {
+        let dungeons = content::dungeons::registry();
+        let roster = profile
+            .materialize_starting_roster()
+            .map_err(|err| err.to_string())?;
+        Self::new_with_route_and_roster(
+            seed,
+            ExpeditionRoute::chronicle(dungeons.chronicle_ids()),
+            dungeons,
+            roster,
+            expedition_id,
+        )
+    }
+
     pub fn new_dungeon_with_starting_position(
         seed: u32,
         dungeon_id: &str,
@@ -340,6 +377,19 @@ impl Game {
         starting_position: &StartingPosition,
         expedition_id: Option<String>,
     ) -> Result<Self, String> {
+        let roster = starting_position
+            .materialize_roster()
+            .map_err(|err| err.to_string())?;
+        Self::new_with_route_and_roster(seed, route, dungeons, roster, expedition_id)
+    }
+
+    fn new_with_route_and_roster(
+        seed: u32,
+        route: ExpeditionRoute,
+        dungeons: &'static content::dungeons::DungeonRegistry,
+        roster: Vec<PlayerPiece>,
+        expedition_id: Option<String>,
+    ) -> Result<Self, String> {
         route.validate(dungeons)?;
         let expedition_id = match expedition_id {
             Some(id) => {
@@ -350,16 +400,12 @@ impl Game {
             }
             None => format!("seed-{seed}"),
         };
-        let roster = starting_position
-            .materialize_roster()
-            .map_err(|err| err.to_string())?;
         let floor = route.current_floor();
         let dungeon = dungeons
             .get(route.current_dungeon_id())
             .expect("validated route dungeon");
         let mut battle = Battle::for_roster(roster).map_err(engine_error)?;
         battle.set_mana(0).map_err(engine_error)?;
-        let ammo = Some(Self::roster_ammo_capacity(&battle));
         let game = Self {
             simulator: false,
             expedition_debugger: false,
@@ -388,7 +434,6 @@ impl Game {
             cleared_stages: 0,
             last_counted_node: None,
             gold: economy::STARTING_GOLD,
-            ammo,
             reinforcement_used: false,
             hunger_protection_used: false,
             log: vec![],
@@ -423,6 +468,54 @@ impl Game {
         &self.recruited_pieces
     }
 
+    pub fn is_product_run(&self) -> bool {
+        !self.simulator && !self.expedition_debugger
+    }
+
+    pub fn clear_reward_dungeon_id(&self) -> String {
+        match self.route.kind {
+            ExpeditionKind::Dungeon => self.route.current_dungeon_id().to_string(),
+            ExpeditionKind::Chronicle => "chronicle".to_string(),
+        }
+    }
+
+    pub fn clear_reward_seed(&self) -> u32 {
+        let mut hash = 0x811c_9dc5u32;
+        for byte in self.expedition_id.as_bytes() {
+            hash ^= u32::from(*byte);
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+        hash ^ self.seed.wrapping_mul(0x9e37_79b9) ^ self.cleared_stages as u32
+    }
+
+    pub fn surviving_pieces(&self) -> Vec<ExpeditionSurvivor> {
+        let king_id = self.battle.king_id();
+        self.battle
+            .outcome()
+            .into_iter()
+            .filter(|piece| piece.position.is_some())
+            .map(|piece| {
+                let recruited = self
+                    .recruited_pieces
+                    .iter()
+                    .any(|record| record.piece_id == piece.id);
+                let is_starting = !recruited
+                    && piece.id >= FIRST_STARTING_PIECE_ID
+                    && piece.id < roster::FIRST_RECRUIT_ID;
+                let royal = piece.id == king_id
+                    || piece.persistent.get("royal").copied().unwrap_or(0) > 0;
+                ExpeditionSurvivor {
+                    source_piece_id: piece.id,
+                    kind: piece.kind,
+                    random_abilities: piece.random_abilities,
+                    royal,
+                    is_starting,
+                    from_permanent_inventory: false,
+                }
+            })
+            .collect()
+    }
+
     pub fn expedition_summary(&self) -> ExpeditionSummary {
         let registry = pieces::registry();
         let recruited_pieces = self
@@ -443,7 +536,7 @@ impl Game {
             expedition_id: self.expedition_id.clone(),
             settlement_id: format!("expedition:{}", self.expedition_id),
             outcome: self.outcome(),
-            is_product_run: !self.simulator && !self.expedition_debugger,
+            is_product_run: self.is_product_run(),
             dungeon_ids: self.route.dungeons.clone(),
             recruited_pieces,
         }
@@ -517,28 +610,11 @@ impl Game {
         Ok(())
     }
 
-    fn roster_ammo_capacity(battle: &Battle) -> u32 {
-        10 + 200 * battle.player_pieces().iter()
-            .filter(|p| p.kind == pieces::WAREHOUSE && p.position.is_some())
-            .count() as u32
-    }
-
-    fn ammo_capacity(&self) -> Option<u32> {
-        self.ammo.map(|_| Self::roster_ammo_capacity(&self.battle))
-    }
-
     fn resource_effects(&mut self) {
-        let (mana, ammo) = self.battle.take_resource_effects();
+        let mana = self.battle.take_resource_effects();
         if self.battle.mana().is_some() {
             self.battle.adjust_mana(mana).expect("active mana resource");
         }
-        if let Some(current) = &mut self.ammo {
-            *current = current.saturating_add_signed(ammo);
-        }
-        if let Some(capacity) = self.ammo_capacity() {
-            self.ammo = self.ammo.map(|current| current.min(capacity));
-        }
-        self.battle.set_ammunition(self.ammo.unwrap_or(0));
     }
     pub(crate) fn log(&mut self, message: impl Into<String>) {
         let message = message.into();

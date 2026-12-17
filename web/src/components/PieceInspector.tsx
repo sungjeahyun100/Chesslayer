@@ -102,6 +102,11 @@ export function PieceInspector({
         )}
         {selectedMovement && <p><b>행마:</b> {selectedMovement.movement}</p>}
         {selectedMovement?.special && <p>{selectedMovement.special}</p>}
+        {(selectedPiece.random_abilities ?? []).map((ability) => (
+          <small className="effect-note" key={`random:${ability.id}`} data-random-ability={ability.key}>
+            <b>개체 특수능력 · {ability.icon} {ability.name}</b> — {ability.description}
+          </small>
+        ))}
         {boss && <small className="effect-note">
           HP {boss.hp} · 샷건 {boss.ammo}/{boss.max_ammo}
           {boss.hook_name && ` · 갈고리 대상: ${boss.hook_name} (자신의 다음 턴에 끌어옴)`}
@@ -111,10 +116,29 @@ export function PieceInspector({
         {canUseAbility && !inspectedEnemy && abilities.map((ability) => {
           const targetless = ability.min_targets === 0 && ability.max_targets === 0;
           const usable = targetless || ability.targets.length >= ability.min_targets;
+          const cooldownSuffix = ability.cooldown && ability.cooldown > 0 ? ` · 쿨타임 ${ability.cooldown}턴` : "";
           return <button key={`${ability.copied_kind ?? ""}:${ability.id}`} className={`ability-button ${activeAbility?.id === ability.id && activeAbility.copied_kind === ability.copied_kind ? "selected" : ""}`}
             title={ability.description} onClick={() => onAbility(ability)}
-            disabled={!inputEnabled || !usable}>{ability.name}{ability.mana_cost != null && ability.mana_cost > 0 ? ` · 마나 ${ability.mana_cost}` : ""} <span>{targetless ? "즉시 발동" : usable ? "대상 선택 →" : "대상 없음"}</span></button>;
+            disabled={!inputEnabled || !usable}>{ability.name}{ability.mana_cost != null && ability.mana_cost > 0 ? ` · 마나 ${ability.mana_cost}` : ""}{cooldownSuffix} <span>{targetless ? "즉시 발동" : usable ? "대상 선택 →" : "대상 없음"}</span></button>;
         })}
+        {canUseAbility && !inspectedEnemy && (selectedPiece.ability_cooldowns ?? [])
+          .filter((cd) => cd.remaining > 0 && !abilities.some((ability) => ability.id === cd.id && ability.copied_kind == null))
+          .map((cd) => (
+            <button
+              key={`cooldown:${cd.id}`}
+              type="button"
+              className="ability-button on-cooldown"
+              disabled
+              title={`${cd.name} · 기본 쿨타임 ${cd.cooldown}턴 · 남은 쿨타임 ${cd.remaining}턴`}
+            >
+              {cd.name} · 쿨타임 {cd.cooldown}턴 <span>{cd.remaining}턴 남음</span>
+            </button>
+          ))}
+        {(inspectedEnemy || !canUseAbility) && (selectedPiece.ability_cooldowns ?? []).map((cd) => (
+          <small className="effect-note" key={`cd-note:${cd.id}`} data-cooldown-id={cd.id}>
+            {cd.name} · 기본 쿨타임 {cd.cooldown}턴 · {cd.remaining > 0 ? `남은 쿨타임 ${cd.remaining}턴` : "사용 가능"}
+          </small>
+        ))}
         <PieceStatuses statuses={selectedPiece.statuses} compact details />
         {typeof selectedPiece.hatch_turns_remaining === "number" && (
           <small className="effect-note hatch-note">

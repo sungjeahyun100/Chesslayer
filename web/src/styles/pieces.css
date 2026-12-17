@@ -163,4 +163,22 @@
   font-weight: 700;
 }
 .disarmed-mark { position: absolute; top: 4%; left: 2%; background: #622a37; color: #fff; font-size: 9px; border-radius: 3px; padding: 1px; }
+.cooldown-mark {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 7;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(154, 205, 240, 0.72);
+  background: rgba(18, 28, 42, 0.92);
+  color: #cfeaff;
+  font: 800 clamp(9px, 1.15vw, 11px)/1.2 system-ui, sans-serif;
+  pointer-events: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.ability-button.on-cooldown {
+  border-style: dashed;
+  opacity: 0.72;
+}
 .tags [data-rarity=rare] { color: #93c5fd; } .tags [data-rarity=epic] { color: #d8b4fe; } .tags [data-rarity=legendary] { color: #fcd34d; }

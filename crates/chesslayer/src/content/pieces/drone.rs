@@ -43,7 +43,7 @@ pub const MACHINE_GUN_DEFINITION: PieceDefinition = PieceDefinition {
                 "mg_drone_profile",
                 "⌖",
                 "기관총 사격 제원",
-                "직교 4칸 이내 명중 90%에서 거리당 5%p 감소합니다(탄약 1 소모).",
+                "직교 4칸 이내 명중 90%에서 거리당 5%p 감소합니다(쿨타임 1턴).",
                 Some("사격 시"),
             ),
         ],
@@ -51,11 +51,12 @@ pub const MACHINE_GUN_DEFINITION: PieceDefinition = PieceDefinition {
     },
     active_abilities: &[
         ActiveAbilityDefinition::self_destruct(BlastShape::Cross, false, "십자포화 자폭"),
-        ActiveAbilityDefinition::named_shot(MACHINE_GUN_PROFILE, "기관총 사격", "직교 4칸 이내 적 한 기물을 사격합니다. 탄약 1과 행동 1회를 소모합니다.")
-            .with_presentation("⌖", Some("탄약 1 · 행동 1회")),
+        ActiveAbilityDefinition::named_shot(MACHINE_GUN_PROFILE, "기관총 사격", "직교 4칸 이내 적 한 기물을 사격합니다. 행동 1회를 소모하며 사용 후 1턴의 쿨타임이 적용됩니다.")
+            .with_presentation("⌖", Some("쿨타임 1턴 · 행동 1회"))
+            .with_cooldown(1),
     ],
     value: 60,
-    description: "기존 드론 행마. 직교 4칸 이내 명중률 90%에서 거리당 5%p 감소하는 기관총 사격(탄약 1) 또는 십자포화 자폭을 선택합니다.",
+    description: "기존 드론 행마. 직교 4칸 이내 명중률 90%에서 거리당 5%p 감소하는 기관총 사격(쿨타임 1턴) 또는 십자포화 자폭을 선택합니다.",
     ..PieceDefinition::new(MACHINE_GUN_DRONE, "machine_gun_drone", "기관총 드론", movement)
 };
 pub const TACTICAL_NUKE_DEFINITION: PieceDefinition = PieceDefinition {
@@ -86,8 +87,9 @@ pub const GRENADE_LAUNCHER_DEFINITION: PieceDefinition = PieceDefinition {
     },
     active_abilities: &[
         ActiveAbilityDefinition::self_destruct(BlastShape::Cross, false, "십자포화 자폭"),
-        ActiveAbilityDefinition::named_shot(GRENADE_PROFILE, "유탄 발사", "직교 4칸 이내 적을 사격합니다. 명중하면 탄착 칸과 직교 인접 칸을 폭발시킵니다. 탄약 1과 행동 1회를 소모합니다.")
-            .with_presentation("✸", Some("탄약 1 · 행동 1회 · 범위 폭발")),
+        ActiveAbilityDefinition::named_shot(GRENADE_PROFILE, "유탄 발사", "직교 4칸 이내 적을 사격합니다. 명중하면 탄착 칸과 직교 인접 칸을 폭발시킵니다. 행동 1회를 소모하며 사용 후 1턴의 쿨타임이 적용됩니다.")
+            .with_presentation("✸", Some("쿨타임 1턴 · 행동 1회 · 범위 폭발"))
+            .with_cooldown(1),
     ],
     value: 75,
     description: "기존 드론 행마. 직교 4칸 이내 유탄 사격은 명중률 90%에서 거리당 5%p 감소하며 명중 지점과 직교 인접 칸을 폭발시킵니다. 십자포화 자폭도 사용할 수 있습니다.",

@@ -148,6 +148,7 @@ pub struct PlayerPiece {
     pub moved: bool,
     pub upgrades: Vec<String>,
     pub persistent: BTreeMap<String, i32>,
+    pub random_abilities: Vec<crate::RandomAbilityId>,
 }
 impl PlayerPiece {
     pub(crate) fn saved_status(&self, id: StatusId) -> Option<i32> {
@@ -461,6 +462,12 @@ impl Battle {
             kinds.sort();
             kinds.hash(&mut h);
         }
+        for piece in &self.players {
+            if !piece.random_abilities.is_empty() {
+                piece.id.hash(&mut h);
+                piece.random_abilities.hash(&mut h);
+            }
+        }
         self.mechanics.search_hash(&mut h);
         h.finish()
     }
@@ -475,6 +482,7 @@ impl Battle {
                 moved: false,
                 upgrades: vec![],
                 persistent: BTreeMap::new(),
+                random_abilities: vec![],
             })
             .collect()
     }
@@ -766,6 +774,9 @@ impl Battle {
             sandbox,
         };
         if !matches!(setup, BattleSetup::Roster) {
+            battle.mana = battle
+                .effective_mana_policy()
+                .map_or(0, |policy| policy.initial);
             let deployed: Vec<_> = battle.board.cells().iter().flatten().copied().collect();
             for piece in deployed {
                 battle.initialize_boss_piece(piece);
@@ -875,6 +886,7 @@ impl Battle {
                 moved: false,
                 upgrades: vec![],
                 persistent: BTreeMap::new(),
+                random_abilities: vec![],
             });
             self.sandbox_ally_added();
         }
@@ -1106,6 +1118,7 @@ impl Battle {
         self.gambler_dice.clear();
         self.mechanics.used.clear();
         self.mechanics.turn_used.clear();
+        self.mechanics.ability_cooldowns.clear();
         self.mechanics.temporary_pieces.clear();
         self.forced_turn_end = false;
         self.self_defense_target = None;
@@ -1603,7 +1616,10 @@ impl Battle {
         self.forced_turn_end = false;
         self.reset_turn_budget();
         // The board editor advances both sides as one step and refreshes its own turn.
-        if let Some(policy) = self.mana_policy().filter(|_| self.turn == PLAYER && !self.sandbox) {
+        if let Some(policy) = self
+            .effective_mana_policy()
+            .filter(|_| self.turn == PLAYER && !self.sandbox)
+        {
             self.settle_mana();
             self.recover_mana(policy.turn_start);
         }

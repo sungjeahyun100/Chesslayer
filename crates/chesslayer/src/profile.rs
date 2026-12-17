@@ -1,7 +1,7 @@
 //! Persistent player profile, permanent piece inventory, starting formation, and meta-currencies.
 use crate::battle::timed_effects::{base_cell, battle_cell};
 use crate::content::pieces;
-use crate::{PieceId, PieceType, PlayerPiece, Position};
+use crate::{PieceId, PieceType, PlayerPiece, Position, RandomAbilityId, RandomAbilityView};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -9,6 +9,7 @@ use std::fmt;
 pub mod state;
 
 pub type OwnedPieceId = u64;
+pub(crate) const FIRST_STARTING_PIECE_ID: PieceId = 4;
 
 /// Origin of a recruited piece within an expedition, kept separate from permanent export rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,16 +30,27 @@ pub enum AcquisitionSource {
         expedition_id: String,
         source: RecruitmentSource,
     },
+    DungeonClear {
+        expedition_id: String,
+        dungeon_id: String,
+    },
     Grant {
         label: String,
     },
 }
+
+/// Reserved extension point for future permanent piece enhancements.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermanentEnhancement {}
 
 /// Individual piece instance owned in the player's permanent inventory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnedPiece {
     pub id: OwnedPieceId,
     pub kind: PieceType,
+    pub random_abilities: Vec<RandomAbilityId>,
+    pub permanent_enhancement: PermanentEnhancement,
     pub source: Option<AcquisitionSource>,
 }
 
@@ -83,11 +95,31 @@ impl PermanentInventory {
         self.pieces.values().filter(|piece| piece.kind == kind).count()
     }
 
-    fn insert(&mut self, kind: PieceType, source: Option<AcquisitionSource>) -> OwnedPieceId {
+    fn insert_with_details(
+        &mut self,
+        kind: PieceType,
+        random_abilities: Vec<RandomAbilityId>,
+        permanent_enhancement: PermanentEnhancement,
+        source: Option<AcquisitionSource>,
+    ) -> OwnedPieceId {
         let id = self.next_piece_id;
         self.next_piece_id += 1;
-        self.pieces.insert(id, OwnedPiece { id, kind, source });
+        self.pieces.insert(
+            id,
+            OwnedPiece {
+                id,
+                kind,
+                random_abilities,
+                permanent_enhancement,
+                source,
+            },
+        );
         id
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn remove(&mut self, id: OwnedPieceId) -> Option<OwnedPiece> {
+        self.pieces.remove(&id)
     }
 }
 
@@ -155,14 +187,25 @@ impl StartingPosition {
 
     /// Materializes fresh, independent `PlayerPiece` instances for a new expedition.
     pub fn materialize_roster(&self) -> Result<Vec<PlayerPiece>, ProfileError> {
+        self.materialize_roster_with_inventory(None)
+    }
+
+    pub(crate) fn materialize_roster_with_inventory(
+        &self,
+        inventory: Option<&PermanentInventory>,
+    ) -> Result<Vec<PlayerPiece>, ProfileError> {
         validate_slots(&self.slots)?;
         // IDs start at 4 (Queen=4, King=5 on default formation) and stay below enemy ID 100.
-        const FIRST_STARTING_PIECE_ID: PieceId = 4;
         self.slots
             .iter()
             .enumerate()
             .map(|(index, slot)| {
                 let id = FIRST_STARTING_PIECE_ID + index as PieceId;
+                let random_abilities = slot
+                    .owned_piece_id
+                    .and_then(|owned_id| inventory.and_then(|inv| inv.get(owned_id)))
+                    .map(|owned| owned.random_abilities.clone())
+                    .unwrap_or_default();
                 Ok(PlayerPiece {
                     id,
                     kind: slot.kind,
@@ -171,6 +214,7 @@ impl StartingPosition {
                     moved: false,
                     upgrades: vec![],
                     persistent: BTreeMap::from([("royal".into(), i32::from(slot.royal))]),
+                    random_abilities,
                 })
             })
             .collect()
@@ -213,6 +257,8 @@ impl FormationPolicy {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileCurrencies {
+    pub join_shards: u32,
+    pub position_shards: u32,
     pub join_contracts: u32,
     pub position_swaps: u32,
 }
@@ -221,7 +267,18 @@ pub struct ProfileCurrencies {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PieceGrant {
     pub kind: PieceType,
+    pub random_abilities: Vec<RandomAbilityId>,
     pub source: Option<AcquisitionSource>,
+}
+
+impl PieceGrant {
+    pub fn new(kind: PieceType, source: Option<AcquisitionSource>) -> Self {
+        Self {
+            kind,
+            random_abilities: Vec::new(),
+            source,
+        }
+    }
 }
 
 /// Idempotent permanent reward bundle applied to a `Profile` under a unique `grant_id`.
@@ -229,6 +286,8 @@ pub struct PieceGrant {
 pub struct PermanentRewardGrant {
     pub grant_id: String,
     pub pieces: Vec<PieceGrant>,
+    pub join_shards: u32,
+    pub position_shards: u32,
     pub join_contracts: u32,
     pub position_swaps: u32,
 }
@@ -239,8 +298,60 @@ pub struct PermanentRewardGrant {
 pub struct SettlementReceipt {
     pub grant_id: String,
     pub registered_piece_ids: Vec<OwnedPieceId>,
+    pub join_shards_added: u32,
+    pub position_shards_added: u32,
     pub join_contracts_added: u32,
     pub position_swaps_added: u32,
+}
+
+/// Candidate survivor presented for permanent extraction upon clearing a dungeon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClearRewardCandidate {
+    pub source_piece_id: PieceId,
+    pub kind: PieceType,
+    pub random_abilities: Vec<RandomAbilityId>,
+}
+
+/// Living player piece snapshot extracted at the end of a cleared expedition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpeditionSurvivor {
+    pub source_piece_id: PieceId,
+    pub kind: PieceType,
+    pub random_abilities: Vec<RandomAbilityId>,
+    pub royal: bool,
+    pub is_starting: bool,
+    pub from_permanent_inventory: bool,
+}
+
+/// Policy separating undecided dungeon-clear reward eligibility rules from core engine logic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClearRewardPolicy {
+    pub candidate_count: usize,
+    pub include_royal: bool,
+    pub include_starting_pieces: bool,
+    pub include_deployed_owned_pieces: bool,
+    pub random_ability_policy: crate::RandomAbilityPolicy,
+}
+
+impl Default for ClearRewardPolicy {
+    fn default() -> Self {
+        Self {
+            candidate_count: 3,
+            include_royal: true,
+            include_starting_pieces: true,
+            include_deployed_owned_pieces: true,
+            random_ability_policy: crate::RandomAbilityPolicy::default(),
+        }
+    }
+}
+
+/// Pending or claimed dungeon clear reward state persisted across reloads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingClearReward {
+    pub expedition_id: String,
+    pub dungeon_id: String,
+    pub candidates: Vec<ClearRewardCandidate>,
+    pub claimed: bool,
 }
 
 /// Errors produced by `Profile` validation and currency operations.
@@ -262,6 +373,13 @@ pub enum ProfileError {
     EmptyTransactionId,
     CurrencyOverflow,
     InvalidSource(String),
+    InvalidRandomAbility(String),
+    ExpeditionNotVictorious,
+    NonProductRun,
+    NoPendingClearReward,
+    ClearRewardMismatch { expected: String, found: String },
+    ClearRewardAlreadyClaimed(String),
+    InvalidClearRewardCandidate(PieceId),
 }
 
 impl fmt::Display for ProfileError {
@@ -301,6 +419,27 @@ impl fmt::Display for ProfileError {
             Self::EmptyTransactionId => write!(f, "거래 식별자가 비어 있습니다."),
             Self::CurrencyOverflow => write!(f, "재화 수량 한도를 초과했습니다."),
             Self::InvalidSource(reason) => write!(f, "유효하지 않은 획득 출처입니다: {reason}"),
+            Self::InvalidRandomAbility(reason) => {
+                write!(f, "유효하지 않은 랜덤 특수능력입니다: {reason}")
+            }
+            Self::ExpeditionNotVictorious => {
+                write!(f, "승리한 원정에 대해서만 던전 클리어 보상을 준비할 수 있습니다.")
+            }
+            Self::NonProductRun => {
+                write!(f, "시뮬레이터나 디버거 원정에서는 영구 클리어 보상을 받을 수 없습니다.")
+            }
+            Self::NoPendingClearReward => {
+                write!(f, "선택할 수 있는 던전 클리어 보상이 없습니다.")
+            }
+            Self::ClearRewardMismatch { expected, found } => {
+                write!(f, "클리어 보상 원정이 일치하지 않습니다: 기대={expected}, 요청={found}")
+            }
+            Self::ClearRewardAlreadyClaimed(expedition_id) => {
+                write!(f, "이미 수령한 던전 클리어 보상입니다: {expedition_id}")
+            }
+            Self::InvalidClearRewardCandidate(piece_id) => {
+                write!(f, "클리어 보상 후보에 존재하지 않는 기물입니다: {piece_id}")
+            }
         }
     }
 }
@@ -314,6 +453,7 @@ pub struct Profile {
     currencies: ProfileCurrencies,
     inventory: PermanentInventory,
     starting_position: StartingPosition,
+    pending_clear_reward: Option<PendingClearReward>,
     applied_transactions: BTreeSet<String>,
 }
 
@@ -330,6 +470,7 @@ impl Profile {
             currencies: ProfileCurrencies::default(),
             inventory: PermanentInventory::default(),
             starting_position: StartingPosition::default_formation(),
+            pending_clear_reward: None,
             applied_transactions: BTreeSet::new(),
         }
     }
@@ -350,6 +491,16 @@ impl Profile {
         &self.starting_position
     }
 
+    pub fn pending_clear_reward(&self) -> Option<&PendingClearReward> {
+        self.pending_clear_reward.as_ref()
+    }
+
+    /// Materializes the profile's starting position with per-instance random abilities attached.
+    pub fn materialize_starting_roster(&self) -> Result<Vec<PlayerPiece>, ProfileError> {
+        self.starting_position
+            .materialize_roster_with_inventory(Some(&self.inventory))
+    }
+
     pub fn has_applied_transaction(&self, transaction_id: &str) -> bool {
         self.applied_transactions.contains(transaction_id)
     }
@@ -360,9 +511,24 @@ impl Profile {
         kind: PieceType,
         source: Option<AcquisitionSource>,
     ) -> Result<OwnedPieceId, ProfileError> {
+        self.register_owned_piece_with_abilities(kind, Vec::new(), source)
+    }
+
+    /// Registers a piece with per-instance random abilities into the permanent inventory.
+    pub fn register_owned_piece_with_abilities(
+        &mut self,
+        kind: PieceType,
+        random_abilities: Vec<RandomAbilityId>,
+        source: Option<AcquisitionSource>,
+    ) -> Result<OwnedPieceId, ProfileError> {
         ensure_registered_piece(kind)?;
         validate_acquisition_source(source.as_ref())?;
-        let id = self.inventory.insert(kind, source);
+        let id = self.inventory.insert_with_details(
+            kind,
+            random_abilities,
+            PermanentEnhancement::default(),
+            source,
+        );
         self.revision += 1;
         Ok(id)
     }
@@ -383,6 +549,16 @@ impl Profile {
             ensure_registered_piece(piece.kind)?;
             validate_acquisition_source(piece.source.as_ref())?;
         }
+        let next_join_shards = self
+            .currencies
+            .join_shards
+            .checked_add(grant.join_shards)
+            .ok_or(ProfileError::CurrencyOverflow)?;
+        let next_position_shards = self
+            .currencies
+            .position_shards
+            .checked_add(grant.position_shards)
+            .ok_or(ProfileError::CurrencyOverflow)?;
         let next_contracts = self
             .currencies
             .join_contracts
@@ -396,8 +572,15 @@ impl Profile {
 
         let mut registered_piece_ids = Vec::with_capacity(grant.pieces.len());
         for piece in grant.pieces {
-            registered_piece_ids.push(self.inventory.insert(piece.kind, piece.source));
+            registered_piece_ids.push(self.inventory.insert_with_details(
+                piece.kind,
+                piece.random_abilities,
+                PermanentEnhancement::default(),
+                piece.source,
+            ));
         }
+        self.currencies.join_shards = next_join_shards;
+        self.currencies.position_shards = next_position_shards;
         self.currencies.join_contracts = next_contracts;
         self.currencies.position_swaps = next_swaps;
         self.applied_transactions.insert(grant_id.to_string());
@@ -406,6 +589,8 @@ impl Profile {
         Ok(SettlementReceipt {
             grant_id: grant_id.to_string(),
             registered_piece_ids,
+            join_shards_added: grant.join_shards,
+            position_shards_added: grant.position_shards,
             join_contracts_added: grant.join_contracts,
             position_swaps_added: grant.position_swaps,
         })
@@ -510,6 +695,176 @@ impl Profile {
         Ok(())
     }
 
+    /// Deterministically selects and stores up to `policy.candidate_count` unique surviving
+    /// candidates for a cleared expedition. Reloading or re-entering never re-rolls candidates.
+    pub fn prepare_clear_reward(
+        &mut self,
+        expedition_id: &str,
+        dungeon_id: &str,
+        survivors: &[ExpeditionSurvivor],
+        selection_seed: u32,
+        policy: &ClearRewardPolicy,
+    ) -> Result<&PendingClearReward, ProfileError> {
+        let expedition_id = expedition_id.trim();
+        if expedition_id.is_empty() {
+            return Err(ProfileError::EmptyTransactionId);
+        }
+        let dungeon_id = dungeon_id.trim();
+        if dungeon_id.is_empty() {
+            return Err(ProfileError::InvalidSource(
+                "던전 식별자가 비어 있습니다.".into(),
+            ));
+        }
+        if self
+            .pending_clear_reward
+            .as_ref()
+            .is_some_and(|pending| pending.expedition_id == expedition_id)
+        {
+            return Ok(self
+                .pending_clear_reward
+                .as_ref()
+                .expect("matching pending clear reward"));
+        }
+        let tx_id = clear_reward_tx_id(expedition_id);
+        if self.applied_transactions.contains(&tx_id) {
+            return Err(ProfileError::ClearRewardAlreadyClaimed(
+                expedition_id.to_string(),
+            ));
+        }
+
+        let _ = &policy.random_ability_policy;
+        let registry = pieces::registry();
+        let mut seen_piece_ids = BTreeSet::new();
+        let mut pool = Vec::new();
+        for survivor in survivors {
+            if survivor.kind == pieces::CORPSE || registry.definition(survivor.kind).is_none() {
+                continue;
+            }
+            if !policy.include_royal && survivor.royal {
+                continue;
+            }
+            if !policy.include_starting_pieces && survivor.is_starting {
+                continue;
+            }
+            if !policy.include_deployed_owned_pieces && survivor.from_permanent_inventory {
+                continue;
+            }
+            if !seen_piece_ids.insert(survivor.source_piece_id) {
+                continue;
+            }
+            pool.push(ClearRewardCandidate {
+                source_piece_id: survivor.source_piece_id,
+                kind: survivor.kind,
+                random_abilities: survivor.random_abilities.clone(),
+            });
+        }
+
+        let mut rng = crate::content::Rng::new(selection_seed);
+        rng.shuffle(&mut pool);
+        pool.truncate(policy.candidate_count);
+
+        let claimed = pool.is_empty();
+        if claimed {
+            self.applied_transactions.insert(tx_id);
+        }
+        self.pending_clear_reward = Some(PendingClearReward {
+            expedition_id: expedition_id.to_string(),
+            dungeon_id: dungeon_id.to_string(),
+            candidates: pool,
+            claimed,
+        });
+        self.revision += 1;
+        Ok(self
+            .pending_clear_reward
+            .as_ref()
+            .expect("pending clear reward stored"))
+    }
+
+    /// Extracts living pieces from a victorious product `Game` and prepares clear reward candidates.
+    pub fn prepare_clear_reward_from_game(
+        &mut self,
+        game: &crate::game::Game,
+        policy: &ClearRewardPolicy,
+    ) -> Result<&PendingClearReward, ProfileError> {
+        if !game.is_product_run() {
+            return Err(ProfileError::NonProductRun);
+        }
+        if game.outcome() != Some(crate::game::ExpeditionOutcome::Victory) {
+            return Err(ProfileError::ExpeditionNotVictorious);
+        }
+        let mut survivors = game.surviving_pieces();
+        for survivor in &mut survivors {
+            if survivor.is_starting && survivor.source_piece_id >= FIRST_STARTING_PIECE_ID {
+                let slot_index = (survivor.source_piece_id - FIRST_STARTING_PIECE_ID) as usize;
+                if let Some(slot) = self.starting_position.slots().get(slot_index) {
+                    if slot.owned_piece_id.is_some() {
+                        survivor.from_permanent_inventory = true;
+                    }
+                }
+            }
+        }
+        self.prepare_clear_reward(
+            game.expedition_id(),
+            &game.clear_reward_dungeon_id(),
+            &survivors,
+            game.clear_reward_seed(),
+            policy,
+        )
+    }
+
+    /// Claims one candidate from `pending_clear_reward` and registers it into permanent inventory.
+    pub fn claim_clear_reward(
+        &mut self,
+        expedition_id: &str,
+        source_piece_id: PieceId,
+    ) -> Result<OwnedPieceId, ProfileError> {
+        let expedition_id = expedition_id.trim();
+        if expedition_id.is_empty() {
+            return Err(ProfileError::EmptyTransactionId);
+        }
+        let pending = self
+            .pending_clear_reward
+            .as_ref()
+            .ok_or(ProfileError::NoPendingClearReward)?;
+        if pending.expedition_id != expedition_id {
+            return Err(ProfileError::ClearRewardMismatch {
+                expected: pending.expedition_id.clone(),
+                found: expedition_id.to_string(),
+            });
+        }
+        let tx_id = clear_reward_tx_id(expedition_id);
+        if pending.claimed || self.applied_transactions.contains(&tx_id) {
+            return Err(ProfileError::ClearRewardAlreadyClaimed(
+                expedition_id.to_string(),
+            ));
+        }
+        let candidate = pending
+            .candidates
+            .iter()
+            .find(|candidate| candidate.source_piece_id == source_piece_id)
+            .ok_or(ProfileError::InvalidClearRewardCandidate(source_piece_id))?
+            .clone();
+        ensure_registered_piece(candidate.kind)?;
+        let dungeon_id = pending.dungeon_id.clone();
+
+        let owned_id = self.inventory.insert_with_details(
+            candidate.kind,
+            candidate.random_abilities,
+            PermanentEnhancement::default(),
+            Some(AcquisitionSource::DungeonClear {
+                expedition_id: expedition_id.to_string(),
+                dungeon_id,
+            }),
+        );
+        self.pending_clear_reward
+            .as_mut()
+            .expect("pending clear reward verified")
+            .claimed = true;
+        self.applied_transactions.insert(tx_id);
+        self.revision += 1;
+        Ok(owned_id)
+    }
+
     pub fn snapshot(&self) -> ProfileSnapshot {
         let registry = pieces::registry();
         let inventory = self
@@ -517,11 +872,19 @@ impl Profile {
             .pieces()
             .map(|piece| {
                 let def = registry.definition(piece.kind);
+                let (_, score) = crate::battle::combat_state::classification(piece.kind);
                 OwnedPieceView {
                     id: piece.id,
                     kind: piece.kind,
                     key: def.map_or("unknown", |d| d.key),
                     name: def.map_or("알 수 없는 기물", |d| d.name),
+                    score,
+                    random_abilities: piece
+                        .random_abilities
+                        .iter()
+                        .copied()
+                        .map(RandomAbilityId::view)
+                        .collect(),
                     deployed: self.starting_position.contains_owned(piece.id),
                     source: piece.source.clone(),
                 }
@@ -533,6 +896,18 @@ impl Profile {
             .iter()
             .map(|slot| {
                 let def = registry.definition(slot.kind);
+                let random_abilities = slot
+                    .owned_piece_id
+                    .and_then(|id| self.inventory.get(id))
+                    .map(|owned| {
+                        owned
+                            .random_abilities
+                            .iter()
+                            .copied()
+                            .map(RandomAbilityId::view)
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 StartingSlotView {
                     cell: battle_cell(slot.position),
                     file: slot.position.file,
@@ -542,14 +917,45 @@ impl Profile {
                     name: def.map_or("알 수 없는 기물", |d| d.name),
                     owned_piece_id: slot.owned_piece_id,
                     royal: slot.royal,
+                    random_abilities,
                 }
             })
             .collect();
+        let pending_clear_reward = self.pending_clear_reward.as_ref().map(|pending| {
+            PendingClearRewardView {
+                expedition_id: pending.expedition_id.clone(),
+                dungeon_id: pending.dungeon_id.clone(),
+                candidates: pending
+                    .candidates
+                    .iter()
+                    .map(|candidate| {
+                        let def = registry.definition(candidate.kind);
+                        let (_, score) =
+                            crate::battle::combat_state::classification(candidate.kind);
+                        ClearRewardCandidateView {
+                            source_piece_id: candidate.source_piece_id,
+                            kind: candidate.kind,
+                            key: def.map_or("unknown", |d| d.key),
+                            name: def.map_or("알 수 없는 기물", |d| d.name),
+                            score,
+                            random_abilities: candidate
+                                .random_abilities
+                                .iter()
+                                .copied()
+                                .map(RandomAbilityId::view)
+                                .collect(),
+                        }
+                    })
+                    .collect(),
+                claimed: pending.claimed,
+            }
+        });
         ProfileSnapshot {
             revision: self.revision,
             currencies: self.currencies,
             inventory,
             starting_position,
+            pending_clear_reward,
         }
     }
 
@@ -574,8 +980,28 @@ pub struct OwnedPieceView {
     pub kind: PieceType,
     pub key: &'static str,
     pub name: &'static str,
+    pub score: i32,
+    pub random_abilities: Vec<RandomAbilityView>,
     pub deployed: bool,
     pub source: Option<AcquisitionSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClearRewardCandidateView {
+    pub source_piece_id: PieceId,
+    pub kind: PieceType,
+    pub key: &'static str,
+    pub name: &'static str,
+    pub score: i32,
+    pub random_abilities: Vec<RandomAbilityView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PendingClearRewardView {
+    pub expedition_id: String,
+    pub dungeon_id: String,
+    pub candidates: Vec<ClearRewardCandidateView>,
+    pub claimed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -588,6 +1014,8 @@ pub struct StartingSlotView {
     pub name: &'static str,
     pub owned_piece_id: Option<OwnedPieceId>,
     pub royal: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub random_abilities: Vec<RandomAbilityView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -596,6 +1024,7 @@ pub struct ProfileSnapshot {
     pub currencies: ProfileCurrencies,
     pub inventory: Vec<OwnedPieceView>,
     pub starting_position: Vec<StartingSlotView>,
+    pub pending_clear_reward: Option<PendingClearRewardView>,
 }
 
 fn ensure_registered_piece(kind: PieceType) -> Result<(), ProfileError> {
@@ -605,13 +1034,30 @@ fn ensure_registered_piece(kind: PieceType) -> Result<(), ProfileError> {
     Ok(())
 }
 
+fn clear_reward_tx_id(expedition_id: &str) -> String {
+    format!("clear_reward:{expedition_id}")
+}
+
 fn validate_acquisition_source(source: Option<&AcquisitionSource>) -> Result<(), ProfileError> {
-    if let Some(AcquisitionSource::ExpeditionRecruit { expedition_id, .. }) = source {
-        if expedition_id.trim().is_empty() {
-            return Err(ProfileError::InvalidSource(
-                "원정 식별자가 비어 있습니다.".into(),
-            ));
+    match source {
+        Some(AcquisitionSource::ExpeditionRecruit { expedition_id, .. }) => {
+            if expedition_id.trim().is_empty() {
+                return Err(ProfileError::InvalidSource(
+                    "원정 식별자가 비어 있습니다.".into(),
+                ));
+            }
         }
+        Some(AcquisitionSource::DungeonClear {
+            expedition_id,
+            dungeon_id,
+        }) => {
+            if expedition_id.trim().is_empty() || dungeon_id.trim().is_empty() {
+                return Err(ProfileError::InvalidSource(
+                    "던전 클리어 출처의 원정 또는 던전 식별자가 비어 있습니다.".into(),
+                ));
+            }
+        }
+        Some(AcquisitionSource::Grant { .. }) | None => {}
     }
     Ok(())
 }

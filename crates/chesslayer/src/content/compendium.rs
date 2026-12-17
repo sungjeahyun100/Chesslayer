@@ -28,6 +28,10 @@ pub const ENCOUNTER_STATUSES: &[EncounterStatusEntry] = &[EncounterStatusEntry {
     removal: "전투가 끝나면 사라집니다.",
 }];
 
+fn is_zero(value: &u8) -> bool {
+    *value == 0
+}
+
 #[derive(Serialize)]
 pub struct AbilityEntry {
     pub id: ActiveAbilityId,
@@ -37,6 +41,8 @@ pub struct AbilityEntry {
     pub icon: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<&'static str>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub cooldown: u8,
 }
 
 impl From<&ActiveAbilityDefinition> for AbilityEntry {
@@ -48,6 +54,7 @@ impl From<&ActiveAbilityDefinition> for AbilityEntry {
             description: ability.description(),
             icon: ability.icon(),
             condition: ability.presentation_condition(),
+            cooldown: ability.cooldown(),
         }
     }
 }

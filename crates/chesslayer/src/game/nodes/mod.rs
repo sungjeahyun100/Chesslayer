@@ -28,7 +28,6 @@ pub(super) struct NodeStates {
 pub(super) struct EventDuel {
     pub(super) expedition: std::sync::Arc<Battle>,
     pub(super) round: u32,
-    pub(super) ammo: Option<u32>,
     pub(super) instance_id: u32,
 }
 

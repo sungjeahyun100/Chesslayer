@@ -4,6 +4,7 @@ pub mod compendium;
 pub mod dungeons;
 pub mod encounters;
 pub mod pieces;
+pub mod random_abilities;
 pub mod relics;
 pub(crate) mod statuses;
 pub mod upgrades;

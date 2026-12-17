@@ -73,10 +73,10 @@ pub(super) struct Mechanics {
     relics: Vec<Relic>,
     pub(super) used: BTreeSet<AbilityUse>,
     pub(super) turn_used: BTreeSet<AbilityUse>,
+    pub(super) ability_cooldowns: BTreeMap<(PieceId, ActiveAbilityId), u8>,
     pub(super) reacting: BTreeSet<(PieceType, AbilityId)>,
     corpse_eaten: [u32; 2],
     pub(super) pending_mana: i32,
-    pub(super) pending_ammo: i32,
     pub player_artillery: bool,
     pub(super) enemy_actions: u8,
     pending_enemy_blessing: bool,
@@ -87,7 +87,6 @@ pub(super) struct Mechanics {
     pub(super) next_cell_effect_sequence: u64,
     bell_targets: [Option<PieceId>; 2],
     finished: bool,
-    pub(super) ammo: u32,
     choices: VecDeque<PendingChoice>,
     time_stop_choices: VecDeque<PendingChoice>,
     pub(super) search_shot_outcome: Option<bool>,
@@ -134,17 +133,28 @@ impl Mechanics {
             "pending_guest_moves": self.pending_enemy_guest_moves,
             "bonus_moves": self.enemy_bonus_moves,
         });
+        let ability_cooldowns: Vec<_> = self
+            .ability_cooldowns
+            .iter()
+            .map(|((piece_id, ability_id), remaining)| {
+                serde_json::json!({
+                    "piece_id": piece_id,
+                    "ability": ability_id,
+                    "remaining": remaining,
+                })
+            })
+            .collect();
         serde_json::json!({
             "statuses": statuses, "used": self.used, "turn_used": self.turn_used,
+            "ability_cooldowns": ability_cooldowns,
             "corpse_eaten": self.corpse_eaten,
             "pending_mana": self.pending_mana,
-            "pending_ammo": self.pending_ammo,
             "player_artillery": self.player_artillery, "enemy_actions": self.enemy_actions,
             "enemy_move_budget": enemy_move_budget,
             "rounds": self.rounds, "cell_effects": self.cell_effects,
             "bell_targets": self.bell_targets, "finished": self.finished,
 
-            "ammo": self.ammo, "pending_choices": self.choices.iter().map(|choice| &choice.view).collect::<Vec<_>>(),
+            "pending_choices": self.choices.iter().map(|choice| &choice.view).collect::<Vec<_>>(),
             "temporary_pieces": ids(&self.temporary_pieces),
 
             "shot_counts": self.shot_counts, "shot_hits_this_turn": self.shot_hits_this_turn,
@@ -153,7 +163,6 @@ impl Mechanics {
     }
     pub(super) fn search_hash(&self, h: &mut impl Hasher) {
         self.rng.hash(h);
-        self.ammo.hash(h);
         self.enemy_actions.hash(h);
         self.pending_enemy_blessing.hash(h);
         self.pending_enemy_guest_moves.hash(h);
@@ -164,7 +173,6 @@ impl Mechanics {
         self.player_artillery.hash(h);
         self.corpse_eaten.hash(h);
         self.pending_mana.hash(h);
-        self.pending_ammo.hash(h);
         self.relics.hash(h);
         self.shot_hits_this_turn.hash(h);
         for choice in &self.time_stop_choices {
@@ -188,6 +196,7 @@ impl Mechanics {
         }
         self.used.hash(h);
         self.turn_used.hash(h);
+        self.ability_cooldowns.hash(h);
     }
     pub(super) fn force_search_shot(&mut self, hit: bool) {
         self.search_shot_outcome = Some(hit);
@@ -234,10 +243,10 @@ impl Mechanics {
             relics: vec![],
             used: BTreeSet::new(),
             turn_used: BTreeSet::new(),
+            ability_cooldowns: BTreeMap::new(),
             reacting: BTreeSet::new(),
             corpse_eaten: [0, 0],
             pending_mana: 0,
-            pending_ammo: 0,
             player_artillery: false,
             enemy_actions: 1,
             pending_enemy_blessing: false,
@@ -248,7 +257,6 @@ impl Mechanics {
             next_cell_effect_sequence: 0,
             bell_targets: [None; 2],
             finished: false,
-            ammo: 400,
             choices: VecDeque::new(),
             time_stop_choices: VecDeque::new(),
             search_shot_outcome: None,
@@ -289,23 +297,24 @@ fn penetration_chance(initial: u8, decay: u8, successful_hits: u8) -> u8 {
 impl Battle {
     pub(super) fn sandbox_ally_added(&mut self) {
     }
-    pub fn set_ammunition(&mut self, amount: u32) {
-        self.mechanics.ammo = amount;
+    pub fn ability_cooldown(&self, piece_id: PieceId, ability_id: ActiveAbilityId) -> u8 {
+        self.mechanics
+            .ability_cooldowns
+            .get(&(piece_id, ability_id))
+            .copied()
+            .unwrap_or(0)
     }
-    pub(crate) fn adjust_ammunition_stock(&mut self, owner: PlayerId, ammo: i32) -> Result<bool, Error> {
-        // Only the expedition player has a shared stock. Boss magazines are per piece.
-        if owner != PLAYER {
-            return Ok(false);
-        }
-        self.execute_effect_follow_up(EffectCommand::GrantResources { mana: 0, ammo })?;
-        Ok(true)
+    pub fn piece_cooldowns(&self, piece_id: PieceId) -> Vec<(ActiveAbilityId, u8)> {
+        self.mechanics
+            .ability_cooldowns
+            .range((piece_id, ActiveAbilityId::Shoot)..)
+            .take_while(|((id, _), _)| *id == piece_id)
+            .map(|((_, ability_id), &remaining)| (*ability_id, remaining))
+            .collect()
     }
 
-    pub fn take_resource_effects(&mut self) -> (i32, i32) {
-        (
-            std::mem::take(&mut self.mechanics.pending_mana),
-            std::mem::take(&mut self.mechanics.pending_ammo),
-        )
+    pub fn take_resource_effects(&mut self) -> i32 {
+        std::mem::take(&mut self.mechanics.pending_mana)
     }
     pub fn is_royal_piece(&self, id: PieceId) -> bool {
         if self.sandbox {

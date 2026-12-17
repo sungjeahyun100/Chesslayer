@@ -51,6 +51,7 @@ fn setup(
                     "royal".into(),
                     i32::from(matches!(id, ALLIED_ROYAL | OPPOSING_ROYAL)),
                 )]),
+                random_abilities: vec![],
             });
         } else {
             enemies.push(EnemyPiece { id, kind, position });
@@ -69,7 +70,6 @@ fn setup(
         },
     })
     .unwrap();
-    battle.set_ammunition(200);
     if owner == ENEMY {
         battle.end_turn().unwrap();
     } else if let Some((_, piece)) = battle.piece_position(ACTOR).filter(|(_, piece)| {

@@ -33,13 +33,11 @@ export function BattleScreen({ state, input, board, battleNotice = null, compend
         {state.relics.some(r => r.id === "omnipotence") && <p className="battle-rule-note">전능: 적 로얄의 1랭크 도착을 막으세요.</p>}
         <EnemyIntentPanel state={state} />
       </div>
-      {state.phase === "combat" && (manaAmount !== null || state.ammo !== null) && (
+      {state.phase === "combat" && manaAmount !== null && (
         <div className="battle-hud-left-resources">
           <CombatResources
             mana={manaAmount}
             baseMana={mana?.policy.initial}
-            ammo={state.ammo}
-            ammoCapacity={state.ammo_capacity}
             round={state.round}
             turn={state.turn}
             encounter={state.encounter}

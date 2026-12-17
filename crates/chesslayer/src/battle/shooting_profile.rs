@@ -43,8 +43,6 @@ pub struct ShotProfile {
     pub falloff_start: i32,
     pub min_range: i32,
     pub max_range: i32,
-    /// Ammunition per attempt. Ordinary enemy weapons pay no shared ammunition.
-    pub ammo_cost: u32,
     pub path: ShotPath,
     pub obstacles: ShotObstacles,
     pub impact: ShotImpact,
@@ -58,7 +56,6 @@ impl ShotProfile {
             falloff_start: 1,
             min_range: 1,
             max_range,
-            ammo_cost: 0,
             path,
             obstacles: ShotObstacles::Block,
             impact: ShotImpact::Direct,
@@ -139,18 +136,13 @@ impl ShotProfile {
     }
 }
 
-pub(crate) const MACHINE_GUN_PROFILE: ShotProfile = ShotProfile {
-    ammo_cost: 1,
-    ..ShotProfile::new(90, 5, 4, ShotPath::Orthogonal)
-};
+pub(crate) const MACHINE_GUN_PROFILE: ShotProfile =
+    ShotProfile::new(90, 5, 4, ShotPath::Orthogonal);
 pub(crate) const GRENADE_PROFILE: ShotProfile = ShotProfile {
     impact: ShotImpact::Blast(BlastShape::Cross),
     ..MACHINE_GUN_PROFILE
 };
-pub(crate) const DICTATOR_PROFILE: ShotProfile = ShotProfile {
-    ammo_cost: 1,
-    ..ShotProfile::new(100, 25, 3, ShotPath::Queen)
-};
+pub(crate) const DICTATOR_PROFILE: ShotProfile = ShotProfile::new(100, 25, 3, ShotPath::Queen);
 
 /// Base accuracy on an otherwise empty compendium board.
 pub(crate) fn compendium_shots(

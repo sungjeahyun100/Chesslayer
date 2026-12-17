@@ -28,6 +28,7 @@ pub fn starting_roster() -> Vec<PlayerPiece> {
                 moved: false,
                 upgrades: vec![],
                 persistent: [("royal".into(), i32::from(royal))].into(),
+                random_abilities: vec![],
             }
         })
         .collect()
@@ -219,6 +220,7 @@ impl Game {
             upgrades: vec![],
             // Recruitment keeps the existing player objective even for a royal kind.
             persistent: BTreeMap::from([("royal".into(), 0)]),
+            random_abilities: vec![],
         };
         if let Some(index) = replace_index {
             roster[index] = recruited;

@@ -48,8 +48,8 @@ pub use crate::game::state::{
 };
 pub use crate::map::state::{ActMapSave, MapNodeSave};
 pub use crate::profile::state::{
-    OwnedPieceSave, PermanentInventorySave, ProfileSave, ProfileSaveHeader, StartingPositionSave,
-    StartingSlotSave, PROFILE_SCHEMA_VERSION,
+    ClearRewardCandidateSave, OwnedPieceSave, PendingClearRewardSave, PermanentInventorySave,
+    ProfileSave, ProfileSaveHeader, StartingPositionSave, StartingSlotSave, PROFILE_SCHEMA_VERSION,
 };
 
 pub use crate::{
@@ -57,7 +57,10 @@ pub use crate::{
     content::{Rarity, RngSave},
     game::{CustomBossPolicy, ExpeditionKind, ExpeditionOutcome, RunPhase},
     map::NodeKind,
-    profile::{AcquisitionSource, OwnedPieceId, ProfileCurrencies, RecruitmentSource},
+    profile::{
+        AcquisitionSource, OwnedPieceId, PermanentEnhancement, ProfileCurrencies,
+        RecruitmentSource,
+    },
     GameResult as BattleResult, ResultReason,
 };
 pub(crate) type Map<K, V> = std::collections::BTreeMap<K, V>;
@@ -78,8 +81,8 @@ use crate::{
 };
 use std::fmt;
 
-pub const SCHEMA_VERSION: u32 = 6;
-pub const RULESET_ID: &str = "chesslayer-r9";
+pub const SCHEMA_VERSION: u32 = 8;
+pub const RULESET_ID: &str = "chesslayer-r12";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {

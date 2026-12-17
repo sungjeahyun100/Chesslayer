@@ -18,8 +18,6 @@ pub struct NodeStatesSave {
 pub struct DuelSave {
     pub expedition: Box<BattleSave>,
     pub round: u32,
-    #[serde(deserialize_with = "crate::save::required")]
-    pub ammo: Option<u32>,
     pub instance_id: u32,
 }
 
@@ -40,7 +38,6 @@ impl NodeStates {
             duel: self.duel.as_ref().map(|duel| DuelSave {
                 expedition: Box::new(duel.expedition.export_state()),
                 round: duel.round,
-                ammo: duel.ammo,
                 instance_id: duel.instance_id,
             }),
         }
@@ -72,7 +69,6 @@ impl NodeStates {
                 Ok(EventDuel {
                     expedition: Arc::new(expedition),
                     round: duel.round,
-                    ammo: duel.ammo,
                     instance_id,
                 })
             })

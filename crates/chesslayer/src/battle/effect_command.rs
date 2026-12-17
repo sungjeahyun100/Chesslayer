@@ -63,7 +63,6 @@ pub(crate) enum EffectCommand<'a> {
     /// Deliver rewards at the normal game resource collection checkpoint.
     GrantResources {
         mana: i32,
-        ammo: i32,
     },
     GrantMoveRights {
         target: PieceId,
@@ -168,9 +167,8 @@ impl Battle {
                 self.require_effect_target(target)?;
                 self.set_attack(target, attack);
             }
-            EffectCommand::GrantResources { mana, ammo } => {
+            EffectCommand::GrantResources { mana } => {
                 self.mechanics.pending_mana += mana;
-                self.mechanics.pending_ammo += ammo;
             }
             EffectCommand::GrantMoveRights { target, count } => {
                 self.grant_move_rights(target, count)?;

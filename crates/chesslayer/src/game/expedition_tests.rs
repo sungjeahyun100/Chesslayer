@@ -115,7 +115,6 @@ fn expedition_starts_with_only_a_queen_and_royal_king() {
     assert_eq!(mana.policy.initial, 4);
     assert_eq!(mana.policy.turn_start, ManaRecovery::Reset(4));
     assert!(combat.can_end_turn);
-    assert!(combat.ammo.is_some() && combat.ammo_capacity.is_some());
 }
 
 #[test]

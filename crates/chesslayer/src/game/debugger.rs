@@ -117,8 +117,6 @@ pub struct ExpeditionDebugConfig {
     #[serde(default)]
     pub bosses_defeated: u32,
     #[serde(default)]
-    pub ammo: Option<u32>,
-    #[serde(default)]
     pub reinforcement_used: bool,
     #[serde(default)]
     pub hunger_protection_used: bool,
@@ -183,9 +181,6 @@ impl Game {
         game.reinforcement_used = config.reinforcement_used;
         game.hunger_protection_used = config.hunger_protection_used;
         game.nodes.event.last = config.last_event;
-        if let Some(ammo) = config.ammo {
-            game.ammo = Some(ammo);
-        }
         game.relics = config.relics.clone();
         let mut upgraded = HashSet::new();
         for upgrade in &config.upgrades {
@@ -334,6 +329,7 @@ impl Game {
                     moved: false,
                     upgrades: vec![],
                     persistent: BTreeMap::new(),
+                    random_abilities: vec![],
                 }
             };
             if let Some(index) = old {
@@ -747,7 +743,7 @@ impl Game {
             "path": self.path, "completed": self.completed,
             "last_cleared_node": self.last_cleared_node, "last_counted_node": self.last_counted_node,
             "reward_node": self.nodes.reward.node, "gold": self.gold,
-            "seed": self.seed, "ammo": self.ammo,
+            "seed": self.seed,
             "cleared_stages": self.cleared_stages, "bosses_defeated": self.bosses_defeated,
             "ice_cream": ice_cream,
             "reinforcement_used": self.reinforcement_used,

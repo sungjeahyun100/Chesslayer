@@ -16,6 +16,7 @@ fn battle(king_kind: PieceType, king_at: Position, enemy_at: Position) -> Battle
             moved: false,
             upgrades: vec![],
             persistent: Default::default(),
+            random_abilities: vec![],
         }],
         encounter: Encounter {
             enemies: vec![EnemyPiece {
@@ -97,6 +98,7 @@ fn gambler_die_selects_each_of_the_six_real_movements() {
                 moved: false,
                 upgrades: vec![],
                 persistent: Default::default(),
+                random_abilities: vec![],
             }],
             encounter: Encounter {
                 enemies: vec![EnemyPiece {
@@ -122,6 +124,7 @@ fn gambler_die_selects_each_of_the_six_real_movements() {
             moved: false,
             upgrades: vec![],
             persistent: Default::default(),
+            random_abilities: vec![],
         }];
         if rolled_kind != KING {
             reference_players.push(PlayerPiece {
@@ -132,6 +135,7 @@ fn gambler_die_selects_each_of_the_six_real_movements() {
                 moved: false,
                 upgrades: vec![],
                 persistent: Default::default(),
+                random_abilities: vec![],
             });
         }
         let reference = Battle::new(BattleStart {

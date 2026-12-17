@@ -251,6 +251,10 @@ impl AbilityCandidate {
         self.definition.effect.id()
     }
 
+    pub fn cooldown(&self) -> u8 {
+        self.definition.cooldown()
+    }
+
     pub(crate) fn is_floor_one(&self) -> bool {
         matches!(self.definition.effect, ActiveAbilityEffect::FloorOne(_))
     }
@@ -303,7 +307,6 @@ enum Targeting {
 #[derive(Debug, Clone, Copy)]
 enum Cost {
     None,
-    Ammunition,
     CorpseBag,
     BossShell,
 }
@@ -398,6 +401,7 @@ pub struct ActiveAbilityDefinition {
     targeting: Targeting,
     cost: Cost,
     mana_cost: u32,
+    cooldown: u8,
     pub(super) effect: ActiveAbilityEffect,
     action_cost: ActionCost,
     turn_rule: TurnRule,
@@ -415,6 +419,7 @@ impl ActiveAbilityDefinition {
             targeting: Targeting::Custom(ability.targets, ability.target_count),
             cost: Cost::None,
             mana_cost: ability.mana_cost,
+            cooldown: 0,
             effect: ActiveAbilityEffect::Custom {
                 id: ability.effect_id,
                 execute: ability.execute,
@@ -501,6 +506,7 @@ impl ActiveAbilityDefinition {
             targeting: Targeting::FloorOne,
             cost: Cost::None,
             mana_cost: 0,
+            cooldown: 0,
             effect: ActiveAbilityEffect::FloorOne(ability),
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::EndTurn,
@@ -516,6 +522,7 @@ impl ActiveAbilityDefinition {
         targeting: Targeting::AdjacentUnmarked,
         cost: Cost::None,
         mana_cost: 0,
+        cooldown: 0,
         effect: ActiveAbilityEffect::PlantExplosive,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::EndTurnUnlessMoveRights,
@@ -531,6 +538,7 @@ impl ActiveAbilityDefinition {
         targeting: Targeting::Ignition,
         cost: Cost::None,
         mana_cost: 0,
+        cooldown: 0,
         effect: ActiveAbilityEffect::IgniteExplosives,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::EndTurnUnlessMoveRights,
@@ -554,11 +562,12 @@ impl ActiveAbilityDefinition {
             name,
             description,
             icon: "⌖",
-            presentation_condition: Some("제자리 사격 · 탄약/행동 1회"),
+            presentation_condition: Some("제자리 사격 · 행동 1회"),
             condition: Condition::Available,
             targeting: Targeting::Shot,
-            cost: Cost::Ammunition,
+            cost: Cost::None,
             mana_cost: 0,
+            cooldown: 0,
             effect: ActiveAbilityEffect::Shoot(profile),
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::EndAfterShot,
@@ -585,6 +594,7 @@ impl ActiveAbilityDefinition {
             targeting: Targeting::Origin,
             cost: Cost::None,
             mana_cost: 0,
+            cooldown: 0,
             effect: ActiveAbilityEffect::SelfDestruct { shape, fallout },
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::ActionBudget,
@@ -601,6 +611,7 @@ impl ActiveAbilityDefinition {
         targeting: Targeting::OrthogonalThroughCorpses,
         cost: Cost::CorpseBag,
         mana_cost: 0,
+        cooldown: 0,
         effect: ActiveAbilityEffect::CorpseThrow,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::ActionBudget,
@@ -617,6 +628,7 @@ impl ActiveAbilityDefinition {
         targeting: Targeting::Origin,
         cost: Cost::CorpseBag,
         mana_cost: 0,
+        cooldown: 0,
         effect: ActiveAbilityEffect::Feast,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::ActionBudget,
@@ -641,6 +653,7 @@ impl ActiveAbilityDefinition {
             targeting: Targeting::AdjacentNonRoyal { pawn_only },
             cost: Cost::None,
             mana_cost: 0,
+            cooldown: 0,
             effect: ActiveAbilityEffect::Sacrifice { hunger },
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::ActionBudget,
@@ -657,6 +670,7 @@ impl ActiveAbilityDefinition {
         targeting: Targeting::NamedTyphoon,
         cost: Cost::None,
         mana_cost: 0,
+        cooldown: 0,
         effect: ActiveAbilityEffect::Shift,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::ActionBudget,
@@ -688,6 +702,7 @@ impl ActiveAbilityDefinition {
             },
             cost: Cost::None,
             mana_cost: 0,
+            cooldown: 0,
             effect: ActiveAbilityEffect::Reposition { shuffle },
             action_cost: ActionCost::Nonmovement,
             turn_rule: TurnRule::ActionBudget,
@@ -700,11 +715,12 @@ impl ActiveAbilityDefinition {
             name: "샷건 발사",
             description: "선택한 방향으로 3갈래 샷건을 발사합니다.",
             icon: "⌖",
-            presentation_condition: Some("탄약 1 소모 · 특수 행동 1회"),
+            presentation_condition: Some("탄창 1발 · 특수 행동 1회"),
             condition: Condition::BossActor,
             targeting: Targeting::AdjacentDirection,
             cost: Cost::BossShell,
             mana_cost: 0,
+            cooldown: 0,
             effect: ActiveAbilityEffect::BossShot(profile),
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::ActionBudget,
@@ -721,6 +737,7 @@ impl ActiveAbilityDefinition {
         targeting: Targeting::Origin,
         cost: Cost::None,
         mana_cost: 0,
+        cooldown: 0,
         effect: ActiveAbilityEffect::BossReload,
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::ActionBudget,
@@ -752,6 +769,15 @@ impl ActiveAbilityDefinition {
 
     pub const fn mana_cost(&self) -> u32 {
         self.mana_cost
+    }
+
+    pub const fn cooldown(&self) -> u8 {
+        self.cooldown
+    }
+
+    pub(crate) const fn with_cooldown(mut self, cooldown: u8) -> Self {
+        self.cooldown = cooldown;
+        self
     }
 
     pub(crate) const fn with_presentation(
