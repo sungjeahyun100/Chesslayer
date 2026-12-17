@@ -5,8 +5,8 @@ use chesslayer::map::NodeKind;
 use chesslayer::profile::{
     determine_sacrifice_shard_kind, AcquisitionSource, ClearRewardPolicy, ContractExchangeRates,
     ContractKind, ContractUseContext, ContractUsePolicy, ExpeditionSurvivor, FormationPolicy,
-    PermanentEnhancementPolicy, PermanentRewardGrant, PieceGrant, Profile, ProfileError,
-    RecruitmentSource, ShardKind, StartingPosition, StartingSlot,
+    PermanentEnhancementPolicy, PermanentRewardGrant, PieceGrant, Profile, ProfileCurrencies,
+    ProfileError, RecruitmentSource, ShardKind, StartingPosition, StartingSlot,
 };
 use chesslayer::save::{
     ClearRewardCandidateSave, GameSave, PendingClearRewardSave, ProfileSave, SaveError,
@@ -1587,4 +1587,24 @@ fn permanent_enhancement_and_contract_extension_hooks_default_to_uncommitted_rul
     let profile = Profile::new();
     let snap = profile.snapshot();
     assert!(!snap.enhancement_enabled);
+}
+
+#[test]
+fn developer_set_currencies_updates_revision_and_survives_roundtrip() {
+    let mut profile = Profile::new();
+    let initial_rev = profile.revision();
+    let target = ProfileCurrencies {
+        join_shards: 120,
+        position_shards: 85,
+        join_contracts: 4,
+        position_swaps: 7,
+    };
+    profile.developer_set_currencies(target);
+    assert_eq!(profile.revision(), initial_rev + 1);
+    assert_eq!(profile.currencies(), target);
+
+    let saved = profile.export_state();
+    let restored = Profile::restore_state(saved).expect("roundtrip restore should succeed");
+    assert_eq!(restored.currencies(), target);
+    assert_eq!(restored.revision(), initial_rev + 1);
 }

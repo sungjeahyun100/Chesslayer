@@ -117,6 +117,34 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
   }, [persist, present, syncOutcomeSummary]);
   useEnemyTurn(active && !presentation.presentationBusy, snapshot, engine, send, setError);
 
+  useEffect(() => {
+    engine.current?.set_developer_mode(storage.developerMode);
+  }, [storage.developerMode]);
+
+  const developerSetResources = useCallback(
+    (resources: { gold?: number; mana?: number; inventory?: Record<string, number> }): boolean => {
+      if (!engine.current || !storage.developerMode) return false;
+      try {
+        engine.current.set_developer_mode(true);
+        const before: Snapshot = JSON.parse(engine.current.snapshot());
+        const next: Snapshot = JSON.parse(
+          engine.current.developer_set_resources(JSON.stringify(resources)),
+        );
+        setLastDispatch({ sequence: ++dispatchSequence.current, before, next });
+        setSnapshot(next);
+        syncOutcomeSummary(engine.current, next);
+        present(next, before, { type: "developer_set_upgrade", id: 0, target: 0 });
+        persist(engine.current.export_state(), developerRun.current);
+        setError("");
+        return true;
+      } catch (cause) {
+        setError(String(cause));
+        return false;
+      }
+    },
+    [persist, present, storage.developerMode, syncOutcomeSummary],
+  );
+
   function install(game: WebGame, isDeveloperRun: boolean, source: "start" | "resume") {
     game.set_developer_mode(storage.developerMode);
     engine.current?.free();
@@ -213,6 +241,6 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
 
   return {
     ready, entries, encounters, dungeonCatalog, encounterStatuses, snapshot, expeditionSummary, settlement, lastDispatch, runId, error, setError,
-    send, startDungeon, startChronicle, resume, inspectEnemy, claimClearReward, storage, profileStorage, presentation,
+    send, developerSetResources, startDungeon, startChronicle, resume, inspectEnemy, claimClearReward, storage, profileStorage, presentation,
   };
 }

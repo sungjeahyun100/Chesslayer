@@ -1,9 +1,11 @@
-use chesslayer::game::{Command, ExpeditionDebugConfig, ExpeditionDebugOp, Game, SimulatorConfig};
+use chesslayer::game::{
+    Command, DebugResources, ExpeditionDebugConfig, ExpeditionDebugOp, Game, SimulatorConfig,
+};
 use chesslayer::map::NodeKind;
 use chesslayer::content::{dungeons, encounters, pieces};
 use chesslayer::profile::{
     AcquisitionSource, ClearRewardPolicy, ContractExchangeRates, ContractKind, FormationPolicy,
-    PermanentRewardGrant, PieceGrant, Profile,
+    PermanentRewardGrant, PieceGrant, Profile, ProfileCurrencies,
 };
 use chesslayer::{ActiveAbilityId, Encounter, Position, RandomAbilityId};
 use chesslayer::save::{
@@ -202,6 +204,19 @@ impl WebGame {
 
     pub fn set_developer_mode(&mut self, enabled: bool) {
         self.developer_mode = enabled;
+    }
+
+    pub fn developer_set_resources(&mut self, resources_json: &str) -> Result<String, JsValue> {
+        if !self.developer_mode {
+            return Err(JsValue::from_str("개발자 모드에서만 자원을 조절할 수 있습니다."));
+        }
+        let resources: DebugResources = serde_json::from_str(resources_json)
+            .map_err(|error| JsValue::from_str(&format!("자원 설정 오류: {error}")))?;
+        self.game
+            .debug_apply(ExpeditionDebugOp::SetResources(resources))
+            .map_err(|error| JsValue::from_str(&error))?;
+        self.state_revision += 1;
+        Ok(self.snapshot())
     }
 
     pub fn export_state(&self) -> String {
@@ -484,6 +499,41 @@ impl WebProfile {
             "snapshot": self.profile.snapshot(),
         });
         Ok(payload.to_string())
+    }
+
+    pub fn developer_set_currencies(
+        &mut self,
+        join_contracts: u32,
+        position_swaps: u32,
+        join_shards: u32,
+        position_shards: u32,
+    ) -> String {
+        self.profile.developer_set_currencies(ProfileCurrencies {
+            join_shards,
+            position_shards,
+            join_contracts,
+            position_swaps,
+        });
+        self.snapshot()
+    }
+
+    pub fn developer_add_owned_pieces(
+        &mut self,
+        piece_key: &str,
+        count: u32,
+    ) -> Result<String, JsValue> {
+        if count == 0 || count > 64 {
+            return Err(JsValue::from_str("추가 수량은 1~64 사이여야 합니다."));
+        }
+        let def = pieces::registry()
+            .definition_for_key(piece_key)
+            .ok_or_else(|| JsValue::from_str(&format!("등록되지 않은 기물입니다: {piece_key}")))?;
+        for _ in 0..count {
+            self.profile
+                .register_owned_piece(def.kind, None)
+                .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        }
+        Ok(self.snapshot())
     }
 }
 

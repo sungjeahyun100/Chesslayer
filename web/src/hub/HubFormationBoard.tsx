@@ -1,12 +1,12 @@
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import { useAnchoredCellPopover } from "../board/boardDrag";
 import { BoardPiece } from "../board/BoardPiece";
-import { BoardSquare, ChessBoard } from "../board/ChessBoard";
+import { BoardFrame, BoardSquare, ChessBoard } from "../board/ChessBoard";
 import { cellSquareName } from "../board/boardCoords";
 import { buildSyntheticInspectPiece } from "../expedition/expeditionView";
 import { PieceImage } from "../PieceImage";
-import type { Piece, ProfileSnapshot, StartingSlotView } from "../types";
+import type { OwnedPieceView, Piece, ProfileSnapshot, StartingSlotView } from "../types";
 import type { FormationDragController } from "./useFormationDrag";
 
 export interface HubHoverInfo {
@@ -24,6 +24,7 @@ export function HubFormationBoard({
   inspectingPieceId,
   onInspectPiece,
   onHoverInfo,
+  onHint,
 }: {
   snapshot: ProfileSnapshot | null;
   compendiumPieces: CompendiumPiece[];
@@ -32,10 +33,13 @@ export function HubFormationBoard({
   landingCells: ReadonlySet<number>;
   inspectingPieceId: number | null;
   onInspectPiece: (piece: Piece, rect: DOMRect | null, lookupSelector: string) => void;
-  onHoverInfo: (info: HubHoverInfo | null) => void;
+  onHoverInfo?: (info: HubHoverInfo | null) => void;
+  onHint: (message: string) => void;
 }) {
   const popoverRef = useRef<HTMLDivElement>(null);
+  const joinPickerRef = useRef<HTMLDivElement>(null);
   const [hoveredCell, setHoveredCell] = useState<number | null>(null);
+  const [joinPickerCell, setJoinPickerCell] = useState<number | null>(null);
 
   const compendiumByKind = useMemo(
     () => new Map(compendiumPieces.map((entry) => [entry.kind, entry])),
@@ -80,10 +84,43 @@ export function HubFormationBoard({
       : pendingAction.toCell
     : null;
   const popoverStyle = useAnchoredCellPopover(boardRef, popoverRef, anchoredCell, 300, 180);
+  const joinPickerStyle = useAnchoredCellPopover(boardRef, joinPickerRef, joinPickerCell, 280, 260);
+
+  const availableInventoryPieces: OwnedPieceView[] = useMemo(
+    () => (snapshot?.inventory ?? []).filter((piece) => !piece.deployed),
+    [snapshot?.inventory],
+  );
 
   const isModeActive = drag.activeMode !== null;
   const joinContracts = snapshot?.currencies.join_contracts ?? 0;
   const positionSwaps = snapshot?.currencies.position_swaps ?? 0;
+
+  useEffect(() => {
+    if (pendingAction || drag.selectedSwapCell !== null || drag.selectedJoinId !== null) {
+      setJoinPickerCell(null);
+    }
+  }, [pendingAction, drag.selectedSwapCell, drag.selectedJoinId]);
+
+  useEffect(() => {
+    if (joinPickerCell === null) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (joinPickerRef.current && !joinPickerRef.current.contains(event.target as Node)) {
+        setJoinPickerCell(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setJoinPickerCell(null);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [joinPickerCell]);
 
   const findPieceRect = (pieceId: number, fallbackCell: number): DOMRect | null => {
     const pieceImg =
@@ -95,191 +132,255 @@ export function HubFormationBoard({
 
   return (
     <div className="expedition-board-stage-wrap hub-board-stage-wrap">
-      <div
-        ref={boardRef}
-        className={`board-frame expedition-board-frame hub-board-frame ${isModeActive ? "is-recruit-active" : ""}`}
+      <BoardFrame
+        showCoords
+        frameRef={boardRef}
+        className={`expedition-board-frame hub-board-frame ${isModeActive ? "is-recruit-active" : ""}`}
       >
-        <div className="rank-labels" aria-hidden="true">
-          {"87654321".split("").map((r) => (
-            <span key={r}>{r}</span>
-          ))}
-        </div>
+        <ChessBoard
+          role="group"
+          aria-label="시작 포지션 체스보드"
+          onContextMenu={(event) => {
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const file = Math.floor(((event.clientX - bounds.left) / bounds.width) * 8);
+            const rank = Math.floor(((event.clientY - bounds.top) / bounds.height) * 8);
+            if (file < 0 || file >= 8 || rank < 0 || rank >= 8) return;
+            const cell = rank * 8 + file;
+            const piece = pieceByCell.get(cell);
+            if (!piece) return;
+            event.preventDefault();
+            onInspectPiece(
+              piece,
+              findPieceRect(piece.id, cell),
+              `.hub-board-frame .piece[data-piece-id="${piece.id}"] .piece-image`,
+            );
+          }}
+          renderSquare={(cell) => {
+            const square = cellSquareName(cell);
+            const slot = slotsByCell.get(cell);
+            const piece = pieceByCell.get(cell);
 
-        <div className="board-stage">
-          <ChessBoard
-            role="group"
-            aria-label="시작 포지션 체스보드"
-            onContextMenu={(event) => {
-              const bounds = event.currentTarget.getBoundingClientRect();
-              const file = Math.floor(((event.clientX - bounds.left) / bounds.width) * 8);
-              const rank = Math.floor(((event.clientY - bounds.top) / bounds.height) * 8);
-              if (file < 0 || file >= 8 || rank < 0 || rank >= 8) return;
-              const cell = rank * 8 + file;
-              const piece = pieceByCell.get(cell);
-              if (!piece) return;
-              event.preventDefault();
-              onInspectPiece(
-                piece,
-                findPieceRect(piece.id, cell),
-                `.hub-board-frame .piece[data-piece-id="${piece.id}"] .piece-image`,
-              );
-            }}
-            renderSquare={(cell) => {
-              const square = cellSquareName(cell);
-              const slot = slotsByCell.get(cell);
-              const piece = pieceByCell.get(cell);
+            const isSwapOrigin = drag.swapOriginCell === cell;
+            const isJoinValid = drag.activeMode === "join" && !slot;
+            const isJoinBlocked = drag.activeMode === "join" && Boolean(slot);
+            const isSwapEmptyValid = drag.activeMode === "swap" && !isSwapOrigin && !slot;
+            const isSwapExchangeValid = drag.activeMode === "swap" && !isSwapOrigin && Boolean(slot);
+            const isJoinPickerOpen = joinPickerCell === cell;
 
-              const isSwapOrigin = drag.swapOriginCell === cell;
-              const isJoinValid = drag.activeMode === "join" && !slot;
-              const isJoinBlocked = drag.activeMode === "join" && Boolean(slot);
-              const isSwapEmptyValid = drag.activeMode === "swap" && !isSwapOrigin && !slot;
-              const isSwapExchangeValid = drag.activeMode === "swap" && !isSwapOrigin && Boolean(slot);
+            const validTargetType = isJoinValid || isSwapEmptyValid
+              ? "empty"
+              : isSwapExchangeValid
+                ? "replace"
+                : undefined;
 
-              const validTargetType = isJoinValid || isSwapEmptyValid
-                ? "empty"
-                : isSwapExchangeValid
-                  ? "replace"
-                  : undefined;
+            const isPreviewTarget = drag.previewCell === cell;
+            const isBlockedHover = drag.blockedHoverCell === cell;
+            const isLanding = landingCells.has(cell);
 
-              const isPreviewTarget = drag.previewCell === cell;
-              const isBlockedHover = drag.blockedHoverCell === cell;
-              const isLanding = landingCells.has(cell);
+            const squareClasses = [
+              "expedition-board-square",
+              "hub-board-square",
+              slot ? "has-living" : "is-vacant",
+              slot?.royal ? "is-royal-square" : "",
+              slot && positionSwaps > 0 && drag.activeMode !== "join" ? "is-draggable-slot" : "",
+              isSwapOrigin ? "is-swap-origin" : "",
+              isJoinValid || isSwapEmptyValid ? "is-recruit-empty" : "",
+              isSwapExchangeValid ? "is-recruit-replace" : "",
+              isJoinBlocked || (drag.activeMode === "swap" && isSwapOrigin) ? "is-recruit-dimmed" : "",
+              isPreviewTarget || isJoinPickerOpen ? "is-recruit-preview-cell" : "",
+              isBlockedHover ? "is-royal-locked-hover" : "",
+              isLanding ? "is-landing" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
 
-              const squareClasses = [
-                "expedition-board-square",
-                "hub-board-square",
-                slot ? "has-living" : "is-vacant",
-                slot?.royal ? "is-royal-square" : "",
-                slot && positionSwaps > 0 && drag.activeMode !== "join" ? "is-draggable-slot" : "",
-                isSwapOrigin ? "is-swap-origin" : "",
-                isJoinValid || isSwapEmptyValid ? "is-recruit-empty" : "",
-                isSwapExchangeValid ? "is-recruit-replace" : "",
-                isJoinBlocked || (drag.activeMode === "swap" && isSwapOrigin) ? "is-recruit-dimmed" : "",
-                isPreviewTarget ? "is-recruit-preview-cell" : "",
-                isBlockedHover ? "is-royal-locked-hover" : "",
-                isLanding ? "is-landing" : "",
-              ]
-                .filter(Boolean)
-                .join(" ");
+            const ariaLabel = slot
+              ? `${square} ${slot.name}${slot.royal ? " · 로얄" : ""}`
+              : `${square} 빈 칸`;
 
-              const ariaLabel = slot
-                ? `${square} ${slot.name}${slot.royal ? " · 로얄" : ""}`
-                : `${square} 빈 칸`;
+            const canClick =
+              Boolean(slot) ||
+              drag.selectedJoinId !== null ||
+              drag.selectedSwapCell !== null ||
+              availableInventoryPieces.length > 0;
 
-              const canClick =
-                Boolean(slot) || drag.selectedJoinId !== null || drag.selectedSwapCell !== null;
+            return (
+              <BoardSquare
+                key={cell}
+                cell={cell}
+                data-cell={cell}
+                data-square={square}
+                data-piece-id={piece?.id}
+                data-royal={slot?.royal ? "true" : undefined}
+                data-valid-target={validTargetType}
+                className={squareClasses}
+                disabled={!canClick}
+                aria-label={ariaLabel}
+                onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => {
+                  if (!slot || drag.selectedJoinId !== null) return;
+                  drag.startSwapDrag(event, slot);
+                }}
+                onDragStart={(event) => event.preventDefault()}
+                onMouseEnter={() => {
+                  setHoveredCell(cell);
+                  if (slot && piece) onHoverInfo?.({ square, slot, piece });
+                  else onHoverInfo?.(null);
+                }}
+                onMouseLeave={() => {
+                  setHoveredCell((cur) => (cur === cell ? null : cur));
+                  onHoverInfo?.(null);
+                }}
+                onFocus={() => {
+                  setHoveredCell(cell);
+                  if (slot && piece) onHoverInfo?.({ square, slot, piece });
+                }}
+                onBlur={() => {
+                  setHoveredCell((cur) => (cur === cell ? null : cur));
+                  onHoverInfo?.(null);
+                }}
+                onClick={() => {
+                  if (drag.consumeSuppressedClick()) return;
+                  if (
+                    !slot &&
+                    drag.selectedJoinId === null &&
+                    drag.selectedSwapCell === null &&
+                    availableInventoryPieces.length > 0
+                  ) {
+                    setJoinPickerCell((cur) => (cur === cell ? null : cell));
+                    return;
+                  }
+                  setJoinPickerCell(null);
+                  drag.clickBoardCell(cell);
+                }}
+              />
+            );
+          }}
+          pieces={
+            <div className="piece-layer">
+              {boardPieces.map(({ slot, piece }) => {
+                const isOriginDragged =
+                  drag.isDragging && drag.draggingSwapCell === slot.cell;
+                const replacedPreview =
+                  isModeActive && drag.previewCell === slot.cell && drag.previewIsExchange;
+                const isHovered = !isModeActive && hoveredCell === slot.cell;
+                return (
+                  <div
+                    key={`${slot.cell}-${piece.id}`}
+                    className={[
+                      "expedition-board-piece-wrap",
+                      isHovered ? "is-hovered" : "",
+                      isOriginDragged ? "is-drag-source-fade" : "",
+                      replacedPreview ? "is-replaced-fade" : "",
+                      landingCells.has(slot.cell) ? "is-landing" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  >
+                    <BoardPiece
+                      piece={piece}
+                      usesMoveRights={false}
+                      inspectHidden={inspectingPieceId === piece.id}
+                    />
+                  </div>
+                );
+              })}
 
+              {isModeActive && drag.previewPiece && drag.previewCell !== null && (
+                <span
+                  className={`piece expedition-recruit-preview ${drag.previewIsExchange ? "is-replace" : "is-empty"}`}
+                  data-preview-cell={drag.previewCell}
+                  style={{
+                    left: `${(drag.previewCell % 8) * 12.5}%`,
+                    top: `${Math.floor(drag.previewCell / 8) * 12.5}%`,
+                  }}
+                  aria-hidden="true"
+                >
+                  <PieceImage pieceKey={drag.previewPiece.key} owner={0} />
+                  {drag.previewIsExchange && (
+                    <span className="expedition-board-replace-badge">⇄ 교환</span>
+                  )}
+                </span>
+              )}
+
+              {drag.blockedHoverCell !== null && drag.activeMode === "join" && slotsByCell.has(drag.blockedHoverCell) && (
+                <span
+                  className="expedition-board-cell-overlay"
+                  style={{
+                    left: `${(drag.blockedHoverCell % 8) * 12.5}%`,
+                    top: `${Math.floor(drag.blockedHoverCell / 8) * 12.5}%`,
+                  }}
+                  aria-hidden="true"
+                >
+                  <span className="expedition-board-locked-badge">이미 배치됨</span>
+                </span>
+              )}
+            </div>
+          }
+        />
+      </BoardFrame>
+
+      {joinPickerCell !== null && (
+        <div
+          ref={joinPickerRef}
+          className="expedition-board-popover hub-join-picker-pop"
+          role="dialog"
+          aria-label="기물 합류 선택"
+          style={{ left: joinPickerStyle.left, top: joinPickerStyle.top }}
+        >
+          <p className="expedition-board-pop-question">
+            {cellSquareName(joinPickerCell).toUpperCase()} 칸에 합류시킬 기물을 선택하세요
+          </p>
+          {joinContracts <= 0 && (
+            <p className="hub-join-picker-shortage" role="status">
+              합류 계약서가 부족합니다. (1장 필요)
+            </p>
+          )}
+          <div className="hub-join-picker-list">
+            {availableInventoryPieces.map((owned) => {
+              const shortage = joinContracts <= 0;
               return (
-                <BoardSquare
-                  key={cell}
-                  cell={cell}
-                  data-cell={cell}
-                  data-square={square}
-                  data-piece-id={piece?.id}
-                  data-royal={slot?.royal ? "true" : undefined}
-                  data-valid-target={validTargetType}
-                  className={squareClasses}
-                  disabled={!canClick}
-                  aria-label={ariaLabel}
-                  onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => {
-                    if (!slot || drag.selectedJoinId !== null) return;
-                    drag.startSwapDrag(event, slot);
-                  }}
-                  onDragStart={(event) => event.preventDefault()}
-                  onMouseEnter={() => {
-                    setHoveredCell(cell);
-                    if (slot && piece) onHoverInfo({ square, slot, piece });
-                    else onHoverInfo(null);
-                  }}
-                  onMouseLeave={() => {
-                    setHoveredCell((cur) => (cur === cell ? null : cur));
-                    onHoverInfo(null);
-                  }}
-                  onFocus={() => {
-                    setHoveredCell(cell);
-                    if (slot && piece) onHoverInfo({ square, slot, piece });
-                  }}
-                  onBlur={() => {
-                    setHoveredCell((cur) => (cur === cell ? null : cur));
-                    onHoverInfo(null);
-                  }}
+                <button
+                  key={owned.id}
+                  type="button"
+                  data-owned-piece-id={owned.id}
+                  data-shortage={shortage ? "true" : undefined}
+                  className={`hub-join-picker-item${shortage ? " is-shortage" : ""}`}
                   onClick={() => {
-                    if (drag.consumeSuppressedClick()) return;
-                    drag.clickBoardCell(cell);
+                    if (shortage) {
+                      onHint("합류 계약서가 부족합니다. (1장 필요)");
+                      return;
+                    }
+                    const target = joinPickerCell;
+                    setJoinPickerCell(null);
+                    drag.stageJoinForCell(owned, target);
                   }}
-                />
+                >
+                  <PieceImage pieceKey={owned.key} owner={0} name={owned.name} />
+                  <span>
+                    <strong>{owned.name}</strong>
+                    <small>
+                      {shortage
+                        ? "계약서 부족"
+                        : owned.random_abilities.length > 0
+                          ? owned.random_abilities.map((a) => a.name).join(", ")
+                          : "합류 계약서 1장 소모"}
+                    </small>
+                  </span>
+                </button>
               );
-            }}
-            pieces={
-              <div className="piece-layer">
-                {boardPieces.map(({ slot, piece }) => {
-                  const isOriginDragged =
-                    drag.isDragging && drag.draggingSwapCell === slot.cell;
-                  const replacedPreview =
-                    isModeActive && drag.previewCell === slot.cell && drag.previewIsExchange;
-                  const isHovered = !isModeActive && hoveredCell === slot.cell;
-                  return (
-                    <div
-                      key={`${slot.cell}-${piece.id}`}
-                      className={[
-                        "expedition-board-piece-wrap",
-                        isHovered ? "is-hovered" : "",
-                        isOriginDragged ? "is-drag-source-fade" : "",
-                        replacedPreview ? "is-replaced-fade" : "",
-                        landingCells.has(slot.cell) ? "is-landing" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
-                      <BoardPiece
-                        piece={piece}
-                        usesMoveRights={false}
-                        inspectHidden={inspectingPieceId === piece.id}
-                      />
-                    </div>
-                  );
-                })}
-
-                {isModeActive && drag.previewPiece && drag.previewCell !== null && (
-                  <span
-                    className={`piece expedition-recruit-preview ${drag.previewIsExchange ? "is-replace" : "is-empty"}`}
-                    data-preview-cell={drag.previewCell}
-                    style={{
-                      left: `${(drag.previewCell % 8) * 12.5}%`,
-                      top: `${Math.floor(drag.previewCell / 8) * 12.5}%`,
-                    }}
-                    aria-hidden="true"
-                  >
-                    <PieceImage pieceKey={drag.previewPiece.key} owner={0} />
-                    {drag.previewIsExchange && (
-                      <span className="expedition-board-replace-badge">⇄ 교환</span>
-                    )}
-                  </span>
-                )}
-
-                {drag.blockedHoverCell !== null && drag.activeMode === "join" && slotsByCell.has(drag.blockedHoverCell) && (
-                  <span
-                    className="expedition-board-cell-overlay"
-                    style={{
-                      left: `${(drag.blockedHoverCell % 8) * 12.5}%`,
-                      top: `${Math.floor(drag.blockedHoverCell / 8) * 12.5}%`,
-                    }}
-                    aria-hidden="true"
-                  >
-                    <span className="expedition-board-locked-badge">이미 배치됨</span>
-                  </span>
-                )}
-              </div>
-            }
-          />
+            })}
+          </div>
+          <div className="expedition-board-pop-actions">
+            <button
+              type="button"
+              className="expedition-board-pop-cancel"
+              onClick={() => setJoinPickerCell(null)}
+            >
+              닫기
+            </button>
+          </div>
         </div>
-
-        <div className="file-labels" aria-hidden="true">
-          {"abcdefgh".split("").map((f) => (
-            <span key={f}>{f}</span>
-          ))}
-        </div>
-      </div>
+      )}
 
       {pendingAction?.kind === "join" && (
         <div

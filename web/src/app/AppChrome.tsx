@@ -10,8 +10,6 @@ export type AppScreen =
   | "hub"
   | "dungeons"
   | "inventory"
-  | "sacrifice"
-  | "enhancement"
   | "game"
   | "compendium"
   | "sandbox";
@@ -26,10 +24,6 @@ function screenEditionLabel(screen: AppScreen, state: Snapshot | null): string {
       return "DUNGEONS";
     case "inventory":
       return "INVENTORY";
-    case "sacrifice":
-      return "SACRIFICE ROOM";
-    case "enhancement":
-      return "ENHANCEMENT ROOM";
     case "compendium":
       return "COMPENDIUM";
     case "sandbox":
@@ -41,6 +35,7 @@ function screenEditionLabel(screen: AppScreen, state: Snapshot | null): string {
 
 export function AppChrome({ screen, state, onHome }: { screen: AppScreen; state: Snapshot | null; onHome: () => void }) {
   const [help, setHelp] = useState(false);
+  if (screen !== "title") return null;
   return <>
     <header className="topbar">
       <a
@@ -48,24 +43,24 @@ export function AppChrome({ screen, state, onHome }: { screen: AppScreen; state:
         href="#"
         onClick={(e) => {
           e.preventDefault();
-          if (screen !== "game") onHome();
+          onHome();
         }}
       >
         <PieceImage pieceKey="knight" owner={1} /> CHESSLAYER
       </a>
       <div className="top-right">
         <span className="edition">v{version} / {screenEditionLabel(screen, state)}</span>
-        {screen !== "sandbox" && <button
+        <button
           className="text-button"
           onClick={() => setHelp(!help)}
           aria-expanded={help}
         >
           플레이 안내 {help ? "−" : "+"}
-        </button>}
+        </button>
       </div>
     </header>
     <div className="build-info-bar"><BuildInfo /></div>
-    {help && screen !== "sandbox" && (
+    {help && (
       <section className="guide">
         <strong>체크메이트 대신, 로얄을 포획하세요.</strong>
         <p>

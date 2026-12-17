@@ -36,6 +36,7 @@ interface Props {
   lastDispatch: { sequence: number; before: Snapshot; next: Snapshot } | null;
   displayState: Snapshot;
   send: (command: Command, directDrag?: boolean) => boolean;
+  onDeveloperSetResources?: (resources: { gold?: number; mana?: number; inventory?: Record<string, number> }) => boolean;
   inspectEnemy: (cell: number) => EnemyInspection | null;
   setError: (message: string) => void;
   onRestart: () => void;
@@ -60,7 +61,7 @@ interface Props {
   returnLabel?: string;
 }
 
-export function GameScreen({ snapshot, lastDispatch, displayState: state, send: dispatchCommand, inspectEnemy, setError, onRestart,
+export function GameScreen({ snapshot, lastDispatch, displayState: state, send: dispatchCommand, onDeveloperSetResources, inspectEnemy, setError, onRestart,
   developerMode, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], eventPresentation = null, onSkipEventPresentation, debugStatusEdit, expeditionSummary = null, settlement = null, profileSnapshot = null, profileError = "", onClaimClearReward, onClearProfileError, returnLabel }: Props) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [rewardGoldEarned, setRewardGoldEarned] = useState<number | null>(null);
@@ -169,7 +170,8 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
       </main>
     )}
     {statusOpen && <ExpeditionStatus state={state} onClose={closeStatus} developerMode={developerMode}
-      onUpgrade={(id, target) => { if (developerMode && !presentationBusy) dispatchCommand({ type: "developer_set_upgrade", id, target }); }} />}
+      onUpgrade={(id, target) => { if (developerMode && !presentationBusy) dispatchCommand({ type: "developer_set_upgrade", id, target }); }}
+      onDeveloperSetResources={developerMode && !simulator ? onDeveloperSetResources : undefined} />}
     {rewardOpen && <BattleRewards state={state} send={send} revisit={!!rewardRevisit} embedded={debuggerMode} inventory={inventory}
       goldEarned={rewardGoldEarned} compendiumPieces={compendiumPieces} />}
     {inspectedPiece && inspection && (

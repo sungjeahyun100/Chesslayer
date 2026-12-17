@@ -493,6 +493,41 @@ export function useFormationDrag({
     ],
   );
 
+  const stageJoinForCell = useCallback(
+    (piece: OwnedPieceView, targetCell: number) => {
+      if (disabled || busy) return;
+      onClearError();
+      if (piece.deployed) {
+        onHint(`${piece.name}은(는) 이미 시작 포지션에 배치되어 있습니다.`);
+        return;
+      }
+      if (joinContracts <= 0) {
+        onHint("합류 계약서가 부족합니다. (1장 필요)");
+        return;
+      }
+      if (slotsByCell.has(targetCell)) {
+        const occupied = slotsByCell.get(targetCell)!;
+        onHint(`${cellSquareName(targetCell).toUpperCase()}에는 이미 ${occupied.name}이(가) 배치되어 있어 합류할 수 없습니다.`);
+        return;
+      }
+      const center = cellCenter(boardRef.current, targetCell) ?? {
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2,
+      };
+      setSelectedJoinId(null);
+      setSelectedSwapCell(null);
+      setPendingAction({
+        kind: "join",
+        piece,
+        targetCell,
+        originX: center.x,
+        originY: center.y,
+        targetCenter: center,
+      });
+    },
+    [disabled, busy, onClearError, onHint, joinContracts, slotsByCell, boardRef],
+  );
+
   const cancelPending = useCallback(() => {
     setPendingAction(null);
   }, []);
@@ -647,6 +682,7 @@ export function useFormationDrag({
     startJoinDrag,
     startSwapDrag,
     selectInventoryPiece,
+    stageJoinForCell,
     clickBoardCell,
     consumeSuppressedClick,
     cancelPending,

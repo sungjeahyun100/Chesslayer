@@ -64,30 +64,17 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   await expect(page.getByTestId("join-contracts-count")).toHaveText("1장");
   await expect(page.getByTestId("position-swaps-count")).toHaveText("2장");
 
-  const knightItem = page.locator('.hub-inventory-item[data-owned-piece-id="1"]');
   const d1Cell = page.locator('.hub-board-square[data-square="d1"]');
   const b1Cell = page.locator('.hub-board-square[data-square="b1"]');
   const d2Cell = page.locator('.hub-board-square[data-square="d2"]');
   const e1Cell = page.locator('.hub-board-square[data-square="e1"]');
 
-  // 1) 드래그 중 방향 화살표 및 배치 가능 칸 표시 확인, 점유 칸(d1) 드롭 시 차단되고 계약서 미소모
-  const itemBox = await knightItem.boundingBox();
-  const b1Box = await b1Cell.boundingBox();
-  expect(itemBox && b1Box).toBeTruthy();
-  await page.mouse.move(itemBox!.x + itemBox!.width / 2, itemBox!.y + itemBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(b1Box!.x + b1Box!.width / 2, b1Box!.y + b1Box!.height / 2, { steps: 6 });
-  await expect(page.locator(".expedition-recruit-arrow")).toBeVisible();
-  await expect(b1Cell).toHaveAttribute("data-valid-target", "empty");
-  await expect(d1Cell).not.toHaveAttribute("data-valid-target");
-  const d1Box = await d1Cell.boundingBox();
-  await page.mouse.move(d1Box!.x + d1Box!.width / 2, d1Box!.y + d1Box!.height / 2, { steps: 4 });
-  await page.mouse.up();
-  await expect(page.getByRole("dialog", { name: "합류 계약서 사용 확인" })).toHaveCount(0);
-  await expect(page.getByTestId("join-contracts-count")).toHaveText("1장");
+  // 1) 빈 칸(b1) 클릭 -> 기물 합류 선택 팝오버에서 나이트 선택 -> 취소 시 기존 상태 유지
+  await b1Cell.click();
+  const joinPicker = page.getByRole("dialog", { name: "기물 합류 선택" });
+  await expect(joinPicker).toBeVisible();
+  await joinPicker.locator('.hub-join-picker-item[data-owned-piece-id="1"]').click();
 
-  // 2) 빈 칸(b1)에 드롭 시 확인창 표시 -> 취소 시 기존 상태 유지
-  await dragFromTo(page, knightItem, b1Cell);
   const joinDialog = page.getByRole("dialog", { name: "합류 계약서 사용 확인" });
   await expect(joinDialog).toBeVisible();
   await expect(joinDialog).toContainText("나이트");
@@ -98,14 +85,15 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   await expect(page.getByTestId("join-contracts-count")).toHaveText("1장");
   await expect(b1Cell).toHaveAttribute("aria-label", /빈 칸/);
 
-  // 3) 다시 b1에 드롭 후 합류 확정 -> 백엔드 반영 및 계약서 1장 소모
-  await dragFromTo(page, knightItem, b1Cell);
+  // 2) 다시 b1 클릭 -> 나이트 선택 -> 합류 확정 -> 백엔드 반영 및 계약서 1장 소모
+  await b1Cell.click();
+  await joinPicker.locator('.hub-join-picker-item[data-owned-piece-id="1"]').click();
   await expect(joinDialog).toBeVisible();
   await joinDialog.getByRole("button", { name: "합류 확정" }).click();
   await expect(page.getByTestId("join-contracts-count")).toHaveText("0장");
   await expect(b1Cell).toHaveAttribute("aria-label", /나이트/);
 
-  // 4) 위치 교환서로 빈 칸(d1 퀸 -> d2) 이동: 취소 후 다시 확정
+  // 3) 위치 교환서로 빈 칸(d1 퀸 -> d2) 드래그 이동: 취소 후 다시 확정
   await dragFromTo(page, d1Cell, d2Cell);
   const swapDialog = page.getByRole("dialog", { name: "위치 교환서 사용 확인" });
   await expect(swapDialog).toBeVisible();
@@ -121,7 +109,7 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   await expect(d2Cell).toHaveAttribute("aria-label", /퀸/);
   await expect(d1Cell).toHaveAttribute("aria-label", /빈 칸/);
 
-  // 5) 위치 교환서로 기물 교환(b1 나이트 <-> e1 킹): 로얄 유지
+  // 4) 위치 교환서로 기물 교환(b1 나이트 <-> e1 킹): 로얄 유지
   await dragFromTo(page, b1Cell, e1Cell);
   await expect(swapDialog).toBeVisible();
   await expect(swapDialog).toContainText("나이트 (B1)");
@@ -131,11 +119,11 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   await expect(b1Cell).toHaveAttribute("aria-label", /킹.*로얄/);
   await expect(e1Cell).toHaveAttribute("aria-label", /나이트/);
 
-  // 6) 재화 부족(위치 교환서 0장) 시 안내 표시 및 교환창 미열림
+  // 5) 재화 부족(위치 교환서 0장) 시 안내 표시 및 교환창 미열림
   await b1Cell.click();
   await expect(page.locator(".hub-hint-banner")).toContainText("위치 교환서가 부족합니다");
 
-  // 7) 메인 허브 보드 우클릭 시 공용 기물 상세창 표시
+  // 6) 메인 허브 보드 우클릭 시 공용 기물 상세창 표시
   await d2Cell.click({ button: "right" });
   const inspection = page.getByRole("dialog", { name: "퀸 상세정보" });
   await expect(inspection).toBeVisible();
@@ -144,7 +132,7 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   await inspection.getByRole("button", { name: "닫기" }).click();
   await expect(inspection).toHaveCount(0);
 
-  // 8) 새로고침 후에도 영구 프로필 유지 & 원정 슬롯 비어 있음
+  // 7) 새로고침 후에도 영구 프로필 유지 & 원정 슬롯 비어 있음
   await page.reload();
   expect(await page.evaluate((k) => localStorage.getItem(k), RUN_KEY)).toBeNull();
   await enterMainHub(page);
@@ -154,8 +142,8 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
 
   const profileBeforeRun = await page.evaluate((k) => localStorage.getItem(k), PROFILE_KEY);
 
-  // 9) 던전 선택 화면에서 오프닝 입장 -> 변경된 시작 포지션이 전투 보드에 배치됨
-  await page.getByRole("button", { name: /던전 선택/ }).click();
+  // 8) 던전 선택 화면에서 오프닝 입장 -> 변경된 시작 포지션이 전투 보드에 배치됨
+  await page.getByRole("button", { name: /^던전/ }).click();
   await expect(page.locator(".dungeon-select-screen")).toBeVisible();
   await page.locator('.dungeon-card[data-dungeon-id="opening"] button').click();
   await expect(page.locator(".act-map-screen")).toBeVisible();
@@ -196,7 +184,11 @@ test("재화 부족 상태에서 미배치 영구 기물의 합류 불가 표현
   await enterMainHub(page);
 
   await expect(page.getByTestId("join-contracts-count")).toHaveText("0장");
-  const knightItem = page.locator('.hub-inventory-item[data-owned-piece-id="1"]');
+  await page.locator('.hub-board-square[data-square="b1"]').click();
+  const joinPicker = page.getByRole("dialog", { name: "기물 합류 선택" });
+  await expect(joinPicker).toBeVisible();
+  await expect(joinPicker.getByRole("status")).toContainText("합류 계약서가 부족합니다");
+  const knightItem = joinPicker.locator('.hub-join-picker-item[data-owned-piece-id="1"]');
   await expect(knightItem).toHaveAttribute("data-shortage", "true");
   await expect(knightItem).toContainText("계약서 부족");
   await knightItem.click();
@@ -326,12 +318,71 @@ test("신규 플레이어의 초기 프로필이 메인 허브에 올바르게 �
 
   await expect(page.getByTestId("join-contracts-count")).toHaveText("0장");
   await expect(page.getByTestId("position-swaps-count")).toHaveText("0장");
+  await expect(page.getByTestId("join-shards-count")).toHaveText("0개");
+  await expect(page.getByTestId("position-shards-count")).toHaveText("0개");
 
-  const dock = page.locator(".hub-inventory-dock");
-  await expect(dock).toContainText("보유 0기");
-  await expect(dock).toContainText("영구 인벤토리에 보관 중인 기물이 없습니다.");
+  await expect(page.locator(".hub-side-menu")).toContainText("인벤토리");
+  await expect(page.locator(".hub-side-menu")).toContainText("보유 0기");
+  await expect(page.locator(".hub-profile-card")).toHaveCount(0);
+  await expect(page.locator(".hub-inventory-dock")).toHaveCount(0);
 
   await expect(page.locator('.hub-board-square[data-square="d1"]')).toHaveAttribute("aria-label", /퀸/);
   await expect(page.locator('.hub-board-square[data-square="e1"]')).toHaveAttribute("aria-label", /킹.*로얄/);
   await expect(page.locator(".hub-board-square.has-living")).toHaveCount(2);
+});
+
+test("인벤토리는 기본 체스 보드를 재활용해 1:1 비율을 유지하고 제물방·강화방 모드를 전환한다", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+
+  const seededProfile = await createSeededProfileJson(page, ["knight", "rook"], 0, 0);
+  await page.evaluate(
+    ({ key, value }) => localStorage.setItem(key, value),
+    { key: PROFILE_KEY, value: seededProfile },
+  );
+  await page.reload();
+  await enterMainHub(page);
+
+  await page.locator(".hub-side-menu").getByRole("button", { name: /인벤토리/ }).click();
+  const invScreen = page.locator(".inventory-screen");
+  await expect(invScreen).toHaveAttribute("data-room-mode", "inventory");
+
+  const board = page.locator(".inventory-board-frame .board");
+  await expect(board).toBeVisible();
+
+  // 모든 보드 칸이 정사각형 1:1 비율을 유지하는지 확인
+  const squareBox = await page.locator(".inventory-board-frame .square").first().boundingBox();
+  expect(squareBox).not.toBeNull();
+  expect(Math.abs(squareBox!.width - squareBox!.height)).toBeLessThanOrEqual(1);
+
+  // 보드 DOM 노드에 마커를 달아 모드 전환 시에도 동일 보드가 유지됨을 검증
+  await board.evaluate((el) => {
+    (window as unknown as { __invBoardRef?: Element }).__invBoardRef = el;
+  });
+
+  // 제물방 모드로 전환 -> 동일 보드 유지, 보드에서 직접 기물 선택해 제물 실행
+  await page.getByRole("tab", { name: "제물방" }).click();
+  await expect(invScreen).toHaveAttribute("data-room-mode", "sacrifice");
+  expect(
+    await board.evaluate((el) => (window as unknown as { __invBoardRef?: Element }).__invBoardRef === el),
+  ).toBe(true);
+
+  await page.locator('.inventory-board-square[data-owned-piece-id="1"]').click();
+  await expect(page.locator(".sacrifice-detail-panel")).toContainText("나이트");
+  await page.getByRole("button", { name: "제물 바치기 →" }).click();
+  await page.getByRole("button", { name: /영구 소멸 확인/ }).click();
+  await expect(page.locator(".sacrifice-reveal-card")).toContainText("나이트 제물 소멸");
+  await expect(page.locator('.inventory-board-square[data-owned-piece-id="1"]')).toHaveCount(0);
+
+  // 강화방 모드로 전환 -> 동일 보드 유지, 보드에서 룩 선택
+  await page.getByRole("tab", { name: "강화방" }).click();
+  await expect(invScreen).toHaveAttribute("data-room-mode", "enhancement");
+  expect(
+    await board.evaluate((el) => (window as unknown as { __invBoardRef?: Element }).__invBoardRef === el),
+  ).toBe(true);
+
+  await page.locator('.inventory-board-square[data-owned-piece-id="2"]').click();
+  await expect(page.locator(".sacrifice-detail-panel")).toContainText("룩");
 });

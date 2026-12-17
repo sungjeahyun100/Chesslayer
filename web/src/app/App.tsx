@@ -3,10 +3,8 @@ import { useGameSession } from "../game/useGameSession";
 import { Compendium } from "../Compendium";
 import { PieceSandbox } from "../PieceSandbox";
 import { DungeonSelectScreen } from "../hub/DungeonSelectScreen";
-import { EnhancementRoomScreen } from "../hub/EnhancementRoomScreen";
 import { InventoryScreen } from "../hub/InventoryScreen";
 import { MainHubScreen } from "../hub/MainHubScreen";
-import { SacrificeRoomScreen } from "../hub/SacrificeRoomScreen";
 import { HomeScreen } from "../screens/HomeScreen";
 import { GameScreen } from "../screens/GameScreen";
 import { AppChrome, type AppScreen } from "./AppChrome";
@@ -85,6 +83,8 @@ export function App() {
           onClearError={() => profileStorage.setProfileError("")}
           onUseJoinContract={profileStorage.useJoinContract}
           onUsePositionSwap={profileStorage.usePositionSwap}
+          onDeveloperSetCurrencies={profileStorage.developerSetCurrencies}
+          onDeveloperAddPieces={profileStorage.developerAddOwnedPieces}
           onResume={session.resume}
           onOpenDungeons={() => {
             setError("");
@@ -94,16 +94,6 @@ export function App() {
             setError("");
             profileStorage.setProfileError("");
             setScreen("inventory");
-          }}
-          onOpenSacrifice={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("sacrifice");
-          }}
-          onOpenEnhancement={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("enhancement");
           }}
           onOpenCompendium={() => {
             setError("");
@@ -138,49 +128,15 @@ export function App() {
       {screen === "inventory" && (
         <InventoryScreen
           snapshot={profileStorage.profileSnapshot}
+          error={profileStorage.profileError}
           compendiumPieces={entries}
           encounterStatuses={encounterStatuses}
-          onOpenSacrifice={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("sacrifice");
-          }}
-          onOpenEnhancement={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("enhancement");
-          }}
-          onBack={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("hub");
-          }}
-        />
-      )}
-      {screen === "sacrifice" && (
-        <SacrificeRoomScreen
-          snapshot={profileStorage.profileSnapshot}
-          error={profileStorage.profileError}
+          developerMode={developerMode}
           onClearError={() => profileStorage.setProfileError("")}
           onSacrificePiece={profileStorage.sacrificePiece}
           onExchangeContract={profileStorage.exchangeContract}
-          onBack={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("hub");
-          }}
-        />
-      )}
-      {screen === "enhancement" && (
-        <EnhancementRoomScreen
-          snapshot={profileStorage.profileSnapshot}
-          compendiumPieces={entries}
-          encounterStatuses={encounterStatuses}
-          onOpenSacrifice={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("sacrifice");
-          }}
+          onDeveloperSetCurrencies={profileStorage.developerSetCurrencies}
+          onDeveloperAddPieces={profileStorage.developerAddOwnedPieces}
           onBack={() => {
             setError("");
             profileStorage.setProfileError("");
@@ -210,6 +166,7 @@ export function App() {
           onClearProfileError={() => profileStorage.setProfileError("")}
           lastDispatch={session.lastDispatch}
           send={session.send}
+          onDeveloperSetResources={session.developerSetResources}
           inspectEnemy={session.inspectEnemy}
           setError={setError}
           developerMode={developerMode}
@@ -229,9 +186,11 @@ export function App() {
           }}
         />
       )}
-      <footer>
-        CHESSLAYER <span>원정 진행은 이 브라우저에 저장됩니다.</span>
-      </footer>
+      {screen !== "hub" && screen !== "inventory" && (
+        <footer>
+          CHESSLAYER <span>원정 진행은 이 브라우저에 저장됩니다.</span>
+        </footer>
+      )}
     </>
   );
 }

@@ -9,7 +9,7 @@ export async function enterMainHub(page: Page) {
 
 export async function openDungeonSelect(page: Page) {
   await enterMainHub(page);
-  await page.getByRole("button", { name: /던전 선택/ }).click();
+  await page.getByRole("button", { name: /^던전/ }).click();
   await expect(page.locator(".dungeon-select-screen")).toBeVisible();
 }
 

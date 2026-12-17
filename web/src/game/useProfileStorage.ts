@@ -198,6 +198,38 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     [runMutation],
   );
 
+  const developerSetCurrencies = useCallback(
+    async (currencies: {
+      join_contracts: number;
+      position_swaps: number;
+      join_shards: number;
+      position_shards: number;
+    }): Promise<boolean> => {
+      const clamp = (value: number) => Math.max(0, Math.min(999999, Math.floor(Number.isFinite(value) ? value : 0)));
+      const result = await runMutation((profile) =>
+        profile.developer_set_currencies(
+          clamp(currencies.join_contracts),
+          clamp(currencies.position_swaps),
+          clamp(currencies.join_shards),
+          clamp(currencies.position_shards),
+        ),
+      );
+      return result.ok;
+    },
+    [runMutation],
+  );
+
+  const developerAddOwnedPieces = useCallback(
+    async (pieceKey: string, count: number): Promise<boolean> => {
+      const clampedCount = Math.max(1, Math.min(64, Math.floor(Number.isFinite(count) ? count : 1)));
+      const result = await runMutation((profile) =>
+        profile.developer_add_owned_pieces(pieceKey, clampedCount),
+      );
+      return result.ok;
+    },
+    [runMutation],
+  );
+
   return {
     profileRef,
     profileSnapshot,
@@ -212,5 +244,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     claimClearReward,
     sacrificePiece,
     exchangeContract,
+    developerSetCurrencies,
+    developerAddOwnedPieces,
   };
 }

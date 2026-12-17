@@ -59,6 +59,10 @@
   padding-left: 20px;
   padding-bottom: 20px;
 }
+.board-frame-no-coords {
+  padding-left: 0;
+  padding-bottom: 0;
+}
 .board {
   width: 100%;
   aspect-ratio: 1;

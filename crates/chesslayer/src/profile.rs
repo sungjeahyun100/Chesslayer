@@ -574,6 +574,12 @@ impl Profile {
         self.currencies
     }
 
+    /// Developer-only direct override of permanent currencies.
+    pub fn developer_set_currencies(&mut self, currencies: ProfileCurrencies) {
+        self.currencies = currencies;
+        self.revision = self.revision.saturating_add(1);
+    }
+
     pub fn inventory(&self) -> &PermanentInventory {
         &self.inventory
     }

@@ -8,11 +8,12 @@ import { expeditionLabel, expeditionStageLabel } from "./progress";
 import { rarityNames } from "./rarity";
 import type { RestOption, Snapshot } from "./types";
 
-export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgrade }: {
+export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgrade, onDeveloperSetResources }: {
   state: Snapshot;
   onClose: () => void;
   developerMode?: boolean;
   onUpgrade?: (id: number, target: number) => void;
+  onDeveloperSetResources?: (resources: { gold?: number; mana?: number; inventory?: Record<string, number> }) => boolean;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -158,9 +159,84 @@ export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgr
                 onMouseEnter={() => setSelectedRelicId(relic.id)} onFocus={() => setSelectedRelicId(relic.id)} onClick={() => setSelectedRelicId(relic.id)}>
                 <RelicIcon id={relic.id} name={relic.name} /><span>{relic.name}</span><small>{rarityNames[relic.rarity ?? "common"]}</small>
               </button>)}
-            </div>
-            {selectedRelic && <div className="status-relic-detail"><strong>{selectedRelic.name}</strong><p>{selectedRelic.description}</p>{selectedRelic.status && <small>{selectedRelic.status}</small>}</div>}
-          </section>
+              </div>
+              {selectedRelic && <div className="status-relic-detail"><strong>{selectedRelic.name}</strong><p>{selectedRelic.description}</p>{selectedRelic.status && <small>{selectedRelic.status}</small>}</div>}
+            </section>
+            {developerMode && onDeveloperSetResources && (
+              <section className="status-section status-dev-resources" aria-label="개발자 자원 조절">
+                <h3>개발자 자원 조절 <span>DEV</span></h3>
+                <div className="status-dev-grid">
+                  <div className="status-dev-row">
+                    <span>골드</span>
+                    <div className="status-dev-controls">
+                      <button type="button" onClick={() => onDeveloperSetResources({ gold: Math.max(0, state.gold - 10) })}>-10</button>
+                      <button type="button" onClick={() => onDeveloperSetResources({ gold: Math.max(0, state.gold - 1) })}>-1</button>
+                      <input
+                        type="number"
+                        min={0}
+                        max={9999}
+                        aria-label="골드 수량 직접 입력"
+                        value={state.gold}
+                        onChange={(event) => {
+                          const parsed = Number(event.target.value);
+                          if (!Number.isNaN(parsed)) {
+                            onDeveloperSetResources({ gold: Math.max(0, Math.min(9999, Math.floor(parsed))) });
+                          }
+                        }}
+                      />
+                      <button type="button" onClick={() => onDeveloperSetResources({ gold: Math.min(9999, state.gold + 1) })}>+1</button>
+                      <button type="button" onClick={() => onDeveloperSetResources({ gold: Math.min(9999, state.gold + 10) })}>+10</button>
+                    </div>
+                  </div>
+                  {state.phase === "combat" && (
+                    <div className="status-dev-row">
+                      <span>마나</span>
+                      <div className="status-dev-controls">
+                        <button type="button" onClick={() => onDeveloperSetResources({ mana: Math.max(0, state.mana - 10) })}>-10</button>
+                        <button type="button" onClick={() => onDeveloperSetResources({ mana: Math.max(0, state.mana - 1) })}>-1</button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={999}
+                          aria-label="마나 수량 직접 입력"
+                          value={state.mana}
+                          onChange={(event) => {
+                            const parsed = Number(event.target.value);
+                            if (!Number.isNaN(parsed)) {
+                              onDeveloperSetResources({ mana: Math.max(0, Math.min(999, Math.floor(parsed))) });
+                            }
+                          }}
+                        />
+                        <button type="button" onClick={() => onDeveloperSetResources({ mana: Math.min(999, state.mana + 1) })}>+1</button>
+                        <button type="button" onClick={() => onDeveloperSetResources({ mana: Math.min(999, state.mana + 10) })}>+10</button>
+                      </div>
+                    </div>
+                  )}
+                  {state.inventory.map((item) => (
+                    <div key={item.id} className="status-dev-row">
+                      <span>{item.name}</span>
+                      <div className="status-dev-controls">
+                        <button type="button" onClick={() => onDeveloperSetResources({ inventory: { [item.id]: Math.max(0, item.quantity - 1) } })}>-1</button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={99}
+                          aria-label={`${item.name} 수량 직접 입력`}
+                          value={item.quantity}
+                          onChange={(event) => {
+                            const parsed = Number(event.target.value);
+                            if (!Number.isNaN(parsed)) {
+                              onDeveloperSetResources({ inventory: { [item.id]: Math.max(0, Math.min(99, Math.floor(parsed))) } });
+                            }
+                          }}
+                        />
+                        <button type="button" onClick={() => onDeveloperSetResources({ inventory: { [item.id]: Math.min(99, item.quantity + 1) } })}>+1</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
         </div>
       </div>
     </div>, document.body
