@@ -33,6 +33,7 @@ export interface CodexAbilityCatalogEntry {
   icon: string;
   description: string;
   condition?: string;
+  manaCost?: number;
   cooldown?: number;
   keywords: string[];
   statusBadges: { type: "inflict" | "immune"; label: string }[];
@@ -304,7 +305,8 @@ export function buildCodexUnitDetail({
       kind: "active",
       icon: active.icon,
       condition: active.condition,
-      cooldown: active.cooldown ? `쿨타임 ${active.cooldown}턴` : undefined,
+      manaCost: active.mana_cost ?? 0,
+      cooldownTurns: active.cooldown ?? 0,
     };
     abilities.push({
       id,
@@ -505,6 +507,7 @@ export function buildAbilityCatalog(
     description: string,
     record: CodexPieceRecord,
     condition?: string,
+    manaCost?: number,
     cooldown?: number,
   ) => {
     const existing = byId.get(id);
@@ -530,6 +533,7 @@ export function buildAbilityCatalog(
       icon,
       description,
       condition,
+      manaCost,
       cooldown,
       keywords: extracted.keywords,
       statusBadges: extracted.statusBadges,
@@ -547,7 +551,8 @@ export function buildAbilityCatalog(
         active.description,
         record,
         active.condition,
-        active.cooldown,
+        active.mana_cost ?? 0,
+        active.cooldown ?? 0,
       );
     }
     for (const passive of record.piece.presentation?.passive_abilities ?? []) {

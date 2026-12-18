@@ -42,7 +42,9 @@ export interface AbilityDisplayMeta {
   kind: "active" | "passive";
   icon: string;
   condition?: string;
-  cooldown?: string;
+  manaCost?: number;
+  cooldownTurns?: number;
+  remainingCooldown?: number;
   availability?: string;
 }
 

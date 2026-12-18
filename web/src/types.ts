@@ -23,6 +23,7 @@ export interface ActiveAbilityInfo {
   name: string;
   description: string;
   condition?: string;
+  mana_cost?: number;
   cooldown?: number;
 }
 export interface AbilityCooldownView {

@@ -203,6 +203,8 @@ function SandboxBoard({ engine, pieces }: { engine: WebSandbox; pieces: Compendi
               {snapshot.abilities.map((ability) => {
                 const targetless = ability.min_targets === 0 && ability.max_targets === 0;
                 const usable = targetless || ability.targets.length >= ability.min_targets;
+                const manaCost = ability.mana_cost ?? 0;
+                const cooldownText = ability.cooldown && ability.cooldown > 0 ? `${ability.cooldown}턴` : "없음";
                 return <button key={ability.id} className={activeAbility?.id === ability.id ? "selected" : ""}
                   title={ability.description} disabled={!usable} onClick={() => {
                     setHoveredAction(null);
@@ -212,7 +214,7 @@ function SandboxBoard({ engine, pieces }: { engine: WebSandbox; pieces: Compendi
                     }
                     setAbilityChoice(activeAbility?.id === ability.id ? null : { id: ability.id, targets: [] });
                   }}>
-                  {ability.name} · {targetless ? "즉시 발동" : !usable ? "대상 없음" : ability.targets.length === 1 && ability.targets[0].blast.length > 0 ? "범위 보기" : `${ability.targets.length}곳`}
+                  {ability.name} · 능력 마나 {manaCost} · 쿨타임 {cooldownText} · {targetless ? "즉시 발동" : !usable ? "대상 없음" : ability.targets.length === 1 && ability.targets[0].blast.length > 0 ? "범위 보기" : `${ability.targets.length}곳`}
                 </button>;
               })}
               {activeAbility && abilityChoice && activeAbility.max_targets > 1 && <button type="button"

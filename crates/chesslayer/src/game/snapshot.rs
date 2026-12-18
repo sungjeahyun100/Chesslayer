@@ -120,7 +120,7 @@ impl Game {
                             image_key: self.battle.piece_image_key(p).unwrap_or(definition.key),
                             movement: self.battle.piece_movement(p),
                             presentation: definition.presentation_view(layer),
-                            active_ability_info: AbilityEntry::for_layer(definition, layer),
+                            active_ability_info: AbilityEntry::for_battle_piece(&self.battle, p, definition, layer),
                             random_abilities: if p.owner == PLAYER {
                                 self.battle
                                     .piece_random_abilities(p.id)
@@ -666,7 +666,9 @@ impl Game {
             cell: index,
             moves,
             effects,
-            active_ability_info: AbilityEntry::for_layer(
+            active_ability_info: AbilityEntry::for_battle_piece(
+                &self.battle,
+                piece,
                 self.battle.piece_definition(piece.kind).expect("inspected piece definition"),
                 self.battle.active_layer(piece),
             ),
@@ -688,6 +690,7 @@ pub struct AbilityView {
     pub icon: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<&'static str>,
+    pub mana_cost: u32,
     pub cooldown: u8,
     pub targets: Vec<AbilityTarget>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -699,6 +702,7 @@ impl AbilityView {
         piece_id: PieceId,
         candidates: &[AbilityCandidate],
     ) -> Vec<Self> {
+        let actor = battle.piece_position(piece_id).map(|(_, piece)| piece);
         candidates
             .iter()
             .map(|candidate| Self {
@@ -718,6 +722,10 @@ impl AbilityView {
                 effect_id: candidate.effect_id(),
                 icon: candidate.icon(),
                 condition: candidate.presentation_condition(),
+                mana_cost: actor.map_or_else(
+                    || candidate.mana_cost(),
+                    |piece| battle.resolved_ability_mana_cost(piece, candidate.definition()),
+                ),
                 cooldown: candidate.cooldown(),
                 ordered_targets: candidate.ordered_targets.iter().map(|selection| {
                     selection.iter().copied().map(battle_cell).collect()

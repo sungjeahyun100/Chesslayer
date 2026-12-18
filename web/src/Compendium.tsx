@@ -533,7 +533,9 @@ export function Compendium({
                         <span className="codex-rail-text">
                           <strong>{ability.name}</strong>
                           <small>
-                            {ability.kind === "active" ? "능동" : "패시브"} · 보유 {ability.owners.length}종
+                            {ability.kind === "active"
+                              ? `능동 · 마나 ${ability.manaCost ?? 0} · 쿨타임 ${ability.cooldown && ability.cooldown > 0 ? `${ability.cooldown}턴` : "없음"}`
+                              : `패시브 · 보유 ${ability.owners.length}종`}
                           </small>
                         </span>
                       </button>
@@ -625,9 +627,6 @@ export function Compendium({
                       {selectedAbility.condition && (
                         <span className="meta-tag">{selectedAbility.condition}</span>
                       )}
-                      {selectedAbility.cooldown ? (
-                        <span className="meta-tag stack">쿨타임 {selectedAbility.cooldown}턴</span>
-                      ) : null}
                       {selectedAbility.statusBadges.map((badge, idx) => (
                         <span key={idx} className={`codex-status-badge ${badge.type}`}>
                           {badge.type === "inflict" ? `부여: ${badge.label}` : `면역: ${badge.label}`}
@@ -635,6 +634,23 @@ export function Compendium({
                       ))}
                     </div>
                     <h2>{selectedAbility.name}</h2>
+                    {selectedAbility.kind === "active" && (
+                      <div className="ability-cost-row" aria-label="능력 소비 및 쿨타임">
+                        <span className="ability-cost-pill mana">
+                          <ManaIcon className="ability-mana-icon" />
+                          <span>능력 마나</span>
+                          <strong>{selectedAbility.manaCost ?? 0}</strong>
+                        </span>
+                        <span className="ability-cost-pill cooldown">
+                          <span>쿨타임</span>
+                          <strong>
+                            {selectedAbility.cooldown && selectedAbility.cooldown > 0
+                              ? `${selectedAbility.cooldown}턴`
+                              : "없음"}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </header>
 

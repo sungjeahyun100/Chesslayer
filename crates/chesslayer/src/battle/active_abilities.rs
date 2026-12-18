@@ -251,6 +251,14 @@ impl AbilityCandidate {
         self.definition.effect.id()
     }
 
+    pub(crate) fn definition(&self) -> &'static ActiveAbilityDefinition {
+        self.definition
+    }
+
+    pub fn mana_cost(&self) -> u32 {
+        self.definition.mana_cost()
+    }
+
     pub fn cooldown(&self) -> u8 {
         self.definition.cooldown()
     }
@@ -486,14 +494,14 @@ impl ActiveAbilityDefinition {
     ) -> Self {
         use FloorOneAbility::*;
         let (icon, condition) = match ability {
-            PositionShift => ("⇄", "행동 1회 · 턴 종료"),
+            PositionShift => ("⇄", "턴 종료"),
             UnequalExchange => ("⚖", "시체 전량 소모 · 턴 종료"),
             Vampirism => ("❖", "행마 범위 · 턴 종료"),
-            Whirlwind => ("◎", "행동 1회 · 턴 종료"),
-            Escort => ("↦", "행동 1회 · 턴 종료"),
+            Whirlwind => ("◎", "턴 종료"),
+            Escort => ("↦", "턴 종료"),
             SpaceExpansion => ("⬚", "2수 지속 · 턴 종료"),
             TimeStop => ("◷", "3턴 지속 · 턴 종료"),
-            SpaceErasure => ("⇥", "행동 1회 · 턴 종료"),
+            SpaceErasure => ("⇥", "턴 종료"),
             Annihilation => ("✕", "인접 전원 즉시 제거 · 턴 종료"),
         };
         Self {
@@ -517,7 +525,7 @@ impl ActiveAbilityDefinition {
         name: "제1의 폭탄",
         description: "인접한 기물 하나에 폭발물을 설치하고 턴을 마칩니다.",
         icon: "✸",
-        presentation_condition: Some("행동 1회 · 턴 종료"),
+        presentation_condition: Some("턴 종료"),
         condition: Condition::Available,
         targeting: Targeting::AdjacentUnmarked,
         cost: Cost::None,
@@ -533,7 +541,7 @@ impl ActiveAbilityDefinition {
         name: "점화",
         description: "폭발물이 붙은 기물과 그 상하좌우 칸에 피해를 주고 턴을 마칩니다.",
         icon: "✹",
-        presentation_condition: Some("행동 1회 · 턴 종료"),
+        presentation_condition: Some("턴 종료"),
         condition: Condition::Available,
         targeting: Targeting::Ignition,
         cost: Cost::None,
@@ -548,7 +556,7 @@ impl ActiveAbilityDefinition {
         Self::named_shot(
             profile,
             "사격",
-            "대상을 제자리에서 사격합니다. 기물 행동 1회를 소모합니다.",
+            "대상을 제자리에서 사격합니다.",
         )
     }
 
@@ -562,7 +570,7 @@ impl ActiveAbilityDefinition {
             name,
             description,
             icon: "⌖",
-            presentation_condition: Some("제자리 사격 · 행동 1회"),
+            presentation_condition: Some("제자리 사격"),
             condition: Condition::Available,
             targeting: Targeting::Shot,
             cost: Cost::None,
@@ -648,7 +656,7 @@ impl ActiveAbilityDefinition {
                 "턴당 1회 주변 8칸의 양측 비로얄 하나를 시체로 만듭니다."
             },
             icon: "✝",
-            presentation_condition: Some("턴당 1회 · 행동 1회"),
+            presentation_condition: Some("턴당 1회"),
             condition: Condition::OncePerTurn,
             targeting: Targeting::AdjacentNonRoyal { pawn_only },
             cost: Cost::None,
@@ -663,9 +671,9 @@ impl ActiveAbilityDefinition {
     pub(crate) const TYPHOON_SHIFT: Self = Self {
         id: ActiveAbilityId::TyphoonShift,
         name: "태풍 조정",
-        description: "템페스트나 태풍 이름이 붙은 기물과 위치를 교환합니다. 행동 1회를 소모합니다.",
+        description: "템페스트나 태풍 이름이 붙은 기물과 위치를 교환합니다.",
         icon: "⇄",
-        presentation_condition: Some("행동 1회 · 위치 교환"),
+        presentation_condition: Some("위치 교환"),
         condition: Condition::Available,
         targeting: Targeting::NamedTyphoon,
         cost: Cost::None,
@@ -685,15 +693,15 @@ impl ActiveAbilityDefinition {
                 "위치 교환"
             },
             description: if shuffle {
-                "적 기물 2~6기의 위치를 뒤섞습니다. 행동 1회를 소모합니다."
+                "적 기물 2~6기의 위치를 뒤섞습니다."
             } else {
-                "적 기물 2기의 위치를 교환합니다. 행동 1회를 소모합니다."
+                "적 기물 2기의 위치를 교환합니다."
             },
             icon: "⇄",
             presentation_condition: Some(if shuffle {
-                "적 2~6기 선택 · 행동 1회"
+                "적 2~6기 선택"
             } else {
-                "적 2기 선택 · 행동 1회"
+                "적 2기 선택"
             }),
             condition: Condition::Available,
             targeting: Targeting::Enemies {
@@ -715,7 +723,7 @@ impl ActiveAbilityDefinition {
             name: "샷건 발사",
             description: "선택한 방향으로 3갈래 샷건을 발사합니다.",
             icon: "⌖",
-            presentation_condition: Some("탄창 1발 · 특수 행동 1회"),
+            presentation_condition: Some("탄창 1발"),
             condition: Condition::BossActor,
             targeting: Targeting::AdjacentDirection,
             cost: Cost::BossShell,

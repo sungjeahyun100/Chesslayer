@@ -28,10 +28,6 @@ pub const ENCOUNTER_STATUSES: &[EncounterStatusEntry] = &[EncounterStatusEntry {
     removal: "전투가 끝나면 사라집니다.",
 }];
 
-fn is_zero(value: &u8) -> bool {
-    *value == 0
-}
-
 #[derive(Serialize)]
 pub struct AbilityEntry {
     pub id: ActiveAbilityId,
@@ -41,7 +37,7 @@ pub struct AbilityEntry {
     pub icon: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<&'static str>,
-    #[serde(skip_serializing_if = "is_zero")]
+    pub mana_cost: u32,
     pub cooldown: u8,
 }
 
@@ -54,6 +50,7 @@ impl From<&ActiveAbilityDefinition> for AbilityEntry {
             description: ability.description(),
             icon: ability.icon(),
             condition: ability.presentation_condition(),
+            mana_cost: ability.mana_cost(),
             cooldown: ability.cooldown(),
         }
     }
@@ -65,6 +62,23 @@ impl AbilityEntry {
         layer: pieces::LayerId,
     ) -> Vec<Self> {
         definition.active_abilities_on_layer(layer).iter().map(Self::from).collect()
+    }
+
+    pub(crate) fn for_battle_piece(
+        battle: &crate::Battle,
+        piece: Piece,
+        definition: &pieces::PieceDefinition,
+        layer: pieces::LayerId,
+    ) -> Vec<Self> {
+        definition
+            .active_abilities_on_layer(layer)
+            .iter()
+            .map(|ability| {
+                let mut entry = Self::from(ability);
+                entry.mana_cost = battle.resolved_ability_mana_cost(piece, ability);
+                entry
+            })
+            .collect()
     }
 }
 
@@ -392,5 +406,19 @@ mod tests {
         assert!(oob.moves.is_empty());
         assert!(oob.captures.is_empty());
         assert!(oob.shots.is_empty());
+    }
+
+    #[test]
+    fn ability_entry_always_serializes_mana_cost_and_cooldown() {
+        let entries = catalog();
+        let rifleman = entries.iter().find(|entry| entry.key == "rifleman").unwrap();
+        let rifle_json = serde_json::to_value(&rifleman.abilities[0]).unwrap();
+        assert_eq!(rifle_json["mana_cost"], 0);
+        assert_eq!(rifle_json["cooldown"], 1);
+
+        let sniper = entries.iter().find(|entry| entry.key == "sniper").unwrap();
+        let sniper_json = serde_json::to_value(&sniper.abilities[0]).unwrap();
+        assert_eq!(sniper_json["mana_cost"], 0);
+        assert_eq!(sniper_json["cooldown"], 0);
     }
 }

@@ -384,7 +384,6 @@ export function UnitDetailViewer({
                               {kind === "active" ? "능동" : "패시브"}
                             </span>
                             {meta?.condition && <span className="meta-tag">{meta.condition}</span>}
-                            {meta?.cooldown && <span className="meta-tag stack">{meta.cooldown}</span>}
                             {meta?.availability && <span className="meta-tag live">{meta.availability}</span>}
                             {ability.statusBadges?.map((badge, badgeIdx) => (
                               <span
@@ -395,6 +394,29 @@ export function UnitDetailViewer({
                               </span>
                             ))}
                           </div>
+                          {kind === "active" && (
+                            <div className="ability-cost-row" aria-label="능력 소비 및 쿨타임">
+                              <span className="ability-cost-pill mana">
+                                <ManaIcon className="ability-mana-icon" />
+                                <span>능력 마나</span>
+                                <strong>{meta?.manaCost ?? 0}</strong>
+                              </span>
+                              <span className="ability-cost-pill cooldown">
+                                <span>쿨타임</span>
+                                <strong>
+                                  {meta?.cooldownTurns && meta.cooldownTurns > 0
+                                    ? `${meta.cooldownTurns}턴`
+                                    : "없음"}
+                                </strong>
+                              </span>
+                              {meta?.remainingCooldown && meta.remainingCooldown > 0 ? (
+                                <span className="ability-cost-pill cooldown-remaining">
+                                  <span>남은 쿨타임</span>
+                                  <strong>{meta.remainingCooldown}턴</strong>
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
                           <p>{ability.desc}</p>
                           {isCodex && ability.keywords.length > 0 && (
                             <div className="codex-keyword-row" aria-label="관련 키워드">

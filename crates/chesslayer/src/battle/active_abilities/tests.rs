@@ -88,6 +88,18 @@ fn piece_defined_active_action_uses_the_normal_cost_target_and_projection_paths(
 
     let candidates = battle.ability_candidates(ORIGIN).unwrap();
     assert_eq!(candidates[0].ordered_targets, [vec![FIRST, SECOND]]);
+    let actor = battle.board.piece_at(ORIGIN).unwrap().unwrap();
+    let views = crate::game::AbilityView::for_piece(&battle, actor.id, &candidates);
+    assert_eq!(views[0].mana_cost, 3);
+    assert_eq!(views[0].cooldown, 0);
+    let info = crate::content::compendium::AbilityEntry::for_battle_piece(
+        &battle,
+        actor,
+        battle.piece_definition(actor.kind).unwrap(),
+        battle.active_layer(actor),
+    );
+    assert_eq!(info[0].mana_cost, 3);
+    assert_eq!(info[0].cooldown, 0);
     let projected = battle.generated_battle_actions(ORIGIN).unwrap().into_iter()
         .find(|candidate| candidate.action() == &legal).unwrap().project(None, None, 0).unwrap();
     battle.apply_battle_action(&legal).unwrap();

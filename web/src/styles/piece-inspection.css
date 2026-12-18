@@ -860,6 +860,57 @@
   color: #b4eed1;
 }
 
+.ability-cost-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ability-cost-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 11px;
+  line-height: 1.4;
+  color: #cdd5cf;
+}
+
+.ability-cost-pill strong {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.ability-cost-pill.mana {
+  border-color: rgba(86, 203, 255, 0.34);
+  background: rgba(86, 203, 255, 0.11);
+  color: #bceaff;
+}
+
+.ability-cost-pill.cooldown {
+  border-color: rgba(217, 181, 102, 0.36);
+  background: rgba(217, 181, 102, 0.11);
+  color: #f3dba0;
+}
+
+.ability-cost-pill.cooldown-remaining {
+  border-color: rgba(224, 114, 104, 0.45);
+  background: rgba(224, 114, 104, 0.15);
+  color: #f9bcb5;
+}
+
+.ability-mana-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
 .inspection-item-body p {
   margin: 4px 0 0;
   font-size: 12.5px;

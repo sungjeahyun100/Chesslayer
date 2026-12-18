@@ -10,7 +10,7 @@
 
 플레이어와 적의 후보는 현재 엔진 상태에서 검증한다. 적 이동 명령의 인덱스도 현재 후보에서 해석한다. 독재자가 예고한 행동을 실행할 수 없으면 해당 슬롯을 소모한다. [적 턴 처리](../../crates/chesslayer/src/game/enemy_turn.rs) [AI 정책과 탐색](AI_SEARCH.md)
 
-마나의 원본은 [`Battle`](../../crates/chesslayer/src/battle/mana.rs)에 있다. 마나 가감 효과, 마나 기반 행마(`PlayerMovement::ManaByKind`), 아군 능동 능력의 추가 마나 비용(`BattleRules.ability_mana_cost`) 조회·실행이 이 상태를 사용한다. 개체별 랜덤 특수능력([`content/random_abilities.rs`](../../crates/chesslayer/src/content/random_abilities.rs))은 `PlayerPiece.random_abilities`를 통해 기물 종류 정의를 변경하지 않고 개별 기물의 행마 마나 비용 보정(`MoveManaCostDelta`)이나 생존 중 최대 마나 보너스(`MaxManaBonus`)를 적용한다. 마나 기반 행마나 마나 비용이 붙은 능동 능력은 비용이 부족하면 합법 후보에서 제외되고 성공한 실행에서 한 번 차감된다. 마나 소진 후에도 수동으로 턴을 마칠 수 있으며 강제 종료 효과는 기존 순서에 적용된다. [기물별 비용](../../crates/chesslayer/src/battle/movement_costs.rs)
+마나의 원본은 [`Battle`](../../crates/chesslayer/src/battle/mana.rs)에 있다. 마나 가감 효과, 마나 기반 행마(`PlayerMovement::ManaByKind`), 아군 능동 능력의 추가 마나 비용(`BattleRules.ability_mana_cost`) 조회·실행이 이 상태를 사용한다. 개체별 랜덤 특수능력([`content/random_abilities.rs`](../../crates/chesslayer/src/content/random_abilities.rs))은 `PlayerPiece.random_abilities`를 통해 기물 종류 정의를 변경하지 않고 개별 기물의 행마 마나 비용 보정(`MoveManaCostDelta`)이나 생존 중 최대 마나 보너스(`MaxManaBonus`)를 적용한다. 도감의 `AbilityEntry`와 전투 스냅샷의 `AbilityView`는 각 능동 능력의 실제 마나 소비량(`mana_cost`, `BattleRules.ability_mana_cost` 보정 포함)과 기본 쿨타임(`cooldown`)을 항상 포함해 UI 전용 표기란에 전달한다. 마나 기반 행마나 마나 비용이 붙은 능동 능력은 비용이 부족하면 합법 후보에서 제외되고 성공한 실행에서 한 번 차감된다. 마나 소진 후에도 수동으로 턴을 마칠 수 있으며 강제 종료 효과는 기존 순서에 적용된다. [기물별 비용](../../crates/chesslayer/src/battle/movement_costs.rs)
 
 ## 콘텐츠 정의와 실행 경계
 

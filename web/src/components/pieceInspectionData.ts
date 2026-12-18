@@ -23,7 +23,9 @@ export interface InspectedAbility {
   name: string;
   description: string;
   condition?: string;
-  cooldown?: string;
+  manaCost?: number;
+  cooldownTurns?: number;
+  remainingCooldown?: number;
   availability?: string;
 }
 
@@ -303,8 +305,9 @@ export function buildPieceInspectionData({
     const cd = cooldownById.get(active.id);
     const baseCooldown = active.cooldown ?? cd?.cooldown ?? 0;
     const remainingCooldown = cd?.remaining ?? 0;
+    const manaCost = live?.mana_cost ?? active.mana_cost ?? 0;
     const availability = remainingCooldown > 0
-      ? `쿨타임 ${remainingCooldown}턴 남음`
+      ? "재사용 대기"
       : piece.owner === 1
         ? enemyEffectStatusText(active.id, active.effect_id, enemyEffects) ?? (baseCooldown > 0 ? "사용 가능" : undefined)
         : piece.owner === 0 && isPlayerTurn && live
@@ -319,7 +322,9 @@ export function buildPieceInspectionData({
       name: active.name,
       description: active.description,
       condition: active.condition,
-      cooldown: baseCooldown > 0 ? `쿨타임 ${baseCooldown}턴` : undefined,
+      manaCost,
+      cooldownTurns: baseCooldown,
+      remainingCooldown,
       availability,
     });
   }
@@ -335,7 +340,9 @@ export function buildPieceInspectionData({
       name: live.name,
       description: live.description,
       condition: live.condition,
-      cooldown: baseCooldown > 0 ? `쿨타임 ${baseCooldown}턴` : undefined,
+      manaCost: live.mana_cost ?? 0,
+      cooldownTurns: baseCooldown,
+      remainingCooldown: 0,
       availability: isPlayerTurn ? liveStatus(live.targets.length) : undefined,
     });
   }
@@ -571,7 +578,9 @@ export function buildBattleUnitDetail({
       kind: ability.kind,
       icon: ability.icon,
       condition: ability.condition,
-      cooldown: ability.cooldown,
+      manaCost: ability.manaCost,
+      cooldownTurns: ability.cooldownTurns,
+      remainingCooldown: ability.remainingCooldown,
       availability: ability.availability,
     };
   }

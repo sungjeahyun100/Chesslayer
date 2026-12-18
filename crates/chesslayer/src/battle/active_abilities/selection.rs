@@ -98,6 +98,21 @@ impl Battle {
         }
     }
 
+    pub(crate) fn resolved_ability_mana_cost(
+        &self,
+        actor: Piece,
+        definition: &ActiveAbilityDefinition,
+    ) -> u32 {
+        if actor.owner == PLAYER {
+            self.total_ability_mana_cost(actor, definition)
+                .ok()
+                .flatten()
+                .unwrap_or(0)
+        } else {
+            definition.mana_cost()
+        }
+    }
+
     fn available_ability_targets(
         &self,
         actor: Piece,
