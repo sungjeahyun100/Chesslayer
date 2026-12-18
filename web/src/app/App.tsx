@@ -152,6 +152,8 @@ export function App() {
           pieces={entries}
           encounters={encounters}
           encounterStatuses={encounterStatuses}
+          profileSnapshot={profileStorage.profileSnapshot}
+          developerMode={developerMode}
           onBack={() => setScreen("hub")}
         />
       )}
@@ -189,7 +191,7 @@ export function App() {
           }}
         />
       )}
-      {screen !== "hub" && screen !== "inventory" && (
+      {screen !== "hub" && screen !== "inventory" && screen !== "compendium" && (
         <footer>
           CHESSLAYER <span>원정 진행은 이 브라우저에 저장됩니다.</span>
         </footer>

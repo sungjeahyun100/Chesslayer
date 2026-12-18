@@ -1,6 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { squareName } from "../board/ChessBoard";
-import { mirrorCellVertically, queryPieceMovementRoutes, type MovementRoute, type MovementRouteKind } from "../game/movementRoutes";
+import {
+  mirrorCellVertically,
+  queryPieceMovementPreview,
+  queryPieceMovementRoutes,
+  type MovementRoute,
+  type MovementRouteKind,
+} from "../game/movementRoutes";
 import { PieceImage } from "../PieceImage";
 
 export interface VisualizerPieceData {
@@ -152,28 +158,58 @@ export function MovementMiniBoard({
   owner = 0,
   variant = "compendium",
   customRoutes,
+  interactiveOrigin = false,
+  originCell,
+  onOriginChange,
 }: {
   piece: VisualizerPieceData;
   mode?: "movement" | "shots";
   owner?: number;
   variant?: "compendium" | "tactical";
   customRoutes?: MovementRoute[];
+  interactiveOrigin?: boolean;
+  originCell?: number;
+  onOriginChange?: (cell: number) => void;
 }) {
   const [hoveredCell, setHoveredCell] = useState<number | null>(null);
   const orientedOwner: 0 | 1 = owner === 1 ? 1 : 0;
-  const origin = variant === "tactical" && orientedOwner === 1 ? 27 : 35;
+  const defaultOrigin = variant === "tactical" && orientedOwner === 1 ? 27 : 35;
+  const [internalOrigin, setInternalOrigin] = useState<number>(defaultOrigin);
+
+  useEffect(() => {
+    setInternalOrigin(defaultOrigin);
+    setHoveredCell(null);
+  }, [piece.kind, piece.key, defaultOrigin]);
+
+  const origin = interactiveOrigin ? (originCell ?? internalOrigin) : defaultOrigin;
+
+  const setOrigin = (cell: number) => {
+    setHoveredCell(null);
+    if (onOriginChange) {
+      onOriginChange(cell);
+    } else {
+      setInternalOrigin(cell);
+    }
+  };
 
   const { moves, captures, shots, routes } = useMemo(() => {
-    const mapCell = (cell: number) => (variant === "tactical" && orientedOwner === 1 ? mirrorCellVertically(cell) : cell);
-    const moveSet = new Set(piece.moves.map(mapCell));
-    const captureSet = new Set(piece.captures.map(mapCell));
-    const shotMap = new Map(piece.shots.map(({ cell, chance }) => [mapCell(cell), chance]));
+    const useCustomOrigin = interactiveOrigin && origin !== defaultOrigin;
+    const customPreview = useCustomOrigin ? queryPieceMovementPreview(piece.kind, origin, orientedOwner) : null;
+    const mapCell = (cell: number) =>
+      !useCustomOrigin && variant === "tactical" && orientedOwner === 1 ? mirrorCellVertically(cell) : cell;
+    const sourceMoves = customPreview ? customPreview.moves : piece.moves;
+    const sourceCaptures = customPreview ? customPreview.captures : piece.captures;
+    const sourceShots = customPreview ? customPreview.shots : piece.shots;
+    const moveSet = new Set(sourceMoves.map(mapCell));
+    const captureSet = new Set(sourceCaptures.map(mapCell));
+    const shotMap = new Map(sourceShots.map(({ cell, chance }) => [mapCell(cell), chance]));
     const queriedRoutes =
       variant === "tactical" && mode === "movement"
-        ? (customRoutes ?? queryPieceMovementRoutes(piece.kind, orientedOwner, Boolean(piece.sandbox_available), piece.key))
+        ? (customRoutes ??
+          queryPieceMovementRoutes(piece.kind, orientedOwner, Boolean(piece.sandbox_available), piece.key, origin))
         : [];
     return { moves: moveSet, captures: captureSet, shots: shotMap, routes: queriedRoutes };
-  }, [piece, variant, orientedOwner, mode, customRoutes]);
+  }, [piece, variant, orientedOwner, mode, customRoutes, interactiveOrigin, origin, defaultOrigin]);
 
   if (variant === "compendium") {
     if (mode === "shots") {
@@ -267,12 +303,26 @@ export function MovementMiniBoard({
             return (
               <div
                 key={cell}
-                tabIndex={isInteractive ? 0 : undefined}
+                role={interactiveOrigin ? "button" : undefined}
+                tabIndex={interactiveOrigin || isInteractive ? 0 : undefined}
+                aria-label={interactiveOrigin ? `${squareName(cell).toUpperCase()} 기준점 이동` : undefined}
                 data-cell={cell}
+                data-square={squareName(cell)}
                 data-origin={isOrigin || undefined}
                 data-move-kind={moveKind}
                 data-shot-chance={shotChance}
-                className={`square ${(cell + Math.floor(cell / 8)) % 2 ? "dark" : "light"}${isOrigin ? " origin-cell" : ""}${shotChance !== undefined ? " shot-range" : ""}${isHovered ? " route-focus" : ""}`}
+                className={`square ${(cell + Math.floor(cell / 8)) % 2 ? "dark" : "light"}${isOrigin ? " origin-cell" : ""}${interactiveOrigin ? " origin-selectable" : ""}${shotChance !== undefined ? " shot-range" : ""}${isHovered ? " route-focus" : ""}`}
+                onClick={interactiveOrigin ? () => setOrigin(cell) : undefined}
+                onKeyDown={
+                  interactiveOrigin
+                    ? (event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setOrigin(cell);
+                        }
+                      }
+                    : undefined
+                }
                 onMouseEnter={isInteractive ? () => setHoveredCell(cell) : undefined}
                 onMouseLeave={isInteractive ? () => setHoveredCell((cur) => (cur === cell ? null : cur)) : undefined}
                 onFocus={isInteractive ? () => setHoveredCell(cell) : undefined}
@@ -335,6 +385,15 @@ export function MovementMiniBoard({
               </>
             )}
             <span className="legend-origin">기준 {squareName(origin).toUpperCase()}</span>
+            {interactiveOrigin && origin !== defaultOrigin && (
+              <button
+                type="button"
+                className="inspection-origin-reset"
+                onClick={() => setOrigin(defaultOrigin)}
+              >
+                {squareName(defaultOrigin).toUpperCase()} 초기화
+              </button>
+            )}
           </div>
         )}
       </div>

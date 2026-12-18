@@ -5,13 +5,18 @@
   transition: none;
 }
 
-.piece-inspection-overlay {
+.piece-inspection-overlay,
+.codex-shell {
   --insp-accent: #78c89e;
   --insp-brass: #d9b566;
   --insp-glow: rgba(114, 194, 149, 0.24);
   --insp-line: rgba(255, 255, 255, 0.11);
   --insp-muted: #98a29b;
   --insp-text: #eef1eb;
+  color: var(--insp-text);
+}
+
+.piece-inspection-overlay {
   position: fixed;
   inset: 0;
   z-index: 220;
@@ -20,25 +25,24 @@
   padding: clamp(14px, 2.5vw, 34px);
   background: rgba(10, 12, 14, 0.88);
   backdrop-filter: blur(8px);
-  color: var(--insp-text);
   overflow: hidden;
   opacity: 0;
   transition: opacity 230ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.piece-inspection-overlay[data-faction="enemy"] {
+:is(.piece-inspection-overlay, .codex-shell)[data-faction="enemy"] {
   --insp-accent: #e07268;
   --insp-brass: #dfb064;
   --insp-glow: rgba(214, 96, 86, 0.24);
 }
 
-.piece-inspection-overlay[data-faction="neutral"] {
+:is(.piece-inspection-overlay, .codex-shell)[data-faction="neutral"] {
   --insp-accent: #c8ad72;
   --insp-brass: #d9b566;
   --insp-glow: rgba(200, 173, 114, 0.2);
 }
 
-.piece-inspection-overlay[data-phase="open"] {
+:is(.piece-inspection-overlay, .codex-shell)[data-phase="open"] {
   opacity: 1;
 }
 
@@ -133,7 +137,7 @@
   transition: opacity 220ms ease 40ms, transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 40ms;
 }
 
-.piece-inspection-overlay[data-phase="open"] .inspection-telemetry {
+:is(.piece-inspection-overlay, .codex-shell)[data-phase="open"] .inspection-telemetry {
   opacity: 1;
   transform: translateY(0);
 }
@@ -216,7 +220,7 @@
   transition: opacity 260ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.piece-inspection-overlay[data-phase="open"] .inspection-spotlight {
+:is(.piece-inspection-overlay, .codex-shell)[data-phase="open"] .inspection-spotlight {
   opacity: 1;
   transform: scale(1);
 }
@@ -233,7 +237,7 @@
   transition: opacity 260ms ease 40ms, transform 300ms cubic-bezier(0.22, 1, 0.36, 1) 40ms;
 }
 
-.piece-inspection-overlay[data-phase="open"] .inspection-reticle {
+:is(.piece-inspection-overlay, .codex-shell)[data-phase="open"] .inspection-reticle {
   opacity: 1;
   transform: scale(1) rotate(0deg);
 }
@@ -249,7 +253,7 @@
   transition: opacity 240ms ease 60ms;
 }
 
-.piece-inspection-overlay[data-phase="open"] .inspection-floor-shadow {
+:is(.piece-inspection-overlay, .codex-shell)[data-phase="open"] .inspection-floor-shadow {
   opacity: 1;
 }
 
@@ -285,7 +289,7 @@
   transition: opacity 230ms ease 65ms, transform 240ms cubic-bezier(0.22, 1, 0.36, 1) 65ms;
 }
 
-.piece-inspection-overlay[data-phase="open"] .inspection-identity {
+:is(.piece-inspection-overlay, .codex-shell)[data-phase="open"] .inspection-identity {
   opacity: 1;
   transform: translateY(0);
 }
@@ -415,7 +419,7 @@
   border-top: 0;
 }
 
-.piece-inspection-overlay[data-phase="open"] .inspection-section {
+:is(.piece-inspection-overlay, .codex-shell)[data-phase="open"] .inspection-section {
   opacity: 1;
   transform: translateX(0);
 }
@@ -972,6 +976,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .piece-inspection-overlay,
+  .codex-shell,
   .inspection-telemetry,
   .inspection-spotlight,
   .inspection-reticle,
@@ -983,3 +988,805 @@
     transform: none !important;
   }
 }
+
+/* ========================================================================
+   Tactical Codex (3-part full-viewport layout reusing inspection identity)
+   ======================================================================== */
+
+.codex-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at 24% 18%, rgba(28, 46, 40, 0.45) 0%, #0b0e10 56%, #07090b 100%);
+  overflow: hidden;
+}
+
+.codex-header {
+  flex: none;
+  min-height: 56px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding: 8px clamp(14px, 2vw, 26px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(12, 16, 18, 0.94);
+  backdrop-filter: blur(8px);
+  z-index: 5;
+}
+
+.codex-header-left,
+.codex-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-width: 0;
+}
+
+.codex-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-right: 12px;
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.codex-brand-sub {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--insp-brass);
+}
+
+.codex-brand h1 {
+  margin: 0;
+  font-family: "Noto Serif KR", Georgia, serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f4f7f2;
+}
+
+.codex-category-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.codex-category-tabs button {
+  padding: 6px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #aab6ae;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.codex-category-tabs button:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #eef3ec;
+}
+
+.codex-category-tabs button.selected {
+  border-color: var(--insp-brass);
+  background: rgba(217, 181, 102, 0.15);
+  color: #fae6b0;
+}
+
+.codex-search-input {
+  width: clamp(140px, 14vw, 210px);
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #eef2ec;
+  font-size: 12.5px;
+}
+
+.codex-search-input::placeholder {
+  color: #7c8780;
+}
+
+.codex-search-input:focus {
+  outline: none;
+  border-color: var(--insp-accent);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.codex-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.codex-filter-pills {
+  display: inline-flex;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.codex-filter-pills button {
+  padding: 5px 9px;
+  border: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
+  color: #9ea9a2;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.codex-filter-pills button:last-child {
+  border-right: 0;
+}
+
+.codex-filter-pills button.selected {
+  background: rgba(120, 200, 158, 0.18);
+  color: #bfeeda;
+}
+
+.codex-collection-pill {
+  padding: 4px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(217, 181, 102, 0.38);
+  background: rgba(217, 181, 102, 0.1);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f3d997;
+  white-space: nowrap;
+}
+
+.codex-close {
+  position: static;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+/* 3-part body: Left rail (22%) + Main showcase/detail (78%) */
+.codex-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(220px, 22%) minmax(0, 78%);
+}
+
+.codex-rail {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(12, 16, 18, 0.72);
+  padding: 10px 10px 24px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.codex-rail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.codex-rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.codex-rail-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--insp-brass);
+  text-transform: uppercase;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.codex-rail-group-head small {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--insp-muted);
+}
+
+.codex-rail-item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  padding: 7px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #dfe5dd;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+}
+
+.codex-rail-item:hover {
+  border-color: rgba(120, 200, 158, 0.42);
+  background: rgba(120, 200, 158, 0.08);
+}
+
+.codex-rail-item.selected {
+  border-color: var(--insp-brass);
+  background: linear-gradient(90deg, rgba(120, 200, 158, 0.16) 0%, rgba(217, 181, 102, 0.14) 100%);
+  box-shadow: inset 3px 0 0 var(--insp-brass);
+}
+
+.codex-rail-item.locked {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.015);
+  color: #828d86;
+}
+
+.codex-rail-item.locked.selected {
+  border-color: rgba(217, 181, 102, 0.6);
+  background: rgba(217, 181, 102, 0.08);
+}
+
+.codex-rail-icon,
+.codex-rail-glyph {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 15px;
+}
+
+.codex-rail-glyph.word {
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.codex-rail-icon > .piece-image {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.codex-rail-item.locked .codex-rail-icon > .piece-image {
+  filter: brightness(0) opacity(0.55);
+}
+
+.codex-rail-text {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.codex-rail-text strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.codex-rail-text small {
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--insp-muted);
+}
+
+.codex-rail-mana {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: rgba(86, 203, 255, 0.12);
+  border: 1px solid rgba(86, 203, 255, 0.28);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #b8e8ff;
+}
+
+.codex-rail-mana svg {
+  width: 11px;
+  height: 11px;
+}
+
+.codex-rail-empty {
+  margin: 18px 8px;
+  font-size: 12.5px;
+  color: var(--insp-muted);
+  text-align: center;
+}
+
+/* Main Codex Stage (78%) */
+.codex-stage-wrap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: clamp(14px, 2.2vw, 30px);
+  overflow: hidden;
+}
+
+.codex-stage-wrap > .inspection-stage {
+  height: 100%;
+  max-height: 760px;
+}
+
+/* Tier toggle pill & silhouette */
+.inspection-pill.tier-toggle {
+  cursor: pointer;
+  border-color: rgba(217, 181, 102, 0.52);
+  background: rgba(217, 181, 102, 0.1);
+  color: #b3bcb6;
+  gap: 6px;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.inspection-pill.tier-toggle:hover {
+  border-color: var(--insp-brass);
+  background: rgba(217, 181, 102, 0.2);
+}
+
+.inspection-pill.tier-toggle .tier-active {
+  color: #fff2c6;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inspection-pill.tier.locked {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--insp-muted);
+}
+
+.inspection-hero-piece.is-locked-silhouette > .piece-image {
+  filter: brightness(0) saturate(0) drop-shadow(0 16px 24px rgba(0, 0, 0, 0.8));
+  opacity: 0.65;
+}
+
+.inspection-locked-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--insp-muted);
+}
+
+/* Interactive origin squares on movement mini board */
+.inspection-mini-board .square.origin-selectable {
+  cursor: pointer;
+}
+
+.inspection-mini-board .square.origin-selectable:hover {
+  box-shadow: inset 0 0 0 1.5px rgba(217, 181, 102, 0.72);
+}
+
+.inspection-origin-reset {
+  padding: 2px 7px;
+  border: 1px solid rgba(217, 181, 102, 0.45);
+  border-radius: 2px;
+  background: rgba(217, 181, 102, 0.14);
+  color: #f6e0a0;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Locked piece right-side panel */
+.codex-locked-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  border: 1px dashed rgba(217, 181, 102, 0.35);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.codex-lock-emblem {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: rgba(217, 181, 102, 0.12);
+  border: 1px solid rgba(217, 181, 102, 0.3);
+  font-size: 18px;
+  flex: none;
+}
+
+.codex-locked-copy {
+  display: grid;
+  gap: 5px;
+}
+
+.codex-locked-copy strong {
+  font-size: 13.5px;
+  color: #f6e0a0;
+}
+
+.codex-locked-copy p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #e2e7e0;
+}
+
+.codex-locked-sub {
+  font-size: 11.5px;
+  color: var(--insp-muted);
+}
+
+/* Status badges & keyword chips inside abilities */
+.codex-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.codex-status-badge.inflict {
+  background: rgba(224, 114, 104, 0.18);
+  border: 1px solid rgba(224, 114, 104, 0.4);
+  color: #f7b8b0;
+}
+
+.codex-status-badge.immune {
+  background: rgba(114, 214, 235, 0.16);
+  border: 1px solid rgba(114, 214, 235, 0.38);
+  color: #a7ebfa;
+}
+
+.codex-keyword-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.codex-keyword-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.codex-keyword-chip {
+  padding: 2px 8px;
+  border: 1px solid rgba(120, 200, 158, 0.35);
+  border-radius: 999px;
+  background: rgba(120, 200, 158, 0.1);
+  color: #a9e6c4;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.codex-keyword-chip:hover,
+.codex-keyword-chip.active {
+  border-color: var(--insp-brass);
+  background: rgba(217, 181, 102, 0.18);
+  color: #fae6b0;
+}
+
+.codex-keyword-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  width: min(260px, 70vw);
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid rgba(217, 181, 102, 0.55);
+  border-radius: 4px;
+  background: rgba(14, 18, 20, 0.97);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.codex-keyword-popover strong {
+  font-size: 12px;
+  color: var(--insp-brass);
+}
+
+.codex-keyword-popover span {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #dce3dc;
+}
+
+.codex-keyword-popover small {
+  font-size: 10.5px;
+  color: #8cc9ab;
+}
+
+/* Relations, Unlock & Collapsible Lore (Section 3 in Codex) */
+.codex-relation-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.codex-relation-block {
+  display: grid;
+  gap: 6px;
+}
+
+.codex-relation-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--insp-muted);
+}
+
+.codex-upgrade-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.codex-upgrade-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.codex-synergy-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.codex-relation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #e9eee7;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.codex-relation-chip:hover {
+  border-color: var(--insp-brass);
+  background: rgba(217, 181, 102, 0.14);
+}
+
+.codex-rel-dir {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--insp-brass);
+}
+
+.codex-rel-req {
+  font-size: 11.5px;
+  color: var(--insp-muted);
+}
+
+.codex-unlock-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #d6ddd5;
+}
+
+.codex-lore-disclosure {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.02);
+  padding: 8px 12px;
+}
+
+.codex-lore-disclosure summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--insp-brass);
+  letter-spacing: 0.06em;
+}
+
+.codex-lore-disclosure p {
+  margin: 8px 0 2px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #c2cbc4;
+}
+
+/* Subtabs (특수능력 & 상태이상) */
+.codex-shell .codex-subtab-detail,
+.codex-shell .compendium-status-detail {
+  position: relative;
+  z-index: 2;
+  width: min(860px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: clamp(20px, 2.5vw, 30px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(14, 19, 21, 0.84);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+  color: var(--insp-text);
+}
+
+.codex-shell .codex-subtab-head,
+.codex-shell .compendium-status-detail header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--insp-line);
+}
+
+.codex-shell .codex-subtab-head h2,
+.codex-shell .codex-subtab-head h3,
+.codex-shell .compendium-status-detail h3 {
+  margin: 4px 0 0;
+  font-family: "Noto Serif KR", Georgia, serif;
+  font-size: clamp(22px, 2.5vw, 30px);
+  color: #f6f8f3;
+}
+
+.codex-shell .codex-subtab-icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 181, 102, 0.45);
+  background: rgba(217, 181, 102, 0.12);
+  font-size: 24px;
+  color: #f8dfa2;
+  flex: none;
+}
+
+.codex-shell .codex-subtab-icon.word {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.codex-shell .codex-subtab-desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #dde4dc;
+}
+
+.codex-shell .codex-status-dl,
+.codex-shell .compendium-status-detail dl {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.codex-shell .codex-status-dl > div,
+.codex-shell .compendium-status-detail dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 12px 15px;
+  border: 0;
+  border-left: 2px solid var(--insp-brass);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.codex-shell .codex-status-dl dt,
+.codex-shell .compendium-status-detail dt {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--insp-brass);
+}
+
+.codex-shell .codex-status-dl dd,
+.codex-shell .compendium-status-detail dd {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #eef2ec;
+}
+
+.codex-empty-stage {
+  position: relative;
+  z-index: 2;
+  color: var(--insp-muted);
+  font-size: 14px;
+}
+
+@media (max-width: 1040px) {
+  .codex-body {
+    grid-template-columns: minmax(200px, 28%) minmax(0, 72%);
+  }
+}
+
+@media (max-width: 780px) {
+  .codex-shell {
+    overflow-y: auto;
+  }
+
+  .codex-body {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .codex-rail {
+    max-height: 220px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .codex-stage-wrap {
+    overflow: visible;
+    padding: 16px 14px 28px;
+  }
+
+  .codex-stage-wrap > .inspection-stage {
+    height: auto;
+    max-height: none;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .codex-stage-wrap .inspection-showcase {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "telemetry telemetry"
+      "pedestal identity";
+    gap: 10px 14px;
+    align-items: center;
+  }
+
+  .codex-stage-wrap .inspection-telemetry {
+    grid-area: telemetry;
+  }
+
+  .codex-stage-wrap .inspection-pedestal {
+    grid-area: pedestal;
+    min-height: 0;
+    width: 110px;
+    height: 110px;
+  }
+
+  .codex-stage-wrap .inspection-hero-piece {
+    width: 96px;
+    height: 96px;
+  }
+
+  .codex-stage-wrap .inspection-identity {
+    grid-area: identity;
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .codex-stage-wrap .inspection-intel {
+    overflow: visible;
+    padding-right: 0;
+  }
+}
+

@@ -3,6 +3,11 @@ import { isSubspaceCell } from "../board/boardCoords";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
 import { statusDefinitions, statusVisuals, type StatusKind } from "../game/statusVisuals";
 import type { BossState, EnemyInspection, Piece, RandomAbilityView, Snapshot } from "../types";
+import type {
+  AbilityDisplayMeta,
+  BattleDetailExtras,
+  UnitDetailViewModel,
+} from "./unitDetailTypes";
 
 export type FactionKey = "ally" | "enemy" | "neutral";
 
@@ -527,5 +532,111 @@ export function buildPieceInspectionData({
     abilities,
     randomAbilities: piece.random_abilities ?? [],
     statuses,
+  };
+}
+
+export function buildBattleUnitDetail({
+  piece,
+  compendiumPieces,
+  state,
+  encounterStatuses = [],
+  enemyEffects,
+  initiativeRemaining,
+}: {
+  piece: Piece;
+  compendiumPieces: CompendiumPiece[];
+  state?: Snapshot;
+  encounterStatuses?: StatusCatalogEntry[];
+  enemyEffects?: EnemyInspection["effects"];
+  initiativeRemaining: number;
+}): {
+  viewModel: UnitDetailViewModel;
+  battleExtras: BattleDetailExtras;
+  abilityMetaById: Record<string, AbilityDisplayMeta>;
+  activeBoardPiece: CompendiumPiece | null;
+  baseBoardPiece: CompendiumPiece | null;
+} {
+  const data = buildPieceInspectionData({
+    piece,
+    compendiumPieces,
+    state,
+    encounterStatuses,
+    enemyEffects,
+    initiativeRemaining,
+  });
+
+  const abilityMetaById: Record<string, AbilityDisplayMeta> = {};
+  for (const ability of data.abilities) {
+    abilityMetaById[ability.id] = {
+      kind: ability.kind,
+      icon: ability.icon,
+      condition: ability.condition,
+      cooldown: ability.cooldown,
+      availability: ability.availability,
+    };
+  }
+
+  const compendiumIndex = compendiumPieces.findIndex((entry) => entry.kind === piece.kind);
+  const codexNo = compendiumIndex >= 0 ? `No.${String(compendiumIndex + 1).padStart(2, "0")}` : "No.--";
+  const tier: UnitDetailViewModel["tier"] =
+    data.showcase.upgradeTier && data.showcase.upgradeTier.depth > 0 ? "upgraded" : "base";
+
+  const viewModel: UnitDetailViewModel = {
+    mode: "battle",
+    id: String(piece.kind),
+    codexNo,
+    unlocked: true,
+    faction: data.showcase.faction.key,
+    name: data.showcase.name,
+    categoryLabel: data.showcase.classLabel ? `${data.showcase.classLabel} 계열` : "전술 개체",
+    manaCost: data.showcase.moveManaCost?.cost ?? 0,
+    tier,
+    battleContext: {
+      coord: data.showcase.coordinate,
+      activeStatuses: data.statuses.map((status) => ({
+        id: status.id,
+        name: status.name,
+        turns: 0,
+      })),
+    },
+    movement: {
+      defaultOrigin: piece.owner === 1 ? "D5" : "D4",
+      summary: data.movement.summary,
+      footnote:
+        "빈 보드 기준 고유 행마입니다. 실제 전투에서는 아군·적군 배치, 상태이상, 보드 경계에 따라 가능한 수가 달라집니다.",
+      patternId: piece.key,
+    },
+    abilities: data.abilities.map((ability) => ({
+      id: ability.id,
+      name: ability.name,
+      desc: ability.description,
+      keywords: [],
+    })),
+  };
+
+  const battleExtras: BattleDetailExtras = {
+    inSubspace: data.showcase.inSubspace,
+    royal: data.showcase.royal,
+    upgradeTierLabel: data.showcase.upgradeTier?.label ?? null,
+    baseName: data.showcase.baseName,
+    score: data.showcase.score,
+    stats: data.showcase.stats,
+    moveManaForRecruit: Boolean(data.showcase.moveManaCost?.forRecruit),
+    showMoveManaCost: data.showcase.moveManaCost !== null,
+    bossStats: data.showcase.bossStats,
+    auxiliaryNote: data.movement.auxiliaryNote,
+    diceLabel: data.movement.diceLabel,
+    absorbedPieces: data.movement.absorbedPieces,
+    randomAbilities: data.randomAbilities,
+    statuses: data.statuses,
+    hatchLocked: piece.hatch_turns_remaining !== undefined,
+  };
+
+  return {
+    viewModel,
+    battleExtras,
+    abilityMetaById,
+    activeBoardPiece: data.movement.activeCompendiumPiece,
+    baseBoardPiece: data.movement.baseCompendiumPiece,
   };
 }

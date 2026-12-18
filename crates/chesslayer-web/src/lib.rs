@@ -601,6 +601,12 @@ pub fn compendium() -> String {
 }
 
 #[wasm_bindgen]
+pub fn piece_movement_preview(kind: u16, origin: usize, owner: u16) -> String {
+    serde_json::to_string(&chesslayer::content::compendium::preview_at(kind, origin, owner))
+        .expect("movement preview is serializable")
+}
+
+#[wasm_bindgen]
 pub fn encounter_status_catalog() -> String {
     serde_json::to_string(chesslayer::content::compendium::ENCOUNTER_STATUSES)
         .expect("encounter status catalog is serializable")

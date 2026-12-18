@@ -127,10 +127,19 @@ pub struct RequiredPiece {
     pub name: &'static str,
 }
 
-fn movement_preview(
+#[derive(Serialize)]
+pub struct MovementPreview {
+    pub moves: Vec<usize>,
+    pub captures: Vec<usize>,
+    pub shots: Vec<ShotEntry>,
+}
+
+fn preview_moves_at(
     catalog: &pieces::PieceCatalog,
     kind: PieceType,
     layer: pieces::LayerId,
+    origin: Position,
+    owner: u16,
 ) -> (Vec<usize>, Vec<usize>) {
     let Some(def) = catalog.definition(kind) else {
         return (vec![], vec![]);
@@ -148,13 +157,14 @@ fn movement_preview(
     {
         return (vec![], vec![]);
     }
-    let origin = Position::new(3, 4);
+    let owner_id = if owner == 1 { 1 } else { 0 };
+    let target_owner = if owner_id == 0 { 1 } else { 0 };
     if board
         .set_piece(
             origin,
             Some(Piece {
                 kind,
-                owner: 0,
+                owner: owner_id,
                 id: 1,
             }),
         )
@@ -190,8 +200,9 @@ fn movement_preview(
     } else {
         kind
     };
+    let origin_cell = (origin.rank * 8 + origin.file) as usize;
     for cell in 0..64 {
-        if cell == 4 * 8 + 3 {
+        if cell == origin_cell {
             continue;
         }
         let target = Position::new((cell % 8) as i32, (cell / 8) as i32);
@@ -200,7 +211,7 @@ fn movement_preview(
                 target,
                 Some(Piece {
                     kind: target_kind,
-                    owner: 1,
+                    owner: target_owner,
                     id: 2,
                 }),
             )
@@ -224,16 +235,61 @@ fn movement_preview(
     (moves.into_iter().collect(), captures.into_iter().collect())
 }
 
+fn movement_preview(
+    catalog: &pieces::PieceCatalog,
+    kind: PieceType,
+    layer: pieces::LayerId,
+) -> (Vec<usize>, Vec<usize>) {
+    preview_moves_at(catalog, kind, layer, Position::new(3, 4), 0)
+}
+
+fn shooting_preview_at(
+    catalog: &pieces::PieceCatalog,
+    kind: PieceType,
+    layer: pieces::LayerId,
+    origin: Position,
+) -> Vec<ShotEntry> {
+    compendium_shots(catalog, kind, layer, origin)
+        .into_iter()
+        .flatten()
+        .map(|(cell, chance)| ShotEntry { cell, chance })
+        .collect()
+}
+
 fn shooting_preview(
     catalog: &pieces::PieceCatalog,
     kind: PieceType,
     layer: pieces::LayerId,
 ) -> Vec<ShotEntry> {
-    compendium_shots(catalog, kind, layer, Position::new(3, 4))
-        .into_iter()
-        .flatten()
-        .map(|(cell, chance)| ShotEntry { cell, chance })
-        .collect()
+    shooting_preview_at(catalog, kind, layer, Position::new(3, 4))
+}
+
+/// Computes moves, captures, and shots for a piece placed at an arbitrary 8x8 cell.
+pub fn preview_at(kind: PieceType, origin: usize, owner: u16) -> MovementPreview {
+    if origin >= 64 {
+        return MovementPreview {
+            moves: vec![],
+            captures: vec![],
+            shots: vec![],
+        };
+    }
+    let catalog = pieces::registry();
+    let Some(definition) = catalog.definition(kind) else {
+        return MovementPreview {
+            moves: vec![],
+            captures: vec![],
+            shots: vec![],
+        };
+    };
+    let layer = definition.initial_layer;
+    let pos = Position::new((origin % 8) as i32, (origin / 8) as i32);
+    let (moves, captures) = preview_moves_at(catalog, kind, layer, pos, owner);
+    let shots = shooting_preview_at(catalog, kind, layer, pos);
+    MovementPreview {
+        moves,
+        captures,
+        shots,
+    }
 }
 
 pub fn catalog() -> Vec<PieceEntry> {
@@ -307,4 +363,34 @@ pub fn catalog() -> Vec<PieceEntry> {
                     })
                 })
                 .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_at_computes_origin_dependent_moves_and_handles_both_owners() {
+        // Knight at center D4 (cell 35) has 8 moves; at corner A1 (cell 56) has only 2 moves.
+        let center = preview_at(pieces::KNIGHT, 35, 0);
+        let corner = preview_at(pieces::KNIGHT, 56, 0);
+        assert_eq!(center.moves.len(), 8);
+        assert_eq!(corner.moves.len(), 2);
+        assert!(corner.moves.contains(&41));
+        assert!(corner.moves.contains(&50));
+
+        // Pawn forward direction flips by owner (0 moves up rank, 1 moves down rank).
+        let ally_pawn = preview_at(pieces::PAWN, 35, 0);
+        let enemy_pawn = preview_at(pieces::PAWN, 35, 1);
+        assert!(ally_pawn.moves.contains(&27));
+        assert!(!ally_pawn.moves.contains(&43));
+        assert!(enemy_pawn.moves.contains(&43));
+        assert!(!enemy_pawn.moves.contains(&27));
+
+        // Out-of-bounds origin returns empty preview safely.
+        let oob = preview_at(pieces::QUEEN, 64, 0);
+        assert!(oob.moves.is_empty());
+        assert!(oob.captures.is_empty());
+        assert!(oob.shots.is_empty());
+    }
 }

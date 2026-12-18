@@ -1,4 +1,4 @@
-import { WebSandbox } from "../wasm/chesslayer_web";
+import { piece_movement_preview, WebSandbox } from "../wasm/chesslayer_web";
 
 export type MovementRouteKind = "slide" | "jump" | "compound" | "bounce";
 
@@ -7,6 +7,12 @@ export interface MovementRoute {
   points: number[];
   kind: MovementRouteKind;
   capture: boolean;
+}
+
+export interface PieceMovementPreview {
+  moves: number[];
+  captures: number[];
+  shots: { cell: number; chance: number }[];
 }
 
 interface SandboxRouteAction {
@@ -37,6 +43,7 @@ const BOUNCE_KEYS = new Set([
 const DICE_ROLLED_KEYS = new Set(["gambler", "jockey"]);
 
 const routeCache = new Map<string, MovementRoute[]>();
+const previewCache = new Map<string, PieceMovementPreview>();
 let sharedSandbox: WebSandbox | null = null;
 let sandboxUnavailable = false;
 
@@ -89,22 +96,23 @@ export function queryPieceMovementRoutes(
   owner: 0 | 1,
   sandboxAvailable: boolean,
   pieceKey?: string,
+  origin?: number,
 ): MovementRoute[] {
   if (!sandboxAvailable || sandboxUnavailable) return [];
   if (pieceKey && DICE_ROLLED_KEYS.has(pieceKey)) return [];
 
-  const cacheKey = `${kind}:${owner}`;
+  const resolvedOrigin = origin ?? (owner === 1 ? 27 : 35);
+  const cacheKey = `${kind}:${owner}:${resolvedOrigin}`;
   const cached = routeCache.get(cacheKey);
   if (cached) return cached;
 
-  const origin = owner === 1 ? 27 : 35;
   try {
     if (!sharedSandbox) {
       sharedSandbox = new WebSandbox();
     }
     sharedSandbox.clear();
-    sharedSandbox.place(kind, owner, origin);
-    const snapshot = JSON.parse(sharedSandbox.snapshot(origin)) as SandboxRouteSnapshot;
+    sharedSandbox.place(kind, owner, resolvedOrigin);
+    const snapshot = JSON.parse(sharedSandbox.snapshot(resolvedOrigin)) as SandboxRouteSnapshot;
     const seen = new Set<string>();
     const routes: MovementRoute[] = [];
 
@@ -133,5 +141,27 @@ export function queryPieceMovementRoutes(
     } catch {
       sharedSandbox = null;
     }
+  }
+}
+
+/**
+ * Queries moves, captures, and shots for a piece placed at an arbitrary 8x8 cell via Rust WASM.
+ */
+export function queryPieceMovementPreview(
+  kind: number,
+  origin: number,
+  owner: 0 | 1,
+): PieceMovementPreview | null {
+  if (origin < 0 || origin >= 64) return null;
+  const cacheKey = `${kind}:${owner}:${origin}`;
+  const cached = previewCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const parsed = JSON.parse(piece_movement_preview(kind, origin, owner)) as PieceMovementPreview;
+    previewCache.set(cacheKey, parsed);
+    return parsed;
+  } catch {
+    return null;
   }
 }
