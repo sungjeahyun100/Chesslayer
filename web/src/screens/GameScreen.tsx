@@ -14,12 +14,13 @@ import type { BoardMove } from "../game/useGamePresentation";
 import type { ActiveEventPresentation } from "../events/eventPresentation";
 import type { CombatPlan } from "../game/combatPlan";
 import type { StatusChange } from "../game/statusVisuals";
+import { useBattleClock } from "../game/useBattleClock";
 import { useGameInput } from "../game/useGameInput";
 import { useBoardDrag } from "../game/useBoardDrag";
 import { RunBoard, type DebugStatusEdit } from "../board/RunBoard";
 import { ActMap, nodeTypes } from "../ActMap";
 import { BattleRewards } from "../BattleRewards";
-import { ExpeditionStatus } from "../ExpeditionStatus";
+import { AbandonConfirmDialog, ExpeditionStatus } from "../ExpeditionStatus";
 import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
 import { InventoryPanel } from "../components/InventoryPanel";
 import { expeditionLabel, expeditionStageLabel } from "../progress";
@@ -64,9 +65,12 @@ interface Props {
 export function GameScreen({ snapshot, lastDispatch, displayState: state, send: dispatchCommand, onDeveloperSetResources, inspectEnemy, setError, onRestart,
   developerMode, presentationBusy, lastEnemyMove, boardRevision, animation, statusEffects, battleNotice = null, simulator = false, debuggerMode = false, compendiumPieces = [], encounterStatuses = [], eventPresentation = null, onSkipEventPresentation, debugStatusEdit, expeditionSummary = null, settlement = null, profileSnapshot = null, profileError = "", onClaimClearReward, onClearProfileError, returnLabel }: Props) {
   const [statusOpen, setStatusOpen] = useState(false);
+  const [abandonConfirmOpen, setAbandonConfirmOpen] = useState(false);
   const [rewardGoldEarned, setRewardGoldEarned] = useState<number | null>(null);
   const [inspection, setInspection] = useState<{ pieceId: number; sourceRect: DOMRect | null } | null>(null);
   const closeStatus = useCallback(() => setStatusOpen(false), []);
+  const closeAbandonConfirm = useCallback(() => setAbandonConfirmOpen(false), []);
+  const modalBlocking = statusOpen || abandonConfirmOpen;
   const boardRef = useRef<HTMLDivElement>(null);
   const outcomeRef = useRef<HTMLElement>(null);
   const previousPhase = useRef<string | undefined>(undefined);
@@ -86,13 +90,18 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
   }, []);
   const closeInspection = useCallback(() => setInspection(null), []);
   function send(command: Command, directDrag = false) {
-    if (statusOpen || presentationBusy) return false;
-    return dispatchCommand(command, directDrag);
+    if (modalBlocking || presentationBusy) return false;
+    return clock.flush() && dispatchCommand(command, directDrag);
   }
-  const input = useGameInput({ state: snapshot, gate: { modalOpen: statusOpen || rewardOpen || Boolean(inspectedPiece),
-    presentationBusy, inventoryInModal: rewardOpen && !statusOpen && !inspectedPiece },
+  const input = useGameInput({ state: snapshot, gate: { modalOpen: modalBlocking || rewardOpen || Boolean(inspectedPiece),
+    presentationBusy, inventoryInModal: rewardOpen && !modalBlocking && !inspectedPiece },
     send, inspectEnemy, setError,
   });
+  const clock = useBattleClock(
+    snapshot,
+    snapshot.phase === "combat" && snapshot.turn === 0 && !input.policy.blocked && !input.promotion,
+    dispatchCommand,
+  );
   const drag = useBoardDrag(snapshot, input, boardRef);
   useEffect(() => {
     if (lastDispatch?.before.phase === "combat" && lastDispatch.next.phase === "reward") {
@@ -121,6 +130,17 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
     {!simulator && createPortal(<div className="expedition-toolbar">
       <span className="expedition-gold" aria-label={`보유 금화 ${state.gold}`}><span aria-hidden="true">🪙</span>{state.gold}</span>
       {!presentationBusy && <button className="primary expedition-status-trigger" onClick={() => setStatusOpen(true)} aria-haspopup="dialog" aria-expanded={statusOpen}>원정 현황</button>}
+      {!presentationBusy && state.phase !== "victory" && state.phase !== "defeat" && (
+        <button
+          type="button"
+          className="expedition-abandon-trigger"
+          onClick={() => setAbandonConfirmOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={abandonConfirmOpen}
+        >
+          원정 포기
+        </button>
+      )}
     </div>, document.body)}
     {showMap ? <ActMap state={state} send={send} coveredByReward={rewardRevisit} inventory={rewardOpen ? null : inventory} /> : (
       <main className="game-layout" data-phase={state.phase} data-rest-hub={restHub ? "true" : undefined}>
@@ -139,16 +159,16 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
         </nav>
         {!rewardOpen && !restHub && state.phase !== "event" && inventory}
         {restHub && <RestScreen state={state} hub={restHub} send={send} compendiumPieces={compendiumPieces}
-          encounterStatuses={encounterStatuses} blocked={statusOpen || presentationBusy} />}
+          encounterStatuses={encounterStatuses} blocked={modalBlocking || presentationBusy} />}
         {(state.phase === "combat" || state.phase === "reward") &&
-          <BattleScreen state={state} input={input} board={board} battleNotice={battleNotice} compendiumPieces={compendiumPieces} />}
+          <BattleScreen state={state} input={input} board={board} timeRemainingSeconds={clock.seconds} battleNotice={battleNotice} compendiumPieces={compendiumPieces} />}
         {!simulator && state.phase === "event" && state.event && (
           <EventScreen
             key={state.event.instance_id}
             state={state}
             event={state.event}
             send={send}
-            busy={statusOpen || presentationBusy}
+            busy={modalBlocking || presentationBusy}
             compendiumPieces={compendiumPieces}
             encounterStatuses={encounterStatuses}
             eventPresentation={eventPresentation}
@@ -165,13 +185,23 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
           onClaimClearReward={onClaimClearReward}
           onClearProfileError={onClearProfileError}
           returnLabel={returnLabel}
-          onRestart={() => { if (!statusOpen && !presentationBusy) onRestart(); }}
+          onRestart={() => { if (!modalBlocking && !presentationBusy) onRestart(); }}
           outcomeRef={outcomeRef} />}
       </main>
     )}
     {statusOpen && <ExpeditionStatus state={state} onClose={closeStatus} developerMode={developerMode}
       onUpgrade={(id, target) => { if (developerMode && !presentationBusy) dispatchCommand({ type: "developer_set_upgrade", id, target }); }}
       onDeveloperSetResources={developerMode && !simulator ? onDeveloperSetResources : undefined} />}
+    {abandonConfirmOpen && !simulator && state.phase !== "victory" && state.phase !== "defeat" && (
+      <AbandonConfirmDialog
+        onCancel={closeAbandonConfirm}
+        onConfirm={() => {
+          setAbandonConfirmOpen(false);
+          setStatusOpen(false);
+          dispatchCommand({ type: "abandon_expedition" });
+        }}
+      />
+    )}
     {rewardOpen && <BattleRewards state={state} send={send} revisit={!!rewardRevisit} embedded={debuggerMode} inventory={inventory}
       goldEarned={rewardGoldEarned} compendiumPieces={compendiumPieces} />}
     {inspectedPiece && inspection && (

@@ -43,12 +43,16 @@ impl WebGame {
         dungeon_id: &str,
         profile: &WebProfile,
         expedition_id: Option<String>,
+        ascension: Option<u8>,
+        developer_mode: Option<bool>,
     ) -> Result<WebGame, JsValue> {
         let game = Game::new_dungeon_with_profile(
             seed,
             dungeon_id,
             &profile.profile,
             expedition_id,
+            ascension.unwrap_or_default(),
+            developer_mode.unwrap_or_default(),
         )
         .map_err(|e| JsValue::from_str(&e))?;
         Ok(Self::with_game(game, false))
@@ -63,8 +67,13 @@ impl WebGame {
         seed: u32,
         profile: &WebProfile,
         expedition_id: Option<String>,
+        ascension: Option<u8>,
+        developer_mode: Option<bool>,
     ) -> Result<WebGame, JsValue> {
-        let game = Game::new_chronicle_with_profile(seed, &profile.profile, expedition_id)
+        let game = Game::new_chronicle_with_profile(
+            seed, &profile.profile, expedition_id, ascension.unwrap_or_default(),
+            developer_mode.unwrap_or_default(),
+        )
             .map_err(|e| JsValue::from_str(&e))?;
         Ok(Self::with_game(game, false))
     }
@@ -366,6 +375,18 @@ impl WebProfile {
         Ok(self.snapshot())
     }
 
+    pub fn return_starting_piece(
+        &mut self,
+        cell: usize,
+        request_id: Option<String>,
+    ) -> Result<String, JsValue> {
+        let position = base_board_position(cell)?;
+        self.profile
+            .return_starting_piece(position, request_id.as_deref())
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        Ok(self.snapshot())
+    }
+
     pub fn apply_reward_grant(&mut self, grant_json: &str) -> Result<String, JsValue> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -458,6 +479,29 @@ impl WebProfile {
             "snapshot": self.profile.snapshot(),
         });
         Ok(payload.to_string())
+    }
+
+    pub fn reroll_random_abilities(
+        &mut self,
+        target_piece_id: u64,
+        sacrifice_piece_id: u64,
+        seed: Option<u32>,
+        request_id: Option<String>,
+    ) -> Result<String, JsValue> {
+        let seed = seed.unwrap_or_else(|| {
+            (self.profile.revision() as u32).wrapping_mul(0x9e37_79b9)
+                ^ target_piece_id as u32
+                ^ sacrifice_piece_id as u32
+        });
+        let result = self
+            .profile
+            .reroll_random_abilities(target_piece_id, sacrifice_piece_id, seed, request_id.as_deref())
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        Ok(serde_json::json!({
+            "result": result,
+            "snapshot": self.profile.snapshot(),
+        })
+        .to_string())
     }
 
     pub fn sacrifice_piece(
@@ -571,6 +615,49 @@ impl WebProfile {
                 .map_err(|err| JsValue::from_str(&err.to_string()))?;
         }
         Ok(self.snapshot())
+    }
+
+    pub fn developer_return_starting_piece(&mut self, cell: usize) -> Result<String, JsValue> {
+        let position = base_board_position(cell)?;
+        self.profile
+            .developer_return_starting_piece(position)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        Ok(self.snapshot())
+    }
+
+    pub fn developer_remove_starting_piece(&mut self, cell: usize) -> Result<String, JsValue> {
+        let position = base_board_position(cell)?;
+        self.profile
+            .developer_remove_starting_piece(position)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        Ok(self.snapshot())
+    }
+
+    pub fn developer_remove_owned_piece(&mut self, owned_piece_id: u64) -> Result<String, JsValue> {
+        self.profile
+            .developer_remove_owned_piece(owned_piece_id)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        Ok(self.snapshot())
+    }
+
+    pub fn developer_clear_inventory(&mut self) -> String {
+        self.profile.developer_clear_inventory();
+        self.snapshot()
+    }
+
+    pub fn developer_clear_starting_position(&mut self) -> String {
+        self.profile.developer_clear_starting_position();
+        self.snapshot()
+    }
+
+    pub fn developer_delete_starting_pieces(&mut self) -> String {
+        self.profile.developer_delete_starting_pieces();
+        self.snapshot()
+    }
+
+    pub fn developer_reset_starting_position(&mut self) -> String {
+        self.profile.developer_reset_starting_position();
+        self.snapshot()
     }
 }
 
@@ -905,11 +992,10 @@ mod save_tests {
         use serde_json::{json, Value};
 
         let entries: Vec<Value> = serde_json::from_str(&encounter_catalog()).unwrap();
-        let entries: Vec<_> = entries.into_iter().filter(|entry| entry["index"].as_u64().unwrap() < 63).collect();
-        assert_eq!(entries.len(), 8 + 16 + 10);
+        assert_eq!(entries.len(), 8 + 16 + 18);
         for (floor, prefix, expected_tiers) in [
             (2, "plain-2F-", [5, 10, 1]),
-            (3, "mono-3F-", [5, 4, 1]),
+            (3, "mono-3F-", [8, 9, 1]),
         ] {
             let mut tiers = [0; 3];
             for entry in entries.iter().filter(|entry| entry["floor"] == floor) {
@@ -1014,8 +1100,45 @@ mod save_tests {
 
         let live = web.dispatch(r#"{"type":"enemy_step"}"#).unwrap();
         assert_ne!(response.ticket.revision, web.state_revision());
-        assert_eq!(restored.dispatch(&recommendation).unwrap(), live);
+        let loaded = restored.dispatch(&recommendation).unwrap();
+        let without_undo = |snapshot: &str| {
+            let mut snapshot: serde_json::Value = serde_json::from_str(snapshot).unwrap();
+            snapshot.as_object_mut().unwrap().remove("can_undo");
+            snapshot
+        };
+        assert_eq!(without_undo(&loaded), without_undo(&live));
         assert_eq!(restored.export_state(), web.export_state());
+    }
+
+    #[test]
+    fn battle_restores_advance_revision_and_keep_session_settings() {
+        let mut game = WebGame::start_expedition_debugger(r#"{"seed":41,"floor":1,"gold":90}"#).unwrap();
+        game.debug_enter_node("combat", Some(0)).unwrap();
+        let opening = game.export_state();
+        let session_id = game.session_id();
+        let movement = game.game.snapshot().moves.into_iter().find(|m| m.promotion.is_none()).unwrap();
+        let command = serde_json::json!({"type":"move", "from":movement.from, "to":movement.to});
+        game.dispatch(&command.to_string()).unwrap();
+        let restored = WebGame::restore_slot(&game.export_state(), "debugger").unwrap();
+        assert!(game.game.snapshot().can_undo);
+        assert!(!restored.game.snapshot().can_undo);
+        assert_eq!(restored.export_state(), game.export_state());
+
+        let revision = game.state_revision();
+        game.dispatch(r#"{"type":"undo_battle_action"}"#).unwrap();
+        assert_eq!(game.state_revision(), revision + 1);
+        assert_eq!(game.export_state(), opening);
+
+        game.debug_finish_battle(false).unwrap();
+        assert!(game.game.snapshot().can_retry_battle);
+        let restored = WebGame::restore_state(&game.export_state()).unwrap();
+        assert!(!restored.game.snapshot().can_retry_battle);
+        let revision = game.state_revision();
+        game.dispatch(r#"{"type":"retry_battle"}"#).unwrap();
+        assert_eq!(game.state_revision(), revision + 1);
+        assert_eq!(game.session_id(), session_id);
+        assert!(game.developer_mode && game.debugger);
+        assert_eq!(game.export_state(), opening);
     }
 
     #[test]
@@ -1094,6 +1217,8 @@ mod save_tests {
             dungeons::OPENING_ID,
             &restored,
             Some("web-exp-1".into()),
+            None,
+            None,
         )
         .unwrap();
         let game_snap: Value = serde_json::from_str(&game.snapshot()).unwrap();
@@ -1106,6 +1231,8 @@ mod save_tests {
             17,
             &restored,
             Some("web-chronicle-1".into()),
+            None,
+            None,
         )
         .unwrap();
         let c_snap: Value = serde_json::from_str(&chronicle.snapshot()).unwrap();
@@ -1123,6 +1250,8 @@ mod save_tests {
             dungeons::OPENING_ID,
             &profile,
             Some("web-clear-exp".into()),
+            None,
+            None,
         )
         .unwrap();
         let boss_encounter = game

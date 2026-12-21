@@ -23,6 +23,10 @@ pub struct RecruitedPieceSave {
 pub struct GameStateSave {
     pub session: SessionSave,
     pub expedition_id: String,
+    #[serde(default)]
+    pub ascension: u8,
+    #[serde(default)]
+    pub battle_time_remaining_ms: Option<u32>,
     pub route: RouteSave,
     pub seed: u32,
     pub floor: u32,
@@ -136,6 +140,8 @@ impl Game {
         GameStateSave {
             session,
             expedition_id: self.expedition_id.clone(),
+            ascension: self.ascension,
+            battle_time_remaining_ms: self.battle_time_remaining_ms,
             route: self.route.export_state(),
             seed: self.seed,
             floor: self.floor,
@@ -284,6 +290,8 @@ impl Game {
             bosses_defeated: traversal.bosses_defeated,
             battle,
             expedition_id: state.expedition_id,
+            ascension: state.ascension,
+            battle_time_remaining_ms: state.battle_time_remaining_ms,
             recruited_pieces,
             dungeons: ctx.dungeons,
             route,
@@ -320,6 +328,8 @@ impl Game {
             enemy_intents: Vec::new(),
             enemy_intent_step: 0,
             enemy_ability_rounds: Map::new(),
+            battle_undo_stack: Vec::new(),
+            battle_start_checkpoint: None,
         };
         game.restore_enemy_turn(state.enemy, &ctx.field("enemy"))?;
         game.validate_saved_boundary(ctx)?;
@@ -327,6 +337,19 @@ impl Game {
     }
 
     fn validate_saved_boundary(&self, ctx: &RestoreContext) -> Result<(), SaveError> {
+        if self.ascension > MAX_ASCENSION || (!self.is_product_run() && self.ascension != 0) {
+            return Err(ctx.field("ascension").invalid("invalid ascension level"));
+        }
+        let limit = AscensionRules::for_level(self.ascension).battle_time_limit_ms;
+        let valid_timer = match (self.phase, limit, self.battle_time_remaining_ms) {
+            (RunPhase::Combat, Some(limit), Some(remaining)) => (1..=limit).contains(&remaining),
+            (RunPhase::Combat, Some(_), None) => false,
+            (_, _, None) => true,
+            _ => false,
+        };
+        if !valid_timer {
+            return Err(ctx.field("battle_time_remaining_ms").invalid("invalid battle timer"));
+        }
         let kind = self.node_kind();
         let visit = self.nodes.event.active.as_ref();
         let has_duel = self.nodes.duel.is_some();

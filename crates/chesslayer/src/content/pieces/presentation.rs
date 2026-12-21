@@ -45,6 +45,9 @@ pub struct PiecePresentation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quick_special: Option<&'static str>,
     pub quick_special_from_description: bool,
+    /// Reveal the piece guide without a roster or upgrade unlock.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub public_codex: bool,
     /// Supplemental traits shown in authored order before other declared reactions.
     #[serde(skip)]
     pub passive_abilities: &'static [PassivePresentation],
@@ -65,6 +68,7 @@ impl PiecePresentation {
         quick_movement: None,
         quick_special: None,
         quick_special_from_description: false,
+        public_codex: false,
         passive_abilities: &[],
     };
 

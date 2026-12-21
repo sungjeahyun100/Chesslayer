@@ -6,6 +6,7 @@ import type {
   EventCommand,
   GrowthAction,
   Piece,
+  PieceCombatPreview,
   PieceStatus,
   RandomAbilityView,
   RestOption,
@@ -115,9 +116,13 @@ export function buildSyntheticInspectPiece(params: {
   statuses?: PieceStatus[];
   royal?: boolean;
   randomAbilities?: RandomAbilityView[];
+  combatPreview?: PieceCombatPreview;
 }): Piece {
-  const { id, kind, key, name, description, square, cell = 35, spec, statuses = [], royal = false, randomAbilities } = params;
-  const stats = spec?.starting_stats
+  const {
+    id, kind, key, name, description, square, cell = 35, spec, statuses = [],
+    royal = false, randomAbilities, combatPreview,
+  } = params;
+  const stats = combatPreview?.stats ?? (spec?.starting_stats
     ? {
         health: spec.starting_stats[0],
         max_health: spec.starting_stats[0],
@@ -126,12 +131,12 @@ export function buildSyntheticInspectPiece(params: {
         disarmed: false,
         name: null,
       }
-    : undefined;
+    : undefined);
 
   return {
     id,
     kind,
-    move_mana_cost: spec?.move_mana_cost,
+    move_mana_cost: combatPreview?.move_mana_cost ?? spec?.move_mana_cost,
     layer: spec?.initial_layer,
     name: spec?.name ?? name,
     key: spec?.key ?? key,

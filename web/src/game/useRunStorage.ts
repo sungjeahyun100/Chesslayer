@@ -42,6 +42,17 @@ export function useRunStorage(adapter: RunSaveAdapter = localRunSaves) {
       }, () => setSaveNotice("진행 상태를 저장하지 못했습니다."));
   }, [adapter]);
 
+  const clearRun = useCallback(async () => {
+    const next = pendingWrite.current
+      .then(() => adapter.clear("campaign"))
+      .then(() => {
+        setHasSave(false);
+        setSaveNotice("");
+      }, () => setSaveNotice("저장된 원정을 정리하지 못했습니다."));
+    pendingWrite.current = next;
+    await next;
+  }, [adapter]);
+
   function toggleDeveloperMode() {
     const next = !developerMode;
     setDeveloperMode(next);
@@ -52,5 +63,5 @@ export function useRunStorage(adapter: RunSaveAdapter = localRunSaves) {
     }
   }
 
-  return { developerMode, hasSave, saveNotice, load, readRun, rejectRun, persist, toggleDeveloperMode };
+  return { developerMode, hasSave, saveNotice, load, readRun, rejectRun, persist, clearRun, toggleDeveloperMode };
 }

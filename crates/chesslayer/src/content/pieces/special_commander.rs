@@ -12,13 +12,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         quick_special: Some("8방향 5칸 사격 · 전투 시작 시 가호"),
         passive_abilities: &[
             PassivePresentation::new(
-                "special_commander_shot",
-                "⌖",
-                "특수전 사격 지침",
-                "여덟 방향 다섯 칸 이내를 사격합니다(기본 명중 95%, 거리당 4%p 감소).",
-                Some("사격 시"),
-            ),
-            PassivePresentation::new(
                 "special_commander_ward",
                 "✝",
                 "전투 개시 가호",
@@ -29,11 +22,17 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ..PiecePresentation::new("킹")
     },
     starting_bonuses: crate::battle::KindPassive { ward: true },
-    active_abilities: &[ActiveAbilityDefinition::shot(SHOT_PROFILE)],
+    active_abilities: &[ActiveAbilityDefinition::named_shot(
+        SHOT_PROFILE,
+        "특수전 사격",
+        SHOT_DESCRIPTION,
+    )],
     value: 80,
-    description: "킹 행마. 여덟 방향 다섯 칸 이내 사격, 명중률 95%에서 거리당 4%p 감소. 매 전투 시작 시 가호를 얻습니다.",
+    description: "킹 행마. 제자리에서 사격할 수 있으며 매 전투 시작 시 가호를 얻습니다.",
     ..PieceDefinition::new(SPECIAL_COMMANDER, "special_commander", "특수부대 지휘관", movement)
 };
+
+pub(super) const SHOT_DESCRIPTION: &str = "여덟 방향으로 5칸 이내를 사격합니다. 1칸 명중률은 95%이며, 멀어질수록 1칸당 4%p 감소합니다.";
 
 // Each piece keeps its complete movement script here. Coordinates are owner-relative.
 fn movement() -> String {

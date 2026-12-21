@@ -1,5 +1,6 @@
 //! Shared combat attributes and live position predicates. Presets never set predicates.
 use super::*;
+use crate::content::random_abilities;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -36,6 +37,35 @@ impl Default for CombatStats {
 }
 
 impl CombatStats {
+    pub(crate) fn preview(
+        definition: &PieceDefinition,
+        abilities: &[crate::RandomAbilityId],
+    ) -> Self {
+        let (health, attack) = definition.initial_stats().unwrap_or((1, 1));
+        let mut stats = Self {
+            health,
+            max_health: health,
+            attack,
+            ..Self::default()
+        };
+        if let Some(initialize) = definition.boss {
+            let boss = initialize();
+            stats.health = boss.hp;
+            stats.max_health = boss.max_health;
+        }
+        stats.with_bonuses(
+            random_abilities::attack_bonus(abilities),
+            random_abilities::health_bonus(abilities),
+        )
+    }
+
+    pub(super) fn with_bonuses(mut self, attack: i32, health: i32) -> Self {
+        self.attack = self.attack.saturating_add(attack);
+        self.health = self.health.saturating_add(health);
+        self.max_health = self.max_health.saturating_add(health);
+        self
+    }
+
     pub(crate) fn carried_health(&self) -> (i32, i32) {
         let max_health = self.max_health.max(1);
         (self.health.clamp(1, max_health), max_health)
@@ -80,6 +110,9 @@ impl Battle {
             let Some(victim) = self.board.piece_at(at)? else {
                 continue;
             };
+            if victim.kind == pieces::BARRIER {
+                continue;
+            }
             let stats = self.stats(victim.id);
             let health = stats.health.saturating_sub(damage).max(0);
             let origin = self.capture_origin_or(CaptureCause::Other);
@@ -130,6 +163,9 @@ impl Battle {
         stats
     }
     pub fn set_health(&mut self, id: PieceId, health: i32, max_health: i32) {
+        if self.piece_position(id).is_some_and(|(_, p)| p.kind == pieces::BARRIER) {
+            return;
+        }
         let s = self.stats_mut(id);
         s.health = health;
         s.max_health = max_health.max(health);

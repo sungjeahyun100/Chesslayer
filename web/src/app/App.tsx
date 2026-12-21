@@ -83,8 +83,10 @@ export function App() {
           onClearError={() => profileStorage.setProfileError("")}
           onUseJoinContract={profileStorage.useJoinContract}
           onUsePositionSwap={profileStorage.usePositionSwap}
+          onReturnStartingPiece={profileStorage.returnStartingPiece}
           onDeveloperSetCurrencies={profileStorage.developerSetCurrencies}
           onDeveloperAddPieces={profileStorage.developerAddOwnedPieces}
+          onDeveloperFormationAction={profileStorage.developerFormationAction}
           onResume={session.resume}
           onOpenDungeons={() => {
             setError("");
@@ -115,13 +117,14 @@ export function App() {
           ready={ready}
           hasSave={hasSave}
           dungeonCatalog={dungeonCatalog}
-          startingPieceCount={profileStorage.profileSnapshot?.starting_position.length ?? 2}
+          profile={profileStorage.profileSnapshot}
+          developerMode={developerMode}
           onBack={() => {
             setError("");
             setScreen("hub");
           }}
           onResume={session.resume}
-          onStartDungeon={(dungeonId) => session.startDungeon(dungeonId)}
+          onStartDungeon={session.startDungeon}
           onStartChronicle={session.startChronicle}
         />
       )}
@@ -135,11 +138,13 @@ export function App() {
           onClearError={() => profileStorage.setProfileError("")}
           onUseJoinContract={profileStorage.useJoinContract}
           onUsePositionSwap={profileStorage.usePositionSwap}
-          onSacrificePiece={profileStorage.sacrificePiece}
-          onExchangeContract={profileStorage.exchangeContract}
+          onReturnStartingPiece={profileStorage.returnStartingPiece}
+          onRerollRandomAbilities={profileStorage.rerollRandomAbilities}
           onEnhancePiece={profileStorage.enhancePiece}
           onDeveloperSetCurrencies={profileStorage.developerSetCurrencies}
           onDeveloperAddPieces={profileStorage.developerAddOwnedPieces}
+          onDeveloperFormationAction={profileStorage.developerFormationAction}
+          onDeveloperInventoryAction={profileStorage.developerInventoryAction}
           onBack={() => {
             setError("");
             profileStorage.setProfileError("");

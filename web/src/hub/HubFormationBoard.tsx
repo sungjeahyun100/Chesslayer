@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import { useAnchoredCellPopover } from "../board/boardDrag";
 import { BoardPiece } from "../board/BoardPiece";
@@ -6,7 +6,7 @@ import { BoardFrame, BoardSquare, ChessBoard } from "../board/ChessBoard";
 import { cellSquareName } from "../board/boardCoords";
 import { buildSyntheticInspectPiece } from "../expedition/expeditionView";
 import { PieceImage } from "../PieceImage";
-import type { OwnedPieceView, Piece, ProfileSnapshot, StartingSlotView } from "../types";
+import type { DeveloperFormationAction, OwnedPieceView, Piece, ProfileSnapshot, StartingSlotView } from "../types";
 import {
   FORMATION_MIN_RANK,
   FORMATION_RANK_COUNT,
@@ -41,7 +41,9 @@ export function HubFormationBoard({
   drag,
   landingCells,
   inspectingPieceId,
-  enableEmptyCellJoinPicker = true,
+  enableJoinPicker = true,
+  developerMode = false,
+  onDeveloperFormationAction,
   onInspectPiece,
   onHoverInfo,
   onHint,
@@ -52,15 +54,24 @@ export function HubFormationBoard({
   drag: FormationDragController;
   landingCells: ReadonlySet<number>;
   inspectingPieceId: number | null;
-  enableEmptyCellJoinPicker?: boolean;
+  enableJoinPicker?: boolean;
+  developerMode?: boolean;
+  onDeveloperFormationAction?: (action: DeveloperFormationAction) => Promise<boolean>;
   onInspectPiece: (piece: Piece, rect: DOMRect | null, lookupSelector: string) => void;
   onHoverInfo?: (info: HubHoverInfo | null) => void;
   onHint: (message: string) => void;
 }) {
   const popoverRef = useRef<HTMLDivElement>(null);
   const joinPickerRef = useRef<HTMLDivElement>(null);
+  const resetTimerRef = useRef<number | null>(null);
+  const devBusyRef = useRef(false);
   const [hoveredCell, setHoveredCell] = useState<number | null>(null);
   const [joinPickerCell, setJoinPickerCell] = useState<number | null>(null);
+  const [devBusy, setDevBusy] = useState(false);
+  const [resetConfirm, setResetConfirm] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    { kind: "piece"; cell: number; name: string } | { kind: "all" } | null
+  >(null);
 
   const compendiumByKind = useMemo(
     () => new Map(compendiumPieces.map((entry) => [entry.kind, entry])),
@@ -87,6 +98,7 @@ export function HubFormationBoard({
             spec,
             royal: slot.royal,
             randomAbilities: slot.random_abilities,
+            combatPreview: slot.combat_preview,
           }),
         };
       }),
@@ -113,8 +125,105 @@ export function HubFormationBoard({
   );
 
   const isModeActive = drag.activeMode !== null;
-  const joinContracts = snapshot?.currencies.join_contracts ?? 0;
-  const positionSwaps = snapshot?.currencies.position_swaps ?? 0;
+  const removableSlotCount = slots.filter((slot) => !slot.royal).length;
+  const selectedSlot = drag.selectedSwapCell === null ? null : slotsByCell.get(drag.selectedSwapCell);
+  const pickerOccupant = joinPickerCell === null ? null : slotsByCell.get(joinPickerCell);
+
+  const focusBoardCell = useCallback((cell: number) => {
+    boardRef.current?.querySelector<HTMLButtonElement>(`button[data-cell="${cell}"]`)?.focus();
+  }, [boardRef]);
+
+  const clearResetTimer = useCallback(() => {
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearResetTimer();
+  }, [clearResetTimer]);
+
+  useEffect(() => {
+    if (developerMode) return;
+    clearResetTimer();
+    setResetConfirm(false);
+    setDeleteConfirm(null);
+  }, [developerMode, clearResetTimer]);
+
+  useEffect(() => {
+    if (!deleteConfirm) return;
+    if (deleteConfirm.kind === "piece" && !slotsByCell.has(deleteConfirm.cell)) {
+      setDeleteConfirm(null);
+    } else if (deleteConfirm.kind === "all" && removableSlotCount === 0) {
+      setDeleteConfirm(null);
+    }
+  }, [deleteConfirm, slotsByCell, removableSlotCount]);
+
+  const runDeveloperAction = async (action: DeveloperFormationAction): Promise<boolean> => {
+    if (!developerMode || !onDeveloperFormationAction) return false;
+    if (
+      (action.type === "return_piece" || action.type === "remove_piece") &&
+      slotsByCell.get(action.cell)?.royal
+    ) {
+      onHint("로얄 기물은 진영에서 제거할 수 없습니다.");
+      return false;
+    }
+    if (devBusyRef.current) return false;
+    devBusyRef.current = true;
+    setDevBusy(true);
+    drag.resetSelection();
+    const targetCell =
+      action.type === "return_piece" || action.type === "remove_piece" ? action.cell : null;
+    const targetName = targetCell === null ? null : pieceByCell.get(targetCell)?.name ?? null;
+    try {
+      const ok = await onDeveloperFormationAction(action);
+      if (!ok) return false;
+      clearResetTimer();
+      setResetConfirm(false);
+      if (action.type === "return_piece" && targetName) {
+        onHint(`${targetName}을(를) 진영에서 제거하고 인벤토리로 반환했습니다.`);
+      } else if (action.type === "remove_piece" && targetName) {
+        onHint(`${targetName}을(를) 진영에서 완전히 제거했습니다.`);
+      } else if (action.type === "clear") {
+        onHint("로얄 기물을 제외한 모든 기물을 인벤토리로 반환했습니다.");
+      } else if (action.type === "delete_all") {
+        onHint("로얄 기물을 제외한 모든 기물을 시작 진영에서 삭제했습니다.");
+      } else if (action.type === "reset") {
+        onHint("기본 시작 진영으로 복원했습니다. 기존에 배치한 보유 기물은 인벤토리로 반환됩니다.");
+      }
+      return true;
+    } finally {
+      devBusyRef.current = false;
+      setDevBusy(false);
+    }
+  };
+
+  const handleConfirmDeveloperDelete = async () => {
+    if (!deleteConfirm || devBusy) return;
+    const action: DeveloperFormationAction =
+      deleteConfirm.kind === "piece"
+        ? { type: "remove_piece", cell: deleteConfirm.cell }
+        : { type: "delete_all" };
+    const ok = await runDeveloperAction(action);
+    if (ok) setDeleteConfirm(null);
+  };
+
+  const handleResetFormationClick = () => {
+    if (devBusy) return;
+    if (!resetConfirm) {
+      clearResetTimer();
+      setResetConfirm(true);
+      resetTimerRef.current = window.setTimeout(() => {
+        resetTimerRef.current = null;
+        setResetConfirm(false);
+      }, 3000);
+      return;
+    }
+    clearResetTimer();
+    setResetConfirm(false);
+    void runDeveloperAction({ type: "reset" });
+  };
 
   useEffect(() => {
     if (pendingAction || drag.selectedSwapCell !== null || drag.selectedJoinId !== null) {
@@ -124,6 +233,7 @@ export function HubFormationBoard({
 
   useEffect(() => {
     if (joinPickerCell === null) return;
+    joinPickerRef.current?.querySelector("button")?.focus({ preventScroll: true });
     const onPointerDown = (event: PointerEvent) => {
       if (joinPickerRef.current && !joinPickerRef.current.contains(event.target as Node)) {
         setJoinPickerCell(null);
@@ -133,6 +243,7 @@ export function HubFormationBoard({
       if (event.key === "Escape") {
         event.preventDefault();
         setJoinPickerCell(null);
+        focusBoardCell(joinPickerCell);
       }
     };
     window.addEventListener("pointerdown", onPointerDown);
@@ -141,7 +252,7 @@ export function HubFormationBoard({
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [joinPickerCell]);
+  }, [joinPickerCell, focusBoardCell]);
 
   const findPieceRect = (pieceId: number, fallbackCell: number): DOMRect | null => {
     const pieceImg =
@@ -153,6 +264,95 @@ export function HubFormationBoard({
 
   return (
     <div className="expedition-board-stage-wrap hub-board-stage-wrap">
+      {developerMode && onDeveloperFormationAction && (
+        <div className="dev-board-toolbar" role="region" aria-label="시작 진영 개발자 도구">
+          <div className="dev-board-toolbar-main">
+            <span className="dev-badge">DEV</span>
+            <div className="dev-board-toolbar-actions">
+              <button
+                type="button"
+                className="dev-board-btn"
+                disabled={devBusy || !snapshot || removableSlotCount === 0}
+                title="로얄 기물을 제외한 모든 기물을 인벤토리로 반환합니다."
+                onClick={() => void runDeveloperAction({ type: "clear" })}
+              >
+                진영 비우기
+              </button>
+              <button
+                type="button"
+                className="dev-board-btn is-danger"
+                disabled={devBusy || !snapshot || removableSlotCount === 0}
+                title="로얄 기물을 제외한 모든 기물을 진영과 인벤토리에서 삭제합니다."
+                onClick={() => setDeleteConfirm({ kind: "all" })}
+              >
+                전체삭제
+              </button>
+              <button
+                type="button"
+                className={`dev-board-btn${resetConfirm ? " is-confirming" : ""}`}
+                disabled={devBusy || !snapshot}
+                onBlur={() => {
+                  if (!resetConfirm) return;
+                  clearResetTimer();
+                  setResetConfirm(false);
+                }}
+                onClick={handleResetFormationClick}
+                title="기본 시작 진영으로 복원합니다. 기존에 배치한 보유 기물은 인벤토리로 반환됩니다."
+              >
+                {resetConfirm ? "정말 복원? (재클릭)" : "기본 진영 복원"}
+              </button>
+            </div>
+          </div>
+          <p className="dev-board-shortcut-hint">
+            좌클릭: 삭제 / Shift+좌클릭: 인벤토리 반환 · 로얄 기물 유지
+          </p>
+          {deleteConfirm && (
+            <div
+              className="sacrifice-confirm-box"
+              role="alertdialog"
+              aria-label={
+                deleteConfirm.kind === "piece" ? "진영 기물 삭제 확인" : "진영 전체 삭제 확인"
+              }
+            >
+              <p>
+                {deleteConfirm.kind === "piece" ? (
+                  <>
+                    정말 <strong>{deleteConfirm.name}</strong> 기물을 삭제하시겠습니까?
+                    진영과 인벤토리에서 완전히 제거되며 되돌릴 수 없습니다.
+                  </>
+                ) : (
+                  <>
+                    정말 시작 진영의 모든 비로얄 기물을 삭제하시겠습니까? 시작 진영에 배치된
+                    보유 기물은 인벤토리에서도 제거되며 되돌릴 수 없습니다.
+                  </>
+                )}
+              </p>
+              <div className="sacrifice-confirm-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={devBusy}
+                  onClick={() => setDeleteConfirm(null)}
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  className="primary danger"
+                  disabled={devBusy}
+                  onClick={() => void handleConfirmDeveloperDelete()}
+                >
+                  {devBusy
+                    ? "삭제 중..."
+                    : deleteConfirm.kind === "piece"
+                      ? "삭제 확인"
+                      : "전체 삭제 확인"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       <BoardFrame
         showCoords
         rankLabels={FORMATION_RANK_LABELS}
@@ -186,15 +386,16 @@ export function HubFormationBoard({
             const piece = pieceByCell.get(cell);
 
             const isSwapOrigin = drag.swapOriginCell === cell;
-            const isJoinValid = drag.activeMode === "join" && !slot;
-            const isJoinBlocked = drag.activeMode === "join" && Boolean(slot);
+            const isJoinEmptyValid = drag.activeMode === "join" && !slot;
+            const isJoinReplaceValid = drag.activeMode === "join" && slot && !slot.royal;
+            const isJoinBlocked = drag.activeMode === "join" && slot?.royal;
             const isSwapEmptyValid = drag.activeMode === "swap" && !isSwapOrigin && !slot;
             const isSwapExchangeValid = drag.activeMode === "swap" && !isSwapOrigin && Boolean(slot);
             const isJoinPickerOpen = joinPickerCell === cell;
 
-            const validTargetType = isJoinValid || isSwapEmptyValid
+            const validTargetType = isJoinEmptyValid || isSwapEmptyValid
               ? "empty"
-              : isSwapExchangeValid
+              : isJoinReplaceValid || isSwapExchangeValid
                 ? "replace"
                 : undefined;
 
@@ -207,10 +408,10 @@ export function HubFormationBoard({
               "hub-board-square",
               slot ? "has-living" : "is-vacant",
               slot?.royal ? "is-royal-square" : "",
-              slot && positionSwaps > 0 && drag.activeMode !== "join" ? "is-draggable-slot" : "",
+              slot && drag.activeMode !== "join" ? "is-draggable-slot" : "",
               isSwapOrigin ? "is-swap-origin" : "",
-              isJoinValid || isSwapEmptyValid ? "is-recruit-empty" : "",
-              isSwapExchangeValid ? "is-recruit-replace" : "",
+              isJoinEmptyValid || isSwapEmptyValid ? "is-recruit-empty" : "",
+              isJoinReplaceValid || isSwapExchangeValid ? "is-recruit-replace" : "",
               isJoinBlocked || (drag.activeMode === "swap" && isSwapOrigin) ? "is-recruit-dimmed" : "",
               isPreviewTarget || isJoinPickerOpen ? "is-recruit-preview-cell" : "",
               isBlockedHover ? "is-royal-locked-hover" : "",
@@ -220,14 +421,14 @@ export function HubFormationBoard({
               .join(" ");
 
             const ariaLabel = slot
-              ? `${square} ${slot.name}${slot.royal ? " · 로얄" : ""}`
+              ? `${square} ${slot.name}${slot.royal ? (isJoinBlocked ? " · 로얄 교체 불가" : " · 로얄") : ""}`
               : `${square} 빈 칸`;
 
             const canClick =
               Boolean(slot) ||
               drag.selectedJoinId !== null ||
               drag.selectedSwapCell !== null ||
-              (enableEmptyCellJoinPicker && availableInventoryPieces.length > 0);
+              (enableJoinPicker && availableInventoryPieces.length > 0);
 
             return (
               <BoardSquare
@@ -263,10 +464,27 @@ export function HubFormationBoard({
                   setHoveredCell((cur) => (cur === cell ? null : cur));
                   onHoverInfo?.(null);
                 }}
-                onClick={() => {
+                onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
                   if (drag.consumeSuppressedClick()) return;
+                  if (developerMode && onDeveloperFormationAction && slot) {
+                    setJoinPickerCell(null);
+                    if (event.shiftKey) {
+                      void runDeveloperAction({ type: "return_piece", cell });
+                      return;
+                    }
+                    if (slot.royal) {
+                      onHint("로얄 기물은 진영에서 제거할 수 없습니다.");
+                      return;
+                    }
+                    setDeleteConfirm({
+                      kind: "piece",
+                      cell,
+                      name: piece?.name ?? slot.name,
+                    });
+                    return;
+                  }
                   if (
-                    enableEmptyCellJoinPicker &&
+                    enableJoinPicker &&
                     !slot &&
                     drag.selectedJoinId === null &&
                     drag.selectedSwapCell === null &&
@@ -323,7 +541,9 @@ export function HubFormationBoard({
                 >
                   <PieceImage pieceKey={drag.previewPiece.key} owner={0} />
                   {drag.previewIsExchange && (
-                    <span className="expedition-board-replace-badge">⇄ 교환</span>
+                    <span className="expedition-board-replace-badge">
+                      {drag.activeMode === "join" ? "교체" : "⇄ 교환"}
+                    </span>
                   )}
                 </span>
               )}
@@ -334,7 +554,7 @@ export function HubFormationBoard({
                   style={formationCellStyle(drag.blockedHoverCell)}
                   aria-hidden="true"
                 >
-                  <span className="expedition-board-locked-badge">이미 배치됨</span>
+                  <span className="expedition-board-locked-badge">로얄 교체 불가</span>
                 </span>
               )}
             </div>
@@ -342,62 +562,73 @@ export function HubFormationBoard({
         />
       </BoardFrame>
 
+      {selectedSlot && !selectedSlot.royal && (
+        <div className="expedition-board-pop-actions hub-formation-actions">
+          {enableJoinPicker && availableInventoryPieces.length > 0 && (
+            <button
+              type="button"
+              className="expedition-board-pop-cancel"
+              disabled={drag.busy}
+              onClick={() => {
+                drag.resetSelection();
+                setJoinPickerCell(selectedSlot.cell);
+              }}
+            >
+              보유 기물로 교체
+            </button>
+          )}
+          <button
+            type="button"
+            className="expedition-board-pop-cancel"
+            disabled={drag.busy}
+            onClick={drag.returnSelectedPiece}
+          >
+            배치 해제
+          </button>
+        </div>
+      )}
+
       {joinPickerCell !== null && (
         <div
           ref={joinPickerRef}
           className="expedition-board-popover hub-join-picker-pop"
           role="dialog"
-          aria-label="기물 합류 선택"
+          aria-label={pickerOccupant ? "기물 교체 선택" : "기물 합류 선택"}
           style={{ left: joinPickerStyle.left, top: joinPickerStyle.top }}
         >
           <p className="expedition-board-pop-question">
-            {cellSquareName(joinPickerCell).toUpperCase()} 칸에 합류시킬 기물을 선택하세요
+            {cellSquareName(joinPickerCell).toUpperCase()} 칸에 {pickerOccupant ? "교체할" : "합류시킬"} 기물을 선택하세요
           </p>
-          {joinContracts <= 0 && (
-            <p className="hub-join-picker-shortage" role="status">
-              합류 계약서가 부족합니다. (1장 필요)
-            </p>
-          )}
           <div className="hub-join-picker-list">
-            {availableInventoryPieces.map((owned) => {
-              const shortage = joinContracts <= 0;
-              return (
-                <button
-                  key={owned.id}
-                  type="button"
-                  data-owned-piece-id={owned.id}
-                  data-shortage={shortage ? "true" : undefined}
-                  className={`hub-join-picker-item${shortage ? " is-shortage" : ""}`}
-                  onClick={() => {
-                    if (shortage) {
-                      onHint("합류 계약서가 부족합니다. (1장 필요)");
-                      return;
-                    }
-                    const target = joinPickerCell;
-                    setJoinPickerCell(null);
-                    drag.stageJoinForCell(owned, target);
-                  }}
-                >
-                  <PieceImage pieceKey={owned.key} owner={0} name={owned.name} />
-                  <span>
-                    <strong>{owned.name}</strong>
-                    <small>
-                      {shortage
-                        ? "계약서 부족"
-                        : owned.random_abilities.length > 0
-                          ? owned.random_abilities.map((a) => a.name).join(", ")
-                          : "합류 계약서 1장 소모"}
-                    </small>
-                  </span>
-                </button>
-              );
-            })}
+            {availableInventoryPieces.map((owned) => (
+              <button
+                key={owned.id}
+                type="button"
+                data-owned-piece-id={owned.id}
+                className="hub-join-picker-item"
+                onClick={() => {
+                  setJoinPickerCell(null);
+                  drag.stageJoinForCell(owned, joinPickerCell);
+                }}
+              >
+                <PieceImage pieceKey={owned.key} owner={0} name={owned.name} />
+                <span>
+                  <strong>{owned.name}</strong>
+                  {owned.random_abilities.length > 0 && (
+                    <small>{owned.random_abilities.map((ability) => ability.name).join(", ")}</small>
+                  )}
+                </span>
+              </button>
+            ))}
           </div>
           <div className="expedition-board-pop-actions">
             <button
               type="button"
               className="expedition-board-pop-cancel"
-              onClick={() => setJoinPickerCell(null)}
+              onClick={() => {
+                setJoinPickerCell(null);
+                focusBoardCell(joinPickerCell);
+              }}
             >
               닫기
             </button>
@@ -408,13 +639,15 @@ export function HubFormationBoard({
       {pendingAction?.kind === "join" && (
         <div
           ref={popoverRef}
-          className="expedition-board-popover expedition-recruit-confirm-pop is-empty"
+          className={`expedition-board-popover expedition-recruit-confirm-pop ${pendingAction.targetSlot ? "is-replace" : "is-empty"}`}
           role="dialog"
-          aria-label="합류 계약서 사용 확인"
+          aria-label={pendingAction.targetSlot ? "기물 교체 확인" : "기물 합류 확인"}
           style={{ left: popoverStyle.left, top: popoverStyle.top }}
         >
           <p className="expedition-board-pop-question">
-            시작 포지션에 이 기물을 합류시키시겠습니까?
+            {pendingAction.targetSlot
+              ? `${pendingAction.targetSlot.name}을(를) 인벤토리로 돌려보내고 교체하시겠습니까?`
+              : "시작 포지션에 이 기물을 합류시키시겠습니까?"}
           </p>
           <div className="expedition-recruit-single-preview">
             <PieceImage
@@ -429,23 +662,24 @@ export function HubFormationBoard({
               </span>
             </div>
           </div>
-          <p className="hub-confirm-cost">
-            합류 계약서 <strong>1장</strong> 소모 · 보유 {joinContracts}장 → {Math.max(0, joinContracts - 1)}장
-          </p>
           <div className="expedition-board-pop-actions">
             <button
               type="button"
               className="primary"
-              disabled={drag.busy || joinContracts <= 0}
+              disabled={drag.busy}
               onClick={drag.commitPending}
             >
-              합류 확정
+              {pendingAction.targetSlot ? "교체 확정" : "합류 확정"}
             </button>
             <button
               type="button"
               className="expedition-board-pop-cancel"
               disabled={drag.busy}
-              onClick={drag.cancelPending}
+              autoFocus
+              onClick={() => {
+                drag.cancelPending();
+                focusBoardCell(pendingAction.targetCell);
+              }}
             >
               취소
             </button>
@@ -458,7 +692,7 @@ export function HubFormationBoard({
           ref={popoverRef}
           className={`expedition-board-popover expedition-recruit-confirm-pop ${pendingAction.mode === "exchange" ? "is-replace" : "is-empty"}`}
           role="dialog"
-          aria-label="위치 교환서 사용 확인"
+          aria-label={pendingAction.targetSlot ? "위치 교환 확인" : "위치 이동 확인"}
           style={{ left: popoverStyle.left, top: popoverStyle.top }}
         >
           <p className="expedition-board-pop-question">
@@ -507,14 +741,11 @@ export function HubFormationBoard({
               </div>
             </div>
           )}
-          <p className="hub-confirm-cost">
-            위치 교환서 <strong>1장</strong> 소모 · 보유 {positionSwaps}장 → {Math.max(0, positionSwaps - 1)}장
-          </p>
           <div className="expedition-board-pop-actions">
             <button
               type="button"
               className="primary"
-              disabled={drag.busy || positionSwaps <= 0}
+              disabled={drag.busy}
               onClick={drag.commitPending}
             >
               {pendingAction.mode === "exchange" ? "교환 확정" : "이동 확정"}
@@ -523,7 +754,11 @@ export function HubFormationBoard({
               type="button"
               className="expedition-board-pop-cancel"
               disabled={drag.busy}
-              onClick={drag.cancelPending}
+              autoFocus
+              onClick={() => {
+                drag.cancelPending();
+                focusBoardCell(pendingAction.fromSlot.cell);
+              }}
             >
               취소
             </button>

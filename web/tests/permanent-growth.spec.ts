@@ -49,11 +49,14 @@ async function dragFromTo(page: Page, from: Locator, to: Locator) {
   await page.mouse.up();
 }
 
-test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드롭, 상세창, 던전 입장이 동작한다", async ({ page }) => {
+test("계약서가 없는 v3 프로필에서 무상 편성하고 새로고침 후 던전에 입장한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  const seededProfile = await createSeededProfileJson(page, ["knight"], 1, 2);
+  const legacyProfile = JSON.parse(await createSeededProfileJson(page, ["knight", "rook"], 0, 0));
+  legacyProfile.header.schema_version = 3;
+  delete legacyProfile.starting_position.developer_modified;
+  const seededProfile = JSON.stringify(legacyProfile);
   await page.evaluate(
     ({ key, value }) => localStorage.setItem(key, value),
     { key: PROFILE_KEY, value: seededProfile },
@@ -61,8 +64,7 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   await page.reload();
 
   await enterMainHub(page);
-  await expect(page.getByTestId("join-contracts-count")).toHaveText("1장");
-  await expect(page.getByTestId("position-swaps-count")).toHaveText("2장");
+  await expect(page.getByLabel("영구 재화")).toHaveCount(0);
 
   const d1Cell = page.locator('.hub-board-square[data-square="d1"]');
   const b1Cell = page.locator('.hub-board-square[data-square="b1"]');
@@ -79,53 +81,52 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   await expect(joinPicker).toBeVisible();
   await joinPicker.locator('.hub-join-picker-item[data-owned-piece-id="1"]').click();
 
-  const joinDialog = page.getByRole("dialog", { name: "합류 계약서 사용 확인" });
+  const joinDialog = page.getByRole("dialog", { name: "기물 합류 확인" });
   await expect(joinDialog).toBeVisible();
   await expect(joinDialog).toContainText("나이트");
   await expect(joinDialog).toContainText("B1");
-  await expect(joinDialog).toContainText("합류 계약서 1장 소모");
+  await expect(joinDialog).not.toContainText("계약서");
   await joinDialog.getByRole("button", { name: "취소" }).click();
   await expect(joinDialog).toHaveCount(0);
-  await expect(page.getByTestId("join-contracts-count")).toHaveText("1장");
+  expect(await page.evaluate((key) => localStorage.getItem(key), PROFILE_KEY)).toBe(seededProfile);
   await expect(b1Cell).toHaveAttribute("aria-label", /빈 칸/);
 
-  // 2) 다시 b1 클릭 -> 나이트 선택 -> 합류 확정 -> 백엔드 반영 및 계약서 1장 소모
+  // 2) 다시 b1 클릭 -> 나이트 선택 -> 합류 확정 -> 무상 배치
   await b1Cell.click();
   await joinPicker.locator('.hub-join-picker-item[data-owned-piece-id="1"]').click();
   await expect(joinDialog).toBeVisible();
   await joinDialog.getByRole("button", { name: "합류 확정" }).click();
-  await expect(page.getByTestId("join-contracts-count")).toHaveText("0장");
   await expect(b1Cell).toHaveAttribute("aria-label", /나이트/);
 
-  // 3) 위치 교환서로 빈 칸(d1 퀸 -> d2) 드래그 이동: 취소 후 다시 확정
+  // 3) 빈 칸으로(d1 퀸 -> d2) 드래그 이동: 취소 후 다시 확정
   await dragFromTo(page, d1Cell, d2Cell);
-  const swapDialog = page.getByRole("dialog", { name: "위치 교환서 사용 확인" });
-  await expect(swapDialog).toBeVisible();
-  await expect(swapDialog).toContainText("D1 → D2");
-  await expect(swapDialog).toContainText("위치 교환서 1장 소모");
-  await swapDialog.getByRole("button", { name: "취소" }).click();
+  const moveDialog = page.getByRole("dialog", { name: "위치 이동 확인" });
+  await expect(moveDialog).toBeVisible();
+  await expect(moveDialog).toContainText("D1 → D2");
+  await expect(moveDialog).not.toContainText("교환서");
+  await moveDialog.getByRole("button", { name: "취소" }).click();
   await expect(d1Cell).toHaveAttribute("aria-label", /퀸/);
-  await expect(page.getByTestId("position-swaps-count")).toHaveText("2장");
 
   await dragFromTo(page, d1Cell, d2Cell);
-  await swapDialog.getByRole("button", { name: "이동 확정" }).click();
-  await expect(page.getByTestId("position-swaps-count")).toHaveText("1장");
+  await moveDialog.getByRole("button", { name: "이동 확정" }).click();
   await expect(d2Cell).toHaveAttribute("aria-label", /퀸/);
   await expect(d1Cell).toHaveAttribute("aria-label", /빈 칸/);
 
-  // 4) 위치 교환서로 기물 교환(b1 나이트 <-> e1 킹): 로얄 유지
+  // 4) 기물 교환(b1 나이트 <-> e1 킹): 로얄 유지
   await dragFromTo(page, b1Cell, e1Cell);
+  const swapDialog = page.getByRole("dialog", { name: "위치 교환 확인" });
   await expect(swapDialog).toBeVisible();
   await expect(swapDialog).toContainText("나이트 (B1)");
   await expect(swapDialog).toContainText("킹 (E1)");
   await swapDialog.getByRole("button", { name: "교환 확정" }).click();
-  await expect(page.getByTestId("position-swaps-count")).toHaveText("0장");
   await expect(b1Cell).toHaveAttribute("aria-label", /킹.*로얄/);
   await expect(e1Cell).toHaveAttribute("aria-label", /나이트/);
 
-  // 5) 재화 부족(위치 교환서 0장) 시 안내 표시 및 교환창 미열림
+  // 5) 로얄은 교환 후에도 교체와 배치 해제 대상에서 제외된다.
   await b1Cell.click();
-  await expect(page.locator(".hub-hint-banner")).toContainText("위치 교환서가 부족합니다");
+  await expect(page.getByRole("button", { name: "배치 해제" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "보유 기물로 교체" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
 
   // 6) 메인 허브 보드 우클릭 시 공용 기물 상세창 표시
   await d2Cell.click({ button: "right" });
@@ -136,15 +137,33 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   await inspection.getByRole("button", { name: "닫기" }).click();
   await expect(inspection).toHaveCount(0);
 
-  // 7) 새로고침 후에도 영구 프로필 유지 & 원정 슬롯 비어 있음
-  await page.reload();
-  expect(await page.evaluate((k) => localStorage.getItem(k), RUN_KEY)).toBeNull();
-  await enterMainHub(page);
-  await expect(page.locator('.hub-board-square[data-square="b1"]')).toHaveAttribute("aria-label", /킹.*로얄/);
-  await expect(page.locator('.hub-board-square[data-square="d2"]')).toHaveAttribute("aria-label", /퀸/);
-  await expect(page.locator('.hub-board-square[data-square="e1"]')).toHaveAttribute("aria-label", /나이트/);
+  // 7) 배치된 나이트를 룩으로 교체하고 기본 퀸을 인벤토리로 반환한다.
+  await e1Cell.click();
+  await page.getByRole("button", { name: "보유 기물로 교체" }).click();
+  const replacePicker = page.getByRole("dialog", { name: "기물 교체 선택" });
+  await replacePicker.getByRole("button", { name: /룩/ }).click();
+  const replaceDialog = page.getByRole("dialog", { name: "기물 교체 확인" });
+  await expect(replaceDialog).toContainText("나이트");
+  await replaceDialog.getByRole("button", { name: "교체 확정" }).click();
+  await expect(e1Cell).toHaveAttribute("aria-label", /룩/);
 
-  const profileBeforeRun = await page.evaluate((k) => localStorage.getItem(k), PROFILE_KEY);
+  await d2Cell.click();
+  await page.getByRole("button", { name: "배치 해제" }).click();
+  await expect(d2Cell).toHaveAttribute("aria-label", /빈 칸/);
+
+  await page.reload();
+  expect(await page.evaluate((key) => localStorage.getItem(key), RUN_KEY)).toBeNull();
+  await enterMainHub(page);
+  await expect(b1Cell).toHaveAttribute("aria-label", /킹.*로얄/);
+  await expect(d2Cell).toHaveAttribute("aria-label", /빈 칸/);
+  await expect(e1Cell).toHaveAttribute("aria-label", /룩/);
+  await d2Cell.click();
+  await expect(joinPicker.getByRole("button", { name: /나이트/ })).toBeVisible();
+  await expect(joinPicker.getByRole("button", { name: /퀸/ })).toBeVisible();
+  await joinPicker.getByRole("button", { name: "닫기" }).click();
+
+  const profileBeforeRun = await page.evaluate((key) => localStorage.getItem(key), PROFILE_KEY);
+  expect(JSON.parse(profileBeforeRun!).currencies).toEqual(legacyProfile.currencies);
 
   // 8) 던전 선택 화면에서 오프닝 입장 -> 변경된 시작 포지션이 전투 보드에 배치됨
   await page.getByRole("button", { name: /^던전/ }).click();
@@ -155,14 +174,14 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
 
   await expect(page.locator('.board [data-square="b1"].square')).toHaveAttribute("aria-label", /킹/);
-  await expect(page.locator('.board [data-square="d2"].square')).toHaveAttribute("aria-label", /퀸/);
-  await expect(page.locator('.board [data-square="e1"].square')).toHaveAttribute("aria-label", /나이트/);
+  await expect(page.locator('.board [data-square="d2"].square')).toHaveAttribute("aria-label", /빈 칸/);
+  await expect(page.locator('.board [data-square="e1"].square')).toHaveAttribute("aria-label", /룩/);
   await expect(page.locator('.board [data-square="d1"].square')).toHaveAttribute("aria-label", /빈 칸/);
 
   // 전투 중 이동이 영구 프로필을 변경하지 않는다.
-  await page.locator('.board [data-square="d2"].square').click();
-  await page.locator('.board [data-square="d3"].square').click();
-  await expect(page.locator('.board [data-square="d3"].square')).toHaveAttribute("aria-label", /퀸/);
+  await page.locator('.board [data-square="e1"].square').click();
+  await page.locator('.board [data-square="e2"].square').click();
+  await expect(page.locator('.board [data-square="e2"].square')).toHaveAttribute("aria-label", /룩/);
 
   const stored = await page.evaluate(
     ({ pKey, rKey }) => ({
@@ -175,37 +194,13 @@ test("메인 허브에서 합류 계약서와 위치 교환서 드래그 앤 드
   expect(stored.run).not.toBeNull();
 });
 
-test("재화 부족 상태에서 미배치 영구 기물의 합류 불가 표현과 안내가 동작한다", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-
-  const seededProfile = await createSeededProfileJson(page, ["knight"], 0, 0);
-  await page.evaluate(
-    ({ key, value }) => localStorage.setItem(key, value),
-    { key: PROFILE_KEY, value: seededProfile },
-  );
-  await page.reload();
-  await enterMainHub(page);
-
-  await expect(page.getByTestId("join-contracts-count")).toHaveText("0장");
-  await page.locator('.hub-board-square[data-square="b1"]').click();
-  const joinPicker = page.getByRole("dialog", { name: "기물 합류 선택" });
-  await expect(joinPicker).toBeVisible();
-  await expect(joinPicker.getByRole("status")).toContainText("합류 계약서가 부족합니다");
-  const knightItem = joinPicker.locator('.hub-join-picker-item[data-owned-piece-id="1"]');
-  await expect(knightItem).toHaveAttribute("data-shortage", "true");
-  await expect(knightItem).toContainText("계약서 부족");
-  await knightItem.click();
-  await expect(page.locator(".hub-hint-banner")).toContainText("합류 계약서가 부족합니다");
-});
-
-test("영구 프로필 저장 실패 시 메모리 상태를 되돌리고 이후 재시도로 복구할 수 있다", async ({
+test("배치 해제 저장 실패 시 슬롯과 인벤토리를 되돌리고 재시도할 수 있다", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  const seededProfile = await createSeededProfileJson(page, [], 0, 1);
+  const seededProfile = await createSeededProfileJson(page, [], 0, 0);
   await page.evaluate(
     ({ key, value }) => localStorage.setItem(key, value),
     { key: PROFILE_KEY, value: seededProfile },
@@ -225,12 +220,13 @@ test("영구 프로필 저장 실패 시 메모리 상태를 되돌리고 이후
     };
   }, PROFILE_KEY);
 
-  await page.locator('.hub-board-square[data-square="d1"]').click();
-  await page.locator('.hub-board-square[data-square="d2"]').click();
-  await page.getByRole("dialog", { name: "위치 교환서 사용 확인" }).getByRole("button", { name: "이동 확정" }).click();
+  const queenCell = page.locator('.hub-board-square[data-square="d1"]');
+  const returnButton = page.getByRole("button", { name: "배치 해제" });
+  await queenCell.click();
+  await returnButton.click();
 
   await expect(page.locator('.main-hub-screen [role="alert"]')).toContainText("되돌렸습니다");
-  await expect(page.getByTestId("position-swaps-count")).toHaveText("1장");
+  await expect(page.locator(".hub-side-menu")).toContainText("보유 0기");
   await expect(page.locator('.hub-board-square[data-square="d1"]')).toHaveAttribute("aria-label", /퀸/);
   expect(await page.evaluate((k) => localStorage.getItem(k), PROFILE_KEY)).toBe(seededProfile);
 
@@ -241,12 +237,9 @@ test("영구 프로필 저장 실패 시 메모리 상태를 되돌리고 이후
     if (orig) Storage.prototype.setItem = orig;
   });
 
-  await page.locator('.hub-board-square[data-square="d1"]').click();
-  await page.locator('.hub-board-square[data-square="d2"]').click();
-  await page.getByRole("dialog", { name: "위치 교환서 사용 확인" }).getByRole("button", { name: "이동 확정" }).click();
-
-  await expect(page.getByTestId("position-swaps-count")).toHaveText("0장");
-  await expect(page.locator('.hub-board-square[data-square="d2"]')).toHaveAttribute("aria-label", /퀸/);
+  await returnButton.click();
+  await expect(queenCell).toHaveAttribute("aria-label", /빈 칸/);
+  await expect(page.locator(".hub-side-menu")).toContainText("보유 1기");
 });
 
 test("원정 종료 시 원정 결과 화면에 백엔드 확정 결과와 영구 보상 여부를 표시하고 메인 허브로 복귀한다", async ({
@@ -320,10 +313,7 @@ test("신규 플레이어의 초기 프로필이 메인 허브에 올바르게 �
   await page.goto("/");
   await enterMainHub(page);
 
-  await expect(page.getByTestId("join-contracts-count")).toHaveText("0장");
-  await expect(page.getByTestId("position-swaps-count")).toHaveText("0장");
-  await expect(page.getByTestId("join-shards-count")).toHaveText("0개");
-  await expect(page.getByTestId("position-shards-count")).toHaveText("0개");
+  await expect(page.getByLabel("영구 재화")).toHaveCount(0);
 
   await expect(page.locator(".hub-side-menu")).toContainText("인벤토리");
   await expect(page.locator(".hub-side-menu")).toContainText("보유 0기");
@@ -335,17 +325,34 @@ test("신규 플레이어의 초기 프로필이 메인 허브에 올바르게 �
   await expect(page.locator(".hub-board-square.has-living")).toHaveCount(2);
 });
 
-test("인벤토리는 기본 체스 보드를 재활용해 1:1 비율을 유지하고 제물방·강화방 모드를 전환한다", async ({
+test("제물방에서 배치 기물의 능력을 재추첨하고 제물 소멸과 결과를 복원한다", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  const seededProfile = await createSeededProfileJson(page, ["knight", "rook"], 0, 0);
-  await page.evaluate(
-    ({ key, value }) => localStorage.setItem(key, value),
-    { key: PROFILE_KEY, value: seededProfile },
-  );
+  const seededProfile = await page.evaluate(async (key) => {
+    const { default: init, WebProfile } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const profile = new WebProfile();
+    try {
+      profile.apply_reward_grant(JSON.stringify({
+        grant_id: "reroll-fixture",
+        pieces: [
+          { key: "knight", random_abilities: ["max_mana_plus_1"] },
+          { key: "pawn" },
+          { key: "rook", random_abilities: ["move_mana_plus_3", "attack_plus_2", "health_plus_1"] },
+        ],
+      }));
+      profile.use_join_contract(1n, 57);
+      profile.use_join_contract(3n, 62);
+      const saved = profile.export_state();
+      localStorage.setItem(key, saved);
+      return saved;
+    } finally {
+      profile.free();
+    }
+  }, PROFILE_KEY);
   await page.reload();
   await enterMainHub(page);
 
@@ -366,19 +373,80 @@ test("인벤토리는 기본 체스 보드를 재활용해 1:1 비율을 유지�
     (window as unknown as { __invBoardRef?: Element }).__invBoardRef = el;
   });
 
-  // 제물방 모드로 전환 -> 동일 보드 유지, 보드에서 직접 기물 선택해 제물 실행
-  await page.getByRole("tab", { name: "제물방" }).click();
+  const rerollTab = page.getByRole("tab", { name: "제물방 · 재추첨" });
+  await rerollTab.click();
   await expect(invScreen).toHaveAttribute("data-room-mode", "sacrifice");
+  await expect(page.getByLabel("보유 조각")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /계약서.*교환/ })).toHaveCount(0);
   expect(
     await board.evaluate((el) => (window as unknown as { __invBoardRef?: Element }).__invBoardRef === el),
   ).toBe(true);
 
-  await page.locator('.inventory-board-square[data-owned-piece-id="1"]').click();
-  await expect(page.locator(".sacrifice-detail-panel")).toContainText("나이트");
-  await page.getByRole("button", { name: "제물 바치기 →" }).click();
-  await page.getByRole("button", { name: /영구 소멸 확인/ }).click();
-  await expect(page.locator(".sacrifice-reveal-card")).toContainText("나이트 제물 소멸");
-  await expect(page.locator('.inventory-board-square[data-owned-piece-id="1"]')).toHaveCount(0);
+  const knight = page.getByRole("gridcell", { name: "나이트 (ID 1)" });
+  const pawn = page.getByRole("gridcell", { name: "폰 (ID 2)" });
+  const rook = page.getByRole("gridcell", { name: "룩 (ID 3)" });
+  const currentAbilities = page.getByRole("region", { name: "현재 랜덤 특수능력" });
+  const sacrifice = page.getByRole("combobox", { name: "제물 기물" });
+  const reroll = page.getByRole("button", { name: "재추첨", exact: true });
+  const confirmation = page.getByRole("alertdialog", { name: "랜덤 특수능력 재추첨 확인" });
+  const confirm = confirmation.getByRole("button", { name: "제물 소멸 및 재추첨 확정" });
+
+  await expect(reroll).toHaveCount(0);
+  await rook.click();
+  await expect(currentAbilities).toContainText("마나 소비량이 3 증가합니다 (페널티)");
+  await rook.click({ button: "right" });
+  const inspection = page.getByRole("dialog", { name: "룩 상세정보" });
+  await expect(inspection.getByTestId("inspection-move-mana")).toContainText("6");
+  await expect(inspection.locator(".inspection-stat").filter({ hasText: "체력" })).toContainText("2/2");
+  await expect(inspection.locator(".inspection-stat").filter({ hasText: "공격력" })).toContainText("3");
+  await expect(inspection.locator('[data-random-ability="move_mana_plus_3"]')).toContainText("행마 마나 소비량");
+  await inspection.getByRole("button", { name: "닫기" }).click();
+
+  await knight.click();
+  await expect(knight).toHaveClass(/is-deployed/);
+  await expect(currentAbilities).toContainText("마나 증폭");
+  await expect(currentAbilities).toContainText("최대 마나량이 1 증가");
+  await expect(reroll).toBeDisabled();
+  await expect(sacrifice.getByRole("option")).toHaveText(["미배치 기물 선택", "폰 (#2)"]);
+  await sacrifice.selectOption("2");
+  await reroll.click();
+  await expect(confirmation).toContainText("영구 소멸");
+  await expect(confirmation.getByRole("button", { name: "취소" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(confirmation).not.toBeVisible();
+  await expect(reroll).toBeFocused();
+  expect(await page.evaluate((key) => localStorage.getItem(key), PROFILE_KEY)).toBe(seededProfile);
+
+  // 한 번만 저장 실패를 주입해 제물 소멸과 능력 변경이 함께 롤백되는지 확인한다.
+  await page.evaluate((profileKey) => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === profileKey) {
+        Storage.prototype.setItem = setItem;
+        throw new DOMException("QuotaExceeded", "QuotaExceededError");
+      }
+      setItem.call(this, key, value);
+    };
+  }, PROFILE_KEY);
+  await reroll.click();
+  await confirm.click();
+  await expect(confirmation).not.toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("되돌렸습니다");
+  await expect(currentAbilities).toContainText("마나 증폭");
+  await expect(pawn).toBeVisible();
+  expect(await page.evaluate((key) => localStorage.getItem(key), PROFILE_KEY)).toBe(seededProfile);
+
+  await reroll.click();
+  await confirm.click();
+  const result = page.getByRole("region", { name: "재추첨 결과" });
+  await expect(result).toBeVisible();
+  await expect(result.getByRole("region", { name: "변경 전" })).toContainText("마나 증폭");
+  const newAbility = await result.getByRole("region", { name: "변경 후" }).locator("li").textContent();
+  expect(newAbility).toBeTruthy();
+  expect(newAbility).not.toContain("마나 증폭");
+  await expect(result).toContainText("폰 (#2) 제물 소멸");
+  await expect(currentAbilities.locator("li")).toHaveText(newAbility);
+  await expect(pawn).toHaveCount(0);
 
   // 강화방 모드로 전환 -> 동일 보드 유지, 보드에서 룩 선택
   await page.getByRole("tab", { name: "강화방" }).click();
@@ -387,9 +455,18 @@ test("인벤토리는 기본 체스 보드를 재활용해 1:1 비율을 유지�
     await board.evaluate((el) => (window as unknown as { __invBoardRef?: Element }).__invBoardRef === el),
   ).toBe(true);
 
-  await page.locator('.inventory-board-square[data-owned-piece-id="2"]').click();
+  await page.locator('.inventory-board-square[data-owned-piece-id="3"]').click();
   await expect(page.locator(".sacrifice-detail-panel")).toContainText("룩");
   await expect(page.locator(".permanent-upgrade-screen")).toBeVisible();
+
+  await page.reload();
+  await enterMainHub(page);
+  await page.getByRole("button", { name: /인벤토리/ }).click();
+  await rerollTab.click();
+  await knight.click();
+  await expect(currentAbilities.locator("li")).toHaveText(newAbility);
+  await expect(pawn).toHaveCount(0);
+  await expect(page.getByText("제물로 바칠 다른 미배치 기물이 없습니다.")).toBeVisible();
 });
 
 test("강화방에서 기물 테크트리를 열고 드래그·클릭으로 최대 3기 재료를 투입해 영구 강화를 실행한다", async ({
@@ -495,7 +572,7 @@ test("인벤토리 합류 탭에서 인벤토리 보드와 부대 보드를 나�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
 
-  const seededProfile = await createSeededProfileJson(page, ["knight", "rook"], 1, 0);
+  const seededProfile = await createSeededProfileJson(page, ["knight", "rook"], 0, 0);
   await page.evaluate(
     ({ key, value }) => localStorage.setItem(key, value),
     { key: PROFILE_KEY, value: seededProfile },
@@ -522,7 +599,6 @@ test("인벤토리 합류 탭에서 인벤토리 보드와 부대 보드를 나�
   const squadBoard = page.locator(".inventory-squad-panel .hub-board-frame .board");
   await expect(invBoard).toBeVisible();
   await expect(squadBoard).toBeVisible();
-  await expect(page.getByTestId("inventory-join-contracts-count")).toHaveText("1장");
 
   // 두 보드 모두 정사각형(1:1) 비율 유지 확인
   const invSquareBox = await page.locator(".inventory-board-frame .square").first().boundingBox();
@@ -544,27 +620,34 @@ test("인벤토리 합류 탭에서 인벤토리 보드와 부대 보드를 나�
 
   // 1) 인벤토리 나이트 -> 부대 보드 b1 드래그 앤 드롭 -> 취소 시 기존 상태 유지
   await dragFromTo(page, knightSlot, b1Cell);
-  const joinDialog = page.getByRole("dialog", { name: "합류 계약서 사용 확인" });
+  const joinDialog = page.getByRole("dialog", { name: "기물 합류 확인" });
   await expect(joinDialog).toBeVisible();
   await expect(joinDialog).toContainText("나이트");
   await expect(joinDialog).toContainText("B1");
   await joinDialog.getByRole("button", { name: "취소" }).click();
   await expect(joinDialog).toHaveCount(0);
-  await expect(page.getByTestId("inventory-join-contracts-count")).toHaveText("1장");
   await expect(b1Cell).toHaveAttribute("aria-label", /빈 칸/);
 
   // 2) 다시 드래그 앤 드롭 -> 합류 확정 -> 부대 보드 배치 & 인벤토리 배치됨 표시 갱신
   await dragFromTo(page, knightSlot, b1Cell);
   await expect(joinDialog).toBeVisible();
   await joinDialog.getByRole("button", { name: "합류 확정" }).click();
-  await expect(page.getByTestId("inventory-join-contracts-count")).toHaveText("0장");
   await expect(b1Cell).toHaveAttribute("aria-label", /나이트/);
   await expect(knightSlot).toHaveClass(/is-deployed/);
 
-  // 3) 계약서 0장 상태에서 미배치 룩 클릭 -> 부족 안내 표시 및 확인 팝오버 미열림
+  // 3) 로얄 칸은 막히고, 비로얄 칸에는 드래그로 무상 교체할 수 있다.
+  const e1Cell = page.locator('.inventory-squad-panel .hub-board-square[data-square="e1"]');
   await rookSlot.click();
-  await expect(page.locator(".hub-hint-banner")).toContainText("합류 계약서가 부족합니다");
-  await expect(joinDialog).toHaveCount(0);
+  await expect(e1Cell).toHaveAttribute("aria-label", /로얄 교체 불가/);
+  await e1Cell.click();
+  await expect(page.locator(".hub-hint-banner")).toContainText("로얄 기물은 교체할 수 없습니다");
+  const replaceDialog = page.getByRole("dialog", { name: "기물 교체 확인" });
+  await expect(replaceDialog).toHaveCount(0);
+  await dragFromTo(page, rookSlot, b1Cell);
+  await replaceDialog.getByRole("button", { name: "교체 확정" }).click();
+  await expect(b1Cell).toHaveAttribute("aria-label", /룩/);
+  await expect(rookSlot).toHaveClass(/is-deployed/);
+  await expect(knightSlot).not.toHaveClass(/is-deployed/);
 
   // 4) 모바일 뷰포트(390x844)에서도 가로 넘침 없이 두 보드가 모두 표시됨을 확인
   await page.setViewportSize({ width: 390, height: 844 });

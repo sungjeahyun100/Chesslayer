@@ -1,4 +1,5 @@
 use super::{ActiveAbilityId, Battle, Error, Piece, PieceClass, PlayerMovement, PLAYER};
+use crate::content::random_abilities;
 use crate::{RandomAbilityEffect, RandomAbilityId};
 use serde::Serialize;
 
@@ -36,13 +37,7 @@ impl Battle {
     }
 
     pub(crate) fn piece_move_mana_delta(&self, id: crate::PieceId) -> i32 {
-        self.piece_random_abilities(id)
-            .iter()
-            .map(|ability| match ability.definition().effect {
-                RandomAbilityEffect::MoveManaCostDelta(delta) => delta,
-                RandomAbilityEffect::MaxManaBonus(_) => 0,
-            })
-            .sum()
+        random_abilities::move_mana_delta(self.piece_random_abilities(id))
     }
 
     pub(crate) fn living_player_max_mana_bonus(&self) -> i32 {
@@ -51,9 +46,19 @@ impl Battle {
             .flat_map(|(_, piece)| self.piece_random_abilities(piece.id).iter())
             .map(|ability| match ability.definition().effect {
                 RandomAbilityEffect::MaxManaBonus(bonus) => bonus,
-                RandomAbilityEffect::MoveManaCostDelta(_) => 0,
+                RandomAbilityEffect::MoveManaCostDelta(_)
+                | RandomAbilityEffect::AttackBonus(_)
+                | RandomAbilityEffect::HealthBonus(_) => 0,
             })
             .sum()
+    }
+
+    pub fn piece_attack_bonus(&self, id: crate::PieceId) -> i32 {
+        random_abilities::attack_bonus(self.piece_random_abilities(id))
+    }
+
+    pub fn piece_health_bonus(&self, id: crate::PieceId) -> i32 {
+        random_abilities::health_bonus(self.piece_random_abilities(id))
     }
 
     pub fn configure_mana(&mut self, policy: ManaPolicy) {
@@ -148,5 +153,127 @@ impl Battle {
 
     pub(crate) fn can_afford_mana(&self, amount: u32) -> bool {
         self.mana().is_some_and(|mana| mana >= amount)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::battle::movement_costs::expedition_rules;
+    use crate::content::{pieces, upgrades::upgrade_tree, Rng};
+    use crate::{
+        Battle, BattleOptions, BattleStart, Encounter, EnemyPiece, Position, RandomAbilityId::*,
+        KING, PAWN, QUEEN, ROOK,
+    };
+
+    fn start(abilities: Vec<crate::RandomAbilityId>) -> BattleStart {
+        let mut players = Battle::standard_roster();
+        players.retain(|piece| {
+            [
+                Position::new(0, 7),
+                Position::new(0, 6),
+                Position::new(3, 7),
+                Position::new(4, 7),
+            ]
+            .contains(&piece.origin)
+        });
+        for piece in players.iter_mut().filter(|piece| piece.kind != KING) {
+            piece.random_abilities.clone_from(&abilities);
+            if piece.kind == ROOK {
+                piece.position = Some(Position::new(0, 5));
+            }
+        }
+        BattleStart {
+            players,
+            encounter: Encounter {
+                enemies: vec![
+                    EnemyPiece {
+                        id: 100,
+                        kind: KING,
+                        position: Position::new(7, 0),
+                    },
+                    EnemyPiece {
+                        id: 101,
+                        kind: ROOK,
+                        position: Position::new(0, 3),
+                    },
+                ],
+                royal_id: 100,
+                additional_royal_ids: vec![],
+            },
+        }
+    }
+
+    #[test]
+    fn random_ability_mana_deltas_apply_to_pawn_and_queen_with_zero_floor() {
+        for (ability, pawn_cost, queen_cost) in [
+            (MoveManaPlus1, 2, 4),
+            (MoveManaPlus2, 3, 5),
+            (MoveManaPlus3, 4, 6),
+            (MoveManaMinus1, 0, 2),
+            (MoveManaMinus2, 0, 1),
+            (MoveManaMinus3, 0, 0),
+        ] {
+            let battle = Battle::with_rules(
+                start(vec![ability]),
+                BattleOptions::default(),
+                &mut Rng::new(0),
+                pieces::registry(),
+                upgrade_tree(),
+                expedition_rules(),
+            )
+            .unwrap();
+            for (kind, cost) in [(PAWN, pawn_cost), (QUEEN, queen_cost)] {
+                let piece = battle
+                    .living(crate::PLAYER)
+                    .into_iter()
+                    .find(|(_, piece)| piece.kind == kind)
+                    .unwrap()
+                    .1;
+                assert_eq!(battle.move_mana_cost(piece), Some(cost), "{ability:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn random_ability_stat_bonuses_affect_capture_damage_and_survival() {
+        for (attack_ability, health_ability, boosted) in
+            [(AttackPlus1, HealthPlus1, 2), (AttackPlus2, HealthPlus2, 3)]
+        {
+            let mut battle = Battle::new(start(vec![attack_ability, health_ability])).unwrap();
+            let ally = Position::new(0, 5);
+            let enemy = Position::new(0, 3);
+            let rook = battle.board.piece_at(ally).unwrap().unwrap();
+            let stats = battle.stats(rook.id);
+            assert_eq!(
+                (stats.attack, stats.health, stats.max_health),
+                (boosted, boosted, boosted)
+            );
+            battle.set_health(101, 3, 3);
+
+            battle.end_turn().unwrap();
+            let attack = battle
+                .legal_actions(enemy)
+                .unwrap()
+                .into_iter()
+                .find(|action| action.first.take == ally)
+                .unwrap();
+            battle.apply_piece_action(&attack).unwrap();
+            assert_eq!(battle.board.piece_at(ally).unwrap(), Some(rook));
+            assert_eq!(battle.stats(rook.id).health, boosted - 1);
+
+            let counter = battle
+                .legal_actions(ally)
+                .unwrap()
+                .into_iter()
+                .find(|action| action.first.take == enemy)
+                .unwrap();
+            battle.apply_piece_action(&counter).unwrap();
+            if boosted == 3 {
+                assert_eq!(battle.board.piece_at(enemy).unwrap(), Some(rook));
+            } else {
+                assert_eq!(battle.board.piece_at(enemy).unwrap().unwrap().id, 101);
+                assert_eq!(battle.stats(101).health, 1);
+            }
+        }
     }
 }

@@ -54,6 +54,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
   const selectedPiece = state.phase === "combat" && selected !== null ? state.pieces.find((piece) => piece.cell === selected) : undefined;
   const inspectedEffects = inspectedEnemy && !presentationBusy ? (enemyInspection?.effects ?? []) : [];
   const inspectedIgnite = inspectedEffects.find((effect) => effect.effect_id === "ignite_explosives") ?? null;
+  const barrierTargets = new Set(inspectedEffects.find((effect) => effect.effect_id === "build_barrier")?.targets);
   const inspectedPlant = inspectedEffects.find((effect) => effect.effect_id === "plant_explosive") ?? null;
   const inspectedHatch = inspectedEffects.find((effect) => effect.effect_id === "divine_egg_hatch") ?? null;
   const inspectedShift = inspectedEffects.find((effect) => effect.effect_id === "position_shift") ?? null;
@@ -224,6 +225,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
             const previewErasureDest = erasureDest.has(i);
             const previewAnnihilation = annihilationArea.has(i);
             const enemyEffectAttr = previewArea ? "area"
+              : barrierTargets.has(i) ? "build_barrier"
               : previewPlant ? "plant"
               : previewAnnihilation ? "annihilation"
               : previewSwap ? "position_shift"
@@ -246,6 +248,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
               : plague ? `역병 · 남은 ${plague.remaining}라운드 · 진입 시 식재료와 페스트 3`
               : fallout ? `방사성 낙진 · 남은 ${fallout.remaining}라운드 · 턴 종료 시 제거`
               : timeStopTooltip ?? (piece ? [
+                piece.presentation?.public_codex && `${piece.name} · ${piece.description}`,
                 hatchCountdown,
                 ...statusVisuals(piece).map((status) => `${status.label}: ${status.description}`),
                 piece.self_defense ? "호신용품: 적에게 직접 포획되어 사망하면 포획한 적도 사망합니다." : "",
@@ -266,6 +269,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
               (previewArea || previewAnnihilation) && "효과 예정 범위",
               state.boss?.hook_target === i && "갈고리 반격 대상",
               legal && "이동 가능", manaCost !== null && `마나 ${manaCost}`, itemTarget && "소모품 대상",
+              barrierTargets.has(i) && "방벽 설치 가능",
               enemyMove && "적 이동 가능", enemyCapture && "적 포획 가능",
               abilityTargets.includes(i) && "능력 선택됨",
             ].filter(Boolean).join(" ");
@@ -316,7 +320,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
                 disabled={
                   statusEditOn
                     ? !statusEditable
-                    : !input.policy.board || (!!input.activeItem && !itemTarget) || (state.phase !== "combat" || !!promotion || (!!state.effect_choice && !effectTarget) || (!state.effect_choice && !turn && piece?.owner !== 1 && !(!piece && inspectedEnemy)))
+                    : !input.policy.board || (!!input.activeItem && !itemTarget) || (state.phase !== "combat" || !!promotion || (!!state.effect_choice && !effectTarget) || (!state.effect_choice && !turn && piece?.owner !== 1 && piece?.key !== "barrier" && !(!piece && inspectedEnemy)))
                 }
                 aria-label={squareLabel}
                 aria-pressed={abilityTargets.includes(i) || (inspectedEnemy?.cell ?? selected) === i}

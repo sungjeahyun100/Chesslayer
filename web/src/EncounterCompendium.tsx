@@ -5,20 +5,20 @@ import { encounterTierNames, type EncounterEntry, type FormationPiece } from "./
 import { floorLabel } from "./progress";
 import type { StatusCatalogEntry } from "./game/statusCatalog";
 
-const tierOrder = { normal: 0, elite: 1, boss: 2 };
+export const encounterTierOrder = { normal: 0, elite: 1, boss: 2 };
 
-function floorKey(encounter: EncounterEntry) {
+export function encounterFloorKey(encounter: EncounterEntry) {
   return encounter.final ? "final" : encounter.dungeon_id ?? String(encounter.floor);
 }
 
-function encounterGroupLabel(key: string, encounters: EncounterEntry[]) {
+export function encounterGroupLabel(key: string, encounters: EncounterEntry[]) {
   if (key === "final") return floorLabel(0, true);
-  const sample = encounters.find((encounter) => floorKey(encounter) === key);
+  const sample = encounters.find((encounter) => encounterFloorKey(encounter) === key);
   if (sample?.dungeon_name) return sample.dungeon_name;
   return floorLabel(Number(key), false);
 }
 
-function encounterMetaLabel(encounter: EncounterEntry) {
+export function encounterMetaLabel(encounter: EncounterEntry) {
   return encounter.final
     ? floorLabel(encounter.floor, true)
     : encounter.dungeon_name ?? floorLabel(encounter.floor, false);
@@ -30,7 +30,7 @@ function victoryGoal(encounter: EncounterEntry, targetCount: number) {
   return targetCount === 1 ? "로얄 1기 격파" : `로얄 ${targetCount}기 모두 격파`;
 }
 
-function EncounterDetail({ encounter, encounterStatuses }: { encounter: EncounterEntry; encounterStatuses: StatusCatalogEntry[] }) {
+export function EncounterDetail({ encounter, encounterStatuses }: { encounter: EncounterEntry; encounterStatuses: StatusCatalogEntry[] }) {
   const [royalId, setRoyalId] = useState(encounter.formations[0].royal_id);
   const formation = encounter.formations.find((item) => item.royal_id === royalId) ?? encounter.formations[0];
   const targetIds = new Set([formation.royal_id, ...formation.additional_royal_ids]);
@@ -111,11 +111,11 @@ export function EncounterCompendium({ encounters, encounterStatuses = [] }: { en
   const [tier, setTier] = useState("all");
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const ordered = useMemo(() => encounters.slice().sort((a, b) =>
-    Number(a.final) - Number(b.final) || a.floor - b.floor || tierOrder[a.tier] - tierOrder[b.tier] || a.id.localeCompare(b.id)), [encounters]);
-  const floors = [...new Set(ordered.map(floorKey))];
+    Number(a.final) - Number(b.final) || a.floor - b.floor || encounterTierOrder[a.tier] - encounterTierOrder[b.tier] || a.id.localeCompare(b.id)), [encounters]);
+  const floors = [...new Set(ordered.map(encounterFloorKey))];
   const search = query.trim().toLowerCase();
   const visible = ordered.filter((encounter) =>
-    (floor === "all" || floor === floorKey(encounter)) &&
+    (floor === "all" || floor === encounterFloorKey(encounter)) &&
     (tier === "all" || tier === encounter.tier) &&
     (encounter.name.toLowerCase().includes(search) || encounter.id.toLowerCase().includes(search)));
   const selected = visible.find((encounter) => encounter.index === selectedIndex) ?? visible[0];
@@ -141,7 +141,7 @@ export function EncounterCompendium({ encounters, encounterStatuses = [] }: { en
       </div>
       <nav className="compendium-monster-list" aria-label="몬스터 선택">
         {floors.map((key) => {
-          const group = visible.filter((encounter) => floorKey(encounter) === key);
+          const group = visible.filter((encounter) => encounterFloorKey(encounter) === key);
           if (!group.length) return null;
           return <section key={key}>
             <h3>{encounterGroupLabel(key, ordered)}</h3>

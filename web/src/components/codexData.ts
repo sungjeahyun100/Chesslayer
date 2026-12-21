@@ -2,11 +2,11 @@ import type { CompendiumPiece } from "../Compendium";
 import { encounterTierNames, type EncounterEntry } from "../encounters";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
 import type { ProfileSnapshot } from "../types";
+import { buildUpgradeGraph } from "./codexUpgradeGraph";
 import type {
   AbilityDisplayMeta,
   CodexDetailExtras,
   CodexSynergyItem,
-  CodexUpgradeLink,
   UnitDetailViewModel,
 } from "./unitDetailTypes";
 
@@ -168,6 +168,7 @@ export function buildCodexIndex({
     const hasIncoming = (incomingByKind.get(piece.kind)?.length ?? 0) > 0;
     if (
       developerMode ||
+      piece.presentation?.public_codex ||
       piece.starting ||
       piece.key === "corpse" ||
       ownedKinds.has(piece.kind) ||
@@ -207,7 +208,7 @@ export function buildCodexIndex({
   const records: CodexPieceRecord[] = pieces.map((piece, index) => {
     const incomingEdges = incomingByKind.get(piece.kind) ?? [];
     const faction: CodexPieceRecord["faction"] =
-      piece.key === "corpse" ? "neutral" : piece.monster_only ? "enemy" : "ally";
+      piece.key === "corpse" || piece.key === "barrier" ? "neutral" : piece.monster_only ? "enemy" : "ally";
     const tier: CodexPieceRecord["tier"] =
       incomingEdges.length > 0
         ? "upgraded"
@@ -250,6 +251,7 @@ function resolveUnlockCondition(
   encounterSourcesByKind: Map<number, string[]>,
 ): string {
   const { piece, incomingEdges } = record;
+  if (piece.key === "barrier") return "가드맨의 방벽 설치로 전장에 생성됩니다.";
   if (piece.key === "corpse") {
     return "식재료 기물이 포획되면 전장에 생성됩니다.";
   }
@@ -264,6 +266,7 @@ function resolveUnlockCondition(
   if (encounterSources.length > 0) {
     const preview = encounterSources.slice(0, 2).join(", ");
     const extra = encounterSources.length > 2 ? ` 외 ${encounterSources.length - 2}곳` : "";
+    if (piece.presentation?.public_codex) return `${preview}${extra}`;
     return `${preview}${extra} 조우 시 도감에 등록됩니다.`;
   }
   if (!piece.monster_only) {
@@ -358,40 +361,13 @@ export function buildCodexUnitDetail({
     }
   }
 
-  const upgradeLinks: CodexUpgradeLink[] = [];
-  for (const inc of record.incomingEdges) {
-    const parentRec = byKind.get(inc.from);
-    if (!parentRec) continue;
-    upgradeLinks.push({
-      direction: "from",
-      kind: inc.from,
-      codexNo: parentRec.codexNo,
-      name: parentRec.piece.name,
-      unlocked: parentRec.unlocked,
-      requirement: inc.requirement,
-      effect: inc.effect,
-    });
-  }
-  for (const out of piece.upgrades) {
-    const childRec = byKind.get(out.to);
-    if (!childRec) continue;
-    upgradeLinks.push({
-      direction: "to",
-      kind: out.to,
-      codexNo: childRec.codexNo,
-      name: childRec.piece.name,
-      unlocked: childRec.unlocked,
-      requirement: out.requirement,
-      effect: out.effect,
-    });
-  }
-
-  // Derive synergy items from required upgrade pieces and co-occurring encounter pieces
+  const upgradeGraph = record.unlocked ? buildUpgradeGraph(piece.kind, byKind) : null;
   const synergyItems: CodexSynergyItem[] = [];
-  const seenSynergyKinds = new Set<number>([piece.kind]);
-  for (const link of upgradeLinks) {
-    seenSynergyKinds.add(link.kind);
-  }
+  const seenSynergyKinds = new Set([
+    piece.kind,
+    ...record.incomingEdges.map(({ from }) => from),
+    ...piece.upgrades.map(({ to }) => to),
+  ]);
 
   for (const edge of piece.upgrades) {
     for (const req of edge.required_pieces) {
@@ -485,7 +461,7 @@ export function buildCodexUnitDetail({
   const codexExtras: CodexDetailExtras = {
     startingStats: piece.starting_stats ?? null,
     hasManaCost: piece.move_mana_cost != null,
-    upgradeLinks,
+    upgradeGraph,
     synergyItems,
     keywordDescriptions,
   };
@@ -497,7 +473,7 @@ export function buildAbilityCatalog(
   records: CodexPieceRecord[],
   allStatuses: StatusCatalogEntry[],
 ): CodexAbilityCatalogEntry[] {
-  const byId = new Map<string, CodexAbilityCatalogEntry>();
+  const entries = new Map<string, CodexAbilityCatalogEntry>();
 
   const register = (
     id: string,
@@ -510,7 +486,11 @@ export function buildAbilityCatalog(
     manaCost?: number,
     cooldown?: number,
   ) => {
-    const existing = byId.get(id);
+    // A shared command ID can carry different descriptions and costs per piece.
+    const groupKey = kind === "active"
+      ? JSON.stringify([id, name, icon, description, condition, manaCost, cooldown])
+      : id;
+    const existing = entries.get(groupKey);
     const ownerInfo = {
       kind: record.piece.kind,
       codexNo: record.codexNo,
@@ -526,8 +506,8 @@ export function buildAbilityCatalog(
       return;
     }
     const extracted = extractKeywordsAndBadges(`${name} ${description}`, allStatuses);
-    byId.set(id, {
-      id,
+    entries.set(groupKey, {
+      id: kind === "active" ? `${id}:${record.piece.kind}` : id,
       name,
       kind,
       icon,
@@ -569,5 +549,5 @@ export function buildAbilityCatalog(
     }
   }
 
-  return Array.from(byId.values());
+  return Array.from(entries.values());
 }

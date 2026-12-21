@@ -31,6 +31,8 @@ pub const ENCOUNTER_STATUSES: &[EncounterStatusEntry] = &[EncounterStatusEntry {
 #[derive(Serialize)]
 pub struct AbilityEntry {
     pub id: ActiveAbilityId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copied_kind: Option<PieceType>,
     pub effect_id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
@@ -45,6 +47,7 @@ impl From<&ActiveAbilityDefinition> for AbilityEntry {
     fn from(ability: &ActiveAbilityDefinition) -> Self {
         Self {
             id: ability.id(),
+            copied_kind: None,
             effect_id: ability.effect_id(),
             name: ability.name(),
             description: ability.description(),
@@ -64,21 +67,27 @@ impl AbilityEntry {
         definition.active_abilities_on_layer(layer).iter().map(Self::from).collect()
     }
 
-    pub(crate) fn for_battle_piece(
-        battle: &crate::Battle,
-        piece: Piece,
-        definition: &pieces::PieceDefinition,
-        layer: pieces::LayerId,
-    ) -> Vec<Self> {
-        definition
-            .active_abilities_on_layer(layer)
+    pub(crate) fn for_battle_piece(battle: &crate::Battle, piece: Piece) -> Vec<Self> {
+        let entry = |ability: &ActiveAbilityDefinition, copied_kind| {
+            let mut entry = Self::from(ability);
+            entry.copied_kind = copied_kind;
+            entry.mana_cost = battle.resolved_ability_mana_cost(piece, ability);
+            entry
+        };
+        let mut entries: Vec<_> = battle
+            .active_ability_set(piece, None)
             .iter()
-            .map(|ability| {
-                let mut entry = Self::from(ability);
-                entry.mana_cost = battle.resolved_ability_mana_cost(piece, ability);
-                entry
-            })
-            .collect()
+            .map(|ability| entry(ability, None))
+            .collect();
+        if battle.is_boss_actor(piece) {
+            for kind in battle.absorbed_kinds(piece.id) {
+                entries.extend(
+                    battle.active_ability_set(piece, Some(kind)).iter()
+                        .map(|ability| entry(ability, Some(kind))),
+                );
+            }
+        }
+        entries
     }
 }
 

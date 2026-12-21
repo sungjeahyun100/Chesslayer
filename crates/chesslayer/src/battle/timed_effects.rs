@@ -93,6 +93,15 @@ impl Battle {
         self.time_stop().is_some_and(|state| state.frozen_owner == owner)
     }
 
+    #[cfg(test)]
+    pub(crate) fn force_time_stop_for_test(&mut self, actor_id: PieceId, frozen_owner: PlayerId, remaining: u8) {
+        self.timed_effects.time_stop = Some(TimeStopView {
+            actor_id,
+            frozen_owner,
+            remaining,
+        });
+    }
+
     pub(super) fn can_open_subspace(&self, _actor: Piece) -> bool {
         self.subspace().is_none()
     }

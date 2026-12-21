@@ -112,6 +112,14 @@ pub const ENCOUNTERS: &[EncounterDefinition] = &[
     monopiece::CAMPAIGN[7],
     monopiece::CAMPAIGN[8],
     monopiece::CAMPAIGN[9],
+    monopiece::CAMPAIGN[10],
+    monopiece::CAMPAIGN[11],
+    monopiece::CAMPAIGN[12],
+    monopiece::CAMPAIGN[13],
+    monopiece::CAMPAIGN[14],
+    monopiece::CAMPAIGN[15],
+    monopiece::CAMPAIGN[16],
+    monopiece::CAMPAIGN[17],
 ];
 
 /// Encounters registered in the released basic dungeons.

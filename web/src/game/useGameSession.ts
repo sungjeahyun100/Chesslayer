@@ -34,7 +34,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
   const [error, setError] = useState("");
   const storage = useRunStorage();
   const profileStorage = useProfileStorage();
-  const { load, persist } = storage;
+  const { load, persist, clearRun } = storage;
   const { load: loadProfile, prepareClearReward, claimClearReward: claimProfileClearReward, profileRef } = profileStorage;
   const preparedClearExpeditionRef = useRef<string | null>(null);
   const presentation = useGamePresentation(onEnterGame);
@@ -106,15 +106,24 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     try {
       const before: Snapshot = JSON.parse(engine.current.snapshot());
       const next: Snapshot = JSON.parse(engine.current.dispatch(JSON.stringify(command)));
+      // Clock-only updates must preserve selections and ongoing board presentation.
+      if (command.type === "sync_battle_timer" && next.phase === "combat") {
+        persist(engine.current.export_state(), developerRun.current);
+        return true;
+      }
       setLastDispatch({ sequence: ++dispatchSequence.current, before, next });
       setSnapshot(next);
       syncOutcomeSummary(engine.current, next);
       present(next, before, command, directDrag);
-      persist(engine.current.export_state(), developerRun.current);
+      if (command.type === "abandon_expedition") {
+        void clearRun();
+      } else {
+        persist(engine.current.export_state(), developerRun.current);
+      }
       setError("");
       return true;
     } catch (cause) { setError(String(cause)); return false; }
-  }, [persist, present, syncOutcomeSummary]);
+  }, [clearRun, persist, present, syncOutcomeSummary]);
   useEnemyTurn(active && !presentation.presentationBusy, snapshot, engine, send, setError);
 
   useEffect(() => {
@@ -159,7 +168,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     if (source === "start") persist(game.export_state(), isDeveloperRun);
     setError("");
   }
-  function startDungeon(dungeonId = "opening") {
+  function startDungeon(dungeonId = "opening", ascension = 0) {
     runRequest.current++;
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -168,12 +177,12 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
         ? crypto.randomUUID()
         : `run-${Date.now()}-${seed}`;
       const game = profile
-        ? WebGame.start_dungeon_with_profile(seed, dungeonId, profile, expeditionId)
+        ? WebGame.start_dungeon_with_profile(seed, dungeonId, profile, expeditionId, ascension, storage.developerMode)
         : WebGame.start_dungeon(seed, dungeonId);
       install(game, storage.developerMode, "start");
     } catch (cause) { setError(String(cause)); }
   }
-  function startChronicle() {
+  function startChronicle(ascension = 0) {
     runRequest.current++;
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -182,7 +191,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
         ? crypto.randomUUID()
         : `run-${Date.now()}-${seed}`;
       const game = profile
-        ? WebGame.start_chronicle_with_profile(seed, profile, expeditionId)
+        ? WebGame.start_chronicle_with_profile(seed, profile, expeditionId, ascension, storage.developerMode)
         : WebGame.start_chronicle(seed);
       install(game, storage.developerMode, "start");
     } catch (cause) { setError(String(cause)); }

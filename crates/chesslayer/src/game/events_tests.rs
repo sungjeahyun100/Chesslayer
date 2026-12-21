@@ -323,6 +323,11 @@ fn ambush_uses_real_actions_and_restores_only_the_confirmed_loss() {
         let mut original = game.battle.outcome();
         let gold = game.gold;
         enter(&mut game, EventKind::Ambush).unwrap();
+        let opening = game.export_state();
+        assert_eq!(game.battle_start_checkpoint.as_ref(), Some(&opening));
+        game.dispatch(movement(52, 51)).unwrap();
+        game.dispatch(Command::UndoBattleAction).unwrap();
+        assert_eq!(game.export_state(), opening);
         assert_eq!(game.phase, RunPhase::Combat);
         assert_eq!(game.battle.player_pieces().len(), 1);
         assert_eq!(
@@ -360,6 +365,9 @@ fn ambush_uses_real_actions_and_restores_only_the_confirmed_loss() {
             original[0].position = None;
         }
         assert_eq!(game.phase, RunPhase::Event);
+        assert!(!game.snapshot().can_undo);
+        assert!(!game.snapshot().can_retry_battle);
+        assert!(game.battle_start_checkpoint.is_none());
         assert_eq!(data(&game)["won"], win);
         assert_eq!(game.battle.outcome(), original);
         assert_eq!(game.battle.king_id, 5);

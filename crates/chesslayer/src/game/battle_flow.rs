@@ -127,6 +127,7 @@ impl Game {
             ));
         }
         self.phase = RunPhase::Combat;
+        self.battle_time_remaining_ms = AscensionRules::for_level(self.ascension).battle_time_limit_ms;
         self.round = 1;
         self.enemy_ability_rounds.clear();
         self.battle.configure_relics(&self.relics);
@@ -138,8 +139,32 @@ impl Game {
         self.check_finish()?;
         self.plan_enemy_turn();
         self.debug_event("battle_start_after", None, None, "전투 시작 처리 완료");
+        self.capture_battle_start();
         Ok(())
     }
+
+    pub(super) fn sync_battle_timer(&mut self, remaining_ms: u32) -> Result<(), String> {
+        let Some(previous) = self.battle_time_remaining_ms else {
+            return Err("시간 제한이 있는 전투가 아닙니다.".into());
+        };
+        if self.phase != RunPhase::Combat || self.battle.turn != PLAYER {
+            return Err("플레이어의 전투 턴에만 시간을 갱신할 수 있습니다.".into());
+        }
+        let remaining = previous.min(remaining_ms);
+        if remaining == 0 {
+            self.end_expedition_in_defeat("전투 시간 제한(3분)을 초과했습니다.");
+        } else {
+            self.battle_time_remaining_ms = Some(remaining);
+        }
+        Ok(())
+    }
+
+    pub(super) fn capture_battle_start(&mut self) {
+        self.battle_undo_stack.clear();
+        self.battle_start_checkpoint =
+            (self.phase == RunPhase::Combat).then(|| self.export_state());
+    }
+
     pub(crate) fn start_event_duel(
         &mut self,
         participant: PlayerPiece,

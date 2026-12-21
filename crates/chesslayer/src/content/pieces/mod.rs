@@ -37,6 +37,7 @@ pub(crate) mod jockey;
 pub(crate) mod killer_queen;
 pub(crate) mod knightrider;
 mod lobster;
+mod mono_normals;
 mod monopiece;
 pub(crate) mod movement_god;
 pub(crate) mod nova_phoenix;
@@ -184,6 +185,7 @@ pub use king::KING;
 pub use knight::KNIGHT;
 pub use knightrider::KNIGHTRIDER;
 pub use lobster::LOBSTER;
+pub use mono_normals::{BARRIER, GUARDSMAN, MONSTER, PRIME_MINISTER, SLIME};
 pub use monopiece::{
     DIMENSIONAL_GUERRILLA, PREGNANT_GHOST, STEALTH_BISHOP, TELEPORTER, THE_HAND, THE_WORLD,
     TYPHOON, VAMPIRE,
@@ -327,6 +329,11 @@ pub const MONOPIECE: &[PieceDefinition] = &[
     monopiece::DIMENSIONAL_GUERRILLA_DEFINITION,
     monopiece::THE_WORLD_DEFINITION,
     monopiece::THE_HAND_DEFINITION,
+    mono_normals::PRIME_MINISTER_DEFINITION,
+    mono_normals::GUARDSMAN_DEFINITION,
+    mono_normals::BARRIER_DEFINITION,
+    mono_normals::SLIME_DEFINITION,
+    mono_normals::MONSTER_DEFINITION,
 ];
 
 pub(crate) static CATALOG: LazyLock<PieceCatalog> =

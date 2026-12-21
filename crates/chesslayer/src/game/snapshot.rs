@@ -64,6 +64,7 @@ impl Game {
             self.phase,
             RunPhase::Rest | RunPhase::Map | RunPhase::Treasure | RunPhase::Event | RunPhase::Shop
         );
+        let opening = RelicOpening::from_relics(&self.relics);
         let fog = self.battle.fog_of_war();
         let concealed_enemies: Vec<_> = self
             .battle
@@ -102,9 +103,26 @@ impl Game {
                         let definition = catalog.definition(p.kind).expect("board piece definition");
                         let layer = self.battle.active_layer(p);
                         let statuses = self.battle.visible_statuses(p.id);
-                        let stats = self.battle.stats(p.id);
+                        let stats = if p.owner == PLAYER
+                            && (resting || self.phase == RunPhase::Reward)
+                        {
+                            self.next_battle_stats(
+                                p.id,
+                                crate::CombatStats::preview(
+                                    definition,
+                                    self.battle.piece_random_abilities(p.id),
+                                ),
+                                &opening,
+                            )
+                        } else {
+                            self.battle.stats(p.id)
+                        };
                         let dice_roll = self.battle.gambler_die(p.id);
                         let absorbed_move_kinds = self.battle.absorbed_kinds(p.id);
+                        let active_ability_info = AbilityEntry::for_battle_piece(&self.battle, p);
+                        let ability_cooldowns = piece_ability_cooldowns(&active_ability_info, |id| {
+                            self.battle.ability_cooldown(p.id, id)
+                        });
                         PieceView {
                             id: p.id,
                             boss: self.boss_view(p.id, |id| fog.hides_piece(id)),
@@ -120,7 +138,7 @@ impl Game {
                             image_key: self.battle.piece_image_key(p).unwrap_or(definition.key),
                             movement: self.battle.piece_movement(p),
                             presentation: definition.presentation_view(layer),
-                            active_ability_info: AbilityEntry::for_battle_piece(&self.battle, p, definition, layer),
+                            active_ability_info,
                             random_abilities: if p.owner == PLAYER {
                                 self.battle
                                     .piece_random_abilities(p.id)
@@ -131,12 +149,7 @@ impl Game {
                             } else {
                                 vec![]
                             },
-                            ability_cooldowns: piece_ability_cooldowns(
-                                &self.battle,
-                                p.id,
-                                definition,
-                                layer,
-                            ),
+                            ability_cooldowns,
                             rolled_movement: dice_roll.zip(definition.rolled_movement).and_then(|(roll, rolled)| {
                                 let kind = *rolled.faces.get(usize::from(roll.checked_sub(1)?))?;
                                 if definition.layer(layer).is_some_and(|layer| layer.movement.is_some()) {
@@ -223,7 +236,6 @@ impl Game {
             }),
         };
         let roster = self.battle.outcome();
-        let opening = RelicOpening::from_relics(&self.relics);
         let next_battle_pieces = if !matches!(self.phase, RunPhase::Victory | RunPhase::Defeat) {
             self.starting_roster()
                 .map(|players| {
@@ -246,7 +258,11 @@ impl Game {
                                     ),
                                     layer,
                                     name: definition.display_name(layer).into(),
-                                    stats: PieceStatsView::new(self.next_battle_stats(p.id, &opening)),
+                                    stats: PieceStatsView::new(self.next_battle_stats(
+                                        p.id,
+                                        crate::CombatStats::preview(definition, &p.random_abilities),
+                                        &opening,
+                                    )),
                                     class,
                                     score,
                                     key: definition.key,
@@ -266,6 +282,7 @@ impl Game {
                                         .filter(|ability| ability.cooldown() > 0)
                                         .map(|ability| AbilityCooldownView {
                                             id: ability.id(),
+                                            copied_kind: None,
                                             name: ability.name(),
                                             cooldown: ability.cooldown(),
                                             remaining: 0,
@@ -399,8 +416,13 @@ impl Game {
             outcome: self.outcome(),
         };
         let mut view = Snapshot {
+            ascension: self.ascension,
+            battle_time_limit_ms: AscensionRules::for_level(self.ascension).battle_time_limit_ms,
+            battle_time_remaining_ms: self.battle_time_remaining_ms,
             node_actions: vec![],
             can_end_turn: self.phase == RunPhase::Combat && self.battle.phase == Phase::Active,
+            can_undo: self.can_undo_battle_action(),
+            can_retry_battle: self.can_retry_battle(),
             rest: self.rest_hub_view(),
             growth: (self.phase == RunPhase::Rest || nodes::event::can_enhance(self))
                 .then(|| growth::view(self)),
@@ -578,7 +600,7 @@ impl Game {
             .piece_at(from)
             .map_err(|e| engine_error(e.into()))?;
         let fog = self.battle.fog_of_war();
-        let Some(piece) = piece.filter(|p| p.owner == ENEMY && !fog.hides_piece(p.id)) else {
+        let Some(piece) = piece.filter(|p| (p.owner == ENEMY || p.kind == pieces::BARRIER) && !fog.hides_piece(p.id)) else {
             return Err("해당 칸에 적 기물이 없습니다.".into());
         };
         let has_hidden_enemy = fog.has_hidden_enemy();
@@ -666,12 +688,7 @@ impl Game {
             cell: index,
             moves,
             effects,
-            active_ability_info: AbilityEntry::for_battle_piece(
-                &self.battle,
-                piece,
-                self.battle.piece_definition(piece.kind).expect("inspected piece definition"),
-                self.battle.active_layer(piece),
-            ),
+            active_ability_info: AbilityEntry::for_battle_piece(&self.battle, piece),
         })
     }
 }
@@ -1226,9 +1243,14 @@ impl From<&CombatEvent> for CombatEventView {
 }
 #[derive(Serialize)]
 pub struct Snapshot {
+    pub ascension: u8,
+    pub battle_time_limit_ms: Option<u32>,
+    pub battle_time_remaining_ms: Option<u32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub node_actions: Vec<&'static str>,
     pub can_end_turn: bool,
+    pub can_undo: bool,
+    pub can_retry_battle: bool,
     pub rest: Option<RestHubView>,
     pub growth: Option<GrowthView>,
     pub recruit_placements: Vec<RecruitPlacement>,
@@ -1390,31 +1412,34 @@ pub struct PieceView {
 #[derive(Serialize)]
 pub struct AbilityCooldownView {
     pub id: ActiveAbilityId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copied_kind: Option<PieceType>,
     pub name: &'static str,
     pub cooldown: u8,
     pub remaining: u8,
 }
 
 fn piece_ability_cooldowns(
-    battle: &Battle,
-    piece_id: PieceId,
-    definition: &pieces::PieceDefinition,
-    layer: pieces::LayerId,
+    abilities: &[AbilityEntry],
+    remaining: impl Fn(ActiveAbilityId) -> u8,
 ) -> Vec<AbilityCooldownView> {
-    definition
-        .active_abilities_on_layer(layer)
+    // Copied variants retain their own base cost while sharing the timer for the command ID.
+    abilities
         .iter()
-        .filter(|ability| ability.cooldown() > 0)
-        .map(|ability| AbilityCooldownView {
-            id: ability.id(),
-            name: ability.name(),
-            cooldown: ability.cooldown(),
-            remaining: battle.ability_cooldown(piece_id, ability.id()),
+        .filter_map(|ability| {
+            let remaining = remaining(ability.id);
+            (ability.cooldown > 0 || remaining > 0).then_some(AbilityCooldownView {
+                id: ability.id,
+                copied_kind: ability.copied_kind,
+                name: ability.name,
+                cooldown: ability.cooldown,
+                remaining,
+            })
         })
         .collect()
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PieceStatsView {
     pub health: i32,
     pub max_health: i32,
@@ -1424,7 +1449,7 @@ pub struct PieceStatsView {
     pub name: Option<String>,
 }
 impl PieceStatsView {
-    fn new(stats: crate::battle::CombatStats) -> Self {
+    pub(crate) fn new(stats: crate::battle::CombatStats) -> Self {
         Self {
             health: stats.health,
             max_health: stats.max_health,

@@ -126,3 +126,44 @@ test("영구 프로필 스키마 불일치 및 손상 시 안내를 표시하고
   await expect(page.locator(".save-notice")).toContainText("저장 원본은 보존됩니다");
   await expectStorage(page, { "chesslayer.profile.v1": "{broken" });
 });
+
+test("기존 스키마 3 영구 프로필은 안내 없이 복원되고 개발자 시작 진영 편집을 저장한다", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+
+  const legacyProfile = await page.evaluate(async () => {
+    const { default: init, WebProfile } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const profile = new WebProfile();
+    try {
+      const parsed = JSON.parse(profile.export_state());
+      parsed.header.schema_version = 3;
+      delete parsed.starting_position.developer_modified;
+      return parsed;
+    } finally {
+      profile.free();
+    }
+  });
+  await writeStorage(page, { "chesslayer.profile.v1": JSON.stringify(legacyProfile) });
+  await page.reload();
+  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+  await expect(page.locator(".main-hub-screen")).toBeVisible();
+  await expect(page.locator(".save-notice")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "설정" }).click();
+  await page.getByRole("menuitemcheckbox", { name: /개발자 모드/ }).click();
+  await page.keyboard.press("Escape");
+
+  const d1 = page.locator('.hub-board-square[data-square="d1"]');
+  await expect(d1).toHaveAttribute("aria-label", /퀸/);
+  await d1.click({ modifiers: ["Shift"] });
+  await expect(d1).toHaveAttribute("aria-label", /빈 칸/);
+  await expect(page.locator(".hub-side-menu")).toContainText("보유 1기");
+  await expect(page.locator(".save-notice")).toHaveCount(0);
+  const saved = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("chesslayer.profile.v1") ?? "null"),
+  );
+  expect(saved?.header?.schema_version).toBe(5);
+});

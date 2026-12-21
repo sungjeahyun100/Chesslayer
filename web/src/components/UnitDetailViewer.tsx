@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type CSSProperties, type RefObject } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import { PieceImage } from "../PieceImage";
+import { CodexUpgradeTree } from "./CodexUpgradeTree";
 import { ManaIcon } from "./ManaIcon";
 import { MovementMiniBoard } from "./MovementVisualizer";
+import { randomAbilityCategoryLabels } from "./pieceInfo";
 import type {
   AbilityDisplayMeta,
   BattleDetailExtras,
@@ -493,7 +495,7 @@ export function UnitDetailViewer({
                       <div className="inspection-item-body">
                         <div className="inspection-item-title">
                           <strong>{ability.name}</strong>
-                          <span className="meta-tag permanent">개체 고유</span>
+                          <span className="meta-tag permanent">{randomAbilityCategoryLabels[ability.category]}</span>
                         </div>
                         <p>{ability.description}</p>
                       </div>
@@ -546,7 +548,7 @@ export function UnitDetailViewer({
                 <div className="inspection-section-head">
                   <h3>연계 · 해금</h3>
                   <span className="inspection-section-count">
-                    {(codexExtras?.upgradeLinks.length ?? 0) + (codexExtras?.synergyItems.length ?? 0) > 0
+                    {(codexExtras?.upgradeGraph?.edges.length ?? 0) + (codexExtras?.synergyItems.length ?? 0) > 0
                       ? "경로 및 연계"
                       : "기본 정보"}
                   </span>
@@ -554,33 +556,17 @@ export function UnitDetailViewer({
 
                 <div className="codex-relation-grid">
                   <div className="codex-relation-block">
-                    <span className="codex-relation-label">승급 · 진화 경로</span>
-                    {codexExtras && codexExtras.upgradeLinks.length > 0 ? (
-                      <ul className="codex-upgrade-list">
-                        {codexExtras.upgradeLinks.map((link) => (
-                          <li key={`${link.direction}:${link.kind}`}>
-                            <button
-                              type="button"
-                              className="codex-relation-chip"
-                              onClick={() => onSelectSynergy?.(String(link.kind))}
-                            >
-                              <span className="codex-rel-dir">
-                                {link.direction === "from" ? "원형" : "강화"}
-                              </span>
-                              <strong>{link.unlocked ? `${link.codexNo} ${link.name}` : `${link.codexNo} ???`}</strong>
-                            </button>
-                            <span className="codex-rel-req">{link.requirement}</span>
-                          </li>
-                        ))}
-                      </ul>
+                    <h4 className="codex-relation-label">승급 · 진화 경로</h4>
+                    {codexExtras?.upgradeGraph?.edges.length ? (
+                      <CodexUpgradeTree graph={codexExtras.upgradeGraph} onSelect={onSelectSynergy} />
                     ) : (
                       <p className="inspection-empty">별도의 영구 강화 경로가 없습니다.</p>
                     )}
                   </div>
 
                   {codexExtras && codexExtras.synergyItems.length > 0 && (
-                    <div className="codex-relation-block">
-                      <span className="codex-relation-label">연계 · 관련 기물</span>
+                    <div className="codex-relation-block codex-synergy-block">
+                      <h4 className="codex-relation-label">연계 · 관련 기물</h4>
                       <div className="codex-synergy-chips">
                         {codexExtras.synergyItems.map((item) => (
                           <button

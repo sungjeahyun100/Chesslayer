@@ -11,7 +11,7 @@ import { PieceInspector } from "../components/PieceInspector";
 import { RelicList } from "../components/RelicList";
 import { PieceImage } from "../PieceImage";
 
-export function BattleScreen({ state, input, board, battleNotice = null, compendiumPieces = [] }: { state: Snapshot; input: GameInput; board: ReactNode; battleNotice?: string | null; compendiumPieces?: CompendiumPiece[]; }) {
+export function BattleScreen({ state, input, board, timeRemainingSeconds, battleNotice = null, compendiumPieces = [] }: { state: Snapshot; input: GameInput; board: ReactNode; timeRemainingSeconds: number | null; battleNotice?: string | null; compendiumPieces?: CompendiumPiece[]; }) {
   const { enemyInspection, selected, activeAbility } = input;
   const inspectedEnemy = state.phase === "combat" ? state.pieces.find((piece) => piece.id === enemyInspection?.piece_id && piece.cell === enemyInspection?.cell) : undefined;
   const selectedPiece = inspectedEnemy || state.pieces.find((piece) => piece.cell === selected);
@@ -30,6 +30,14 @@ export function BattleScreen({ state, input, board, battleNotice = null, compend
     <aside className="battle-hud-left">
       <div className="battle-hud-left-top">
         <BattleHeading state={state} compactCombat />
+        {state.phase === "combat" && timeRemainingSeconds !== null && (
+          <div className="battle-clock" data-warning={timeRemainingSeconds <= 30}>
+            <span>남은 전투 시간</span>
+            <strong role="timer">
+              {String(Math.floor(timeRemainingSeconds / 60)).padStart(2, "0")}:{String(timeRemainingSeconds % 60).padStart(2, "0")}
+            </strong>
+          </div>
+        )}
         {state.relics.some(r => r.id === "omnipotence") && <p className="battle-rule-note">전능: 적 로얄의 1랭크 도착을 막으세요.</p>}
         <EnemyIntentPanel state={state} />
       </div>
@@ -83,15 +91,26 @@ export function BattleScreen({ state, input, board, battleNotice = null, compend
           </section>
         ))}
       </div>
-      {state.phase === "combat" && state.can_end_turn && (
+      {state.phase === "combat" && (
         <div className="battle-hud-right-actions" data-time-stop={state.time_stop?.frozen_owner === 0 ? "active" : undefined}>
           <button
-            className="primary turn-end-button"
-            disabled={!input.policy.endTurn}
-            onClick={() => input.send({ type: "end_turn" })}
+            type="button"
+            className="battle-undo-button"
+            disabled={!state.can_undo || state.turn !== 0 || input.policy.blocked}
+            onClick={() => input.send({ type: "undo_battle_action" })}
           >
-            턴 종료
+            무르기
           </button>
+          {state.can_end_turn && (
+            <button
+              type="button"
+              className="primary turn-end-button"
+              disabled={!input.policy.endTurn}
+              onClick={() => input.send({ type: "end_turn" })}
+            >
+              턴 종료
+            </button>
+          )}
         </div>
       )}
     </aside>

@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(enemies.len(), 1);
         let (position, royal) = game.battle.piece_position(encounter.royal_id).unwrap();
         let placement = encounter.placements[0];
-        assert!(pieces::is_monster_only(royal.kind));
+        assert!(game.battle.is_enemy_royal(royal.id));
         assert_eq!(royal.kind, placement.kind);
         assert_eq!(position, Position::new(placement.file, placement.rank));
         assert_eq!(game.battle.royal_id, royal.id);

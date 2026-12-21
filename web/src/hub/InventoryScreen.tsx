@@ -5,33 +5,27 @@ import { BoardFrame, BoardSquare, ChessBoard } from "../board/ChessBoard";
 import { cellSquareName } from "../board/boardCoords";
 import { PieceImage } from "../PieceImage";
 import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
+import { randomAbilityCategoryLabels } from "../components/pieceInfo";
 import { buildSyntheticInspectPiece } from "../expedition/expeditionView";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
 import type {
-  ContractExchangeResult,
-  ContractKind,
+  DeveloperFormationAction,
+  DeveloperInventoryAction,
   EnhancePieceResult,
   OwnedPieceView,
   Piece,
   ProfileSnapshot,
-  SacrificeResult,
+  RerollAbilityResult,
 } from "../types";
 import { DeveloperProfilePanel, type DeveloperCurrencyValues } from "./DeveloperProfilePanel";
 import { HubFormationBoard } from "./HubFormationBoard";
 import { PermanentUpgradeScreen } from "./PermanentUpgradeScreen";
 import { useFormationDrag } from "./useFormationDrag";
+import { SacrificeRoomScreen } from "./SacrificeRoomScreen";
 
 const BOARD_SLOTS = 64;
 
 export type InventoryRoomMode = "inventory" | "join" | "sacrifice" | "enhancement";
-
-function shardLabel(shardKind: SacrificeResult["shard_kind"]): string {
-  return shardKind === "join_shard" ? "합류 조각" : "위치 조각";
-}
-
-function contractLabel(contract: ContractKind): string {
-  return contract === "join_contract" ? "합류 계약서" : "위치 계약서";
-}
 
 function modeMeta(mode: InventoryRoomMode): {
   eyebrow: string;
@@ -53,7 +47,7 @@ function modeMeta(mode: InventoryRoomMode): {
         eyebrow: "CHESSLAYER · SQUAD JOIN",
         title: "합류",
         subtitle:
-          "인벤토리의 미배치 기물을 부대 보드의 빈 칸으로 드래그하거나 선택해 시작 포지션에 합류시키세요.",
+          "인벤토리의 미배치 기물을 부대 보드로 드래그하거나 선택해 합류시키거나 기존 기물과 교체하세요.",
         boardHint: "미배치 기물을 부대 보드로 드래그하거나 클릭해 선택 · 우클릭으로 상세창",
       };
     case "sacrifice":
@@ -61,8 +55,8 @@ function modeMeta(mode: InventoryRoomMode): {
         eyebrow: "CHESSLAYER · SACRIFICE ROOM",
         title: "제물방",
         subtitle:
-          "인벤토리 보드 위에서 제물로 바칠 기물을 직접 선택해 조각을 얻고, 조각을 계약서로 교환하세요.",
-        boardHint: "보드에서 제물로 바칠 미배치 기물을 클릭해 선택하세요",
+          "미배치 기물 1기를 제물로 바쳐 대상 기물의 랜덤 특수능력을 재추첨합니다.",
+        boardHint: "클릭으로 재추첨 대상 선택 · 우클릭으로 상세창",
       };
     case "enhancement":
       return {
@@ -85,11 +79,13 @@ export function InventoryScreen({
   onClearError,
   onUseJoinContract,
   onUsePositionSwap,
-  onSacrificePiece,
-  onExchangeContract,
+  onReturnStartingPiece,
+  onRerollRandomAbilities,
   onEnhancePiece,
   onDeveloperSetCurrencies,
   onDeveloperAddPieces,
+  onDeveloperFormationAction,
+  onDeveloperInventoryAction,
   onBack,
 }: {
   snapshot: ProfileSnapshot | null;
@@ -101,8 +97,8 @@ export function InventoryScreen({
   onClearError: () => void;
   onUseJoinContract: (ownedPieceId: number, cell: number) => Promise<boolean>;
   onUsePositionSwap: (fromCell: number, toCell: number) => Promise<boolean>;
-  onSacrificePiece: (ownedPieceId: number) => Promise<SacrificeResult | null>;
-  onExchangeContract: (contractKind: ContractKind) => Promise<ContractExchangeResult | null>;
+  onReturnStartingPiece: (cell: number) => Promise<boolean>;
+  onRerollRandomAbilities: (targetPieceId: number, sacrificePieceId: number) => Promise<RerollAbilityResult | null>;
   onEnhancePiece: (
     targetPieceId: number,
     targetKind: number,
@@ -110,6 +106,8 @@ export function InventoryScreen({
   ) => Promise<EnhancePieceResult | null>;
   onDeveloperSetCurrencies: (currencies: DeveloperCurrencyValues) => Promise<boolean>;
   onDeveloperAddPieces: (pieceKey: string, count: number) => Promise<boolean>;
+  onDeveloperFormationAction: (action: DeveloperFormationAction) => Promise<boolean>;
+  onDeveloperInventoryAction: (action: DeveloperInventoryAction) => Promise<boolean>;
   onBack: () => void;
 }) {
   const squadBoardRef = useRef<HTMLDivElement>(null);
@@ -119,12 +117,13 @@ export function InventoryScreen({
   const [rawPage, setRawPage] = useState(0);
   const page = Math.min(rawPage, totalPages - 1);
   const [selectedPieceId, setSelectedPieceId] = useState<number | null>(null);
-  const [confirmingSacrifice, setConfirmingSacrifice] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [rerollTargetId, setRerollTargetId] = useState<number | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [landingCells, setLandingCells] = useState<Set<number>>(() => new Set());
-  const [lastSacrifice, setLastSacrifice] = useState<SacrificeResult | null>(null);
-  const [lastExchange, setLastExchange] = useState<ContractExchangeResult | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    { kind: "piece"; piece: OwnedPieceView } | { kind: "all" } | null
+  >(null);
+  const [devDeleteBusy, setDevDeleteBusy] = useState(false);
   const [inspecting, setInspecting] = useState<{
     piece: Piece;
     sourceRect: DOMRect | null;
@@ -140,6 +139,12 @@ export function InventoryScreen({
     const id = window.setTimeout(() => setHint(null), 3000);
     return () => window.clearTimeout(id);
   }, [hint]);
+
+  useEffect(() => {
+    if (!developerMode || mode !== "inventory") {
+      setDeleteConfirm(null);
+    }
+  }, [developerMode, mode]);
 
   useEffect(() => {
     if (landingCells.size === 0) return;
@@ -158,6 +163,7 @@ export function InventoryScreen({
     disabled: mode !== "join" || inspecting !== null || enhancingTarget !== null,
     onUseJoinContract,
     onUsePositionSwap,
+    onReturnStartingPiece,
     onClearError,
     onHint: setHint,
     onApplied: handleJoinApplied,
@@ -176,16 +182,6 @@ export function InventoryScreen({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mode, inspecting, enhancingTarget, drag]);
 
-  const currencies = snapshot?.currencies ?? {
-    join_shards: 0,
-    position_shards: 0,
-    join_contracts: 0,
-    position_swaps: 0,
-  };
-  const exchangeRates = snapshot?.exchange_rates ?? {
-    join_contract_cost: 50,
-    position_contract_cost: 30,
-  };
   const enhancementEnabled = snapshot?.enhancement_enabled ?? false;
 
   const compendiumByKind = useMemo(
@@ -230,6 +226,7 @@ export function InventoryScreen({
             cell,
             spec,
             randomAbilities: owned.random_abilities,
+            combatPreview: owned.combat_preview,
           }),
         };
       }),
@@ -240,6 +237,13 @@ export function InventoryScreen({
     () => inventory.find((piece) => piece.id === selectedPieceId) ?? pageItems[0] ?? null,
     [inventory, pageItems, selectedPieceId],
   );
+
+  const rerollTarget = inventory.find((piece) => piece.id === rerollTargetId) ?? null;
+  const boardSelectionId = mode === "join"
+    ? drag.selectedJoinId
+    : mode === "sacrifice"
+      ? rerollTarget?.id
+      : selectedPiece?.id;
 
   const inspectedPiece = inspecting?.piece ?? null;
 
@@ -270,6 +274,7 @@ export function InventoryScreen({
         cell: deployedCell ?? 35,
         spec,
         randomAbilities: owned.random_abilities,
+        combatPreview: owned.combat_preview,
       });
       setInspecting({ piece, sourceRect });
     },
@@ -280,45 +285,37 @@ export function InventoryScreen({
     setInspecting({ piece, sourceRect, lookupSelector });
   }, []);
 
-  const canAffordJoin = currencies.join_shards >= exchangeRates.join_contract_cost;
-  const canAffordPosition = currencies.position_shards >= exchangeRates.position_contract_cost;
-
   const switchMode = (nextMode: InventoryRoomMode) => {
     onClearError();
     drag.resetSelection();
     setHint(null);
     setMode(nextMode);
-    setConfirmingSacrifice(false);
+    setRerollTargetId(null);
     setEnhancingTarget(null);
   };
 
-  async function handleConfirmSacrifice() {
-    if (!selectedPiece || selectedPiece.deployed || busy) return;
+  async function handleConfirmDeveloperDelete() {
+    if (!deleteConfirm || devDeleteBusy) return;
     onClearError();
-    setBusy(true);
+    setDevDeleteBusy(true);
     try {
-      const result = await onSacrificePiece(selectedPiece.id);
-      if (result) {
-        setLastSacrifice(result);
-        setSelectedPieceId(null);
-        setConfirmingSacrifice(false);
+      const ok = await onDeveloperInventoryAction(
+        deleteConfirm.kind === "piece"
+          ? { type: "remove_piece", pieceId: deleteConfirm.piece.id }
+          : { type: "clear" },
+      );
+      if (ok) {
+        if (deleteConfirm.kind === "piece") {
+          setHint(`${deleteConfirm.piece.name}을(를) 인벤토리에서 삭제했습니다.`);
+          setSelectedPieceId((current) => (current === deleteConfirm.piece.id ? null : current));
+        } else {
+          setHint("인벤토리의 모든 기물을 삭제했습니다.");
+          setSelectedPieceId(null);
+        }
+        setDeleteConfirm(null);
       }
     } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleExchange(kind: ContractKind) {
-    if (busy) return;
-    onClearError();
-    setBusy(true);
-    try {
-      const result = await onExchangeContract(kind);
-      if (result) {
-        setLastExchange(result);
-      }
-    } finally {
-      setBusy(false);
+      setDevDeleteBusy(false);
     }
   }
 
@@ -377,7 +374,7 @@ export function InventoryScreen({
               className={`inventory-mode-tab${mode === "sacrifice" ? " is-active" : ""}`}
               onClick={() => switchMode("sacrifice")}
             >
-              제물방
+              제물방 · 재추첨
             </button>
             <button
               type="button"
@@ -428,6 +425,82 @@ export function InventoryScreen({
             )}
           </div>
 
+          {developerMode && mode === "inventory" && (
+            <div
+              className="dev-board-toolbar"
+              role="region"
+              aria-label="개발자 모드 인벤토리 도구"
+            >
+              <div className="dev-board-toolbar-main">
+                <span className="dev-badge">DEV</span>
+                <p className="dev-board-shortcut-hint">
+                  좌클릭: 기물 삭제 · 삭제 전 확인 · 되돌릴 수 없음
+                </p>
+                <div className="dev-board-toolbar-actions">
+                  <button
+                    type="button"
+                    className="dev-board-btn is-danger"
+                    disabled={devDeleteBusy || inventory.length === 0}
+                    onClick={() => setDeleteConfirm({ kind: "all" })}
+                  >
+                    전체삭제
+                  </button>
+                </div>
+              </div>
+              {deleteConfirm && (
+                <div
+                  className="sacrifice-confirm-box"
+                  role="alertdialog"
+                  aria-label={
+                    deleteConfirm.kind === "piece"
+                      ? "기물 삭제 확인"
+                      : "인벤토리 전체 삭제 확인"
+                  }
+                >
+                  <p>
+                    {deleteConfirm.kind === "piece" ? (
+                      <>
+                        정말 <strong>{deleteConfirm.piece.name}</strong> 기물을 인벤토리에서
+                        삭제하시겠습니까?{" "}
+                        {deleteConfirm.piece.deployed &&
+                          "시작 진영 배치도 함께 해제되며 "}
+                        되돌릴 수 없습니다.
+                      </>
+                    ) : (
+                      <>
+                        정말 인벤토리의 모든 기물 <strong>{inventory.length}기</strong>를
+                        삭제하시겠습니까? 시작 진영에 배치된 기물도 함께 삭제되며 되돌릴 수
+                        없습니다.
+                      </>
+                    )}
+                  </p>
+                  <div className="sacrifice-confirm-actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={devDeleteBusy}
+                      onClick={() => setDeleteConfirm(null)}
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="button"
+                      className="primary danger"
+                      disabled={devDeleteBusy}
+                      onClick={() => void handleConfirmDeveloperDelete()}
+                    >
+                      {devDeleteBusy
+                        ? "삭제 중..."
+                        : deleteConfirm.kind === "piece"
+                          ? "삭제 확인"
+                          : "전체 삭제 확인"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="expedition-board-stage-wrap inventory-board-stage-wrap">
             <BoardFrame showCoords={false} className="inventory-board-frame">
               <ChessBoard
@@ -435,16 +508,10 @@ export function InventoryScreen({
                 aria-label="8x8 인벤토리 보관 보드"
                 renderSquare={(cell) => {
                   const owned = pageItems[cell] ?? null;
-                  const isJoinSelected = mode === "join" && owned !== null && drag.selectedJoinId === owned.id;
-                  const isSelected =
-                    mode === "join"
-                      ? isJoinSelected
-                      : owned !== null && selectedPiece?.id === owned.id;
+                  const isSelected = owned !== null && boardSelectionId === owned.id;
                   const isJoinDraggable =
-                    mode === "join" && owned !== null && !owned.deployed && currencies.join_contracts > 0;
+                    mode === "join" && owned !== null && !owned.deployed;
                   const isJoinBlocked = mode === "join" && owned !== null && owned.deployed;
-                  const isSacrificeTarget = mode === "sacrifice" && owned !== null && !owned.deployed;
-                  const isSacrificeBlocked = mode === "sacrifice" && owned !== null && owned.deployed;
                   const isEnhancementTarget = mode === "enhancement" && owned !== null;
 
                   return (
@@ -464,8 +531,6 @@ export function InventoryScreen({
                         owned?.deployed ? "is-deployed" : "",
                         isJoinDraggable ? "is-join-draggable" : "",
                         isJoinBlocked ? "is-join-blocked" : "",
-                        isSacrificeTarget ? "is-sacrifice-target" : "",
-                        isSacrificeBlocked ? "is-sacrifice-blocked" : "",
                         isEnhancementTarget ? "is-enhancement-target" : "",
                       ]
                         .filter(Boolean)
@@ -476,6 +541,12 @@ export function InventoryScreen({
                       }}
                       onDragStart={(event) => event.preventDefault()}
                       onClick={(event) => {
+                        if (developerMode && mode === "inventory") {
+                          if (!owned) return;
+                          setSelectedPieceId(owned.id);
+                          setDeleteConfirm({ kind: "piece", piece: owned });
+                          return;
+                        }
                         if (mode === "join") {
                           if (drag.consumeSuppressedClick()) return;
                           if (!owned) return;
@@ -484,8 +555,11 @@ export function InventoryScreen({
                           return;
                         }
                         if (!owned) return;
+                        if (mode === "sacrifice") {
+                          setRerollTargetId(owned.id);
+                          return;
+                        }
                         setSelectedPieceId(owned.id);
-                        setConfirmingSacrifice(false);
                         if (mode === "enhancement") {
                           const boardEl = event.currentTarget.closest(".board");
                           const pieceEl =
@@ -514,14 +588,10 @@ export function InventoryScreen({
                 pieces={
                   <div className="piece-layer">
                     {boardPieces.map(({ cell, owned, piece }) => {
-                      const isSelected =
-                        mode === "join"
-                          ? drag.selectedJoinId === owned.id
-                          : selectedPiece?.id === owned.id;
+                      const isSelected = boardSelectionId === owned.id;
                       const isJoinDragSource =
                         mode === "join" && drag.isDragging && drag.draggingOwnedId === owned.id;
-                      const isBlockedDimmed =
-                        (mode === "sacrifice" || mode === "join") && owned.deployed;
+                      const isBlockedDimmed = mode === "join" && owned.deployed;
                       return (
                         <div
                           key={owned.id}
@@ -529,7 +599,7 @@ export function InventoryScreen({
                             "expedition-board-piece-wrap",
                             isSelected ? "is-hovered" : "",
                             isJoinDragSource ? "is-drag-source-fade" : "",
-                            isBlockedDimmed ? "is-sacrifice-dimmed" : "",
+                            isBlockedDimmed ? "is-join-blocked" : "",
                           ]
                             .filter(Boolean)
                             .join(" ")}
@@ -578,21 +648,7 @@ export function InventoryScreen({
                 <div>
                   <strong>부대 보드 · 시작 포지션 {snapshot?.starting_position.length ?? 0}기</strong>
                   <span className="inventory-board-hint">
-                    빈 칸에 드래그/클릭해 합류 · 배치 기물 드래그로 위치 이동
-                  </span>
-                </div>
-                <div className="inventory-join-currencies" aria-label="계약서 보유 현황">
-                  <span className={`inventory-join-pill${currencies.join_contracts <= 0 ? " is-empty" : ""}`}>
-                    합류 계약서{" "}
-                    <strong data-testid="inventory-join-contracts-count">
-                      {currencies.join_contracts}장
-                    </strong>
-                  </span>
-                  <span className={`inventory-join-pill${currencies.position_swaps <= 0 ? " is-empty" : ""}`}>
-                    위치 교환서{" "}
-                    <strong data-testid="inventory-position-swaps-count">
-                      {currencies.position_swaps}장
-                    </strong>
+                    보유 기물을 배치하거나 교체 · 배치 기물을 선택해 이동, 교환 또는 해제
                   </span>
                 </div>
               </div>
@@ -604,7 +660,9 @@ export function InventoryScreen({
                 drag={drag}
                 landingCells={landingCells}
                 inspectingPieceId={inspecting?.piece.id ?? null}
-                enableEmptyCellJoinPicker={false}
+                enableJoinPicker={false}
+                developerMode={developerMode}
+                onDeveloperFormationAction={onDeveloperFormationAction}
                 onInspectPiece={inspectSquadPiece}
                 onHint={setHint}
               />
@@ -612,192 +670,12 @@ export function InventoryScreen({
           )}
 
           {mode === "sacrifice" && (
-            <div className="inventory-mode-panel" aria-label="제물방 액션">
-              <section className="sacrifice-resources-panel" aria-label="보유 자원 및 계약서 교환">
-                <div className="sacrifice-currency-strip">
-                  <div className="sacrifice-currency-tile">
-                    <span>합류 조각</span>
-                    <strong data-testid="join-shards-count">{currencies.join_shards}개</strong>
-                  </div>
-                  <div className="sacrifice-currency-tile">
-                    <span>위치 조각</span>
-                    <strong data-testid="position-shards-count">{currencies.position_shards}개</strong>
-                  </div>
-                  <div className="sacrifice-currency-tile">
-                    <span>합류 계약서</span>
-                    <strong data-testid="sacrifice-join-contracts-count">{currencies.join_contracts}장</strong>
-                  </div>
-                  <div className="sacrifice-currency-tile">
-                    <span>위치 계약서</span>
-                    <strong data-testid="sacrifice-position-swaps-count">{currencies.position_swaps}장</strong>
-                  </div>
-                </div>
-
-                <div className="sacrifice-exchange-grid">
-                  <article className="sacrifice-exchange-card">
-                    <div>
-                      <h3>합류 계약서 교환</h3>
-                      <p>
-                        합류 조각 {exchangeRates.join_contract_cost}개 → 합류 계약서 1장
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={busy || !canAffordJoin}
-                      onClick={() => handleExchange("join_contract")}
-                    >
-                      {canAffordJoin
-                        ? `합류 계약서 1장 교환 (${exchangeRates.join_contract_cost} 조각)`
-                        : `합류 조각 부족 (${currencies.join_shards} / ${exchangeRates.join_contract_cost})`}
-                    </button>
-                  </article>
-
-                  <article className="sacrifice-exchange-card">
-                    <div>
-                      <h3>위치 계약서 교환</h3>
-                      <p>
-                        위치 조각 {exchangeRates.position_contract_cost}개 → 위치 계약서 1장
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={busy || !canAffordPosition}
-                      onClick={() => handleExchange("position_contract")}
-                    >
-                      {canAffordPosition
-                        ? `위치 계약서 1장 교환 (${exchangeRates.position_contract_cost} 조각)`
-                        : `위치 조각 부족 (${currencies.position_shards} / ${exchangeRates.position_contract_cost})`}
-                    </button>
-                  </article>
-                </div>
-
-                {lastExchange && (
-                  <p className="sacrifice-exchange-toast" role="status">
-                    {shardLabel(lastExchange.shard_kind)} {lastExchange.shards_spent}개를 소모하여{" "}
-                    <strong>{contractLabel(lastExchange.contract)} {lastExchange.contracts_gained}장</strong>을 교환했습니다.
-                  </p>
-                )}
-              </section>
-
-              {lastSacrifice && (
-                <section className="sacrifice-reveal-card" aria-live="polite">
-                  <div className="sacrifice-reveal-piece">
-                    <PieceImage pieceKey={lastSacrifice.key} owner={0} name={lastSacrifice.name} />
-                  </div>
-                  <div className="sacrifice-reveal-body">
-                    <span className="eyebrow">SACRIFICE COMPLETE</span>
-                    <h3>
-                      {lastSacrifice.name} 제물 소멸 → {shardLabel(lastSacrifice.shard_kind)}{" "}
-                      +{lastSacrifice.shard_amount}개 획득
-                    </h3>
-                    <p>
-                      인벤토리에서 소멸하고{" "}
-                      <strong>
-                        {shardLabel(lastSacrifice.shard_kind)} {lastSacrifice.shard_amount}개
-                      </strong>
-                      가 지급되었습니다.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => setLastSacrifice(null)}
-                  >
-                    확인
-                  </button>
-                </section>
-              )}
-
-              <section className="sacrifice-detail-panel" aria-label="제물 확인 및 실행">
-                {selectedPiece ? (
-                  <>
-                    <div className="sacrifice-selected-head">
-                      <div className="sacrifice-selected-art">
-                        <PieceImage pieceKey={selectedPiece.key} owner={0} name={selectedPiece.name} />
-                      </div>
-                      <div>
-                        <h2>{selectedPiece.name}</h2>
-                        <p className="clear-reward-score">
-                          기물 점수 {selectedPiece.score}점 · 개체 #{selectedPiece.id}
-                        </p>
-                      </div>
-                    </div>
-
-                    <dl className="sacrifice-detail-grid">
-                      <div>
-                        <dt>개체별 랜덤 특수능력</dt>
-                        <dd>
-                          {selectedPiece.random_abilities.length > 0
-                            ? selectedPiece.random_abilities
-                                .map((ab) => `${ab.icon} ${ab.name} (${ab.description})`)
-                                .join(" · ")
-                            : "없음"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>제물로 획득할 조각 수량</dt>
-                        <dd>
-                          <strong>{selectedPiece.score}개</strong> (기물 점수와 동일 · 랜덤 특수능력 추가 보상 없음)
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>조각 종류 및 등장 확률</dt>
-                        <dd>합류 조각 50% 또는 위치 조각 50% (단일 종류 일괄 지급)</dd>
-                      </div>
-                    </dl>
-
-                    {selectedPiece.deployed ? (
-                      <p className="sacrifice-warning-note">
-                        시작 포지션에 배치된 기물은 제물로 바칠 수 없습니다.
-                      </p>
-                    ) : confirmingSacrifice ? (
-                      <div className="sacrifice-confirm-box" role="alertdialog" aria-label="제물 소멸 최종 확인">
-                        <p>
-                          <strong>주의:</strong> <strong>{selectedPiece.name}</strong> 기물은{" "}
-                          <strong>영구적으로 소멸</strong>하며 되돌릴 수 없습니다. 계속하시겠습니까?
-                        </p>
-                        <div className="sacrifice-confirm-actions">
-                          <button
-                            type="button"
-                            className="secondary"
-                            disabled={busy}
-                            onClick={() => setConfirmingSacrifice(false)}
-                          >
-                            취소
-                          </button>
-                          <button
-                            type="button"
-                            className="primary danger"
-                            disabled={busy}
-                            onClick={handleConfirmSacrifice}
-                          >
-                            {busy ? "처리 중..." : "영구 소멸 확인 · 제물 바치기"}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="primary large"
-                        disabled={busy}
-                        onClick={() => setConfirmingSacrifice(true)}
-                      >
-                        제물 바치기 →
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <div className="sacrifice-empty-detail">
-                    <h2>제물 기물을 선택하세요</h2>
-                    <p>
-                      인벤토리 보드에서 기물을 선택하면 기물 점수, 랜덤 특수능력, 획득 조각 수량을 확인할 수 있습니다.
-                    </p>
-                  </div>
-                )}
-              </section>
-            </div>
+            <SacrificeRoomScreen
+              key={rerollTarget?.id ?? "select-target"}
+              inventory={inventory}
+              target={rerollTarget}
+              onReroll={onRerollRandomAbilities}
+            />
           )}
 
           {mode === "enhancement" && (
@@ -837,7 +715,7 @@ export function InventoryScreen({
                         <dd>
                           {selectedPiece.random_abilities.length > 0
                             ? selectedPiece.random_abilities
-                                .map((ab) => `${ab.icon} ${ab.name} (${ab.description})`)
+                                .map((ab) => `${randomAbilityCategoryLabels[ab.category]} · ${ab.icon} ${ab.name} (${ab.description})`)
                                 .join(" · ")
                             : "없음"}
                         </dd>

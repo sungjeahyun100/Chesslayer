@@ -158,6 +158,8 @@ impl Game {
     }
 
     pub(super) fn exit_node(&mut self, reason: NodeExit) {
+        self.battle_undo_stack.clear();
+        self.battle_start_checkpoint = None;
         if let Some(kind) = self.node_kind() {
             for_kind(kind).on_exit(self, reason);
         }

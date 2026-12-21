@@ -6,13 +6,13 @@
 
 ### 형식과 호환성 판정
 
-현재 원정·전투 헤더는 `schema_version: 8`, `ruleset_id: "chesslayer-r12"`와 진단용 `game_version`을 기록한다. 영구 프로필 헤더는 독립 스키마 버전 `PROFILE_SCHEMA_VERSION = 3`을 사용한다. JSON 입력에서는 버전부터 확인하고, 이후 현재 타입으로 파싱해 하위 상태의 정의·참조·일관성을 검증한다. 중첩된 전투도 같은 버전 검사를 받는다.
+현재 원정·전투 헤더는 `schema_version: 8`, `ruleset_id: "chesslayer-r14"`와 진단용 `game_version`을 기록한다. 영구 프로필 헤더는 독립 스키마 버전 `PROFILE_SCHEMA_VERSION = 4`를 사용하며, 기존 v3 저장은 복원 시 마이그레이션한다. JSON 입력에서는 버전부터 확인하고, 이후 현재 타입으로 파싱해 하위 상태의 정의·참조·일관성을 검증한다. 중첩된 전투도 같은 버전 검사를 받는다.
 
 직렬화 계약이 바뀌면 해당 `schema_version`을 올린다. 원정 상태의 해석·복원이나 이후 명령 결과가 달라지면 `ruleset_id`를 갱신한다. 이전 버전이나 손상된 JSON은 호환 불가로 안내한다. 영구 프로필(`chesslayer.profile.v1`), 일반 원정(`chesslayer.run.v2`), 디버거와 시뮬레이터는 별도 브라우저 키를 사용하며, 손상·불일치 원본은 덮어쓰지 않고 보존한다(`useProfileStorage`는 `corruptedRef`로 덮어쓰기를 차단하고, 저장 실패 시 직전 직렬화 상태로 롤백한다).
 
 ### 개발 책임과 별도 설계
 
-저장값의 타입과 경계 검사는 해당 상태의 소유 모듈에 둔다. `RestoreContext`는 전역 정의·던전 레지스트리와 오류 경로를 제공한다. 외부 계약에는 정의의 안정 문자열 키(`PieceKey`, `DungeonId`, `Relic` 등)를 기록하며, `CORPSE` 같은 비전투 기물의 영구 프로필 등록·복원과 `recruited_pieces` 중복 ID는 복원 검증 단계에서 거부한다. 런타임 조우 번호는 복원 시 현재 등록부에서 다시 찾는다. `applied_transactions` 집합은 `ProfileSave`에 영속화되어 동일한 `grant_id`/`request_id`의 중복 보상 지급 및 재화 소모를 방지한다. 리플레이와 클라우드 저장은 별도 설계 범위다. [영구 성장 저장 분리](../game-design/permanent-growth.md#4-저장-분리-및-불일치중복-방지-계약)
+저장값의 타입과 경계 검사는 해당 상태의 소유 모듈에 둔다. `RestoreContext`는 전역 정의·던전 레지스트리와 오류 경로를 제공한다. 외부 계약에는 정의의 안정 문자열 키(`PieceKey`, `DungeonId`, `Relic` 등)를 기록하며, `CORPSE` 같은 비전투 기물의 영구 프로필 등록·복원과 `recruited_pieces` 중복 ID는 복원 검증 단계에서 거부한다. 런타임 조우 번호는 복원 시 현재 등록부에서 다시 찾는다. `applied_transactions` 집합은 `ProfileSave`에 영속화되어 같은 `grant_id`나 `request_id`로 보상 지급과 편성 변경이 중복 적용되는 일을 방지한다. 리플레이와 클라우드 저장은 별도 설계 범위다. [영구 성장 저장 분리](../game-design/permanent-growth.md#4-저장-분리-및-불일치중복-방지-계약)
 
 ## 원정과 노드의 상태
 

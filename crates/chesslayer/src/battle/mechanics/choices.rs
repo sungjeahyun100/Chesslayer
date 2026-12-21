@@ -46,6 +46,21 @@ impl Battle {
     pub(in crate::battle) fn clear_time_stop_choices(&mut self) {
         self.mechanics.time_stop_choices.clear();
     }
+    pub fn abandon_battle(&mut self) {
+        self.phase = Phase::Finished;
+        self.mechanics.choices.clear();
+        self.mechanics.time_stop_choices.clear();
+        self.combat_events.clear();
+    }
+    #[cfg(test)]
+    pub(crate) fn enqueue_test_choice(&mut self, target: PieceId) {
+        self.enqueue(
+            ChoicePrompt::Hunger,
+            vec![target],
+            ChoiceEffect::Status(StatusChange::Grant(crate::StatusId::Hunger, 1)),
+            false,
+        );
+    }
     pub fn resolve_choice(&mut self, target: PieceId) -> Result<(), String> {
         self.transact(|battle| battle.apply_choice(target))
     }

@@ -120,6 +120,11 @@ const COSTS: &[(PieceType, u32)] = &[
     (DIMENSIONAL_GUERRILLA, 3),
     (THE_WORLD, 3),
     (THE_HAND, 3),
+    (PRIME_MINISTER, 3),
+    (GUARDSMAN, 3),
+    (BARRIER, 3),
+    (SLIME, 3),
+    (MONSTER, 3),
 ];
 
 static COST_BY_KIND: LazyLock<BTreeMap<PieceType, u32>> = LazyLock::new(|| {

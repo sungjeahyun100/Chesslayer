@@ -49,6 +49,7 @@ export type PendingFormationAction =
       kind: "join";
       piece: OwnedPieceView;
       targetCell: number;
+      targetSlot: StartingSlotView | null;
       originX: number;
       originY: number;
       targetCenter: { x: number; y: number };
@@ -88,6 +89,7 @@ export function useFormationDrag({
   disabled = false,
   onUseJoinContract,
   onUsePositionSwap,
+  onReturnStartingPiece,
   onClearError,
   onHint,
   onApplied,
@@ -97,6 +99,7 @@ export function useFormationDrag({
   disabled?: boolean;
   onUseJoinContract: (ownedPieceId: number, cell: number) => Promise<boolean>;
   onUsePositionSwap: (fromCell: number, toCell: number) => Promise<boolean>;
+  onReturnStartingPiece: (cell: number) => Promise<boolean>;
   onClearError: () => void;
   onHint: (message: string) => void;
   onApplied: (cells: number[]) => void;
@@ -116,23 +119,15 @@ export function useFormationDrag({
     () => new Map((snapshot?.starting_position ?? []).map((slot) => [slot.cell, slot])),
     [snapshot?.starting_position],
   );
-  const joinContracts = snapshot?.currencies.join_contracts ?? 0;
-  const positionSwaps = snapshot?.currencies.position_swaps ?? 0;
 
   const latestRef = useRef({
-    snapshot,
     slotsByCell,
-    joinContracts,
-    positionSwaps,
     disabled,
     busy,
     onHint,
   });
   latestRef.current = {
-    snapshot,
     slotsByCell,
-    joinContracts,
-    positionSwaps,
     disabled,
     busy,
     onHint,
@@ -227,7 +222,6 @@ export function useFormationDrag({
     (event: ReactPointerEvent<HTMLElement>, piece: OwnedPieceView) => {
       if (event.button !== 0 || latestRef.current.disabled || latestRef.current.busy) return;
       if (piece.deployed) return;
-      if (latestRef.current.joinContracts <= 0) return;
       startSession(event, { kind: "join", piece }, piece.key, piece.name);
     },
     [startSession],
@@ -236,7 +230,6 @@ export function useFormationDrag({
   const startSwapDrag = useCallback(
     (event: ReactPointerEvent<HTMLElement>, slot: StartingSlotView) => {
       if (event.button !== 0 || latestRef.current.disabled || latestRef.current.busy) return;
-      if (latestRef.current.positionSwaps <= 0) return;
       startSession(event, { kind: "swap", slot }, slot.key, slot.name);
     },
     [startSession],
@@ -310,38 +303,29 @@ export function useFormationDrag({
         rankCount: FORMATION_RANK_COUNT,
       });
       if (hit.cell !== null && hit.center) {
-        const { slotsByCell: currentSlots, joinContracts: contracts, positionSwaps: swaps } = latestRef.current;
+        const currentSlots = latestRef.current.slotsByCell;
         if (cur.source.kind === "join") {
-          const occupant = currentSlots.get(hit.cell);
-          if (contracts <= 0) {
-            latestRef.current.onHint("합류 계약서가 부족합니다. (1장 필요)");
+          const targetSlot = currentSlots.get(hit.cell) ?? null;
+          if (targetSlot?.royal) {
+            latestRef.current.onHint("로얄 기물은 교체할 수 없습니다.");
             finishReturn(cur);
             return;
           }
-          if (!occupant) {
-            sessionRef.current = null;
-            setDrag(null);
-            setPendingAction({
-              kind: "join",
-              piece: cur.source.piece,
-              targetCell: hit.cell,
-              originX: cur.originX,
-              originY: cur.originY,
-              targetCenter: hit.center,
-            });
-            return;
-          }
-          latestRef.current.onHint(`${cellSquareName(hit.cell).toUpperCase()}에는 이미 ${occupant.name}이(가) 배치되어 있습니다.`);
-          finishReturn(cur);
+          sessionRef.current = null;
+          setDrag(null);
+          setPendingAction({
+            kind: "join",
+            piece: cur.source.piece,
+            targetCell: hit.cell,
+            targetSlot,
+            originX: cur.originX,
+            originY: cur.originY,
+            targetCenter: hit.center,
+          });
           return;
         }
 
         if (cur.source.kind === "swap") {
-          if (swaps <= 0) {
-            latestRef.current.onHint("위치 교환서가 부족합니다. (1장 필요)");
-            finishReturn(cur);
-            return;
-          }
           if (hit.cell !== cur.source.slot.cell) {
             const targetSlot = currentSlots.get(hit.cell) ?? null;
             sessionRef.current = null;
@@ -390,20 +374,16 @@ export function useFormationDrag({
         onHint(`${piece.name}은(는) 이미 시작 포지션에 배치되어 있습니다.`);
         return;
       }
-      if (joinContracts <= 0) {
-        onHint("합류 계약서가 부족합니다. (1장 필요)");
-        return;
-      }
       setSelectedJoinId((cur) => {
         const next = cur === piece.id ? null : piece.id;
         if (next !== null) {
-          onHint(`${piece.name}을(를) 배치할 빈 칸을 선택하거나 보드로 드래그하세요.`);
+          onHint(`${piece.name}을(를) 배치할 칸을 선택하거나 보드로 드래그하세요.`);
         }
         return next;
       });
       void sourceEl;
     },
-    [disabled, busy, onClearError, onHint, joinContracts],
+    [disabled, busy, onClearError, onHint],
   );
 
   const clickBoardCell = useCallback(
@@ -418,13 +398,8 @@ export function useFormationDrag({
           setSelectedJoinId(null);
           return;
         }
-        if (joinContracts <= 0) {
-          onHint("합류 계약서가 부족합니다. (1장 필요)");
-          setSelectedJoinId(null);
-          return;
-        }
-        if (clickedSlot) {
-          onHint(`${cellSquareName(cell).toUpperCase()}에는 이미 ${clickedSlot.name}이(가) 배치되어 있어 합류할 수 없습니다.`);
+        if (clickedSlot?.royal) {
+          onHint("로얄 기물은 교체할 수 없습니다.");
           return;
         }
         const center = cellCenter(boardRef.current, cell);
@@ -437,6 +412,7 @@ export function useFormationDrag({
           kind: "join",
           piece,
           targetCell: cell,
+          targetSlot: clickedSlot,
           originX: invRect ? invRect.left + invRect.width / 2 : fallbackCenter.x,
           originY: invRect ? invRect.top + invRect.height / 2 : fallbackCenter.y,
           targetCenter: fallbackCenter,
@@ -452,11 +428,6 @@ export function useFormationDrag({
           return;
         }
         if (cell === selectedSwapCell) {
-          setSelectedSwapCell(null);
-          return;
-        }
-        if (positionSwaps <= 0) {
-          onHint("위치 교환서가 부족합니다. (1장 필요)");
           setSelectedSwapCell(null);
           return;
         }
@@ -479,10 +450,6 @@ export function useFormationDrag({
 
       if (clickedSlot) {
         setPendingAction(null);
-        if (positionSwaps <= 0) {
-          onHint("위치 교환서가 부족합니다. (1장 필요)");
-          return;
-        }
         setSelectedSwapCell(clickedSlot.cell);
         onHint(`${clickedSlot.name}(${cellSquareName(clickedSlot.cell).toUpperCase()})을(를) 이동하거나 교환할 칸을 선택하세요.`);
       }
@@ -494,11 +461,9 @@ export function useFormationDrag({
       slotsByCell,
       selectedJoinId,
       snapshot?.inventory,
-      joinContracts,
       onHint,
       boardRef,
       selectedSwapCell,
-      positionSwaps,
     ],
   );
 
@@ -510,13 +475,9 @@ export function useFormationDrag({
         onHint(`${piece.name}은(는) 이미 시작 포지션에 배치되어 있습니다.`);
         return;
       }
-      if (joinContracts <= 0) {
-        onHint("합류 계약서가 부족합니다. (1장 필요)");
-        return;
-      }
-      if (slotsByCell.has(targetCell)) {
-        const occupied = slotsByCell.get(targetCell)!;
-        onHint(`${cellSquareName(targetCell).toUpperCase()}에는 이미 ${occupied.name}이(가) 배치되어 있어 합류할 수 없습니다.`);
+      const targetSlot = slotsByCell.get(targetCell) ?? null;
+      if (targetSlot?.royal) {
+        onHint("로얄 기물은 교체할 수 없습니다.");
         return;
       }
       const center = cellCenter(boardRef.current, targetCell) ?? {
@@ -529,12 +490,13 @@ export function useFormationDrag({
         kind: "join",
         piece,
         targetCell,
+        targetSlot,
         originX: center.x,
         originY: center.y,
         targetCenter: center,
       });
     },
-    [disabled, busy, onClearError, onHint, joinContracts, slotsByCell, boardRef],
+    [disabled, busy, onClearError, onHint, slotsByCell, boardRef],
   );
 
   const cancelPending = useCallback(() => {
@@ -573,6 +535,26 @@ export function useFormationDrag({
     }
   }, [pendingAction, busy, onUseJoinContract, onUsePositionSwap, onApplied]);
 
+  const returnSelectedPiece = useCallback(async () => {
+    if (disabled || committingRef.current || selectedSwapCell === null) return;
+    const slot = slotsByCell.get(selectedSwapCell);
+    if (!slot || slot.royal) return;
+
+    committingRef.current = true;
+    setBusy(true);
+    onClearError();
+    try {
+      if (await onReturnStartingPiece(slot.cell)) {
+        setSelectedSwapCell(null);
+        onHint(`${slot.name}을(를) 인벤토리로 돌려보냈습니다.`);
+        boardRef.current?.querySelector<HTMLButtonElement>(`button[data-cell="${slot.cell}"]`)?.focus();
+      }
+    } finally {
+      committingRef.current = false;
+      setBusy(false);
+    }
+  }, [disabled, selectedSwapCell, slotsByCell, onClearError, onReturnStartingPiece, onHint, boardRef]);
+
   const isDragging = Boolean(drag?.active && !drag.returning);
   const activeMode: "join" | "swap" | null = isDragging
     ? drag!.source.kind
@@ -600,11 +582,13 @@ export function useFormationDrag({
   if (isDragging && drag) {
     if (drag.source.kind === "join") {
       if (hoverCell !== null) {
-        if (slotsByCell.has(hoverCell)) {
+        const targetSlot = slotsByCell.get(hoverCell);
+        if (targetSlot?.royal) {
           blockedHoverCell = hoverCell;
         } else {
           previewCell = hoverCell;
           previewPiece = { key: drag.pieceKey, name: drag.pieceName };
+          previewIsExchange = Boolean(targetSlot);
         }
       }
     } else if (drag.source.kind === "swap") {
@@ -622,6 +606,7 @@ export function useFormationDrag({
     if (pendingAction.kind === "join") {
       previewCell = pendingAction.targetCell;
       previewPiece = { key: pendingAction.piece.key, name: pendingAction.piece.name };
+      previewIsExchange = Boolean(pendingAction.targetSlot);
     } else {
       previewCell = pendingAction.toCell;
       previewPiece = { key: pendingAction.fromSlot.key, name: pendingAction.fromSlot.name };
@@ -629,17 +614,8 @@ export function useFormationDrag({
     }
   }
 
-  let arrowTone: BoardDragArrowTone = "invalid";
-  if (pendingAction) {
-    arrowTone =
-      pendingAction.kind === "swap" && pendingAction.mode === "exchange" ? "replace" : "empty";
-  } else if (isDragging && drag) {
-    if (previewCell !== null) {
-      arrowTone = previewIsExchange ? "replace" : "empty";
-    } else {
-      arrowTone = "invalid";
-    }
-  }
+  const arrowTone: BoardDragArrowTone =
+    previewCell === null ? "invalid" : previewIsExchange ? "replace" : "empty";
 
   const arrowStart = pendingAction
     ? { x: pendingAction.originX, y: pendingAction.originY }
@@ -696,6 +672,7 @@ export function useFormationDrag({
     consumeSuppressedClick,
     cancelPending,
     commitPending,
+    returnSelectedPiece,
     resetSelection,
     overlay,
   };

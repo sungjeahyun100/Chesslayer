@@ -6,7 +6,7 @@
 
 | 화면과 입력 | 책임 |
 | --- | --- |
-| `hub/` (`MainHubScreen`, `DungeonSelectScreen`, `HubFormationBoard`, `HubInventoryDock`) | 영구 인벤토리·재화 확인, 합류 계약서·위치 교환서 드래그·확인 및 던전/크로니클 진입 |
+| `hub/` (`MainHubScreen`, `DungeonSelectScreen`, `HubFormationBoard`, `InventoryScreen`, `SacrificeRoomScreen`) | 영구 인벤토리 열람, 무상 편성, 랜덤 특수능력 재추첨 및 던전/크로니클 진입 |
 | `game/useGameInput.ts`와 `board/RunBoard.tsx` | 선택, 드래그, 승격, 능력과 소모품 대상 및 우클릭 주석 |
 | `game/useGamePresentation.ts` | 확정 상태와 연출 상태의 진행, 입력 잠금과 적 이동 피드백 |
 | `expedition/` | 영입, 강화, 휴식과 이벤트의 표시 및 대상 선택 |

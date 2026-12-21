@@ -8,6 +8,7 @@ const assets = import.meta.glob<string>("./assets/pieces/*.svg", {
 });
 export function pieceImage(key: string, owner: number): string | undefined {
   if (key === "corpse") return assets["./assets/pieces/corpse.svg"];
+  if (key === "barrier" && owner === 2) return assets["./assets/pieces/barrier-black.svg"];
   if (owner !== 0 && owner !== 1) return undefined;
   return assets[
     `./assets/pieces/${key}-${owner === 0 ? "white" : "black"}.svg`

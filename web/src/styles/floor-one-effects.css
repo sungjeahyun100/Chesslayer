@@ -241,6 +241,7 @@
   outline-offset: -4px;
 }
 
+.square[data-effect-preview="build_barrier"],
 .square.effect-preview-pull-dest {
   outline: 2px dotted #41b5a5;
   outline-offset: -4px;

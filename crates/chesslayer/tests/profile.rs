@@ -77,13 +77,13 @@ fn permanent_inventory_handles_multiple_pieces_of_same_kind_without_collision() 
 }
 
 #[test]
-fn join_contract_adds_piece_and_rejects_invalid_requests_without_consuming_currency() {
+fn free_join_adds_piece_and_rejects_invalid_requests() {
     let mut profile = Profile::new();
     let receipt = profile
         .apply_reward_grant(grant(
             "starter-kit",
             vec![(KNIGHT, None), (ROOK, None)],
-            1,
+            0,
             0,
         ))
         .unwrap();
@@ -91,7 +91,7 @@ fn join_contract_adds_piece_and_rejects_invalid_requests_without_consuming_curre
     let rook_id = receipt.registered_piece_ids[1];
     let policy = FormationPolicy::default();
 
-    // Unowned piece fails without spending currency.
+    // Unowned piece fails without changing the profile.
     let snapshot_before = profile.export_state();
     assert_eq!(
         profile.use_join_contract(999, Position::new(1, 7), &policy, Some("j-bad-1")),
@@ -99,28 +99,28 @@ fn join_contract_adds_piece_and_rejects_invalid_requests_without_consuming_curre
     );
     assert_eq!(profile.export_state(), snapshot_before);
 
-    // Out-of-board fails without spending currency.
+    // Out-of-board fails without changing the profile.
     assert_eq!(
         profile.use_join_contract(knight_id, Position::new(8, 7), &policy, Some("j-bad-2")),
         Err(ProfileError::InvalidPosition(Position::new(8, 7)))
     );
     assert_eq!(profile.export_state(), snapshot_before);
 
-    // Occupied square (d1 Queen) fails without spending currency.
+    // The designated royal on e1 cannot be replaced.
     assert_eq!(
-        profile.use_join_contract(knight_id, Position::new(3, 7), &policy, Some("j-bad-3")),
-        Err(ProfileError::CellOccupied(Position::new(3, 7)))
+        profile.use_join_contract(knight_id, Position::new(4, 7), &policy, Some("j-bad-3")),
+        Err(ProfileError::CannotRemoveRoyal)
     );
     assert_eq!(profile.export_state(), snapshot_before);
 
-    // Default policy rejects rank 3+ (internal rank <= 5) without spending currency.
+    // Default policy rejects rank 3+ (internal rank <= 5) without changing the profile.
     assert_eq!(
         profile.use_join_contract(knight_id, Position::new(3, 5), &policy, Some("j-bad-rank")),
         Err(ProfileError::PositionOutsidePolicy(Position::new(3, 5)))
     );
     assert_eq!(profile.export_state(), snapshot_before);
 
-    // Policy violation fails without spending currency.
+    // Policy violation fails without changing the profile.
     let restricted = FormationPolicy {
         max_pieces: Some(2),
         allowed_ranks: Some(vec![7]),
@@ -132,7 +132,7 @@ fn join_contract_adds_piece_and_rejects_invalid_requests_without_consuming_curre
     );
     assert_eq!(profile.export_state(), snapshot_before);
 
-    // Valid join contract spends 1 and adds slot.
+    // A valid join adds a slot with zero contracts.
     profile
         .use_join_contract(knight_id, Position::new(1, 7), &policy, Some("join-1"))
         .unwrap();
@@ -145,10 +145,7 @@ fn join_contract_adds_piece_and_rejects_invalid_requests_without_consuming_curre
     assert_eq!(slot.owned_piece_id, Some(knight_id));
     assert!(!slot.royal);
 
-    // Duplicate request_id is rejected even if currency were available.
-    profile
-        .apply_reward_grant(grant("extra-contract", vec![], 1, 0))
-        .unwrap();
+    // A duplicate request ID must not deploy a different piece.
     let before_dup = profile.export_state();
     assert_eq!(
         profile.use_join_contract(rook_id, Position::new(0, 7), &policy, Some("join-1")),
@@ -156,34 +153,68 @@ fn join_contract_adds_piece_and_rejects_invalid_requests_without_consuming_curre
     );
     assert_eq!(profile.export_state(), before_dup);
 
-    // Already deployed piece is rejected without spending currency.
+    // Already deployed piece is rejected without changing the profile.
     assert_eq!(
         profile.use_join_contract(knight_id, Position::new(2, 7), &policy, Some("join-2")),
         Err(ProfileError::PieceAlreadyDeployed(knight_id))
     );
     assert_eq!(profile.export_state(), before_dup);
 
-    // Spending the remaining contract on rook works, then 0 contracts fails.
-    profile
-        .use_join_contract(rook_id, Position::new(0, 7), &policy, Some("join-2"))
-        .unwrap();
-    assert_eq!(profile.currencies().join_contracts, 0);
-    let bishop_id = profile.register_owned_piece(BISHOP, None).unwrap();
-    assert_eq!(
-        profile.use_join_contract(bishop_id, Position::new(2, 7), &policy, Some("join-3")),
-        Err(ProfileError::InsufficientCurrency)
-    );
 }
 
 #[test]
-fn position_swap_supports_move_and_swap_and_preserves_currency_on_noop_or_error() {
+fn free_replacement_at_capacity_and_return_preserve_displaced_pieces() {
     let mut profile = Profile::new();
+    let queen_cell = Position::new(3, 7);
+    let king_cell = Position::new(4, 7);
+    let rook_id = profile.register_owned_piece(ROOK, None).unwrap();
+    let other_rook_id = profile.register_owned_piece(ROOK, None).unwrap();
+    let policy = FormationPolicy {
+        max_pieces: Some(2),
+        allow_duplicate_kinds: false,
+        ..FormationPolicy::default()
+    };
+
+    profile.use_join_contract(rook_id, queen_cell, &policy, Some("replace-queen")).unwrap();
+    assert_eq!(profile.starting_position().slots().len(), 2);
+    assert_eq!(profile.inventory().count_kind(QUEEN), 1);
+
+    // The outgoing rook occupies the same slot, so the resulting roster still has one rook.
     profile
-        .apply_reward_grant(grant("swaps", vec![], 0, 2))
+        .use_join_contract(other_rook_id, queen_cell, &policy, Some("replace-rook"))
         .unwrap();
+    let slot = profile.starting_position().slot_at(queen_cell).unwrap();
+    assert_eq!(slot.owned_piece_id, Some(other_rook_id));
+    assert!(!profile.starting_position().contains_owned(rook_id));
+    assert!(profile.inventory().get(rook_id).is_some());
+
+    let before_return = profile.export_state();
+    assert_eq!(
+        profile.return_starting_piece(king_cell, Some("return-piece")),
+        Err(ProfileError::CannotRemoveRoyal)
+    );
+    assert_eq!(profile.export_state(), before_return);
+
+    profile.return_starting_piece(queen_cell, Some("return-piece")).unwrap();
+    assert!(profile.starting_position().slot_at(queen_cell).is_none());
+    assert!(profile.inventory().get(other_rook_id).is_some());
+    assert_eq!(profile.revision(), before_return.revision + 1);
+    assert_eq!(profile.currencies(), ProfileCurrencies::default());
+
+    let after_return = profile.export_state();
+    assert_eq!(
+        profile.return_starting_piece(queen_cell, Some(" return-piece ")),
+        Err(ProfileError::DuplicateTransaction("return-piece".into()))
+    );
+    assert_eq!(profile.export_state(), after_return);
+}
+
+#[test]
+fn free_position_swap_supports_move_and_swap_and_rejects_invalid_requests() {
+    let mut profile = Profile::new();
     let policy = FormationPolicy::default();
 
-    // No-op move (same cell) does not consume currency.
+    // No-op move (same cell) preserves the profile.
     let before_noop = profile.export_state();
     assert_eq!(
         profile.use_position_swap(Position::new(3, 7), Position::new(3, 7), &policy, Some("s-noop")),
@@ -191,25 +222,25 @@ fn position_swap_supports_move_and_swap_and_preserves_currency_on_noop_or_error(
     );
     assert_eq!(profile.export_state(), before_noop);
 
-    // Empty source cell does not consume currency.
+    // Empty source cell preserves the profile.
     assert_eq!(
         profile.use_position_swap(Position::new(0, 7), Position::new(1, 7), &policy, Some("s-empty")),
         Err(ProfileError::CellEmpty(Position::new(0, 7)))
     );
     assert_eq!(profile.export_state(), before_noop);
 
-    // Default policy rejects moving to rank 3+ (d3 = (3, 5)) without spending currency.
+    // Default policy rejects moving to rank 3+ (d3 = (3, 5)) without changing the profile.
     assert_eq!(
         profile.use_position_swap(Position::new(3, 7), Position::new(3, 5), &policy, Some("s-bad-rank")),
         Err(ProfileError::PositionOutsidePolicy(Position::new(3, 5)))
     );
     assert_eq!(profile.export_state(), before_noop);
 
-    // Move Queen from d1 (3,7) to empty c2 (2,6): spends 1 swap.
+    // Move Queen from d1 (3,7) to empty c2 (2,6).
     profile
         .use_position_swap(Position::new(3, 7), Position::new(2, 6), &policy, Some("swap-1"))
         .unwrap();
-    assert_eq!(profile.currencies().position_swaps, 1);
+    assert_eq!(profile.currencies().position_swaps, 0);
     assert!(profile.starting_position().slot_at(Position::new(3, 7)).is_none());
     let moved_queen = profile
         .starting_position()
@@ -218,7 +249,7 @@ fn position_swap_supports_move_and_swap_and_preserves_currency_on_noop_or_error(
     assert_eq!(moved_queen.kind, QUEEN);
     assert!(!moved_queen.royal);
 
-    // Swap Queen (2,6) and King (4,7): spends 1 swap, keeps royal flag with King.
+    // Swap Queen (2,6) and King (4,7), keeping the royal flag with King.
     profile
         .use_position_swap(Position::new(2, 6), Position::new(4, 7), &policy, Some("swap-2"))
         .unwrap();
@@ -236,17 +267,107 @@ fn position_swap_supports_move_and_swap_and_preserves_currency_on_noop_or_error(
     assert_eq!(king_now.kind, KING);
     assert!(king_now.royal);
 
-    // Duplicate request ID or insufficient currency does not mutate.
-    let exhausted = profile.export_state();
+    // A duplicate request ID leaves the formation unchanged.
+    let before_duplicate = profile.export_state();
     assert_eq!(
         profile.use_position_swap(Position::new(4, 7), Position::new(3, 7), &policy, Some("swap-2")),
         Err(ProfileError::DuplicateTransaction("swap-2".into()))
     );
+    assert_eq!(profile.export_state(), before_duplicate);
+}
+
+#[test]
+fn reroll_consumes_undeployed_sacrifice_and_updates_the_deployed_target() {
+    let mut profile = Profile::new();
+    let target = profile
+        .register_owned_piece_with_abilities(KNIGHT, vec![RandomAbilityId::MaxManaPlus1], None)
+        .unwrap();
+    let deployed = profile.register_owned_piece(ROOK, None).unwrap();
+    let sacrifice = profile.register_owned_piece(BISHOP, None).unwrap();
+    let policy = FormationPolicy::default();
+    let target_cell = Position::new(1, 7);
+    profile.use_join_contract(target, target_cell, &policy, None).unwrap();
+    profile.use_join_contract(deployed, Position::new(0, 7), &policy, None).unwrap();
+    let before = profile.export_state();
+
+    let request = Some("reroll-knight");
     assert_eq!(
-        profile.use_position_swap(Position::new(4, 7), Position::new(3, 7), &policy, Some("swap-3")),
-        Err(ProfileError::InsufficientCurrency)
+        profile.reroll_random_abilities(target, target, 7, request),
+        Err(ProfileError::CannotSacrificeTarget)
     );
-    assert_eq!(profile.export_state(), exhausted);
+    assert_eq!(
+        profile.reroll_random_abilities(target, deployed, 7, request),
+        Err(ProfileError::PieceAlreadyDeployed(deployed))
+    );
+    assert_eq!(
+        profile.reroll_random_abilities(999, sacrifice, 7, request),
+        Err(ProfileError::PieceNotOwned(999))
+    );
+    assert_eq!(
+        profile.reroll_random_abilities(target, 999, 7, request),
+        Err(ProfileError::PieceNotOwned(999))
+    );
+    assert_eq!(profile.export_state(), before);
+
+    let result = profile.reroll_random_abilities(target, sacrifice, 7, request).unwrap();
+    assert_eq!(result.target_piece_id, target);
+    assert_eq!(result.sacrificed_piece_id, sacrifice);
+    assert_eq!(result.sacrificed_key, "bishop");
+    assert_eq!(result.previous_abilities, vec![RandomAbilityId::MaxManaPlus1.view()]);
+    assert_eq!(result.new_abilities.len(), 1);
+    assert_ne!(result.new_abilities, result.previous_abilities);
+    assert!(profile.inventory().get(sacrifice).is_none());
+    assert_eq!(profile.revision(), before.revision + 1);
+    assert_eq!(profile.export_state().currencies, before.currencies);
+    assert_eq!(profile.starting_position().slot_at(target_cell).unwrap().owned_piece_id, Some(target));
+    let roster = profile.materialize_starting_roster().unwrap();
+    let knight = roster.iter().find(|piece| piece.origin == target_cell).unwrap();
+    assert_eq!(knight.random_abilities, vec![result.new_abilities[0].id]);
+
+    let after = profile.export_state();
+    assert_eq!(
+        profile.reroll_random_abilities(target, sacrifice, 7, Some(" reroll-knight ")),
+        Err(ProfileError::DuplicateTransaction("reroll-knight".into()))
+    );
+    assert_eq!(profile.export_state(), after);
+}
+
+#[test]
+fn reroll_round_trips_new_abilities_and_replays_the_next_request() {
+    use chesslayer::content::random_abilities::ALL;
+    use std::collections::BTreeSet;
+
+    let mut profile = Profile::new();
+    let empty = profile.register_owned_piece(KNIGHT, None).unwrap();
+    let legacy_abilities = vec![RandomAbilityId::MaxManaPlus1; ALL.len() + 1];
+    let multi = profile
+        .register_owned_piece_with_abilities(ROOK, legacy_abilities, None)
+        .unwrap();
+    let first = profile.register_owned_piece(PAWN, None).unwrap();
+    let second = profile.register_owned_piece(PAWN, None).unwrap();
+
+    let result = profile.reroll_random_abilities(empty, first, 29, Some("first")).unwrap();
+    assert!(result.previous_abilities.is_empty());
+    assert_eq!(result.new_abilities.len(), 1);
+
+    let saved = profile.export_state();
+    let json = serde_json::to_string(&saved).unwrap();
+    let mut restored = Profile::restore_state(ProfileSave::from_json(&json).unwrap()).unwrap();
+    assert_eq!(restored.export_state(), saved);
+    assert_eq!(profile.snapshot(), restored.snapshot());
+    assert_eq!(
+        restored.reroll_random_abilities(empty, second, 29, Some("first")),
+        Err(ProfileError::DuplicateTransaction("first".into()))
+    );
+
+    let original = profile.reroll_random_abilities(multi, second, 41, Some("next")).unwrap();
+    let replayed = restored.reroll_random_abilities(multi, second, 41, Some("next")).unwrap();
+    assert_eq!(original, replayed);
+    assert_eq!(original.previous_abilities.len(), ALL.len() + 1);
+    assert_eq!(original.new_abilities.len(), ALL.len());
+    let distinct: BTreeSet<_> = original.new_abilities.iter().map(|ability| ability.id).collect();
+    assert_eq!(distinct, ALL.iter().map(|definition| definition.id).collect());
+    assert_eq!(profile.export_state(), restored.export_state());
 }
 
 #[test]
@@ -408,6 +529,10 @@ fn profile_save_round_trips_and_continues_identically_after_restore() {
         .use_join_contract(knight_id, Position::new(1, 7), &policy, Some("rt-join-1"))
         .unwrap();
 
+    profile
+        .use_join_contract(rook_id, Position::new(3, 7), &policy, Some("rt-replace-queen"))
+        .unwrap();
+
     let saved = profile.export_state();
     let json = serde_json::to_string(&saved).unwrap();
     let decoded = ProfileSave::from_json(&json).unwrap();
@@ -415,20 +540,58 @@ fn profile_save_round_trips_and_continues_identically_after_restore() {
     let mut restored = Profile::restore_state(decoded).unwrap();
     assert_eq!(profile.export_state(), restored.export_state());
 
-    // Apply the exact same follow-up commands to both original and restored profiles.
+    // Apply the same follow-up commands after restoring the displaced baseline queen.
+    for profile in [&mut profile, &mut restored] {
+        profile.return_starting_piece(Position::new(3, 7), Some("rt-return-rook")).unwrap();
+        profile
+            .use_join_contract(rook_id, Position::new(0, 7), &policy, Some("rt-join-2"))
+            .unwrap();
+        profile
+            .use_position_swap(Position::new(0, 7), Position::new(0, 6), &policy, Some("rt-swap-1"))
+            .unwrap();
+        assert_eq!(profile.inventory().count_kind(QUEEN), 1);
+        assert_eq!(profile.currencies().join_contracts, 2);
+        assert_eq!(profile.currencies().position_swaps, 1);
+    }
+
+    assert_eq!(profile.export_state(), restored.export_state());
+    assert_eq!(profile.snapshot(), restored.snapshot());
+}
+
+#[test]
+fn previous_profile_schema_v3_migrates_without_losing_state_and_replays_next_action() {
+    let mut profile = Profile::new();
+    let receipt = profile
+        .apply_reward_grant(grant("legacy-v3-seed", vec![(KNIGHT, None)], 1, 1))
+        .unwrap();
+    let knight_id = receipt.registered_piece_ids[0];
+    let policy = FormationPolicy::default();
     profile
-        .use_join_contract(rook_id, Position::new(0, 7), &policy, Some("rt-join-2"))
-        .unwrap();
-    restored
-        .use_join_contract(rook_id, Position::new(0, 7), &policy, Some("rt-join-2"))
-        .unwrap();
-    profile
-        .use_position_swap(Position::new(0, 7), Position::new(0, 6), &policy, Some("rt-swap-1"))
-        .unwrap();
-    restored
-        .use_position_swap(Position::new(0, 7), Position::new(0, 6), &policy, Some("rt-swap-1"))
+        .use_join_contract(knight_id, Position::new(1, 7), &policy, Some("legacy-join"))
         .unwrap();
 
+    let saved_v3 = profile.export_state();
+    let mut legacy = serde_json::to_value(&saved_v3).unwrap();
+    legacy["header"]["schema_version"] = serde_json::json!(3);
+    legacy["starting_position"]
+        .as_object_mut()
+        .unwrap()
+        .remove("developer_modified");
+    let legacy_json = serde_json::to_string(&legacy).unwrap();
+
+    let migrated = ProfileSave::from_json(&legacy_json).unwrap();
+    assert_eq!(migrated.header.schema_version, PROFILE_SCHEMA_VERSION);
+    assert!(!migrated.starting_position.developer_modified);
+    let mut restored = Profile::restore_state(migrated).unwrap();
+    assert_eq!(restored.export_state(), saved_v3);
+    assert_eq!(restored.snapshot(), profile.snapshot());
+
+    for profile in [&mut profile, &mut restored] {
+        profile.return_starting_piece(Position::new(3, 7), Some("legacy-return")).unwrap();
+        assert!(profile.starting_position().slot_at(Position::new(3, 7)).is_none());
+        assert_eq!(profile.inventory().count_kind(QUEEN), 1);
+        assert_eq!(profile.export_state().currencies, saved_v3.currencies);
+    }
     assert_eq!(profile.export_state(), restored.export_state());
     assert_eq!(profile.snapshot(), restored.snapshot());
 }
@@ -467,17 +630,301 @@ fn profile_save_rejects_corrupted_references_and_invalid_formations() {
         slot.royal = false;
     }
     assert!(matches!(
-        Profile::restore_state(no_royal),
+        Profile::restore_state(no_royal.clone()),
         Err(SaveError::InvalidState { .. })
     ));
+
+    // Empty starting position without the developer marker is still rejected.
+    let mut empty = base_save.clone();
+    empty.starting_position.slots.clear();
+    assert!(matches!(
+        Profile::restore_state(empty),
+        Err(SaveError::InvalidState { .. })
+    ));
+
+    // Developer marker waives emptiness/royal checks only, not structural validation.
+    let mut no_royal_dev = no_royal;
+    no_royal_dev.starting_position.developer_modified = true;
+    assert!(Profile::restore_state(no_royal_dev).is_ok());
 
     // Duplicate cell in starting_position
     let mut dup_cell = base_save;
     dup_cell.starting_position.slots[1].cell = dup_cell.starting_position.slots[0].cell;
     assert!(matches!(
+        Profile::restore_state(dup_cell.clone()),
+        Err(SaveError::DuplicateId { .. })
+    ));
+    dup_cell.starting_position.developer_modified = true;
+    assert!(matches!(
         Profile::restore_state(dup_cell),
         Err(SaveError::DuplicateId { .. })
     ));
+}
+
+#[test]
+fn developer_formation_actions_return_or_remove_pieces_and_round_trip_modified_states() {
+    let mut profile = Profile::new();
+    let queen_position = Position::new(3, 7);
+    let king_position = Position::new(4, 7);
+    let policy = FormationPolicy::default();
+
+    // Returning a baseline slot without an owned id registers a new inventory piece.
+    let revision = profile.revision();
+    profile.developer_return_starting_piece(queen_position).unwrap();
+    assert_eq!(profile.revision(), revision + 1);
+    assert!(profile.starting_position().slot_at(queen_position).is_none());
+    assert_eq!(profile.inventory().len(), 1);
+    let returned_id = profile.inventory().pieces().next().unwrap().id;
+    assert_eq!(profile.inventory().get(returned_id).unwrap().kind, QUEEN);
+    let snapshot = profile.snapshot();
+    assert!(!snapshot
+        .inventory
+        .iter()
+        .find(|piece| piece.id == returned_id)
+        .unwrap()
+        .deployed);
+
+    // Valid non-empty formation remains accepted without the developer marker.
+    let valid_saved = profile.export_state();
+    assert!(!valid_saved.starting_position.developer_modified);
+    let restored_valid = Profile::restore_state(
+        ProfileSave::from_json(&serde_json::to_string(&valid_saved).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(restored_valid.export_state(), valid_saved);
+
+    // Royal pieces are protected from both return and removal.
+    let before_royal = profile.export_state();
+    let revision_before_royal = profile.revision();
+    assert_eq!(
+        profile.developer_return_starting_piece(king_position),
+        Err(ProfileError::CannotRemoveRoyal)
+    );
+    assert_eq!(
+        profile.developer_remove_starting_piece(king_position),
+        Err(ProfileError::CannotRemoveRoyal)
+    );
+    assert_eq!(profile.revision(), revision_before_royal);
+    assert_eq!(profile.export_state(), before_royal);
+    let royal_slot = profile.starting_position().slot_at(king_position).unwrap();
+    assert_eq!(royal_slot.kind, KING);
+    assert!(royal_slot.royal);
+
+    // Clearing with only a royal left is a no-op.
+    profile.developer_clear_starting_position();
+    assert_eq!(profile.revision(), revision_before_royal);
+    assert_eq!(profile.starting_position().slots().len(), 1);
+    assert!(profile.starting_position().slots()[0].royal);
+
+    profile.developer_reset_starting_position();
+    assert_eq!(
+        profile.starting_position(),
+        &StartingPosition::default_formation()
+    );
+    assert_eq!(profile.inventory().len(), 1);
+
+    // Missing cells fail without mutating the profile.
+    let before_missing = profile.export_state();
+    assert_eq!(
+        profile.developer_return_starting_piece(Position::new(0, 7)),
+        Err(ProfileError::CellEmpty(Position::new(0, 7)))
+    );
+    assert_eq!(
+        profile.developer_remove_starting_piece(Position::new(0, 7)),
+        Err(ProfileError::CellEmpty(Position::new(0, 7)))
+    );
+    assert_eq!(profile.export_state(), before_missing);
+
+    // Clearing returns non-royal baseline slots, keeps the royal slot, and leaves owned pieces in inventory.
+    let mut cleared = Profile::new();
+    let receipt = cleared
+        .apply_reward_grant(grant("dev-clear-setup", vec![(KNIGHT, None)], 1, 0))
+        .unwrap();
+    let knight_id = receipt.registered_piece_ids[0];
+    cleared
+        .use_join_contract(knight_id, Position::new(1, 7), &policy, Some("dev-clear-join"))
+        .unwrap();
+    let revision = cleared.revision();
+    cleared.developer_clear_starting_position();
+    assert_eq!(cleared.revision(), revision + 1);
+    assert_eq!(cleared.starting_position().slots().len(), 1);
+    let royal_slot = &cleared.starting_position().slots()[0];
+    assert_eq!(royal_slot.kind, KING);
+    assert!(royal_slot.royal);
+    assert_eq!(royal_slot.position, Position::new(4, 7));
+    assert_eq!(cleared.inventory().len(), 2);
+    assert_eq!(cleared.inventory().count_kind(QUEEN), 1);
+    assert_eq!(cleared.inventory().count_kind(KING), 0);
+    assert_eq!(cleared.inventory().count_kind(KNIGHT), 1);
+    assert_eq!(cleared.inventory().get(knight_id).unwrap().kind, KNIGHT);
+    assert!(cleared.snapshot().inventory.iter().all(|piece| !piece.deployed));
+
+    let cleared_saved = cleared.export_state();
+    assert!(!cleared_saved.starting_position.developer_modified);
+    let mut restored_cleared = Profile::restore_state(
+        ProfileSave::from_json(&serde_json::to_string(&cleared_saved).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(restored_cleared.export_state(), cleared_saved);
+    assert_eq!(restored_cleared.snapshot(), cleared.snapshot());
+
+    let revision = restored_cleared.revision();
+    restored_cleared.developer_clear_starting_position();
+    assert_eq!(restored_cleared.revision(), revision);
+    cleared.developer_reset_starting_position();
+    restored_cleared.developer_reset_starting_position();
+    assert_eq!(cleared.export_state(), restored_cleared.export_state());
+    assert_eq!(cleared.snapshot(), restored_cleared.snapshot());
+
+    // Removing a deployed owned piece deletes it from the permanent inventory too.
+    let mut removed = Profile::new();
+    let receipt = removed
+        .apply_reward_grant(grant("dev-remove-setup", vec![(ROOK, None)], 1, 0))
+        .unwrap();
+    let rook_id = receipt.registered_piece_ids[0];
+    removed
+        .use_join_contract(rook_id, Position::new(0, 7), &policy, Some("dev-remove-join"))
+        .unwrap();
+    removed
+        .developer_remove_starting_piece(Position::new(0, 7))
+        .unwrap();
+    assert!(removed.starting_position().slot_at(Position::new(0, 7)).is_none());
+    assert!(removed.inventory().get(rook_id).is_none());
+    assert_eq!(removed.inventory().len(), 0);
+}
+
+#[test]
+fn developer_inventory_deletion_removes_pieces_and_deployed_slots_and_round_trips() {
+    let mut profile = Profile::new();
+    let policy = FormationPolicy::default();
+    let receipt = profile
+        .apply_reward_grant(grant(
+            "dev-inv-del-setup",
+            vec![(KNIGHT, None), (BISHOP, None), (ROOK, None)],
+            1,
+            0,
+        ))
+        .unwrap();
+    let knight_id = receipt.registered_piece_ids[0];
+    let bishop_id = receipt.registered_piece_ids[1];
+    let rook_id = receipt.registered_piece_ids[2];
+    profile
+        .use_join_contract(knight_id, Position::new(1, 7), &policy, Some("dev-inv-del-join"))
+        .unwrap();
+    assert!(profile.snapshot().inventory.iter().any(|piece| piece.id == knight_id && piece.deployed));
+
+    // Undeployed piece deletion only affects the inventory.
+    let revision = profile.revision();
+    profile.developer_remove_owned_piece(bishop_id).unwrap();
+    assert_eq!(profile.revision(), revision + 1);
+    assert!(profile.inventory().get(bishop_id).is_none());
+    assert_eq!(profile.starting_position().slots().len(), 3);
+
+    // Missing ids fail without mutating the profile.
+    let before_missing = profile.export_state();
+    let revision = profile.revision();
+    assert_eq!(
+        profile.developer_remove_owned_piece(bishop_id),
+        Err(ProfileError::PieceNotOwned(bishop_id))
+    );
+    assert_eq!(profile.revision(), revision);
+    assert_eq!(profile.export_state(), before_missing);
+
+    // Removing an undeployed piece keeps the same state across save/restore and the same next action.
+    let saved = profile.export_state();
+    let mut restored = Profile::restore_state(
+        ProfileSave::from_json(&serde_json::to_string(&saved).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(restored.export_state(), saved);
+    assert_eq!(restored.snapshot(), profile.snapshot());
+
+    for target in [&mut profile, &mut restored] {
+        target.developer_remove_owned_piece(knight_id).unwrap();
+    }
+    assert!(profile.starting_position().slot_at(Position::new(1, 7)).is_none());
+    assert!(profile.inventory().get(knight_id).is_none());
+    assert_eq!(restored.export_state(), profile.export_state());
+    assert_eq!(restored.snapshot(), profile.snapshot());
+
+    // Clearing the inventory removes remaining owned pieces and any deployed owned slots,
+    // while preserving baseline royal/non-royal slots.
+    for target in [&mut profile, &mut restored] {
+        let revision = target.revision();
+        target.developer_clear_inventory();
+        assert_eq!(target.revision(), revision + 1);
+    }
+    assert!(profile.inventory().is_empty());
+    assert!(profile.inventory().get(rook_id).is_none());
+    assert_eq!(profile.starting_position().slots().len(), 2);
+    assert!(profile.starting_position().slot_at(Position::new(3, 7)).is_some());
+    let royal = profile.starting_position().slot_at(Position::new(4, 7)).unwrap();
+    assert!(royal.royal);
+    assert_eq!(restored.export_state(), profile.export_state());
+    assert_eq!(restored.snapshot(), profile.snapshot());
+
+    // Clearing an already empty inventory is a no-op.
+    let revision = profile.revision();
+    profile.developer_clear_inventory();
+    assert_eq!(profile.revision(), revision);
+    let cleared = profile.export_state();
+    let restored_cleared = Profile::restore_state(
+        ProfileSave::from_json(&serde_json::to_string(&cleared).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(restored_cleared.export_state(), cleared);
+    assert_eq!(restored_cleared.snapshot(), profile.snapshot());
+}
+
+#[test]
+fn developer_delete_starting_pieces_removes_non_royal_and_deployed_owned_and_round_trips() {
+    let mut profile = Profile::new();
+    let policy = FormationPolicy::default();
+    let receipt = profile
+        .apply_reward_grant(grant(
+            "dev-del-all-setup",
+            vec![(KNIGHT, None), (BISHOP, None)],
+            1,
+            0,
+        ))
+        .unwrap();
+    let knight_id = receipt.registered_piece_ids[0];
+    let bishop_id = receipt.registered_piece_ids[1];
+    profile
+        .use_join_contract(knight_id, Position::new(1, 7), &policy, Some("dev-del-all-join"))
+        .unwrap();
+
+    let revision = profile.revision();
+    profile.developer_delete_starting_pieces();
+    assert_eq!(profile.revision(), revision + 1);
+    assert_eq!(profile.starting_position().slots().len(), 1);
+    let royal = &profile.starting_position().slots()[0];
+    assert_eq!(royal.kind, KING);
+    assert!(royal.royal);
+    assert_eq!(royal.position, Position::new(4, 7));
+    // Baseline queen slot deleted without creating an inventory piece; deployed knight deleted.
+    assert_eq!(profile.inventory().len(), 1);
+    assert!(profile.inventory().get(knight_id).is_none());
+    assert!(profile.inventory().get(bishop_id).is_some());
+
+    // Only a royal remains: deletion is a no-op.
+    let revision = profile.revision();
+    profile.developer_delete_starting_pieces();
+    assert_eq!(profile.revision(), revision);
+
+    let saved = profile.export_state();
+    let mut restored = Profile::restore_state(
+        ProfileSave::from_json(&serde_json::to_string(&saved).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(restored.export_state(), saved);
+    assert_eq!(restored.snapshot(), profile.snapshot());
+
+    // Same next command after restore produces the same state.
+    profile.developer_reset_starting_position();
+    restored.developer_reset_starting_position();
+    assert_eq!(restored.export_state(), profile.export_state());
+    assert_eq!(restored.snapshot(), profile.snapshot());
 }
 
 #[test]
@@ -1003,6 +1450,7 @@ fn permanent_inventory_stores_over_64_pieces_with_independent_random_abilities_a
 fn pending_clear_reward_and_schema_validation_reject_corrupted_or_old_saves() {
     let mut save = Profile::new().export_state();
     save.pending_clear_reward = Some(PendingClearRewardSave {
+        ascension_unlocked: None,
         expedition_id: "exp-clear-1".into(),
         dungeon_id: OPENING_ID.into(),
         candidates: vec![
@@ -1080,6 +1528,74 @@ fn pending_clear_reward_and_schema_validation_reject_corrupted_or_old_saves() {
 }
 
 #[test]
+fn random_ability_catalog_keys_round_trip_through_profile_and_game_saves() {
+    use chesslayer::content::random_abilities::ALL;
+    use chesslayer::RandomAbilityId::*;
+
+    let catalog = [
+        (MaxManaPlus1, "max_mana_plus_1"),
+        (MoveManaMinus1, "move_mana_minus_1"),
+        (MoveManaPlus1, "move_mana_plus_1"),
+        (MoveManaPlus2, "move_mana_plus_2"),
+        (MoveManaPlus3, "move_mana_plus_3"),
+        (MoveManaMinus2, "move_mana_minus_2"),
+        (MoveManaMinus3, "move_mana_minus_3"),
+        (AttackPlus1, "attack_plus_1"),
+        (AttackPlus2, "attack_plus_2"),
+        (HealthPlus1, "health_plus_1"),
+        (HealthPlus2, "health_plus_2"),
+    ];
+    assert_eq!(ALL.len(), catalog.len());
+    for (id, key) in catalog {
+        assert_eq!(id.key(), key);
+        assert_eq!(RandomAbilityId::from_key(key), Some(id));
+        assert_eq!(serde_json::from_value::<RandomAbilityId>(key.into()).unwrap(), id);
+        let stored_key = match id {
+            MaxManaPlus1 => "max_mana_plus1",
+            MoveManaMinus1 => "move_mana_minus1",
+            _ => key,
+        };
+        assert_eq!(serde_json::to_value(id).unwrap(), stored_key);
+    }
+    let abilities: Vec<_> = catalog.into_iter().map(|(id, _)| id).collect();
+    let mut profile = Profile::new();
+    let receipt = profile
+        .apply_reward_grant(PermanentRewardGrant {
+            pieces: vec![PieceGrant {
+                kind: KNIGHT,
+                random_abilities: abilities.clone(),
+                source: None,
+            }],
+            ..grant("catalog-round-trip", vec![], 1, 0)
+        })
+        .unwrap();
+    let id = receipt.registered_piece_ids[0];
+    profile
+        .use_join_contract(id, Position::new(1, 7), &FormationPolicy::default(), None)
+        .unwrap();
+    let saved = profile.export_state();
+    let json = serde_json::to_string(&saved).unwrap();
+    let profile = Profile::restore_state(ProfileSave::from_json(&json).unwrap()).unwrap();
+    assert_eq!(profile.export_state(), saved);
+    assert_eq!(profile.inventory().get(id).unwrap().random_abilities, abilities);
+
+    let mut game = Game::new_dungeon_with_profile(19, OPENING_ID, &profile, None, 0, false).unwrap();
+    let node = game.available_nodes()[0];
+    game.dispatch(Command::SelectNode { id: node }).unwrap();
+    let snap = game.snapshot();
+    let knight = snap.pieces.iter().find(|p| p.cell == 57).unwrap();
+    assert_eq!(knight.random_abilities, abilities.iter().map(|id| id.view()).collect::<Vec<_>>());
+    assert_eq!((knight.stats.attack, knight.stats.health, knight.stats.max_health), (4, 4, 4));
+    let saved = game.export_state();
+    let json = serde_json::to_string(&saved).unwrap();
+    let mut restored = Game::restore_state(GameSave::from_json(&json).unwrap()).unwrap();
+    assert_eq!(restored.export_state(), saved);
+    game.dispatch(Command::EndTurn).unwrap();
+    restored.dispatch(Command::EndTurn).unwrap();
+    assert_eq!(restored.export_state(), game.export_state());
+}
+
+#[test]
 fn random_abilities_apply_per_instance_in_battle_without_mutating_piece_kind_and_round_trip() {
     let mut profile = Profile::new();
     let policy = FormationPolicy::default();
@@ -1118,6 +1634,8 @@ fn random_abilities_apply_per_instance_in_battle_without_mutating_piece_kind_and
         OPENING_ID,
         &profile,
         Some("exp-random-abilities".into()),
+        0,
+        false,
     )
     .unwrap();
     let node = game.available_nodes()[0];
@@ -1210,6 +1728,8 @@ fn clear_reward_excludes_dead_pieces_prevents_reroll_and_blocks_duplicate_claims
         OPENING_ID,
         &profile,
         Some("exp-clear-flow".into()),
+        0,
+        false,
     )
     .unwrap();
     let boss_encounter = game
@@ -1317,7 +1837,7 @@ fn clear_reward_policy_filters_deduplicates_and_validates_run_state() {
     let mut profile = Profile::new();
 
     // Non-victorious run rejected.
-    let ongoing = Game::new_dungeon_with_profile(5, OPENING_ID, &profile, Some("exp-ongoing".into()))
+    let ongoing = Game::new_dungeon_with_profile(5, OPENING_ID, &profile, Some("exp-ongoing".into()), 0, false)
         .unwrap();
     assert_eq!(
         profile.prepare_clear_reward_from_game(&ongoing, &ClearRewardPolicy::default()),

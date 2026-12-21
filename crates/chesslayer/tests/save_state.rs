@@ -26,7 +26,10 @@ fn round_trip(game: &Game) -> Game {
 fn assert_snapshot_eq(original: &Game, restored: &Game) {
     let snapshot = |game: &Game| {
         let mut view = serde_json::to_value(game.snapshot()).unwrap();
-        view.as_object_mut().unwrap().remove("combat_events");
+        let fields = view.as_object_mut().unwrap();
+        for key in ["combat_events", "can_undo", "can_retry_battle"] {
+            fields.remove(key);
+        }
         view
     };
     let left = snapshot(original);
@@ -795,13 +798,21 @@ fn ability_cooldown_round_trips_and_advances_across_turns() {
         .unwrap()
         .targets[0]
         .cell;
-    next(&mut game, Command::UseAbility {
+    let opening = game.export_state();
+    let shoot = Command::UseAbility {
         from: 43,
         ability: ActiveAbilityId::Shoot,
         targets: vec![target],
         copied_kind: None,
-    });
+    };
+    next(&mut game, shoot.clone());
     assert_eq!(game.battle.ability_cooldown(5, ActiveAbilityId::Shoot), 3);
+    let after_shot = game.export_state();
+    game.dispatch(Command::UndoBattleAction).unwrap();
+    assert_eq!(game.export_state(), opening);
+    assert!(game.battle.combat_events().is_empty());
+    game.dispatch(shoot).unwrap();
+    assert_eq!(game.export_state(), after_shot);
 
     // Round-trip while on cooldown (manual end turn -> enemy turn -> player turn decrements 3 -> 2).
     let mut restored = round_trip(&game);
@@ -833,4 +844,73 @@ fn ability_cooldown_round_trips_and_advances_across_turns() {
         Game::restore_state(dup_cd),
         Err(SaveError::DuplicateId { .. })
     ));
+}
+
+#[test]
+fn copied_shot_keeps_its_cooldown_metadata_after_use() {
+    let mut game = debug(json!({
+        "roster": {
+            "upsert": [{
+                "id": 5, "kind": pieces::TRIBAL_DICTATOR,
+                "origin": { "file": 4, "rank": 2 }, "position": { "file": 4, "rank": 2 }
+            }]
+        }
+    }));
+    enter(
+        &mut game,
+        NodeKind::Combat,
+        Some(NodeSpec::Battle(BattleSpec {
+            encounter: Some(25),
+            rewards: None,
+            rules_floor: None,
+            arbiter: None,
+        })),
+    );
+    game.dispatch(Command::UseAbility {
+        from: 20,
+        ability: ActiveAbilityId::BossShot,
+        targets: vec![19],
+        copied_kind: None,
+    })
+    .unwrap();
+    assert_eq!(game.battle.absorbed_kinds(5), [pieces::RIFLEMAN]);
+
+    game.dispatch(Command::EndTurn).unwrap();
+    while game.snapshot().turn == ENEMY {
+        game.dispatch(Command::EnemyStep).unwrap();
+    }
+    let snapshot = game.snapshot();
+    let shot = snapshot
+        .abilities
+        .iter()
+        .find(|ability| ability.piece_id == 5 && ability.copied_kind == Some(pieces::RIFLEMAN))
+        .unwrap();
+    game.dispatch(Command::UseAbility {
+        from: 20,
+        ability: ActiveAbilityId::Shoot,
+        targets: vec![shot.targets[0].cell],
+        copied_kind: Some(pieces::RIFLEMAN),
+    })
+    .unwrap();
+    let snapshot = game.snapshot();
+    let actor = snapshot.pieces.iter().find(|piece| piece.id == 5).unwrap();
+    let info = actor
+        .active_ability_info
+        .iter()
+        .find(|ability| {
+            ability.id == ActiveAbilityId::Shoot && ability.copied_kind == Some(pieces::RIFLEMAN)
+        })
+        .unwrap();
+    let cooldown = actor
+        .ability_cooldowns
+        .iter()
+        .find(|ability| {
+            ability.id == ActiveAbilityId::Shoot && ability.copied_kind == Some(pieces::RIFLEMAN)
+        })
+        .unwrap();
+    assert_eq!(info.mana_cost, 0);
+    assert_eq!(
+        (info.cooldown, cooldown.cooldown, cooldown.remaining),
+        (1, 1, 1)
+    );
 }

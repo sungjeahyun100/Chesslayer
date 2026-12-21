@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WebProfile, type WebGame } from "../wasm/chesslayer_web";
 import type {
-  ContractExchangeResult,
-  ContractKind,
+  DeveloperFormationAction,
+  DeveloperInventoryAction,
   EnhancePieceResult,
   ProfileSnapshot,
-  SacrificeResult,
+  RerollAbilityResult,
 } from "../types";
 import { localProfileSaves, type ProfileSaveAdapter } from "./profileSaveAdapter";
 
@@ -17,6 +17,13 @@ function nextRequestId(prefix: string, counter: { current: number }): string {
     return `${prefix}:${crypto.randomUUID()}`;
   }
   return `${prefix}:${Date.now()}-${counter.current}`;
+}
+
+function randomProfileSeed(): number {
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    return crypto.getRandomValues(new Uint32Array(1))[0];
+  }
+  return Math.floor(Math.random() * 0xffffffff) >>> 0;
 }
 
 export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSaves) {
@@ -142,6 +149,15 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     [runMutation],
   );
 
+  const returnStartingPiece = useCallback(
+    async (cell: number): Promise<boolean> => {
+      const requestId = nextRequestId("return", requestCounter);
+      const result = await runMutation((profile) => profile.return_starting_piece(cell, requestId));
+      return result.ok;
+    },
+    [runMutation],
+  );
+
   const applyRewardGrant = useCallback(
     async (grantJson: string): Promise<string | null> => {
       const result = await runMutation((profile) => profile.apply_reward_grant(grantJson));
@@ -173,25 +189,22 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     [runMutation],
   );
 
-  const sacrificePiece = useCallback(
-    async (ownedPieceId: number): Promise<SacrificeResult | null> => {
-      const requestId = nextRequestId("sacrifice", requestCounter);
+  const rerollRandomAbilities = useCallback(
+    async (
+      targetPieceId: number,
+      sacrificePieceId: number,
+      seed?: number,
+    ): Promise<RerollAbilityResult | null> => {
+      const requestId = nextRequestId("reroll", requestCounter);
+      const resolvedSeed = seed ?? randomProfileSeed();
       const result = await runMutation((profile) => {
-        const raw = profile.sacrifice_piece(BigInt(ownedPieceId), requestId);
-        const parsed: { result: SacrificeResult } = JSON.parse(raw);
-        return parsed.result;
-      });
-      return result.ok ? result.value : null;
-    },
-    [runMutation],
-  );
-
-  const exchangeContract = useCallback(
-    async (contractKind: ContractKind): Promise<ContractExchangeResult | null> => {
-      const requestId = nextRequestId("exchange", requestCounter);
-      const result = await runMutation((profile) => {
-        const raw = profile.exchange_shards_for_contract(contractKind, requestId);
-        const parsed: { result: ContractExchangeResult } = JSON.parse(raw);
+        const raw = profile.reroll_random_abilities(
+          BigInt(targetPieceId),
+          BigInt(sacrificePieceId),
+          resolvedSeed,
+          requestId,
+        );
+        const parsed: { result: RerollAbilityResult } = JSON.parse(raw);
         return parsed.result;
       });
       return result.ok ? result.value : null;
@@ -206,14 +219,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
       materialPieceIds: number[],
     ): Promise<EnhancePieceResult | null> => {
       const requestId = nextRequestId("enhance", requestCounter);
-      let seed: number;
-      if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
-        const buf = new Uint32Array(1);
-        crypto.getRandomValues(buf);
-        seed = buf[0] ?? 1;
-      } else {
-        seed = Math.floor(Math.random() * 0xffffffff) >>> 0;
-      }
+      const seed = randomProfileSeed();
       const result = await runMutation((profile) => {
         const raw = profile.enhance_piece(
           BigInt(targetPieceId),
@@ -262,6 +268,49 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     [runMutation],
   );
 
+  const developerFormationAction = useCallback(
+    async (action: DeveloperFormationAction): Promise<boolean> => {
+      const result = await runMutation((profile) => {
+        switch (action.type) {
+          case "return_piece":
+            profile.developer_return_starting_piece(action.cell);
+            break;
+          case "remove_piece":
+            profile.developer_remove_starting_piece(action.cell);
+            break;
+          case "clear":
+            profile.developer_clear_starting_position();
+            break;
+          case "delete_all":
+            profile.developer_delete_starting_pieces();
+            break;
+          case "reset":
+            profile.developer_reset_starting_position();
+            break;
+        }
+      });
+      return result.ok;
+    },
+    [runMutation],
+  );
+
+  const developerInventoryAction = useCallback(
+    async (action: DeveloperInventoryAction): Promise<boolean> => {
+      const result = await runMutation((profile) => {
+        switch (action.type) {
+          case "remove_piece":
+            profile.developer_remove_owned_piece(BigInt(action.pieceId));
+            break;
+          case "clear":
+            profile.developer_clear_inventory();
+            break;
+        }
+      });
+      return result.ok;
+    },
+    [runMutation],
+  );
+
   return {
     profileRef,
     profileSnapshot,
@@ -271,13 +320,15 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     load,
     useJoinContract,
     usePositionSwap,
+    returnStartingPiece,
     applyRewardGrant,
     prepareClearReward,
     claimClearReward,
-    sacrificePiece,
-    exchangeContract,
+    rerollRandomAbilities,
     enhancePiece,
     developerSetCurrencies,
     developerAddOwnedPieces,
+    developerFormationAction,
+    developerInventoryAction,
   };
 }

@@ -46,6 +46,8 @@ impl Battle {
             return Err(Error::Finished);
         }
         if self.is_time_stopped(PLAYER)
+            || self.board.piece_at(action.first.from)?.is_some_and(|p| p.kind == pieces::BARRIER)
+            || self.interacts_with_barrier(action)
             || action.steps().any(|step| {
                 [step.from, step.take, step.move_to]
                     .into_iter()

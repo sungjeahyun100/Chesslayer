@@ -40,7 +40,7 @@ test("드론의 자폭 범위는 확정 전에 표시되고 확정 후 낙진으
   const center = page.locator('.sandbox-v2-board [data-square="d4"]');
   await center.click();
   await page.locator(".sandbox-v2-tree").getByRole("button", { name: /전술핵 드론/ }).click();
-  await page.getByRole("button", { name: /자폭 · 범위 보기/ }).click();
+  await page.getByRole("button", { name: /자폭 .*범위 보기/ }).click();
   await expect(center).toHaveClass(/blast-preview/);
   await expect(center.locator("img")).toBeVisible();
   await center.click();
@@ -63,7 +63,7 @@ test("기관총 드론의 행마, 사격과 자폭은 각자의 대상을 표시
   await expect(board.locator('[data-square="d5"]')).toHaveAttribute("data-legal", "true");
   await expect(target).not.toHaveClass(/targetable/);
 
-  await page.getByRole("button", { name: /자폭 · 범위 보기/ }).click();
+  await page.getByRole("button", { name: /자폭 .*범위 보기/ }).click();
   await expect(drone).toHaveClass(/blast-preview/);
   await expect(target).not.toHaveClass(/targetable/);
 
@@ -71,6 +71,7 @@ test("기관총 드론의 행마, 사격과 자폭은 각자의 대상을 표시
   await expect(target.locator(".aim-target")).toHaveText(/\d+%/);
   await expect(drone).not.toHaveClass(/blast-preview/);
   await target.click();
-  await expect(page.locator(".sandbox-resources")).toContainText("포탄량 9 / 10");
+  await expect(page.locator(".sandbox-resources")).toHaveText("마나 4");
+  await expect(target.locator(".aim-target")).toHaveCount(0);
   await expect(drone.locator("img")).toHaveAttribute("data-piece-key", "machine_gun_drone");
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
-import type { Piece, ProfileSnapshot } from "../types";
+import type { DeveloperFormationAction, Piece, ProfileSnapshot } from "../types";
 import { DeveloperProfilePanel, type DeveloperCurrencyValues } from "./DeveloperProfilePanel";
 import { HubFormationBoard } from "./HubFormationBoard";
 import { useFormationDrag } from "./useFormationDrag";
@@ -26,8 +26,10 @@ export function MainHubScreen({
   onClearError,
   onUseJoinContract,
   onUsePositionSwap,
+  onReturnStartingPiece,
   onDeveloperSetCurrencies,
   onDeveloperAddPieces,
+  onDeveloperFormationAction,
   onResume,
   onOpenDungeons,
   onOpenInventory,
@@ -48,8 +50,10 @@ export function MainHubScreen({
   onClearError: () => void;
   onUseJoinContract: (ownedPieceId: number, cell: number) => Promise<boolean>;
   onUsePositionSwap: (fromCell: number, toCell: number) => Promise<boolean>;
+  onReturnStartingPiece: (cell: number) => Promise<boolean>;
   onDeveloperSetCurrencies: (currencies: DeveloperCurrencyValues) => Promise<boolean>;
   onDeveloperAddPieces: (pieceKey: string, count: number) => Promise<boolean>;
+  onDeveloperFormationAction: (action: DeveloperFormationAction) => Promise<boolean>;
   onResume: () => void;
   onOpenDungeons: () => void;
   onOpenInventory: () => void;
@@ -107,6 +111,7 @@ export function MainHubScreen({
     disabled: inspection !== null,
     onUseJoinContract,
     onUsePositionSwap,
+    onReturnStartingPiece,
     onClearError,
     onHint: setHint,
     onApplied: handleApplied,
@@ -135,10 +140,6 @@ export function MainHubScreen({
     return el?.getBoundingClientRect() ?? inspection.sourceRect;
   }, [inspection]);
 
-  const joinShards = snapshot?.currencies.join_shards ?? 0;
-  const positionShards = snapshot?.currencies.position_shards ?? 0;
-  const joinContracts = snapshot?.currencies.join_contracts ?? 0;
-  const positionSwaps = snapshot?.currencies.position_swaps ?? 0;
   const inventoryCount = snapshot?.inventory.length ?? 0;
 
   return (
@@ -177,24 +178,6 @@ export function MainHubScreen({
       )}
 
       <div className="hub-main-stage">
-        <div className="profile-currencies hub-board-currencies" aria-label="영구 재화">
-          <div className={`currency-badge ${joinContracts <= 0 ? "is-empty" : ""}`}>
-            <span>합류 계약서</span>
-            <strong data-testid="join-contracts-count">{joinContracts}장</strong>
-          </div>
-          <div className={`currency-badge ${positionSwaps <= 0 ? "is-empty" : ""}`}>
-            <span>위치 교환서</span>
-            <strong data-testid="position-swaps-count">{positionSwaps}장</strong>
-          </div>
-          <div className={`currency-badge ${joinShards <= 0 ? "is-empty" : ""}`}>
-            <span>합류 조각</span>
-            <strong data-testid="join-shards-count">{joinShards}개</strong>
-          </div>
-          <div className={`currency-badge ${positionShards <= 0 ? "is-empty" : ""}`}>
-            <span>위치 조각</span>
-            <strong data-testid="position-shards-count">{positionShards}개</strong>
-          </div>
-        </div>
         <div className="hub-board-column">
           <h1 className="hub-board-title">부대 편성</h1>
           <HubFormationBoard
@@ -204,11 +187,13 @@ export function MainHubScreen({
             drag={drag}
             landingCells={landingCells}
             inspectingPieceId={inspection?.piece.id ?? null}
+            developerMode={developerMode}
+            onDeveloperFormationAction={onDeveloperFormationAction}
             onInspectPiece={inspectPiece}
             onHint={setHint}
           />
           <p className="hub-board-caption">
-            기물 드래그/클릭으로 위치 이동 · 빈 칸 클릭으로 보유 기물 합류 · 우클릭으로 상세 정보
+            빈 칸을 선택해 합류 · 배치 기물을 선택해 이동, 교체 또는 해제 · 우클릭으로 상세 정보
           </p>
         </div>
 

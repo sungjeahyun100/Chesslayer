@@ -1,3 +1,4 @@
+use crate::ascension::{validate_starting_position_for_ascension, AscensionRules, MAX_ASCENSION};
 use crate::content::relics::{enables as relics_enable, RelicOpening, RunRule};
 use crate::{
     ai::{self, EnemyPolicy, IntentPolicy, IntentSlot, StandardTier},
@@ -9,6 +10,7 @@ use crate::{
 use crate::profile::{
     ExpeditionSurvivor, RecruitmentSource, StartingPosition, FIRST_STARTING_PIECE_ID,
 };
+use crate::save::GameSave;
 use serde::{Deserialize, Serialize};
 mod battle_flow;
 pub(crate) mod enemy_turn;
@@ -24,6 +26,8 @@ mod roster;
 pub(crate) mod route;
 pub(crate) mod shop;
 mod snapshot;
+#[cfg(test)]
+mod ascension_tests;
 pub use route::{ExpeditionKind, ExpeditionOutcome, ExpeditionRoute};
 pub use snapshot::*;
 #[cfg(test)]
@@ -117,7 +121,10 @@ pub enum Command {
         id: String,
         target: ItemTarget,
     },
+    SyncBattleTimer { remaining_ms: u32 },
     EndTurn,
+    UndoBattleAction,
+    RetryBattle,
     EnemyStep,
     EnemyStepSelected {
         from: Option<usize>,
@@ -157,6 +164,7 @@ pub enum Command {
         id: u32,
     },
     RestSkip,
+    AbandonExpedition,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -196,6 +204,8 @@ pub struct ExpeditionSummary {
     pub settlement_id: String,
     pub outcome: Option<ExpeditionOutcome>,
     pub is_product_run: bool,
+    pub expedition_kind: ExpeditionKind,
+    pub ascension: u8,
     pub dungeon_ids: Vec<String>,
     pub recruited_pieces: Vec<RecruitedPieceSummary>,
 }
@@ -209,6 +219,8 @@ pub struct Game {
     pub bosses_defeated: u32,
     pub battle: Battle,
     expedition_id: String,
+    ascension: u8,
+    battle_time_remaining_ms: Option<u32>,
     recruited_pieces: Vec<RecruitedPieceRecord>,
     dungeons: &'static content::dungeons::DungeonRegistry,
     route: ExpeditionRoute,
@@ -242,6 +254,9 @@ pub struct Game {
     enemy_intents: Vec<IntentSlot>,
     enemy_intent_step: usize,
     enemy_ability_rounds: BTreeMap<ActiveAbilityId, u32>,
+    // Session-only history. GameSave exports the current state independently.
+    battle_undo_stack: Vec<GameSave>,
+    battle_start_checkpoint: Option<GameSave>,
 }
 pub(crate) fn engine_error(e: Error) -> String {
     format!("요청한 행동을 수행할 수 없습니다: {e:?}")
@@ -309,16 +324,11 @@ impl Game {
         dungeon_id: &str,
         profile: &crate::profile::Profile,
         expedition_id: Option<String>,
+        ascension: u8,
+        developer_mode: bool,
     ) -> Result<Self, String> {
-        let roster = profile
-            .materialize_starting_roster()
-            .map_err(|err| err.to_string())?;
-        Self::new_with_route_and_roster(
-            seed,
-            ExpeditionRoute::dungeon(dungeon_id),
-            content::dungeons::registry(),
-            roster,
-            expedition_id,
+        Self::new_with_route_and_profile(
+            seed, ExpeditionRoute::dungeon(dungeon_id), profile, expedition_id, ascension, developer_mode,
         )
     }
 
@@ -326,18 +336,34 @@ impl Game {
         seed: u32,
         profile: &crate::profile::Profile,
         expedition_id: Option<String>,
+        ascension: u8,
+        developer_mode: bool,
     ) -> Result<Self, String> {
-        let dungeons = content::dungeons::registry();
-        let roster = profile
-            .materialize_starting_roster()
-            .map_err(|err| err.to_string())?;
-        Self::new_with_route_and_roster(
-            seed,
-            ExpeditionRoute::chronicle(dungeons.chronicle_ids()),
-            dungeons,
-            roster,
-            expedition_id,
+        Self::new_with_route_and_profile(
+            seed, ExpeditionRoute::chronicle(content::dungeons::registry().chronicle_ids()),
+            profile, expedition_id, ascension, developer_mode,
         )
+    }
+
+    fn new_with_route_and_profile(
+        seed: u32,
+        route: ExpeditionRoute,
+        profile: &crate::profile::Profile,
+        expedition_id: Option<String>,
+        ascension: u8,
+        developer_mode: bool,
+    ) -> Result<Self, String> {
+        if ascension <= MAX_ASCENSION && !developer_mode && ascension > profile.max_ascension_unlocked() {
+            return Err(format!("승천 {}단계 크로니클 클리어 시 해금됩니다.", ascension - 1));
+        }
+        validate_starting_position_for_ascension(profile.starting_position(), ascension)
+            .map_err(|err| err.to_string())?;
+        let roster = profile.materialize_starting_roster().map_err(|err| err.to_string())?;
+        let mut game = Self::new_with_route_and_roster(
+            seed, route, content::dungeons::registry(), roster, expedition_id,
+        )?;
+        game.ascension = ascension;
+        Ok(game)
     }
 
     pub fn new_dungeon_with_starting_position(
@@ -414,6 +440,8 @@ impl Game {
             bosses_defeated: 0,
             battle,
             expedition_id,
+            ascension: 0,
+            battle_time_remaining_ms: None,
             recruited_pieces: vec![],
             dungeons,
             route,
@@ -446,6 +474,8 @@ impl Game {
             enemy_intents: vec![],
             enemy_intent_step: 0,
             enemy_ability_rounds: BTreeMap::new(),
+            battle_undo_stack: Vec::new(),
+            battle_start_checkpoint: None,
         };
         Ok(game)
     }
@@ -458,6 +488,10 @@ impl Game {
         self.dungeons
             .get(self.route.current_dungeon_id())
             .expect("validated active dungeon")
+    }
+
+    pub fn ascension(&self) -> u8 {
+        self.ascension
     }
 
     pub fn expedition_id(&self) -> &str {
@@ -537,6 +571,8 @@ impl Game {
             settlement_id: format!("expedition:{}", self.expedition_id),
             outcome: self.outcome(),
             is_product_run: self.is_product_run(),
+            expedition_kind: self.route.kind,
+            ascension: self.ascension,
             dungeon_ids: self.route.dungeons.clone(),
             recruited_pieces,
         }
@@ -694,11 +730,33 @@ impl Game {
     }
 
     pub fn dispatch(&mut self, command: Command) -> Result<(), String> {
-        let before = self.battle.fog_of_war();
+        match command {
+            Command::UndoBattleAction => return self.undo_battle_action(),
+            Command::RetryBattle => return self.retry_battle(),
+            _ => {}
+        }
+        let fog_before = self.battle.fog_of_war();
         let select_node = self.expedition_debugger && matches!(&command, Command::SelectNode { .. });
         let mana_move = self.battle.uses_mana_movement() && matches!(&command, Command::Move { .. });
+        let was_in_combat = self.phase == RunPhase::Combat;
+        let undo_before = (was_in_combat
+            && self.battle.has_registered_save_rules()
+            && matches!(
+                command,
+                Command::Move { .. }
+                    | Command::UseAbility { .. }
+                    | Command::UseItem { .. }
+                    | Command::ResolveEffect { .. }
+                    | Command::Reinforce { .. }
+                    | Command::ProtectHunger { .. }
+                    | Command::EndTurn
+            ))
+        .then(|| self.export_state());
         // Commit rules, resource costs and capture records together.
+        // Keep the accumulated saves out of the transaction clone.
+        let undo_stack = std::mem::take(&mut self.battle_undo_stack);
         let mut next = self.clone();
+        self.battle_undo_stack = undo_stack;
         if let Err(error) = next.dispatch_command(command) {
             // A rejected command can still consume the preceding animation batch.
             if !mana_move && !next.battle.combat_events.starts_with(&self.battle.combat_events) {
@@ -706,15 +764,69 @@ impl Game {
             }
             return Err(error);
         }
-        next.battle.redact_combat_events(&before);
+        next.battle.redact_combat_events(&fog_before);
         if select_node && next.path.len() > self.path.len() {
             next.capture_node_checkpoint();
+        }
+        if was_in_combat && next.phase == RunPhase::Combat && next.current_node == self.current_node {
+            next.battle_undo_stack = std::mem::take(&mut self.battle_undo_stack);
+            if let Some(before) = undo_before {
+                next.battle_undo_stack.push(before);
+            }
         }
         *self = next;
         Ok(())
     }
 
+    fn can_undo_battle_action(&self) -> bool {
+        self.phase == RunPhase::Combat
+            && self.battle.turn == PLAYER
+            && !self.battle_undo_stack.is_empty()
+    }
+
+    fn can_retry_battle(&self) -> bool {
+        self.phase == RunPhase::Defeat && self.battle_start_checkpoint.is_some()
+    }
+
+    fn undo_battle_action(&mut self) -> Result<(), String> {
+        if !self.can_undo_battle_action() {
+            return Err("지금은 무를 수 있는 전투 행동이 없습니다.".into());
+        }
+        let save = self.battle_undo_stack.last().unwrap().clone();
+        let mut restored = self.restore_battle_save(save)?;
+        restored.battle_time_remaining_ms = self.battle_time_remaining_ms;
+        self.battle_undo_stack.pop();
+        restored.battle_undo_stack = std::mem::take(&mut self.battle_undo_stack);
+        restored.battle_start_checkpoint = self.battle_start_checkpoint.take();
+        *self = restored;
+        Ok(())
+    }
+
+    fn retry_battle(&mut self) -> Result<(), String> {
+        if !self.can_retry_battle() {
+            return Err("지금은 이 전투를 다시 시작할 수 없습니다.".into());
+        }
+        let save = self.battle_start_checkpoint.clone().unwrap();
+        let mut restored = self.restore_battle_save(save)?;
+        restored.battle_start_checkpoint = self.battle_start_checkpoint.take();
+        *self = restored;
+        Ok(())
+    }
+
+    fn restore_battle_save(&self, save: GameSave) -> Result<Self, String> {
+        let mut restored = Self::restore_state_with_registry(save, self.dungeons)
+            .map_err(|error| error.to_string())?;
+        restored.battle.combat_events.clear();
+        Ok(restored)
+    }
+
     pub(crate) fn dispatch_command(&mut self, command: Command) -> Result<(), String> {
+        if matches!(command, Command::AbandonExpedition) {
+            return self.abandon_expedition();
+        }
+        if let Command::SyncBattleTimer { remaining_ms } = command {
+            return self.sync_battle_timer(remaining_ms);
+        }
         self.prepare_node_command(&command)?;
         match command {
             // Event services require a validated visit and revision.
@@ -731,10 +843,142 @@ impl Game {
         }
         Ok(())
     }
+
+    fn abandon_expedition(&mut self) -> Result<(), String> {
+        if matches!(self.phase, RunPhase::Victory | RunPhase::Defeat) {
+            return Err("이미 종료된 원정입니다.".into());
+        }
+        if self.simulator {
+            return Err("전투 시뮬레이터에서는 원정을 포기할 수 없습니다.".into());
+        }
+        self.end_expedition_in_defeat("원정 포기");
+        Ok(())
+    }
+
+    fn end_expedition_in_defeat(&mut self, message: &str) {
+        if let Some(duel) = self.nodes.duel.take() {
+            self.battle = std::sync::Arc::unwrap_or_clone(duel.expedition);
+            self.round = duel.round;
+            self.battle.abandon_battle();
+        } else if self.phase == RunPhase::Combat {
+            self.battle.abandon_battle();
+        } else {
+            self.battle.combat_events.clear();
+        }
+        self.exit_node(nodes::NodeExit::Departed);
+        self.phase = RunPhase::Defeat;
+        self.battle_time_remaining_ms = None;
+        self.log(message);
+    }
 }
 #[cfg(test)]
 mod save_tests {
     use super::*;
+
+    fn campaign_combat() -> Game {
+        let mut game = Game::new(31).unwrap();
+        game.grant_item(economy::PHILOSOPHERS, 1).unwrap();
+        let id = game.available_nodes()[0];
+        game.dispatch(Command::SelectNode { id }).unwrap();
+        assert_eq!(game.phase, RunPhase::Combat);
+        game
+    }
+
+    #[test]
+    fn undo_restores_move_and_end_turn_before_automatic_enemy_steps() {
+        let mut game = campaign_combat();
+        let opening = game.export_state();
+        let movement = expedition_tests::movement(59, 51);
+        game.dispatch(movement.clone()).unwrap();
+        assert!(game.battle.mana().unwrap() < 4);
+        let after_move = game.export_state();
+        assert!(game.snapshot().can_undo);
+
+        // The registered items are currently used outside combat.
+        assert!(game.dispatch(Command::UseItem {
+            id: economy::PHILOSOPHERS.into(),
+            target: ItemTarget::None,
+        }).is_err());
+        game.dispatch(Command::EndTurn).unwrap();
+        assert_eq!(game.battle.turn, ENEMY);
+        assert!(!game.snapshot().can_undo);
+        assert!(game.dispatch(Command::UndoBattleAction).is_err());
+        game.dispatch(Command::EnemyStep).unwrap();
+        assert_eq!(game.battle.turn, PLAYER);
+        assert_eq!(game.round, 2);
+        game.dispatch(Command::UndoBattleAction).unwrap();
+        assert_eq!(game.export_state(), after_move);
+        assert!(game.battle.combat_events.is_empty());
+        game.dispatch(Command::UndoBattleAction).unwrap();
+        assert_eq!(game.export_state(), opening);
+        assert!(!game.snapshot().can_undo);
+        game.dispatch(movement).unwrap();
+        assert_eq!(game.export_state(), after_move);
+    }
+
+    #[test]
+    fn undo_restores_pending_effect_and_inventory() {
+        let mut game = campaign_combat();
+        let target = game.battle.royal_id;
+        game.battle.enqueue_test_choice(target);
+        let before = game.export_state();
+        let resolve = Command::ResolveEffect { target };
+        game.dispatch(resolve.clone()).unwrap();
+        let after = game.export_state();
+        assert!(game.battle.pending_choice().is_none());
+        game.consume_item(economy::PHILOSOPHERS, 1).unwrap();
+
+        game.dispatch(Command::UndoBattleAction).unwrap();
+        assert_eq!(game.export_state(), before);
+        assert_eq!(game.battle.pending_choice().unwrap().targets, vec![target]);
+        assert_eq!(game.inventory().quantity(economy::PHILOSOPHERS), 1);
+        assert!(game.battle.combat_events.is_empty());
+        game.dispatch(resolve).unwrap();
+        assert_eq!(game.export_state(), after);
+    }
+
+    #[test]
+    fn retry_replays_the_opening_after_each_defeat_and_victory_discards_history() {
+        let mut game = campaign_combat();
+        let opening = game.export_state();
+        let mut expected_defeat = None;
+        for _ in 0..2 {
+            game.consume_item(economy::PHILOSOPHERS, 1).unwrap();
+            for _ in 0..20 {
+                if game.phase != RunPhase::Combat {
+                    break;
+                }
+                let command = if game.battle.turn == PLAYER {
+                    Command::EndTurn
+                } else {
+                    Command::EnemyStep
+                };
+                game.dispatch(command).unwrap();
+            }
+            assert_eq!(game.phase, RunPhase::Defeat);
+            assert!(!game.snapshot().can_undo);
+            assert!(game.snapshot().can_retry_battle);
+            assert!(game.battle_undo_stack.is_empty());
+            let defeat = game.export_state();
+            assert_eq!(defeat.header, opening.header);
+            if let Some(expected) = &expected_defeat {
+                assert_eq!(&defeat, expected);
+            }
+            assert!(!Game::restore_state(defeat.clone()).unwrap().snapshot().can_retry_battle);
+            expected_defeat = Some(defeat);
+            game.dispatch(Command::RetryBattle).unwrap();
+            assert_eq!(game.export_state(), opening);
+            assert!(game.battle.combat_events.is_empty());
+            assert!(!game.snapshot().can_undo);
+        }
+        game.dispatch(Command::EndTurn).unwrap();
+        game.debug_finish_battle(PLAYER).unwrap();
+        assert_eq!(game.phase, RunPhase::Reward);
+        assert!(!game.snapshot().can_undo);
+        assert!(!game.snapshot().can_retry_battle);
+        assert!(game.battle_undo_stack.is_empty());
+        assert!(game.battle_start_checkpoint.is_none());
+    }
 
     #[test]
     fn snapshot_serializes_resolved_events_and_next_command_clears_them() {
@@ -766,6 +1010,161 @@ mod save_tests {
         assert_eq!(game.snapshot().combat_events.len(), 1);
         assert!(game.dispatch(Command::EndTurn).is_err());
         assert!(game.snapshot().combat_events.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod abandon_tests {
+    use super::*;
+
+    fn enter_first_combat(seed: u32) -> Game {
+        let mut game = Game::new(seed).unwrap();
+        let id = game
+            .available_nodes()
+            .into_iter()
+            .find(|&id| {
+                matches!(
+                    game.map.nodes[id].kind,
+                    NodeKind::Combat | NodeKind::Elite | NodeKind::Boss
+                )
+            })
+            .expect("first row should contain a combat node");
+        game.dispatch(Command::SelectNode { id }).unwrap();
+        assert_eq!(game.phase, RunPhase::Combat);
+        game
+    }
+
+    fn assert_abandoned(game: &mut Game) {
+        let cmd: Command = serde_json::from_str(r#"{"type":"abandon_expedition"}"#).unwrap();
+        game.dispatch(cmd).unwrap();
+        assert_eq!(game.phase, RunPhase::Defeat);
+        assert_eq!(game.outcome(), Some(ExpeditionOutcome::Defeat));
+        assert!(game.log.last().is_some_and(|entry| entry == "원정 포기"));
+        assert!(game.battle.pending_choice().is_none());
+        assert!(game.battle.combat_events.is_empty());
+        assert!(game.nodes.duel.is_none());
+        let saved = game.export_state();
+        let restored = Game::restore_state(saved).unwrap();
+        assert_eq!(restored.phase, RunPhase::Defeat);
+        assert_eq!(restored.log, game.log);
+    }
+
+    #[test]
+    fn abandons_from_map_phase() {
+        let mut game = Game::new(7).unwrap();
+        assert_eq!(game.phase, RunPhase::Map);
+        assert_abandoned(&mut game);
+    }
+
+    #[test]
+    fn abandons_from_combat_player_and_enemy_turns() {
+        let mut player_turn = enter_first_combat(11);
+        assert_eq!(player_turn.battle.turn, PLAYER);
+        assert_abandoned(&mut player_turn);
+        assert_eq!(player_turn.battle.phase, Phase::Finished);
+
+        let mut enemy_turn = enter_first_combat(11);
+        enemy_turn.dispatch(Command::EndTurn).unwrap();
+        assert_eq!(enemy_turn.battle.turn, ENEMY);
+        assert_abandoned(&mut enemy_turn);
+        assert_eq!(enemy_turn.battle.phase, Phase::Finished);
+    }
+
+    #[test]
+    fn abandons_during_time_stop_and_pending_choice() {
+        let mut frozen = enter_first_combat(13);
+        let enemy_id = frozen.battle.royal_id;
+        frozen.battle.force_time_stop_for_test(enemy_id, PLAYER, 1);
+        assert!(frozen.battle.is_time_stopped(PLAYER));
+        assert_abandoned(&mut frozen);
+        assert_eq!(frozen.battle.phase, Phase::Finished);
+
+        let mut with_choice = enter_first_combat(13);
+        let target_id = with_choice.battle.royal_id;
+        with_choice.battle.enqueue_test_choice(target_id);
+        assert!(with_choice.battle.pending_choice().is_some());
+        assert_abandoned(&mut with_choice);
+        assert_eq!(with_choice.battle.phase, Phase::Finished);
+    }
+
+    #[test]
+    fn abandons_from_rest_shop_and_event_phases() {
+        let mut rest = Game::new(17).unwrap();
+        let node_id = rest.available_nodes()[0];
+        rest.map.nodes[node_id].kind = NodeKind::Rest;
+        rest.map.nodes[node_id].encounter = None;
+        rest.map.nodes[node_id].relic = None;
+        rest.dispatch(Command::SelectNode { id: node_id }).unwrap();
+        assert_eq!(rest.phase, RunPhase::Rest);
+        assert_abandoned(&mut rest);
+        assert!(rest.nodes.rest.is_none());
+
+        let mut shop = Game::new(17).unwrap();
+        let node_id = shop.available_nodes()[0];
+        shop.map.nodes[node_id].kind = NodeKind::Shop;
+        shop.map.nodes[node_id].encounter = None;
+        shop.map.nodes[node_id].relic = None;
+        shop.dispatch(Command::SelectNode { id: node_id }).unwrap();
+        assert_eq!(shop.phase, RunPhase::Shop);
+        assert_abandoned(&mut shop);
+
+        let mut saw_event = false;
+        let mut saw_duel = false;
+        for seed in 1..100 {
+            let mut event = Game::new(seed).unwrap();
+            let node_id = event.available_nodes()[0];
+            event.map.nodes[node_id].kind = NodeKind::Event;
+            event.map.nodes[node_id].encounter = None;
+            event.map.nodes[node_id].relic = None;
+            event.dispatch(Command::SelectNode { id: node_id }).unwrap();
+            if event.phase == RunPhase::Event && !saw_event {
+                saw_event = true;
+                assert_abandoned(&mut event);
+                assert!(event.nodes.event.active.is_none());
+            } else if event.phase == RunPhase::Combat && event.nodes.duel.is_some() && !saw_duel {
+                saw_duel = true;
+                assert_abandoned(&mut event);
+                assert!(event.nodes.duel.is_none());
+                assert!(!event.battle.is_capture_duel());
+                assert!(event.nodes.event.active.is_none());
+            }
+            if saw_event && saw_duel {
+                break;
+            }
+        }
+        assert!(saw_event && saw_duel);
+    }
+
+    #[test]
+    fn rejects_abandon_in_finished_states_and_simulator() {
+        let mut victory = Game::new(23).unwrap();
+        victory.phase = RunPhase::Victory;
+        let before_snap = serde_json::to_value(victory.snapshot()).unwrap();
+        let before_save = victory.export_state();
+        assert!(victory.dispatch(Command::AbandonExpedition).is_err());
+        assert_eq!(serde_json::to_value(victory.snapshot()).unwrap(), before_snap);
+        assert_eq!(victory.export_state(), before_save);
+
+        let mut defeat = Game::new(23).unwrap();
+        defeat.phase = RunPhase::Defeat;
+        let before_snap = serde_json::to_value(defeat.snapshot()).unwrap();
+        let before_save = defeat.export_state();
+        assert!(defeat.dispatch(Command::AbandonExpedition).is_err());
+        assert_eq!(serde_json::to_value(defeat.snapshot()).unwrap(), before_snap);
+        assert_eq!(defeat.export_state(), before_save);
+
+        let mut sim = Game::new_simulator(&SimulatorConfig {
+            encounter: 0,
+            seed: 23,
+            relics: vec![],
+            upgrades: vec![],
+        })
+        .unwrap();
+        let before_snap = serde_json::to_value(sim.snapshot()).unwrap();
+        let before_save = sim.export_state();
+        assert!(sim.dispatch(Command::AbandonExpedition).is_err());
+        assert_eq!(serde_json::to_value(sim.snapshot()).unwrap(), before_snap);
+        assert_eq!(sim.export_state(), before_save);
     }
 }
 

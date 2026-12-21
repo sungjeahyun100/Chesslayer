@@ -678,3 +678,147 @@ fn dictator_executes_a_learned_ability_after_its_own_hook_turn() {
         assert_eq!(battle.bosses[&ACTOR].ammo, 1);
     }
 }
+
+#[test]
+fn prime_minister_uses_vanguard_steps_without_an_extra_action() {
+    for owner in [PLAYER, ENEMY] {
+        let from = at(3, 2);
+        let mut battle = setup(owner, pieces::PRIME_MINISTER, from, &[]);
+        let mut commander = setup(owner, pieces::VANGUARD_COMMANDER, from, &[]);
+        assert_eq!(normalized_moves(&battle, owner, from), normalized_moves(&commander, owner, from));
+        for current in [&mut battle, &mut commander] {
+            let action = find_move(current, owner, from, at(4, 4));
+            current.apply_battle_action(&action).unwrap();
+        }
+        assert_ne!(battle.turn, owner);
+        assert_eq!(commander.turn, owner);
+    }
+}
+
+#[test]
+fn guardsman_spends_turn_and_barrier_blocks_both_sides_and_survives_removal() {
+    for owner in [PLAYER, ENEMY] {
+        let from = at(3, 2);
+        let wall = at(3, 3);
+        let rook = at(3, 5);
+        let mut battle = setup(owner, pieces::GUARDSMAN, from, &[
+            (VICTIM, ROOK, false, rook),
+            (16, KNIGHT, false, at(2, 4)),
+        ]);
+        cast(&mut battle, owner, from, ActiveAbilityId::BuildBarrier, &[wall]);
+        assert_ne!(battle.turn, owner);
+        let cell = orient(owner, wall);
+        let barrier = battle.board.piece_at(cell).unwrap().unwrap();
+        assert_eq!((barrier.kind, barrier.owner), (pieces::BARRIER, 2));
+        let moves = battle.battle_actions(orient(owner, rook)).unwrap();
+        assert!(moves.iter().any(|m| m.destination() == orient(owner, at(3, 4))));
+        assert!(moves.iter().all(|m| m.destination() != cell && m.destination() != orient(owner, from)));
+        // A knight can jump over the wall, but the rook may neither land on it nor pass.
+        let _jump = find_move(&battle, owner, at(2, 4), from);
+        assert!(battle.damage_area(&[cell], 100).unwrap().is_empty());
+        assert_eq!(battle.stats(barrier.id).health, 1);
+        assert_eq!(battle.force_remove(&[barrier.id]).unwrap(), 0);
+        execute_after_restore(&mut battle, |b| b.end_turn().unwrap());
+        assert!(battle.battle_actions(orient(owner, from)).unwrap().iter().all(|m| m.target() != cell));
+        assert_eq!(battle.board.piece_at(cell).unwrap(), Some(barrier));
+    }
+}
+
+#[test]
+fn slime_splits_once_at_next_owner_start_with_remaining_stats() {
+    for owner in [PLAYER, ENEMY] {
+        let from = at(3, 3);
+        let rook = at(3, 5);
+        let mut battle = setup(owner, pieces::SLIME, from, &[(VICTIM, ROOK, false, rook)]);
+        battle.end_turn().unwrap();
+        let cell = orient(owner, from);
+        battle.damage_area(&[cell], 2).unwrap();
+        battle.damage_area(&[cell], 1).unwrap();
+        // A real attack closes the opponent's turn, after two earlier hits.
+        let attack = find_move(&battle, owner, rook, from);
+        assert_eq!(battle.living(owner).len(), 2);
+        execute_after_restore(&mut battle, |b| b.apply_battle_action(&attack).unwrap());
+        assert_eq!(battle.turn, owner);
+        let slimes: Vec<_> = battle.living(owner).into_iter()
+            .filter(|(_, p)| p.kind == pieces::SLIME).collect();
+        assert_eq!(slimes.len(), 2);
+        for (pos, piece) in slimes {
+            assert_eq!(battle.active_layer(piece), 0);
+            let stats = battle.stats(piece.id);
+            assert_eq!((stats.health, stats.max_health, stats.attack), (4, 8, 1));
+            if piece.id != ACTOR {
+                assert_eq!(pos, orient(owner, at(4, 4)));
+            }
+        }
+        let movement = find_move(&battle, owner, from, at(5, 4));
+        execute_after_restore(&mut battle, |b| b.apply_battle_action(&movement).unwrap());
+        battle.end_turn().unwrap();
+        assert_eq!(battle.living(owner).len(), 3);
+    }
+}
+
+#[test]
+fn surrounded_slime_consumes_split_and_lethal_hit_leaves_no_spawn() {
+    for owner in [PLAYER, ENEMY] {
+        let from = at(0, 0);
+        let mut battle = setup(owner, pieces::SLIME, from, &[
+            (ALLY, PAWN, true, at(1, 0)), (VICTIM, PAWN, false, at(0, 1)), (16, PAWN, true, at(1, 1)),
+        ]);
+        let cell = orient(owner, from);
+        battle.damage_area(&[cell], 1).unwrap();
+        battle.end_turn().unwrap();
+        battle.end_turn().unwrap();
+        assert_eq!(battle.active_layer(battle.piece_position(ACTOR).unwrap().1), 0);
+        assert_eq!(battle.living(owner).len(), 4);
+        battle.damage_area(&[cell], 7).unwrap();
+        battle.end_turn().unwrap();
+        battle.end_turn().unwrap();
+        assert!(battle.living(owner).iter().all(|(_, p)| p.kind != pieces::SLIME));
+    }
+}
+
+#[test]
+fn monster_capture_hits_both_sides_once_and_runs_defeat_reactions() {
+    for owner in [PLAYER, ENEMY] {
+        let from = at(1, 2);
+        let target = at(3, 3);
+        let mut battle = setup(owner, pieces::MONSTER, from, &[
+            (VICTIM, PAWN, false, target),
+            (ALLY, PAWN, true, at(2, 2)),
+            (16, PAWN, false, at(3, 2)),
+            (17, PAWN, false, at(4, 2)),
+            (18, PAWN, true, at(2, 3)),
+            (19, PAWN, false, at(4, 3)),
+            (20, PAWN, false, at(2, 4)),
+            (21, PAWN, true, at(3, 4)),
+            (22, PAWN, false, at(4, 4)),
+            (23, PAWN, false, at(5, 4)),
+        ]);
+        battle.set_health(ALLY, 2, 2);
+        battle.set_health(16, 2, 2);
+        let mut nonlethal = battle.clone();
+        nonlethal.set_health(VICTIM, 4, 4);
+        let hit = find_move(&nonlethal, owner, from, target);
+        nonlethal.apply_battle_action(&hit).unwrap();
+        assert_eq!(nonlethal.stats(VICTIM).health, 1);
+        assert_eq!(nonlethal.stats(ALLY).health, 2);
+        let capture = find_move(&battle, owner, from, target);
+        battle.apply_battle_action(&capture).unwrap();
+        assert_eq!(battle.stats(ACTOR).health, 3);
+        assert_eq!(battle.stats(ALLY).health, 1);
+        assert_eq!(battle.stats(16).health, 1);
+        assert!(battle.piece_position(VICTIM).is_none());
+        for id in 17..=22 {
+            assert!(battle.piece_position(id).is_none());
+        }
+        assert!(battle.piece_position(23).is_some());
+
+        let mut chain = setup(owner, pieces::MONSTER, from, &[
+            (VICTIM, PAWN, false, target),
+            (16, pieces::WAREHOUSE, false, at(4, 4)),
+            (17, PAWN, false, at(5, 4)),
+        ]);
+        chain.apply_battle_action(&find_move(&chain, owner, from, target)).unwrap();
+        assert!(chain.piece_position(16).is_none() && chain.piece_position(17).is_none());
+    }
+}

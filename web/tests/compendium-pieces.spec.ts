@@ -118,7 +118,14 @@ test("codex developer mode unlocks all entries, ability badges/keywords, lore, a
 
   // Shooting piece shows shooting board tab inside codex
   await codex.getByRole("searchbox", { name: "기물 찾기" }).fill("소총수");
-  await list.getByRole("button", { name: /소총수/ }).click();
+  const rifleman = list.getByRole("button", { name: /소총수/ });
+  await expect(rifleman).toContainText("쿨타임 1턴");
+  await rifleman.click();
+  const rifleShot = codex.locator(".inspection-item.ability-active").filter({ hasText: "전열 소총 사격" });
+  await expect(rifleShot.locator(".ability-cost-pill.mana strong")).toHaveText("0");
+  await expect(rifleShot.locator(".ability-cost-pill.cooldown strong")).toHaveText("1턴");
+  await expect(rifleShot.locator("p")).toContainText("1칸 명중률은 95%");
+  await expect(codex.locator(".inspection-item.ability-passive")).toHaveCount(0);
   await codex.getByRole("tab", { name: "사격 범위" }).click();
   await expect(codex.locator(".inspection-mini-board.is-shooting .shot-chance").first()).toHaveText(/\d+%/);
 
@@ -126,6 +133,12 @@ test("codex developer mode unlocks all entries, ability badges/keywords, lore, a
   await codex.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: "특수능력" }).click();
   const abilityList = codex.getByRole("navigation", { name: "특수능력 선택" });
   await expect(abilityList.getByRole("button").first()).toBeVisible();
+  await expect(abilityList.getByRole("button", { name: /전열 소총 사격/ })).toContainText("쿨타임 1턴");
+  const mortarShot = abilityList.getByRole("button", { name: /박격포 곡사/ });
+  await expect(mortarShot).toContainText("쿨타임 3턴");
+  await mortarShot.click();
+  await expect(codex.locator(".codex-subtab-detail .ability-cost-pill.cooldown strong")).toHaveText("3턴");
+  await expect(codex.locator(".codex-subtab-desc")).toContainText("2~5칸");
   await abilityList.getByRole("button", { name: /제1의 폭탄/ }).click();
   await expect(codex.locator(".codex-subtab-detail h2")).toHaveText("제1의 폭탄");
 });
@@ -149,4 +162,48 @@ test("codex layout fits cleanly at desktop and mobile viewports without horizont
     }));
     expect(overflow).toEqual({ docOverflow: false, codexOverflow: false });
   }
+});
+
+test("codex upgrade tree shows branches, protects undiscovered names, and opens discovered nodes", async ({ page }) => {
+  await page.goto("/");
+  await enterMainHub(page);
+  await page.getByRole("button", { name: /^도감/ }).click();
+
+  const codex = page.locator(".codex-shell");
+  const list = codex.getByRole("navigation", { name: "기물 선택" });
+  await list.locator(".codex-rail-item", { hasText: /^폰/ }).first().click();
+
+  const tree = codex.getByRole("region", { name: "승급 · 진화 경로" });
+  const current = tree.locator('[aria-current="true"]');
+  const tempest = tree.getByRole("button", { name: /템페스트 퀸/ });
+  const locked = tree.locator('[data-locked="true"]').first();
+  const highlightedEdges = tree.locator('path[data-highlighted="true"]');
+
+  await expect(current).toHaveText(/현재 기물.*No\.\d+ 폰/);
+  await expect(tree.locator(".codex-upgrade-column").nth(1).locator(".codex-upgrade-node")).toHaveCount(4);
+  await expect(tree.locator(".codex-upgrade-column").nth(2)).toBeVisible();
+  await expect(locked).toHaveText(/미발견.*No\.\d+ \?\?\?/);
+  await expect(locked).toContainText("살아 있는 일반 폰");
+  await expect(tree.locator(".codex-upgrade-column").nth(2)).toContainText("관련 기물 발견 후 공개");
+  await locked.click();
+  await expect(codex.locator(".inspection-identity h2")).toHaveText("폰");
+
+  await list.locator(".codex-rail-item", { hasText: /^퀸/ }).first().click();
+  await expect(tempest).toContainText("살아 있는 일반 퀸");
+  await tempest.hover();
+  await expect(highlightedEdges).toHaveCount(3);
+  await tree.focus();
+  await page.keyboard.press("Tab");
+  await expect(tempest).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(codex.locator(".inspection-identity h2")).toHaveText("템페스트 퀸");
+  await expect(current).toContainText("템페스트 퀸");
+  const predecessor = tree.getByRole("button", { name: /선행.*No\.\d+ 퀸$/ });
+  await expect(predecessor).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => tree.evaluate((region) => region.scrollWidth > region.clientWidth)).toBe(true);
+  await expect.poll(() => codex.evaluate((shell) => shell.scrollWidth === shell.clientWidth)).toBe(true);
+  await predecessor.click();
+  await expect(current).toHaveText(/현재 기물.*No\.\d+ 퀸/);
 });

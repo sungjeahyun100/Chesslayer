@@ -118,6 +118,58 @@ fn expedition_starts_with_only_a_queen_and_royal_king() {
 }
 
 #[test]
+fn random_ability_stats_are_carried_once_and_reinforcement_gets_fresh_bonuses() {
+    use crate::content::relics::Relic;
+    use crate::save::GameSave;
+    use crate::RandomAbilityId::*;
+
+    let mut game = expedition(41);
+    game.relics = vec![
+        Relic::StrawberryIceCream,
+        Relic::BlueberryIceCream,
+        Relic::Reinforcement,
+    ];
+    let mut roster = game.battle.outcome();
+    let queen = roster.iter_mut().find(|piece| piece.kind == QUEEN).unwrap();
+    queen.random_abilities = vec![AttackPlus2, HealthPlus2];
+    let queen_id = queen.id;
+    let mut knight = Battle::standard_roster()
+        .into_iter()
+        .find(|piece| piece.origin == Position::new(1, 7))
+        .unwrap();
+    knight.random_abilities = vec![AttackPlus1, HealthPlus1];
+    let knight_id = knight.id;
+    roster.push(knight);
+    game.battle.replace_roster_at_rest(roster).unwrap();
+
+    enter_battle(&mut game, NodeKind::Combat, EncounterTier::Normal);
+    let queen = game.battle.stats(queen_id);
+    assert_eq!((queen.attack, queen.health, queen.max_health), (3, 3, 3));
+    game.battle.set_health(queen_id, 1, 3);
+    game.battle.set_attack(queen_id, 4);
+    game.battle.force_remove(&[knight_id]).unwrap();
+    game.debug_finish_battle(PLAYER).unwrap();
+    game.dispatch(Command::Reinforce { id: knight_id }).unwrap();
+    let preview = game.snapshot().next_battle_pieces;
+    let knight = preview.iter().find(|piece| piece.id == knight_id).unwrap();
+    assert_eq!((knight.stats.attack, knight.stats.health, knight.stats.max_health), (2, 2, 2));
+
+    let saved = game.export_state();
+    let json = serde_json::to_string(&saved).unwrap();
+    let mut restored = Game::restore_state(GameSave::from_json(&json).unwrap()).unwrap();
+    assert_eq!(restored.export_state(), saved);
+    for game in [&mut game, &mut restored] {
+        game.dispatch(Command::ContinueReward).unwrap();
+        enter_battle(game, NodeKind::Combat, EncounterTier::Normal);
+        let queen = game.battle.stats(queen_id);
+        assert_eq!((queen.attack, queen.health, queen.max_health), (4, 1, 3));
+        let knight = game.battle.stats(knight_id);
+        assert_eq!((knight.attack, knight.health, knight.max_health), (2, 2, 2));
+    }
+    assert_eq!(restored.export_state(), game.export_state());
+}
+
+#[test]
 fn piece_costs_gate_moves_without_spending_turns_and_mana_resets() {
     let mut game = expedition(41);
     hire(&mut game, PAWN, 0);

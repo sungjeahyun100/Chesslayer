@@ -10,13 +10,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         quick_special: Some("8방향 5칸 사격 · 전투 시작 시 가호"),
         passive_abilities: &[
             PassivePresentation::new(
-                "shadow_commander_shot",
-                "⌖",
-                "그림자 사격 지침",
-                "여덟 방향 다섯 칸 이내를 사격합니다(기본 명중 95%, 거리당 4%p 감소).",
-                Some("사격 시"),
-            ),
-            PassivePresentation::new(
                 "shadow_commander_opening",
                 "✝",
                 "전투 개시 가호",
@@ -27,9 +20,13 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ..PiecePresentation::new("킹 + 나이트")
     },
     starting_bonuses: crate::battle::KindPassive { ward: true },
-    active_abilities: &[ActiveAbilityDefinition::shot(super::special_commander::SHOT_PROFILE)],
+    active_abilities: &[ActiveAbilityDefinition::named_shot(
+        super::special_commander::SHOT_PROFILE,
+        "그림자 사격",
+        super::special_commander::SHOT_DESCRIPTION,
+    )],
     value: 100,
-    description: "킹·나이트 행마. 여덟 방향 다섯 칸 이내 사격, 명중률 95%에서 거리당 4%p 감소. 매 전투 시작 시 가호를 얻습니다.",
+    description: "킹·나이트 행마. 제자리에서 사격할 수 있으며 매 전투 시작 시 가호를 얻습니다.",
     ..PieceDefinition::new(SHADOW_COMMANDER, "shadow_commander", "그림자 지휘관", movement)
 };
 

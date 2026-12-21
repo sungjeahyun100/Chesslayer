@@ -18,6 +18,7 @@ export interface PassivePresentation {
 }
 export interface ActiveAbilityInfo {
   id: string;
+  copied_kind?: number;
   effect_id: string;
   icon: string;
   name: string;
@@ -28,12 +29,16 @@ export interface ActiveAbilityInfo {
 }
 export interface AbilityCooldownView {
   id: string;
+  copied_kind?: number;
   name: string;
   cooldown: number;
   remaining: number;
 }
+export type RandomAbilityCategory = "max_mana" | "move_mana_cost" | "attack" | "health";
+
 export interface RandomAbilityView {
   id: string;
+  category: RandomAbilityCategory;
   key: string;
   icon: string;
   name: string;
@@ -46,6 +51,7 @@ export interface PiecePresentation {
   quick_movement?: string;
   quick_special?: string;
   quick_special_from_description?: boolean;
+  public_codex?: boolean;
   passive_abilities?: PassivePresentation[];
 }
 export interface Piece {
@@ -299,7 +305,12 @@ export interface DungeonCatalog {
 }
 
 export interface Snapshot {
+  ascension: number;
+  battle_time_limit_ms: number | null;
+  battle_time_remaining_ms: number | null;
   can_end_turn: boolean;
+  can_undo: boolean;
+  can_retry_battle: boolean;
   rest: RestHubView | null;
   growth: GrowthView | null;
   recruit_placements: RecruitPlacement[];
@@ -380,6 +391,7 @@ export interface ShopIncineration {
   refund: number;
 }
 export type Command =
+  | { type: "sync_battle_timer"; remaining_ms: number }
   | EventCommand
   | GrowthAction
   | { type: "recruit"; offer_id: number; cell: number; replace_id: number | null }
@@ -388,6 +400,8 @@ export type Command =
   | { type: "rest_clear_slot"; piece_id: number }
   | { type: "select_node"; id: number }
   | { type: "move"; from: number; to: number; promotion?: number }
+  | { type: "undo_battle_action" }
+  | { type: "retry_battle" }
   | { type: "end_turn" | "enemy_step" | "claim_treasure" | "skip_treasure" | "rest_skip" }
   | { type: "enemy_step_selected"; from: number | null; index: number | null }
   | { type: "enemy_piece_step_selected"; piece_id: number; index: number }
@@ -404,7 +418,8 @@ export type Command =
   | { type: "shop_leave" }
   | { type: "use_ability"; from: number; ability: Ability["id"]; targets: number[]; copied_kind?: number | null }
   | { type: "protect_hunger"; id: number }
-  | { type: "resolve_effect"; target: number };
+  | { type: "resolve_effect"; target: number }
+  | { type: "abandon_expedition" };
 
 export type EnemyCommand = Extract<Command, { type: "enemy_step_selected" | "enemy_piece_step_selected" | "enemy_ability_selected" }>;
 
@@ -487,6 +502,15 @@ export interface SacrificeResult {
   shard_amount: number;
 }
 
+export interface RerollAbilityResult {
+  target_piece_id: number;
+  sacrificed_piece_id: number;
+  sacrificed_key: string;
+  sacrificed_name: string;
+  previous_abilities: RandomAbilityView[];
+  new_abilities: RandomAbilityView[];
+}
+
 export interface ContractExchangeResult {
   contract: ContractKind;
   shard_kind: ShardKind;
@@ -524,12 +548,18 @@ export type AcquisitionSource =
       label: string;
     };
 
+export interface PieceCombatPreview {
+  stats: NonNullable<Piece["stats"]>;
+  move_mana_cost: number;
+}
+
 export interface OwnedPieceView {
   id: number;
   kind: number;
   key: string;
   name: string;
   score: number;
+  combat_preview?: PieceCombatPreview;
   random_abilities: RandomAbilityView[];
   deployed: boolean;
   source: AcquisitionSource | null;
@@ -541,15 +571,28 @@ export interface ClearRewardCandidateView {
   key: string;
   name: string;
   score: number;
+  combat_preview?: PieceCombatPreview;
   random_abilities: RandomAbilityView[];
 }
 
 export interface PendingClearRewardView {
+  ascension_unlocked: number | null;
   expedition_id: string;
   dungeon_id: string;
   candidates: ClearRewardCandidateView[];
   claimed: boolean;
 }
+
+export type DeveloperFormationAction =
+  | { type: "return_piece"; cell: number }
+  | { type: "remove_piece"; cell: number }
+  | { type: "clear" }
+  | { type: "delete_all" }
+  | { type: "reset" };
+
+export type DeveloperInventoryAction =
+  | { type: "remove_piece"; pieceId: number }
+  | { type: "clear" };
 
 export interface StartingSlotView {
   cell: number;
@@ -560,10 +603,21 @@ export interface StartingSlotView {
   name: string;
   owned_piece_id: number | null;
   royal: boolean;
+  combat_preview?: PieceCombatPreview;
   random_abilities?: RandomAbilityView[];
 }
 
+export interface AscensionEntry {
+  level: number;
+  battle_time_limit_ms: number | null;
+  max_starting_pieces: number | null;
+  require_unenhanced_starting_pieces: boolean;
+  formation_error: string | null;
+}
+
 export interface ProfileSnapshot {
+  max_ascension_unlocked: number;
+  ascension_entries: AscensionEntry[];
   revision: number;
   currencies: ProfileCurrencies;
   exchange_rates?: ContractExchangeRates;
@@ -583,6 +637,8 @@ export interface RecruitedPieceSummary {
 }
 
 export interface ExpeditionSummary {
+  expedition_kind: ExpeditionKind;
+  ascension: number;
   expedition_id: string;
   settlement_id: string;
   outcome: "victory" | "defeat" | null;

@@ -80,7 +80,7 @@ impl Battle {
         let mut arrivals = Vec::with_capacity(moves.len());
         for &(from, to) in moves {
             let piece = self.board.piece_at(from)?.ok_or(Error::IllegalAction)?;
-            if self.board.piece_at(to)?.is_some() && !origins.contains(&to) {
+            if piece.kind == pieces::BARRIER || (self.board.piece_at(to)?.is_some() && !origins.contains(&to)) {
                 return Err(Error::IllegalAction);
             }
             arrivals.push((to, piece));
@@ -379,6 +379,9 @@ impl Battle {
                     continue;
                 }
             };
+            if self.interacts_with_barrier(&action) {
+                continue;
+            }
             let mut append_move = |action| {
                 let index = moves.len();
                 push_unique_action(&mut moves, &mut seen, action);
@@ -447,6 +450,14 @@ impl Battle {
             });
         }
         Ok(result)
+    }
+
+    // An occupied square blocks ordinary rays in Chesssembly. Suppress captures and
+    // swaps at every step, leaving jumps over the square to each movement program.
+    pub(super) fn interacts_with_barrier(&self, action: &DefaultAction) -> bool {
+        action.steps().any(|step| {
+            self.board.piece_at(step.take).ok().flatten().is_some_and(|p| p.kind == pieces::BARRIER)
+        })
     }
 
     pub(super) fn action_capture_squares<'a>(

@@ -8,6 +8,7 @@ export interface StoredRun {
 export interface RunSaveAdapter {
   load(slot: RunSlot): Promise<StoredRun | null>;
   save(slot: RunSlot, run: StoredRun): Promise<void>;
+  clear(slot: RunSlot): Promise<void>;
 }
 
 const keys: Record<RunSlot, string> = {
@@ -30,5 +31,10 @@ export const localRunSaves: RunSaveAdapter = {
   },
   async save(slot, { state, developerRun }) {
     localStorage.setItem(keys[slot], JSON.stringify({ run: state, developerRun }));
+  },
+  async clear(slot) {
+    const key = keys[slot];
+    localStorage.removeItem(key);
+    localStorage.removeItem(key.replace(/v2$/, "v1"));
   },
 };

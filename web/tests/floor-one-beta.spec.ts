@@ -141,7 +141,7 @@ test("킬러 퀸 표식 미리보기와 점화 연출이 동작한다", async ({
       statuses: [{ id: 200, status: "explosive", stacks: 1 }],
     }));
     try {
-      game.debug_enter_node("combat", 54);
+      game.debug_enter_node("elite", 54);
       const marked = JSON.parse(game.inspect_enemy(3));
       const ignite = marked.effects?.find((effect: { effect_id: string }) => effect.effect_id === "ignite_explosives");
       return { saved: game.export_state(), ignite };

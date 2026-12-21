@@ -13,6 +13,7 @@ import { LocationPanel } from "../LocationPanel";
 import { PieceImage } from "../PieceImage";
 import { RelicIcon } from "../ContentArt";
 import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
+import { randomAbilityCategoryLabels } from "../components/pieceInfo";
 import { buildSyntheticInspectPiece } from "../expedition/expeditionView";
 import { expeditionLabel } from "../progress";
 import { rarityNames } from "../rarity";
@@ -112,6 +113,7 @@ export function OutcomeScreen({
       square: "보상 후보",
       spec,
       randomAbilities: inspecting.candidate.random_abilities,
+      combatPreview: inspecting.candidate.combat_preview,
     });
   }, [compendiumByKind, inspecting]);
 
@@ -170,6 +172,11 @@ export function OutcomeScreen({
             <span className={`outcome-badge ${isVictory ? "is-victory" : "is-defeat"}`}>
               {isVictory ? "원정 성공" : "원정 실패"}
             </span>
+            {isVictory && pendingClearReward?.ascension_unlocked != null && (
+              <span className="outcome-badge is-victory" role="status">
+                승천 {pendingClearReward.ascension_unlocked}단계 해금!
+              </span>
+            )}
             <span className="eyebrow">
               {`EXPEDITION ${isVictory ? "COMPLETE" : "ENDED"}`}
             </span>
@@ -179,7 +186,9 @@ export function OutcomeScreen({
               ? isChronicle
                 ? "크로니클 완수"
                 : `${dungeonTitle} 정복 완료`
-              : state.relics.some((r) => r.id === "omnipotence")
+              : state.ascension > 0 && !state.can_retry_battle
+                ? (state.log.at(-1) ?? "원정이 종료되었습니다.")
+                : state.relics.some((r) => r.id === "omnipotence")
                 ? "적 로얄이 결승선에 도착했습니다."
                 : "왕이 쓰러졌습니다."}
           </h2>
@@ -188,7 +197,9 @@ export function OutcomeScreen({
               ? isChronicle
                 ? `모든 던전(${state.expedition.dungeons.map((d) => d.name).join(" → ")})을 돌파하고 크로니클을 완수했습니다.`
                 : `${state.encounter} 보스를 쓰러뜨리고 ${dungeonTitle} 원정을 완수했습니다.`
-              : `${dungeonTitle} 원정이 종료되었습니다. 메인 허브에서 진형을 정비해 다시 도전할 수 있습니다.`}
+              : state.can_retry_battle
+                ? "이 전투의 첫 턴부터 다시 시작할 수 있습니다."
+                : `${dungeonTitle} 원정이 종료되었습니다. 메인 허브에서 진형을 정비해 다시 도전할 수 있습니다.`}
           </p>
 
           <dl className="outcome-summary-grid" aria-label="원정 진행 결과">
@@ -341,7 +352,7 @@ export function OutcomeScreen({
                                       <strong>
                                         {ab.icon} {ab.name}
                                       </strong>
-                                      <span>{ab.description}</span>
+                                      <span>{randomAbilityCategoryLabels[ab.category]} · {ab.description}</span>
                                     </li>
                                   ))}
                                 </ul>
@@ -388,7 +399,12 @@ export function OutcomeScreen({
           )}
 
           <div className="outcome-actions">
-            <button type="button" className="primary large" onClick={onRestart}>
+            {state.phase === "defeat" && state.can_retry_battle && (
+              <button type="button" className="primary large" onClick={() => send({ type: "retry_battle" })}>
+                이 전투 다시하기
+              </button>
+            )}
+            <button type="button" className={state.can_retry_battle ? "text-button" : "primary large"} onClick={onRestart}>
               {returnLabel}
             </button>
           </div>

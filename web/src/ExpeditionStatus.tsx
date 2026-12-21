@@ -8,6 +8,68 @@ import { expeditionLabel, expeditionStageLabel } from "./progress";
 import { rarityNames } from "./rarity";
 import type { RestOption, Snapshot } from "./types";
 
+export function AbandonConfirmDialog({ onCancel, onConfirm }: {
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    cancelRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [onCancel]);
+
+  return createPortal(
+    <div
+      className="expedition-abandon-overlay"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}
+    >
+      <div
+        className="expedition-abandon-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="expedition-abandon-title"
+      >
+        <h3 id="expedition-abandon-title">원정 포기 확인</h3>
+        <p>현재 진행 중인 원정을 포기하시겠습니까? 포기하면 현재 원정은 패배로 종료되며 이어할 수 없습니다.</p>
+        <div className="expedition-abandon-actions">
+          <button
+            type="button"
+            ref={cancelRef}
+            className="expedition-abandon-cancel"
+            onClick={onCancel}
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            className="expedition-abandon-confirm"
+            onClick={onConfirm}
+          >
+            원정 포기 확정
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgrade, onDeveloperSetResources }: {
   state: Snapshot;
   onClose: () => void;

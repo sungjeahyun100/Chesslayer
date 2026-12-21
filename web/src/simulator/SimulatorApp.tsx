@@ -259,8 +259,18 @@ export function SimulatorApp() {
         lastEnemyMove={presentation.lastEnemyMove} boardRevision={presentation.boardRevision} animation={presentation.animation}
         statusEffects={presentation.statusEffects}
         compendiumPieces={entries} />
-      {snapshot.phase !== "combat" && <div className="sim-result" role="status"><h2>{snapshot.phase === "victory" ? "승리" : "패배"}</h2>
-        <p>{snapshot.log.at(-1)}</p><button className="primary" onClick={() => restoreBattle(true)}>같은 설정으로 재시작</button></div>}
+      {snapshot.phase !== "combat" && !presentation.presentationBusy && <div className="sim-result" role="status">
+        <h2>{snapshot.phase === "victory" ? "승리" : "패배"}</h2>
+        <p>{snapshot.log.at(-1)}</p>
+        {snapshot.can_retry_battle && (
+          <button type="button" className="primary" onClick={() => send({ type: "retry_battle" })}>
+            이 전투 다시하기
+          </button>
+        )}
+        <button type="button" className={snapshot.can_retry_battle ? "text-button" : "primary"} onClick={() => restoreBattle(true)}>
+          같은 설정으로 재시작
+        </button>
+      </div>}
     </>}
   </div>;
 }

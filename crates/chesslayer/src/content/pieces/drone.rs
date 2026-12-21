@@ -1,5 +1,5 @@
 use super::PieceDefinition;
-use crate::content::pieces::{PassivePresentation, PiecePresentation};
+use crate::content::pieces::PiecePresentation;
 use crate::battle::shooting_profile::{GRENADE_PROFILE, MACHINE_GUN_PROFILE};
 use crate::{ActiveAbilityDefinition, BlastShape, PieceType};
 
@@ -38,25 +38,20 @@ pub const C4_DEFINITION: PieceDefinition = PieceDefinition {
 pub const MACHINE_GUN_DEFINITION: PieceDefinition = PieceDefinition {
     presentation: PiecePresentation {
         quick_special: Some("기관총 사격 또는 십자포화"),
-        passive_abilities: &[
-            PassivePresentation::new(
-                "mg_drone_profile",
-                "⌖",
-                "기관총 사격 제원",
-                "직교 4칸 이내 명중 90%에서 거리당 5%p 감소합니다(쿨타임 1턴).",
-                Some("사격 시"),
-            ),
-        ],
         ..PiecePresentation::new("나이트 + 직교 1칸")
     },
     active_abilities: &[
         ActiveAbilityDefinition::self_destruct(BlastShape::Cross, false, "십자포화 자폭"),
-        ActiveAbilityDefinition::named_shot(MACHINE_GUN_PROFILE, "기관총 사격", "직교 4칸 이내 적 한 기물을 제자리에서 사격합니다.")
-            .with_presentation("⌖", Some("제자리 사격"))
-            .with_cooldown(1),
+        ActiveAbilityDefinition::named_shot(
+            MACHINE_GUN_PROFILE,
+            "기관총 사격",
+            "직교 방향으로 4칸 이내의 적 한 기물을 사격합니다. 1칸 명중률은 90%이며, 멀어질수록 1칸당 5%p 감소합니다.",
+        )
+        .with_presentation("⌖", Some("제자리 사격"))
+        .with_cooldown(1),
     ],
     value: 60,
-    description: "기존 드론 행마. 직교 4칸 이내 명중률 90%에서 거리당 5%p 감소하는 기관총 사격(쿨타임 1턴) 또는 십자포화 자폭을 선택합니다.",
+    description: "기존 드론 행마. 기관총 사격 또는 십자포화 자폭을 선택할 수 있습니다.",
     ..PieceDefinition::new(MACHINE_GUN_DRONE, "machine_gun_drone", "기관총 드론", movement)
 };
 pub const TACTICAL_NUKE_DEFINITION: PieceDefinition = PieceDefinition {
@@ -74,25 +69,20 @@ pub const TACTICAL_NUKE_DEFINITION: PieceDefinition = PieceDefinition {
 pub const GRENADE_LAUNCHER_DEFINITION: PieceDefinition = PieceDefinition {
     presentation: PiecePresentation {
         quick_special: Some("유탄 사격 또는 십자포화"),
-        passive_abilities: &[
-            PassivePresentation::new(
-                "gl_drone_profile",
-                "✸",
-                "유탄 폭발 제원",
-                "직교 4칸 이내 명중 90%(거리당 5%p 감소) 사격 후 탄착 칸과 직교 인접 칸을 폭발시킵니다.",
-                Some("명중 시"),
-            ),
-        ],
         ..PiecePresentation::new("나이트 + 직교 1칸")
     },
     active_abilities: &[
         ActiveAbilityDefinition::self_destruct(BlastShape::Cross, false, "십자포화 자폭"),
-        ActiveAbilityDefinition::named_shot(GRENADE_PROFILE, "유탄 발사", "직교 4칸 이내 적을 사격합니다. 명중하면 탄착 칸과 직교 인접 칸을 폭발시킵니다.")
-            .with_presentation("✸", Some("제자리 사격 · 범위 폭발"))
-            .with_cooldown(1),
+        ActiveAbilityDefinition::named_shot(
+            GRENADE_PROFILE,
+            "유탄 발사",
+            "직교 방향으로 4칸 이내의 적을 사격합니다. 1칸 명중률은 90%이며, 멀어질수록 1칸당 5%p 감소합니다. 표적을 제거하면 탄착 칸과 직교 인접 4칸이 폭발합니다.",
+        )
+        .with_presentation("✸", Some("제자리 사격 · 범위 폭발"))
+        .with_cooldown(1),
     ],
     value: 75,
-    description: "기존 드론 행마. 직교 4칸 이내 유탄 사격은 명중률 90%에서 거리당 5%p 감소하며 명중 지점과 직교 인접 칸을 폭발시킵니다. 십자포화 자폭도 사용할 수 있습니다.",
+    description: "기존 드론 행마. 폭발하는 유탄을 발사하거나 십자포화 자폭을 할 수 있습니다.",
     ..PieceDefinition::new(GRENADE_LAUNCHER_DRONE, "grenade_launcher_drone", "유탄발사기 드론", movement)
 };
 

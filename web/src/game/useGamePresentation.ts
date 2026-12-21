@@ -71,6 +71,15 @@ export function useGamePresentation(onEnterGame: () => void) {
   const present = useCallback((next: Snapshot, before: Snapshot | null, source: "start" | "resume" | Command,
     directDrag = false) => {
     clearAnimation();
+    if (typeof source !== "string" && (source.type === "undo_battle_action" || source.type === "retry_battle")) {
+      setDisplayState(next);
+      setFloorTransition(null);
+      setLastEnemyMove(null);
+      setBoardRevision((revision) => revision + 1);
+      eggNoticeShown.current = false;
+      setBattleNotice(null);
+      return;
+    }
     const newRun = typeof source === "string";
     if (newRun || (before?.phase !== "combat" && next.phase === "combat")) {
       setLastEnemyMove(null);

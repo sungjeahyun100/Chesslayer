@@ -24,7 +24,7 @@ impl Battle {
         None
     }
 
-    fn active_ability_set(
+    pub(crate) fn active_ability_set(
         &self,
         actor: Piece,
         copied_kind: Option<PieceType>,
@@ -174,7 +174,7 @@ impl Battle {
                         (at.file - from.file).abs().max((at.rank - from.rank).abs()) == 1;
                     let valid = match targeting {
                         Targeting::Shot => {
-                            piece.kind != pieces::CORPSE
+                            !matches!(piece.kind, pieces::CORPSE | pieces::BARRIER)
                                 && piece.owner < 2
                                 && piece.owner != actor.owner
                                 && self

@@ -271,6 +271,11 @@ impl Game {
             return Ok(());
         }
         if let GameResult::Win { winner, reason } = self.battle.result {
+            self.battle_time_remaining_ms = None;
+            self.battle_undo_stack.clear();
+            if winner == PLAYER || self.nodes.duel.is_some() {
+                self.battle_start_checkpoint = None;
+            }
             self.debug_event("battle_end_before", None, None, "전투 종료 처리 시작");
             self.resource_effects();
             // A duel owns a temporary board. Never run normal rewards, run defeat or

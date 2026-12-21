@@ -29,6 +29,10 @@ export interface InspectedAbility {
   availability?: string;
 }
 
+export function abilityVariantKey({ id, copied_kind }: { id: string; copied_kind?: number | null }): string {
+  return copied_kind == null ? id : `${copied_kind}:${id}`;
+}
+
 export interface InspectedStatus {
   id: string;
   icon: string;
@@ -294,16 +298,18 @@ export function buildPieceInspectionData({
 
   const abilities: InspectedAbility[] = [];
   const livePieceAbilities = state?.abilities?.filter((ability) => ability.piece_id === piece.id) ?? [];
+  const liveByKey = new Map(livePieceAbilities.map((ability) => [abilityVariantKey(ability), ability]));
   const isPlayerTurn = state?.phase === "combat" && state?.turn === 0;
   const liveStatus = (targetCount: number) => targetCount ? `현재 대상 ${targetCount}곳` : "현재 대상 없음";
   const seenActive = new Set<string>();
-  const cooldownById = new Map((piece.ability_cooldowns ?? []).map((entry) => [entry.id, entry]));
+  const cooldownByKey = new Map((piece.ability_cooldowns ?? []).map((entry) => [abilityVariantKey(entry), entry]));
   for (const active of piece.active_ability_info ?? definition?.abilities ?? []) {
-    if (seenActive.has(active.id)) continue;
-    seenActive.add(active.id);
-    const live = livePieceAbilities.find((candidate) => candidate.id === active.id && candidate.copied_kind == null);
-    const cd = cooldownById.get(active.id);
-    const baseCooldown = active.cooldown ?? cd?.cooldown ?? 0;
+    const key = abilityVariantKey(active);
+    if (seenActive.has(key)) continue;
+    seenActive.add(key);
+    const live = liveByKey.get(key);
+    const cd = cooldownByKey.get(key);
+    const baseCooldown = live?.cooldown ?? active.cooldown ?? cd?.cooldown ?? 0;
     const remainingCooldown = cd?.remaining ?? 0;
     const manaCost = live?.mana_cost ?? active.mana_cost ?? 0;
     const availability = remainingCooldown > 0
@@ -316,7 +322,7 @@ export function buildPieceInspectionData({
             ? "사용 가능"
             : undefined;
     abilities.push({
-      id: `active:${active.id}`,
+      id: `active:${key}`,
       kind: "active",
       icon: active.icon,
       name: active.name,
@@ -329,10 +335,11 @@ export function buildPieceInspectionData({
     });
   }
   for (const live of livePieceAbilities) {
-    const key = live.copied_kind == null ? live.id : `${live.copied_kind}:${live.id}`;
+    const key = abilityVariantKey(live);
     if (seenActive.has(key)) continue;
     seenActive.add(key);
-    const baseCooldown = live.cooldown ?? 0;
+    const cd = cooldownByKey.get(key);
+    const remainingCooldown = cd?.remaining ?? 0;
     abilities.push({
       id: `live-active:${key}`,
       kind: "active",
@@ -341,9 +348,9 @@ export function buildPieceInspectionData({
       description: live.description,
       condition: live.condition,
       manaCost: live.mana_cost ?? 0,
-      cooldownTurns: baseCooldown,
-      remainingCooldown: 0,
-      availability: isPlayerTurn ? liveStatus(live.targets.length) : undefined,
+      cooldownTurns: live.cooldown ?? cd?.cooldown ?? 0,
+      remainingCooldown,
+      availability: remainingCooldown > 0 ? "재사용 대기" : isPlayerTurn ? liveStatus(live.targets.length) : undefined,
     });
   }
 
@@ -466,7 +473,7 @@ export function buildPieceInspectionData({
       id: "mod:time_stop",
       icon: "◷",
       name: "시간정지 활성",
-      description: "상대는 턴 종료만 할 수 있으며,",
+      description: "상대는 턴 종료만 할 수 있습니다.",
       remaining: `남은 ${state.time_stop.remaining}수`,
       permanent: false,
       harmful: false,

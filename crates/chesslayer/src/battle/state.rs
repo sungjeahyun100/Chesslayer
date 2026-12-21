@@ -178,6 +178,10 @@ impl BattleSave {
 }
 
 impl Battle {
+    pub(crate) fn has_registered_save_rules(&self) -> bool {
+        self.save_rules.is_some()
+    }
+
     pub(crate) fn with_registered_rules(
         start: BattleStart,
         options: BattleOptions,

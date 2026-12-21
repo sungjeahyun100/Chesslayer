@@ -11,7 +11,8 @@ use crate::{PieceId, RandomAbilityId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROFILE_SCHEMA_VERSION: u32 = 3;
+pub const PROFILE_SCHEMA_VERSION: u32 = 5;
+const PROFILE_SCHEMA_WITHOUT_DEVELOPER_FORMATION: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +49,8 @@ impl Default for ProfileSaveHeader {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileSave {
+    #[serde(default)]
+    pub max_ascension_unlocked: u8,
     pub header: ProfileSaveHeader,
     #[serde(with = "crate::save::u64_string")]
     pub revision: u64,
@@ -72,6 +75,8 @@ pub struct ClearRewardCandidateSave {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PendingClearRewardSave {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ascension_unlocked: Option<u8>,
     pub expedition_id: String,
     pub dungeon_id: String,
     pub candidates: Vec<ClearRewardCandidateSave>,
@@ -104,6 +109,8 @@ pub struct OwnedPieceSave {
 #[serde(deny_unknown_fields)]
 pub struct StartingPositionSave {
     pub slots: Vec<StartingSlotSave>,
+    #[serde(default)]
+    pub developer_modified: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,16 +155,22 @@ impl ProfileSave {
             path: "profile.header".into(),
             reason: err.to_string(),
         })?;
-        if envelope.header.schema_version != PROFILE_SCHEMA_VERSION {
+        let found = envelope.header.schema_version;
+        if !(PROFILE_SCHEMA_WITHOUT_DEVELOPER_FORMATION..=PROFILE_SCHEMA_VERSION).contains(&found) {
             return Err(SaveError::UnsupportedSchema {
-                found: envelope.header.schema_version,
+                found,
                 expected: PROFILE_SCHEMA_VERSION,
             });
         }
-        serde_json::from_str(json).map_err(|err| SaveError::Decode {
+        let mut save: ProfileSave = serde_json::from_str(json).map_err(|err| SaveError::Decode {
             path: "profile".into(),
             reason: err.to_string(),
-        })
+        })?;
+        if found == PROFILE_SCHEMA_WITHOUT_DEVELOPER_FORMATION {
+            save.starting_position.developer_modified = false;
+        }
+        save.header.schema_version = PROFILE_SCHEMA_VERSION;
+        Ok(save)
     }
 }
 
@@ -165,6 +178,7 @@ impl Profile {
     pub fn export_state(&self) -> ProfileSave {
         ProfileSave {
             header: ProfileSaveHeader::new(),
+            max_ascension_unlocked: self.max_ascension_unlocked,
             revision: self.revision,
             currencies: self.currencies,
             inventory: PermanentInventorySave {
@@ -187,6 +201,7 @@ impl Profile {
                     .collect(),
             },
             starting_position: StartingPositionSave {
+                developer_modified: super::validate_slots(&self.starting_position.slots).is_err(),
                 slots: self
                     .starting_position
                     .slots
@@ -201,6 +216,7 @@ impl Profile {
             },
             pending_clear_reward: self.pending_clear_reward.as_ref().map(|pending| {
                 PendingClearRewardSave {
+                    ascension_unlocked: pending.ascension_unlocked,
                     expedition_id: pending.expedition_id.clone(),
                     dungeon_id: pending.dungeon_id.clone(),
                     candidates: pending
@@ -225,6 +241,12 @@ impl Profile {
 
     pub fn restore_state(save: ProfileSave) -> Result<Self, SaveError> {
         save.header.validate()?;
+        if save.max_ascension_unlocked > crate::ascension::MAX_ASCENSION {
+            return Err(SaveError::InvalidState {
+                path: "profile.max_ascension_unlocked".into(),
+                reason: "invalid ascension level".into(),
+            });
+        }
         let registry = pieces::registry();
 
         if save.inventory.next_piece_id < 1 {
@@ -300,7 +322,8 @@ impl Profile {
             );
         }
 
-        if save.starting_position.slots.is_empty() {
+        let developer_modified = save.starting_position.developer_modified;
+        if save.starting_position.slots.is_empty() && !developer_modified {
             return Err(SaveError::InvalidState {
                 path: "profile.starting_position.slots".into(),
                 reason: "starting position cannot be empty".into(),
@@ -364,7 +387,7 @@ impl Profile {
                 royal: slot.royal,
             });
         }
-        if royal_count != 1 {
+        if royal_count != 1 && !developer_modified {
             return Err(SaveError::InvalidState {
                 path: "profile.starting_position.slots".into(),
                 reason: format!("expected exactly 1 royal slot, found {royal_count}"),
@@ -418,7 +441,16 @@ impl Profile {
                     random_abilities,
                 });
             }
+            if pending.ascension_unlocked.is_some_and(|level| {
+                !(1..=save.max_ascension_unlocked).contains(&level) || pending.dungeon_id != "chronicle"
+            }) {
+                return Err(SaveError::InvalidState {
+                    path: "profile.pending_clear_reward.ascension_unlocked".into(),
+                    reason: "invalid ascension unlock receipt".into(),
+                });
+            }
             Some(PendingClearReward {
+                ascension_unlocked: pending.ascension_unlocked,
                 expedition_id: pending.expedition_id,
                 dungeon_id: pending.dungeon_id,
                 candidates,
@@ -430,6 +462,7 @@ impl Profile {
 
         Ok(Self {
             revision: save.revision,
+            max_ascension_unlocked: save.max_ascension_unlocked,
             currencies: save.currencies,
             inventory: PermanentInventory {
                 next_piece_id: save.inventory.next_piece_id,

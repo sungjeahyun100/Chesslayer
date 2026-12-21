@@ -46,6 +46,7 @@ pub enum ActiveAbilityId {
     TimeStop,
     SpaceErasure,
     Annihilation,
+    BuildBarrier,
     #[serde(untagged)]
     Custom(CustomActiveAbilityId),
 }
@@ -133,6 +134,7 @@ impl ActiveAbilityId {
             Self::TimeStop => Ability::TIME_STOP.name(),
             Self::SpaceErasure => Ability::SPACE_ERASURE.name(),
             Self::Annihilation => Ability::ANNIHILATION.name(),
+            Self::BuildBarrier => Ability::BUILD_BARRIER.name(),
             Self::Custom(_) => "특수 능력",
         }
     }
@@ -212,6 +214,7 @@ impl AbilityAction {
                 | ActiveAbilityId::PositionShift
                 | ActiveAbilityId::Escort
                 | ActiveAbilityId::SpaceErasure
+                | ActiveAbilityId::BuildBarrier
         ))
         .then(|| self.targets.first().copied())
         .flatten()
@@ -487,6 +490,12 @@ impl ActiveAbilityDefinition {
         "인접한 모든 기물을 체력과 무관하게 제거합니다.",
     );
 
+    pub(crate) const BUILD_BARRIER: Self = Self::floor_one(
+        FloorOneAbility::BuildBarrier,
+        "방벽 설치",
+        "인접한 빈 칸 하나에 이동과 포획을 막는 파괴 불가능한 방벽을 설치합니다.",
+    );
+
     const fn floor_one(
         ability: FloorOneAbility,
         name: &'static str,
@@ -502,6 +511,7 @@ impl ActiveAbilityDefinition {
             SpaceExpansion => ("⬚", "2수 지속 · 턴 종료"),
             TimeStop => ("◷", "3턴 지속 · 턴 종료"),
             SpaceErasure => ("⇥", "턴 종료"),
+            BuildBarrier => ("▦", "인접 빈 칸 · 턴 종료"),
             Annihilation => ("✕", "인접 전원 즉시 제거 · 턴 종료"),
         };
         Self {
@@ -551,14 +561,6 @@ impl ActiveAbilityDefinition {
         action_cost: ActionCost::Standard,
         turn_rule: TurnRule::EndTurnUnlessMoveRights,
     };
-
-    pub(crate) const fn shot(profile: ShotProfile) -> Self {
-        Self::named_shot(
-            profile,
-            "사격",
-            "대상을 제자리에서 사격합니다.",
-        )
-    }
 
     pub(crate) const fn named_shot(
         profile: ShotProfile,

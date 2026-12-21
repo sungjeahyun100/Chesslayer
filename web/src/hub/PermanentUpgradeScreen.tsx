@@ -254,6 +254,7 @@ export function PermanentUpgradeScreen({
             cell,
             spec,
             randomAbilities: owned.random_abilities,
+            combatPreview: owned.combat_preview,
           }),
         };
       }),
@@ -329,6 +330,7 @@ export function PermanentUpgradeScreen({
       cell: deployedCell ?? 35,
       spec,
       randomAbilities: isCurrent ? targetOwned!.random_abilities : undefined,
+      combatPreview: isCurrent ? targetOwned!.combat_preview : undefined,
     });
     setInspecting({ piece: synthetic, sourceRect: rect });
   }

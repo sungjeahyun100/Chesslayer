@@ -54,7 +54,7 @@ impl Battle {
         action.steps().any(|step| step.move_to != step.from)
     }
 
-    pub(in crate::battle) fn is_boss_actor(&self, piece: Piece) -> bool {
+    pub(crate) fn is_boss_actor(&self, piece: Piece) -> bool {
         self.bosses.contains_key(&piece.id) && self.piece_catalog.has_boss_rules(piece.kind)
     }
 
@@ -348,7 +348,7 @@ impl Battle {
             // can trigger explosions which remove a later ray's first blocker.
             let ray = self.boss_shot_ray(at, direction, profile.max_range);
             if let Some(&target) = ray.cells.last() {
-                if let Some(victim) = self.board.piece_at(target)? {
+                if let Some(victim) = self.board.piece_at(target)?.filter(|p| p.kind != pieces::BARRIER) {
                     let chance = self.shot_hit_chance(at, target, profile).unwrap_or(0);
                     let hit = self.mechanics.boss_shot_hit(chance);
                     self.events.push(format!(

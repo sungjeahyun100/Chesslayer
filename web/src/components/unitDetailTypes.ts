@@ -1,3 +1,4 @@
+import type { UpgradeGraph } from "./codexUpgradeGraph";
 import type { CompendiumPiece } from "../Compendium";
 import type { Piece, RandomAbilityView } from "../types";
 
@@ -82,16 +83,6 @@ export interface BattleDetailExtras {
   hatchLocked: boolean;
 }
 
-export interface CodexUpgradeLink {
-  direction: "from" | "to";
-  kind: number;
-  codexNo: string;
-  name: string;
-  unlocked: boolean;
-  requirement: string;
-  effect: string;
-}
-
 export interface CodexSynergyItem {
   id: string;
   kind: number;
@@ -105,7 +96,7 @@ export interface CodexSynergyItem {
 export interface CodexDetailExtras {
   startingStats: [number, number] | null;
   hasManaCost: boolean;
-  upgradeLinks: CodexUpgradeLink[];
+  upgradeGraph: UpgradeGraph | null;
   synergyItems: CodexSynergyItem[];
   keywordDescriptions: Record<string, { title: string; summary: string; targetTab?: "abilities" | "statuses"; targetKey?: string }>;
 }

@@ -27,8 +27,9 @@ impl Game {
                 .map_err(engine_error)?;
         }
         for id in &allies {
-            let stats = self.next_battle_stats(*id, opening);
-            if (stats.health, stats.max_health) != (1, 1) {
+            let starting = self.battle.stats(*id);
+            let stats = self.next_battle_stats(*id, starting.clone(), opening);
+            if (stats.health, stats.max_health) != (starting.health, starting.max_health) {
                 self.battle
                     .execute_effect_follow_up(EffectCommand::SetHealth {
                         target: *id,
@@ -37,7 +38,7 @@ impl Game {
                     })
                     .map_err(engine_error)?;
             }
-            if stats.attack != 1 {
+            if stats.attack != starting.attack {
                 self.battle
                     .execute_effect_follow_up(EffectCommand::SetAttack {
                         target: *id,
@@ -97,15 +98,19 @@ impl Game {
     pub(super) fn next_battle_stats(
         &self,
         id: PieceId,
+        mut stats: crate::battle::CombatStats,
         opening: &RelicOpening,
     ) -> crate::battle::CombatStats {
-        let mut stats = crate::battle::CombatStats::default();
+        // Carried values are effective combat stats and already include any instance bonus.
         if let Some(&(health, max_health)) = self.carried_health.get(&id) {
             stats.health = health;
             stats.max_health = max_health;
         }
         if let Some(&attack) = self.carried_attack.get(&id) {
             stats.attack = attack;
+        } else if opening.attack != 0 {
+            // The opening relic uses standard attack as its baseline for fresh pieces.
+            stats.attack = 1_i32.saturating_add(self.battle.piece_attack_bonus(id));
         }
         stats.attack = stats.attack.saturating_add(opening.attack);
         stats

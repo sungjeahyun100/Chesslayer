@@ -29,7 +29,7 @@ fn stealth_bishop_reveals_and_hides_without_disclosing_boundary_paths() {
     use chesslayer::battle_position;
 
     let encounter = ENCOUNTERS.iter()
-        .find(|encounter| encounter.id == "mono-3F-N05")
+        .find(|encounter| encounter.id == "mono-3F-E09")
         .unwrap();
     let mut config = setup(encounter.index);
     config.relics.clear();
@@ -216,4 +216,50 @@ fn simulator_upgrade_keeps_the_starting_roster_and_lineage() {
     assert_eq!(queen.kind, pieces::TEMPEST_QUEEN);
     assert!(chesslayer::content::upgrades::upgrade_tree()
         .owned_matches_kind(pieces::registry(), queen, pieces::QUEEN));
+}
+
+#[test]
+fn mono_normals_deploy_alone_with_authored_stats_and_intents() {
+    use chesslayer::content::dungeons;
+    use chesslayer::game::{Command, EnemyIntentView};
+    use chesslayer::ActiveAbilityId;
+    let mono = Game::new_dungeon(17, dungeons::MONO_ID).unwrap();
+    let normals = mono.active_dungeon().normal_encounters;
+    let expected = [
+        (pieces::HOOK, 1, 1),
+        (pieces::AMAZON, 1, 1),
+        (pieces::TENGU, 1, 1),
+        (pieces::MARKSMAN, 1, 1),
+        (pieces::PRIME_MINISTER, 1, 1),
+        (pieces::GUARDSMAN, 2, 1),
+        (pieces::SLIME, 8, 1),
+        (pieces::MONSTER, 3, 3),
+    ];
+    assert_eq!(normals.len(), expected.len());
+    for (entry, (kind, hp, atk)) in normals.iter().zip(expected) {
+        let mut game = Game::new_simulator(&setup(entry.index)).unwrap();
+        assert_eq!(entry.placements.len(), 1);
+        let (at, piece) = game.battle.piece_position(entry.royal_id).unwrap();
+        let stats = game.battle.stats(piece.id);
+        assert_eq!((piece.kind, stats.health, stats.attack), (kind, hp, atk));
+        if kind == pieces::PRIME_MINISTER {
+            assert_eq!(game.snapshot().enemy_intents, [EnemyIntentView::Move]);
+        }
+        if kind == pieces::GUARDSMAN {
+            assert_eq!(game.snapshot().enemy_intents, [EnemyIntentView::Ability {
+                ability: ActiveAbilityId::BuildBarrier, name: "방벽 설치",
+            }]);
+            game.dispatch(Command::EndTurn).unwrap();
+            let mut loaded = Game::restore_state(game.export_state()).unwrap();
+            assert_eq!(loaded.export_state(), game.export_state());
+            for current in [&mut game, &mut loaded] {
+                current.dispatch(Command::EnemyStep).unwrap();
+                assert_eq!(current.battle.piece_position(piece.id).unwrap().0, at);
+                assert_eq!(current.snapshot().enemy_intents, [EnemyIntentView::Move]);
+                let wall = current.snapshot().pieces.into_iter().find(|p| p.kind == pieces::BARRIER).unwrap();
+                assert!(current.inspect_enemy(wall.cell).unwrap().moves.is_empty());
+            }
+            assert_eq!(loaded.export_state(), game.export_state());
+        }
+    }
 }

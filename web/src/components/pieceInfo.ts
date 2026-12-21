@@ -1,4 +1,11 @@
-import type { Piece } from "../types";
+import type { Piece, RandomAbilityCategory } from "../types";
+
+export const randomAbilityCategoryLabels: Record<RandomAbilityCategory, string> = {
+  max_mana: "최대 마나",
+  move_mana_cost: "행마 마나 소비량",
+  attack: "공격력",
+  health: "체력",
+};
 
 export function movementInfo(piece: Piece): { movement: string; special?: string } {
   const { presentation, rolled_movement: rolled } = piece;

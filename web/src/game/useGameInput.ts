@@ -108,7 +108,7 @@ export function useGameInput({ state, gate, send, inspectEnemy, setError }: Opti
       else execute({ type: "move", from: selected, to: cell });
       return;
     }
-    if (piece?.owner === 1 && policy.inspect) {
+    if ((piece?.owner === 1 || piece?.key === "barrier") && policy.inspect) {
       const inspection = enemyInspection?.piece_id === piece.id ? null : inspectEnemy(cell);
       dispatch(inspection ? { type: "inspect-enemy", inspection } : { type: "reset" });
       return;

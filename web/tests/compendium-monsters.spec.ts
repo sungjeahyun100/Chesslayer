@@ -5,7 +5,7 @@ import { enterMainHub } from "./helpers/uiRuns";
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await enterMainHub(page);
-  await page.getByRole("button", { name: "기물 도감" }).click();
+  await page.getByRole("button", { name: /^도감/ }).click();
   await page.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: /^몬스터/ }).click();
 });
 
@@ -23,7 +23,7 @@ test("the monster guide lists every encounter and filters by floor, tier, and na
   const tier = page.getByLabel("등급", { exact: true });
   const search = page.getByRole("searchbox", { name: "몬스터 찾기" });
   await expect(dungeon.locator("option")).toHaveText(["모든 던전", "오프닝", "폴리", "모노"]);
-  await expect(page.locator(".compendium-monsters")).not.toContainText("1층 베타");
+  await expect(page.locator(".codex-shell")).not.toContainText("1층 베타");
 
   await dungeon.selectOption("opening");
   await tier.selectOption("elite");

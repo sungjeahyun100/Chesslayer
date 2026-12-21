@@ -13,6 +13,7 @@ pub(in crate::battle) enum FloorOneAbility {
     TimeStop,
     SpaceErasure,
     Annihilation,
+    BuildBarrier,
 }
 
 impl FloorOneAbility {
@@ -27,6 +28,7 @@ impl FloorOneAbility {
             Self::TimeStop => ActiveAbilityId::TimeStop,
             Self::SpaceErasure => ActiveAbilityId::SpaceErasure,
             Self::Annihilation => ActiveAbilityId::Annihilation,
+            Self::BuildBarrier => ActiveAbilityId::BuildBarrier,
         }
     }
 
@@ -41,6 +43,7 @@ impl FloorOneAbility {
             ActiveAbilityId::TimeStop => Self::TimeStop,
             ActiveAbilityId::SpaceErasure => Self::SpaceErasure,
             ActiveAbilityId::Annihilation => Self::Annihilation,
+            ActiveAbilityId::BuildBarrier => Self::BuildBarrier,
             _ => return None,
         })
     }
@@ -56,6 +59,7 @@ impl FloorOneAbility {
             Self::TimeStop => "time_stop",
             Self::SpaceErasure => "space_erasure",
             Self::Annihilation => "annihilation",
+            Self::BuildBarrier => "build_barrier",
         }
     }
 }
@@ -70,13 +74,15 @@ impl Battle {
         use FloorOneAbility::*;
 
         let single_targets = match ability {
+            BuildBarrier => self.adjacent_empty_cells(from),
             PositionShift | SpaceErasure => self.occupied_floor_cells(|p| p.id != actor.id),
             Vampirism => ALL_DIRECTIONS
                 .iter()
                 .chain(KNIGHT)
                 .map(|&(dx, dy)| Position::new(from.file + dx, from.rank + dy))
                 .filter(|&at| {
-                    timed_effects::base_cell(at) && self.board.piece_at(at).ok().flatten().is_some()
+                    timed_effects::base_cell(at)
+                        && self.board.piece_at(at).ok().flatten().is_some_and(|p| p.kind != pieces::BARRIER)
                 })
                 .collect(),
             Escort => self.exchange_victims(actor),
@@ -88,7 +94,7 @@ impl Battle {
                     TimeStop => self.can_stop_time(actor),
                     Annihilation => self
                         .adjacent_floor_cells(from)
-                        .any(|at| self.board.piece_at(at).ok().flatten().is_some()),
+                        .any(|at| self.board.piece_at(at).ok().flatten().is_some_and(|p| p.kind != pieces::BARRIER)),
                     _ => unreachable!(),
                 };
                 return if available { vec![vec![]] } else { vec![] };
@@ -96,7 +102,7 @@ impl Battle {
         };
 
         if matches!(ability, Escort | SpaceErasure) {
-            let destinations = self.pull_destinations(from);
+            let destinations = self.adjacent_empty_cells(from);
             return single_targets
                 .into_iter()
                 .flat_map(|target| destinations.iter().map(move |&to| vec![target, to]))
@@ -142,7 +148,7 @@ impl Battle {
             FloorOneAbility::UnequalExchange => self.corpse_cells(),
             FloorOneAbility::Whirlwind => self.whirlwind_cells(actor),
             FloorOneAbility::Escort | FloorOneAbility::SpaceErasure => {
-                self.pull_destinations(action.from)
+                self.adjacent_empty_cells(action.from)
             }
             FloorOneAbility::Annihilation => self.adjacent_floor_cells(action.from).collect(),
             FloorOneAbility::SpaceExpansion => SUBSPACE_CELLS.to_vec(),
@@ -160,6 +166,10 @@ impl Battle {
         let from = action.from;
         let mut impact = ActionImpact::new(ActionResult::None);
         match ability {
+            BuildBarrier => {
+                // Like other stationary effects, the action boundary handles cell entry.
+                self.place_temporary_piece(2, pieces::BARRIER, action.targets[0])?;
+            }
             PositionShift => {
                 let at = action.targets[0];
                 self.floor_one_relocate(&[(from, at), (at, from)], &mut impact)?;
@@ -241,7 +251,7 @@ impl Battle {
             .iter()
             .enumerate()
             .filter_map(|(index, piece)| {
-                piece.filter(|&piece| matches(piece))?;
+                piece.filter(|&piece| piece.kind != pieces::BARRIER && matches(piece))?;
                 self.board
                     .position(index)
                     .filter(|&at| timed_effects::base_cell(at))
@@ -256,7 +266,7 @@ impl Battle {
             .filter(|&at| timed_effects::base_cell(at) && self.board.contains(at))
     }
 
-    fn pull_destinations(&self, from: Position) -> Vec<Position> {
+    fn adjacent_empty_cells(&self, from: Position) -> Vec<Position> {
         self.adjacent_floor_cells(from)
             .filter(|&at| self.board.piece_at(at).is_ok_and(|piece| piece.is_none()))
             .collect()

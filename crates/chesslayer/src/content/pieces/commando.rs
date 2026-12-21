@@ -1,5 +1,5 @@
 use super::PieceDefinition;
-use crate::content::pieces::{PassivePresentation, PiecePresentation};
+use crate::content::pieces::PiecePresentation;
 use crate::battle::{ActiveAbilityDefinition, ShotPath, ShotProfile};
 use crate::PieceType;
 
@@ -9,26 +9,15 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     presentation: PiecePresentation {
         movement_note: Some("킹의 기본 행마와 전방 두 칸 도약 이동·포획을 사용합니다."),
         quick_special: Some("전방 3방향 4칸 사격"),
-        passive_abilities: &[
-            PassivePresentation::new(
-                "commando_profile",
-                "⌖",
-                "돌격 사격",
-                "전방 세 방향 4칸 이내 사격(기본 명중 90%, 거리마다 5%p 감소).",
-                Some("사격 시"),
-            ),
-        ],
         ..PiecePresentation::new("킹 + 전방 2칸 도약")
     },
-    active_abilities: &[ActiveAbilityDefinition::shot(ShotProfile::new(
-        90,
-        5,
-        4,
-        ShotPath::Forward,
-    ))],
+    active_abilities: &[ActiveAbilityDefinition::named_shot(
+        ShotProfile::new(90, 5, 4, ShotPath::Forward),
+        "돌격 사격",
+        "전방 세 방향으로 4칸 이내를 사격합니다. 1칸 명중률은 90%이며, 멀어질수록 1칸당 5%p 감소합니다.",
+    )],
     value: 50,
-    description:
-        "킹 행마와 전방 두 칸 도약. 전방 세 방향 네 칸 이내 사격, 기본 명중 90%, 거리마다 5%p 감소.",
+    description: "킹 행마와 전방 두 칸 도약. 전방 세 방향으로 사격할 수 있습니다.",
     ..PieceDefinition::new(COMMANDO, "commando", "돌격 특전대원", movement)
 };
 

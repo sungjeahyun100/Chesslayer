@@ -302,6 +302,8 @@ pub enum AbilityEffect {
     },
     CurrentPlayerResource(i32),
     Damage(i32),
+    DamageAdjacent(i32),
+    DuplicateAdjacent,
     Heal(i32),
     /// Place a temporary ally relative to the target's current or last known cell.
     Summon {
@@ -798,6 +800,19 @@ impl Battle {
                     }
                     continue;
                 }
+                AbilityEffect::DamageAdjacent(amount) => {
+                    if let Some((at, piece)) = self.piece_position(target) {
+                        let cells: Vec<_> = self.reaction_neighbors(at, piece.owner)?.collect();
+                        self.damage_area(&cells, amount)?;
+                    }
+                    continue;
+                }
+                AbilityEffect::DuplicateAdjacent => {
+                    if let Some((at, piece)) = self.piece_position(target) {
+                        self.duplicate_adjacent(at, piece)?;
+                    }
+                    continue;
+                }
                 AbilityEffect::Heal(amount) => {
                     if self.piece_position(target).is_none() {
                         continue;
@@ -822,7 +837,10 @@ impl Battle {
                     };
                     let at =
                         Position::new(at.file.saturating_add(file), at.rank.saturating_add(rank));
-                    self.summon_reaction_piece(owner, kind, at)?;
+                    if self.board.contains_base(at) && self.board.piece_at(at)?.is_none() {
+                        let id = self.place_temporary_piece(owner, kind, at)?;
+                        self.emit_cell_entry(id)?;
+                    }
                     continue;
                 }
                 AbilityEffect::ApplyCellEffect(id) => {
@@ -856,14 +874,42 @@ impl Battle {
         Ok(())
     }
 
-    fn summon_reaction_piece(
+    // Use the same relative order after rotating the board and exchanging owners.
+    fn reaction_neighbors(
+        &self,
+        from: Position,
+        owner: PlayerId,
+    ) -> Result<impl Iterator<Item = Position> + '_, Error> {
+        let direction = i32::from(self.board.direction(owner)?);
+        Ok(pieces::movement::ALL_DIRECTIONS.iter()
+            .map(move |&(dx, dy)| Position::new(from.file + dx * direction, from.rank + dy * direction))
+            .filter(|&at| self.board.contains_base(at)))
+    }
+
+    fn duplicate_adjacent(&mut self, from: Position, piece: Piece) -> Result<(), Error> {
+        let stats = self.stats(piece.id);
+        if stats.health <= 0 {
+            return Ok(());
+        }
+        let destination = self.reaction_neighbors(from, piece.owner)?
+            .find(|&at| self.board.piece_at(at).is_ok_and(|p| p.is_none()));
+        if let Some(at) = destination {
+            let id = self.place_temporary_piece(piece.owner, piece.kind, at)?;
+            self.set_health(id, stats.health, stats.max_health);
+            self.set_attack(id, stats.attack);
+            self.emit_cell_entry(id)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn place_temporary_piece(
         &mut self,
         owner: PlayerId,
         kind: PieceType,
         at: Position,
-    ) -> Result<(), Error> {
+    ) -> Result<PieceId, Error> {
         if !self.board.contains_base(at) || self.board.piece_at(at)?.is_some() {
-            return Ok(());
+            return Err(Error::IllegalAction);
         }
         let id = (2_000_000..)
             .find(|id| {
@@ -883,7 +929,7 @@ impl Battle {
             self.apply_layer_entry_stats(id, health, attack);
         }
         self.mechanics.temporary_pieces.insert(id);
-        self.emit_cell_entry(id)
+        Ok(id)
     }
 
     pub(super) fn resolve_turn_abilities(&mut self, starts: bool) -> Result<(), Error> {

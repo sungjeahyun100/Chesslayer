@@ -484,7 +484,11 @@ impl Game {
         if self.expedition_debugger {
             let mut entry = self.clone();
             entry.debug.checkpoint = None;
+            entry.battle_start_checkpoint = None;
             self.debug.checkpoint = Some(Arc::new(entry));
+            if self.phase == RunPhase::Combat {
+                self.capture_battle_start();
+            }
         }
     }
 
@@ -496,6 +500,9 @@ impl Game {
             .ok_or("재시작할 노드 진입 기록이 없습니다.")?;
         let mut restored = (*entry).clone();
         restored.debug.checkpoint = Some(entry);
+        if restored.phase == RunPhase::Combat {
+            restored.capture_battle_start();
+        }
         *self = restored;
         Ok(())
     }

@@ -1,6 +1,6 @@
 //! Persistent player profile, permanent piece inventory, starting formation, and meta-currencies.
 use crate::battle::timed_effects::{base_cell, battle_cell};
-use crate::content::pieces;
+use crate::content::{pieces, random_abilities, Rng};
 use crate::{PieceId, PieceType, PlayerPiece, Position, RandomAbilityId, RandomAbilityView};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -315,6 +315,17 @@ pub struct SacrificeResult {
     pub shard_amount: u32,
 }
 
+/// Authoritative result of rerolling an owned piece's random abilities.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RerollAbilityResult {
+    pub target_piece_id: OwnedPieceId,
+    pub sacrificed_piece_id: OwnedPieceId,
+    pub sacrificed_key: &'static str,
+    pub sacrificed_name: &'static str,
+    pub previous_abilities: Vec<RandomAbilityView>,
+    pub new_abilities: Vec<RandomAbilityView>,
+}
+
 /// Authoritative result of exchanging shards for a contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ContractExchangeResult {
@@ -461,6 +472,7 @@ impl Default for ClearRewardPolicy {
 /// Pending or claimed dungeon clear reward state persisted across reloads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingClearReward {
+    pub ascension_unlocked: Option<u8>,
     pub expedition_id: String,
     pub dungeon_id: String,
     pub candidates: Vec<ClearRewardCandidate>,
@@ -496,6 +508,9 @@ pub enum ProfileError {
     InvalidUpgradeTarget { from: PieceType, to: PieceType },
     UpgradeRequirementNotMet(PieceType),
     InvalidEnhancementMaterials(String),
+    CannotRemoveRoyal,
+    CannotSacrificeTarget,
+    EmptyRandomAbilityPool,
 }
 
 impl fmt::Display for ProfileError {
@@ -565,6 +580,11 @@ impl fmt::Display for ProfileError {
             Self::InvalidEnhancementMaterials(reason) => {
                 write!(f, "유효하지 않은 강화 재료입니다: {reason}")
             }
+            Self::CannotRemoveRoyal => {
+                write!(f, "로얄 기물은 시작 포지션에서 제거할 수 없습니다.")
+            }
+            Self::CannotSacrificeTarget => write!(f, "재추첨 대상 기물은 제물로 사용할 수 없습니다."),
+            Self::EmptyRandomAbilityPool => write!(f, "재추첨할 랜덤 특수능력이 없습니다."),
         }
     }
 }
@@ -574,6 +594,7 @@ impl std::error::Error for ProfileError {}
 /// Account-wide persistent profile, independent of active or past `Game` runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
+    max_ascension_unlocked: u8,
     revision: u64,
     currencies: ProfileCurrencies,
     inventory: PermanentInventory,
@@ -592,12 +613,17 @@ impl Profile {
     pub fn new() -> Self {
         Self {
             revision: 0,
+            max_ascension_unlocked: 0,
             currencies: ProfileCurrencies::default(),
             inventory: PermanentInventory::default(),
             starting_position: StartingPosition::default_formation(),
             pending_clear_reward: None,
             applied_transactions: BTreeSet::new(),
         }
+    }
+
+    pub fn max_ascension_unlocked(&self) -> u8 {
+        self.max_ascension_unlocked
     }
 
     pub fn revision(&self) -> u64 {
@@ -612,6 +638,180 @@ impl Profile {
     pub fn developer_set_currencies(&mut self, currencies: ProfileCurrencies) {
         self.currencies = currencies;
         self.revision = self.revision.saturating_add(1);
+    }
+
+    /// Returns a formation piece through the developer controls without a transaction ID.
+    pub fn developer_return_starting_piece(&mut self, position: Position) -> Result<(), ProfileError> {
+        self.return_starting_piece(position, None)
+    }
+
+    /// Returns a non-royal formation piece to the permanent inventory for free.
+    pub fn return_starting_piece(
+        &mut self,
+        position: Position,
+        request_id: Option<&str>,
+    ) -> Result<(), ProfileError> {
+        let request_id = self.check_request_id(request_id)?;
+        let index = self
+            .starting_position
+            .slots
+            .iter()
+            .position(|slot| slot.position == position)
+            .ok_or(ProfileError::CellEmpty(position))?;
+        self.preserve_removed_starting_piece(index)?;
+        self.starting_position.slots.remove(index);
+        if let Some(id) = request_id {
+            self.applied_transactions.insert(id.to_string());
+        }
+        self.revision += 1;
+        Ok(())
+    }
+
+    fn preserve_removed_starting_piece(&mut self, index: usize) -> Result<(), ProfileError> {
+        let slot = &self.starting_position.slots[index];
+        if slot.royal {
+            return Err(ProfileError::CannotRemoveRoyal);
+        }
+        if slot.owned_piece_id.is_none() {
+            ensure_registered_piece(slot.kind)?;
+            self.inventory.insert_with_details(
+                slot.kind,
+                Vec::new(),
+                PermanentEnhancement::default(),
+                None,
+            );
+        }
+        Ok(())
+    }
+
+    /// Developer-only deletion of a formation slot. Owned pieces are removed from the inventory too.
+    pub fn developer_remove_starting_piece(&mut self, position: Position) -> Result<(), ProfileError> {
+        let index = self
+            .starting_position
+            .slots
+            .iter()
+            .position(|slot| slot.position == position)
+            .ok_or(ProfileError::CellEmpty(position))?;
+        let slot = self.starting_position.slots[index].clone();
+        if slot.royal {
+            return Err(ProfileError::CannotRemoveRoyal);
+        }
+        if let Some(owned_id) = slot.owned_piece_id {
+            if self.inventory.get(owned_id).is_none() {
+                return Err(ProfileError::PieceNotOwned(owned_id));
+            }
+        }
+        self.starting_position.slots.remove(index);
+        if let Some(owned_id) = slot.owned_piece_id {
+            self.inventory.remove(owned_id);
+        }
+        self.revision += 1;
+        Ok(())
+    }
+
+    /// Developer-only deletion of an owned piece from the permanent inventory. Deployed pieces are
+    /// removed from the starting formation too; royal slots remain protected.
+    pub fn developer_remove_owned_piece(
+        &mut self,
+        owned_piece_id: OwnedPieceId,
+    ) -> Result<(), ProfileError> {
+        if self.inventory.get(owned_piece_id).is_none() {
+            return Err(ProfileError::PieceNotOwned(owned_piece_id));
+        }
+        if self
+            .starting_position
+            .slots
+            .iter()
+            .any(|slot| slot.royal && slot.owned_piece_id == Some(owned_piece_id))
+        {
+            return Err(ProfileError::CannotRemoveRoyal);
+        }
+        self.starting_position
+            .slots
+            .retain(|slot| slot.owned_piece_id != Some(owned_piece_id));
+        self.inventory.remove(owned_piece_id);
+        self.revision += 1;
+        Ok(())
+    }
+
+    /// Developer-only deletion of every owned piece in the permanent inventory. Non-royal deployed
+    /// slots referencing deleted pieces are removed; baseline and royal slots remain.
+    pub fn developer_clear_inventory(&mut self) {
+        let protected_ids: BTreeSet<OwnedPieceId> = self
+            .starting_position
+            .slots
+            .iter()
+            .filter(|slot| slot.royal)
+            .filter_map(|slot| slot.owned_piece_id)
+            .collect();
+        let removable_ids: Vec<OwnedPieceId> = self
+            .inventory
+            .pieces()
+            .map(|piece| piece.id)
+            .filter(|id| !protected_ids.contains(id))
+            .collect();
+        if removable_ids.is_empty() {
+            return;
+        }
+        self.starting_position.slots.retain(|slot| {
+            slot.owned_piece_id
+                .is_none_or(|id| protected_ids.contains(&id))
+        });
+        for id in removable_ids {
+            self.inventory.remove(id);
+        }
+        self.revision += 1;
+    }
+
+    /// Developer-only clearing of the starting formation, returning every non-royal deployed piece to
+    /// the inventory while preserving royal slots.
+    pub fn developer_clear_starting_position(&mut self) {
+        if !self.starting_position.slots.iter().any(|slot| !slot.royal) {
+            return;
+        }
+        let slots = std::mem::take(&mut self.starting_position.slots);
+        for slot in slots {
+            if slot.royal {
+                self.starting_position.slots.push(slot);
+                continue;
+            }
+            if slot.owned_piece_id.is_none() {
+                self.inventory.insert_with_details(
+                    slot.kind,
+                    Vec::new(),
+                    PermanentEnhancement::default(),
+                    None,
+                );
+            }
+        }
+        self.revision += 1;
+    }
+
+    /// Developer-only deletion of every non-royal piece in the starting formation. Deployed owned
+    /// pieces are removed from the permanent inventory too; royal slots remain.
+    pub fn developer_delete_starting_pieces(&mut self) {
+        let slots = std::mem::take(&mut self.starting_position.slots);
+        let mut removed_any = false;
+        for slot in slots {
+            if slot.royal {
+                self.starting_position.slots.push(slot);
+                continue;
+            }
+            removed_any = true;
+            if let Some(owned_id) = slot.owned_piece_id {
+                self.inventory.remove(owned_id);
+            }
+        }
+        if removed_any {
+            self.revision += 1;
+        }
+    }
+
+    /// Developer-only reset of the starting formation to the baseline D1 Queen + E1 King layout.
+    /// Previously deployed owned pieces remain in the permanent inventory.
+    pub fn developer_reset_starting_position(&mut self) {
+        self.starting_position = StartingPosition::default_formation();
+        self.revision += 1;
     }
 
     pub fn inventory(&self) -> &PermanentInventory {
@@ -727,7 +927,7 @@ impl Profile {
         })
     }
 
-    /// Consumes 1 join contract to deploy an owned piece from the permanent inventory onto `target`.
+    /// Deploys an owned piece for free, returning any non-royal occupant to the inventory.
     pub fn use_join_contract(
         &mut self,
         owned_piece_id: OwnedPieceId,
@@ -735,24 +935,26 @@ impl Profile {
         policy: &FormationPolicy,
         request_id: Option<&str>,
     ) -> Result<(), ProfileError> {
-        let request_id = self.check_request_id(request_id)?.map(str::to_string);
-        let piece = self
+        let request_id = self.check_request_id(request_id)?;
+        let kind = self
             .inventory
             .get(owned_piece_id)
             .ok_or(ProfileError::PieceNotOwned(owned_piece_id))?
-            .clone();
-        ensure_registered_piece(piece.kind)?;
+            .kind;
+        ensure_registered_piece(kind)?;
         if self.starting_position.contains_owned(owned_piece_id) {
             return Err(ProfileError::PieceAlreadyDeployed(owned_piece_id));
         }
-        if self.currencies.join_contracts == 0 {
-            return Err(ProfileError::InsufficientCurrency);
-        }
         policy.check_position(target)?;
-        if self.starting_position.slot_at(target).is_some() {
-            return Err(ProfileError::CellOccupied(target));
+        let target_index = self
+            .starting_position
+            .slots
+            .iter()
+            .position(|slot| slot.position == target);
+        if target_index.is_some_and(|index| self.starting_position.slots[index].royal) {
+            return Err(ProfileError::CannotRemoveRoyal);
         }
-        if let Some(max) = policy.max_pieces {
+        if let Some(max) = policy.max_pieces.filter(|_| target_index.is_none()) {
             if self.starting_position.slots.len() >= max {
                 return Err(ProfileError::MaxPiecesReached(max));
             }
@@ -762,26 +964,31 @@ impl Profile {
                 .starting_position
                 .slots
                 .iter()
-                .any(|slot| slot.kind == piece.kind)
+                .any(|slot| slot.position != target && slot.kind == kind)
         {
-            return Err(ProfileError::DuplicateKindNotAllowed(piece.kind));
+            return Err(ProfileError::DuplicateKindNotAllowed(kind));
         }
 
-        self.currencies.join_contracts -= 1;
-        self.starting_position.slots.push(StartingSlot {
+        let slot = StartingSlot {
             position: target,
-            kind: piece.kind,
+            kind,
             owned_piece_id: Some(owned_piece_id),
             royal: false,
-        });
+        };
+        if let Some(index) = target_index {
+            self.preserve_removed_starting_piece(index)?;
+            self.starting_position.slots[index] = slot;
+        } else {
+            self.starting_position.slots.push(slot);
+        }
         if let Some(id) = request_id {
-            self.applied_transactions.insert(id);
+            self.applied_transactions.insert(id.to_string());
         }
         self.revision += 1;
         Ok(())
     }
 
-    /// Consumes 1 position swap to move a deployed piece to an empty cell or swap two deployed pieces.
+    /// Moves a deployed piece to an empty cell or swaps two deployed pieces for free.
     pub fn use_position_swap(
         &mut self,
         from: Position,
@@ -803,16 +1010,12 @@ impl Profile {
             .iter()
             .position(|slot| slot.position == from)
             .ok_or(ProfileError::CellEmpty(from))?;
-        if self.currencies.position_swaps == 0 {
-            return Err(ProfileError::InsufficientCurrency);
-        }
         let to_index = self
             .starting_position
             .slots
             .iter()
             .position(|slot| slot.position == to);
 
-        self.currencies.position_swaps -= 1;
         if let Some(to_idx) = to_index {
             self.starting_position.slots[from_index].position = to;
             self.starting_position.slots[to_idx].position = from;
@@ -899,6 +1102,7 @@ impl Profile {
             self.applied_transactions.insert(tx_id);
         }
         self.pending_clear_reward = Some(PendingClearReward {
+            ascension_unlocked: None,
             expedition_id: expedition_id.to_string(),
             dungeon_id: dungeon_id.to_string(),
             candidates: pool,
@@ -940,7 +1144,20 @@ impl Profile {
             &survivors,
             game.clear_reward_seed(),
             policy,
-        )
+        )?;
+        if game.route().kind == crate::game::ExpeditionKind::Chronicle
+            && self.applied_transactions.insert(format!("ascension_clear:{}", game.expedition_id().trim()))
+        {
+            self.revision += 1;
+            if game.ascension() == self.max_ascension_unlocked
+                && self.max_ascension_unlocked < crate::ascension::MAX_ASCENSION
+            {
+                self.max_ascension_unlocked += 1;
+                self.pending_clear_reward.as_mut().unwrap().ascension_unlocked =
+                    Some(self.max_ascension_unlocked);
+            }
+        }
+        Ok(self.pending_clear_reward.as_ref().expect("pending clear reward stored"))
     }
 
     /// Claims one candidate from `pending_clear_reward` and registers it into permanent inventory.
@@ -994,6 +1211,60 @@ impl Profile {
         self.applied_transactions.insert(tx_id);
         self.revision += 1;
         Ok(owned_id)
+    }
+
+    /// Rerolls an owned piece's abilities in exchange for a different, undeployed piece.
+    pub fn reroll_random_abilities(
+        &mut self,
+        target_piece_id: OwnedPieceId,
+        sacrifice_piece_id: OwnedPieceId,
+        seed: u32,
+        request_id: Option<&str>,
+    ) -> Result<RerollAbilityResult, ProfileError> {
+        let request_id = self.check_request_id(request_id)?;
+        if target_piece_id == sacrifice_piece_id {
+            return Err(ProfileError::CannotSacrificeTarget);
+        }
+        let target = self
+            .inventory
+            .get(target_piece_id)
+            .ok_or(ProfileError::PieceNotOwned(target_piece_id))?;
+        ensure_registered_piece(target.kind)?;
+        let sacrifice = self
+            .inventory
+            .get(sacrifice_piece_id)
+            .ok_or(ProfileError::PieceNotOwned(sacrifice_piece_id))?;
+        ensure_registered_piece(sacrifice.kind)?;
+        if self.starting_position.contains_owned(sacrifice_piece_id) {
+            return Err(ProfileError::PieceAlreadyDeployed(sacrifice_piece_id));
+        }
+        let definition = pieces::registry()
+            .definition(sacrifice.kind)
+            .expect("sacrifice piece kind was validated");
+        let context = self.revision ^ target_piece_id.rotate_left(17) ^ sacrifice_piece_id.rotate_left(39);
+        let mut rng = Rng::new(seed ^ context as u32 ^ (context >> 32) as u32);
+        let abilities = random_abilities::reroll(&target.random_abilities, &mut rng)
+            .ok_or(ProfileError::EmptyRandomAbilityPool)?;
+        let result = RerollAbilityResult {
+            target_piece_id,
+            sacrificed_piece_id: sacrifice_piece_id,
+            sacrificed_key: definition.key,
+            sacrificed_name: definition.name,
+            previous_abilities: target.random_abilities.iter().copied().map(RandomAbilityId::view).collect(),
+            new_abilities: abilities.iter().copied().map(RandomAbilityId::view).collect(),
+        };
+
+        self.inventory
+            .pieces
+            .get_mut(&target_piece_id)
+            .expect("target piece was validated")
+            .random_abilities = abilities;
+        self.inventory.remove(sacrifice_piece_id);
+        if let Some(id) = request_id {
+            self.applied_transactions.insert(id.to_string());
+        }
+        self.revision += 1;
+        Ok(result)
     }
 
     /// Atomically removes an undeployed permanent piece and grants shards equal to its piece score.
@@ -1259,6 +1530,7 @@ impl Profile {
                     key: def.map_or("unknown", |d| d.key),
                     name: def.map_or("알 수 없는 기물", |d| d.name),
                     score,
+                    combat_preview: PieceCombatPreview::new(def, &piece.random_abilities),
                     random_abilities: piece
                         .random_abilities
                         .iter()
@@ -1276,18 +1548,10 @@ impl Profile {
             .iter()
             .map(|slot| {
                 let def = registry.definition(slot.kind);
-                let random_abilities = slot
+                let abilities = slot
                     .owned_piece_id
                     .and_then(|id| self.inventory.get(id))
-                    .map(|owned| {
-                        owned
-                            .random_abilities
-                            .iter()
-                            .copied()
-                            .map(RandomAbilityId::view)
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                    .map_or(&[][..], |owned| owned.random_abilities.as_slice());
                 StartingSlotView {
                     cell: battle_cell(slot.position),
                     file: slot.position.file,
@@ -1297,12 +1561,14 @@ impl Profile {
                     name: def.map_or("알 수 없는 기물", |d| d.name),
                     owned_piece_id: slot.owned_piece_id,
                     royal: slot.royal,
-                    random_abilities,
+                    combat_preview: PieceCombatPreview::new(def, abilities),
+                    random_abilities: abilities.iter().copied().map(RandomAbilityId::view).collect(),
                 }
             })
             .collect();
         let pending_clear_reward = self.pending_clear_reward.as_ref().map(|pending| {
             PendingClearRewardView {
+                ascension_unlocked: pending.ascension_unlocked,
                 expedition_id: pending.expedition_id.clone(),
                 dungeon_id: pending.dungeon_id.clone(),
                 candidates: pending
@@ -1318,6 +1584,10 @@ impl Profile {
                             key: def.map_or("unknown", |d| d.key),
                             name: def.map_or("알 수 없는 기물", |d| d.name),
                             score,
+                            combat_preview: PieceCombatPreview::new(
+                                def,
+                                &candidate.random_abilities,
+                            ),
                             random_abilities: candidate
                                 .random_abilities
                                 .iter()
@@ -1360,6 +1630,15 @@ impl Profile {
             })
             .collect();
         ProfileSnapshot {
+            max_ascension_unlocked: self.max_ascension_unlocked,
+            ascension_entries: (0..=crate::ascension::MAX_ASCENSION)
+                .map(|level| AscensionEntryView {
+                    rules: crate::ascension::AscensionRules::for_level(level),
+                    formation_error: crate::ascension::validate_starting_position_for_ascension(
+                        &self.starting_position, level,
+                    ).err().map(|error| error.to_string()),
+                })
+                .collect(),
             revision: self.revision,
             currencies: self.currencies,
             exchange_rates: ContractExchangeRates::default(),
@@ -1387,12 +1666,36 @@ impl Profile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PieceCombatPreview {
+    pub stats: crate::game::PieceStatsView,
+    pub move_mana_cost: u32,
+}
+
+impl PieceCombatPreview {
+    fn new(
+        definition: Option<&pieces::PieceDefinition>,
+        abilities: &[RandomAbilityId],
+    ) -> Option<Self> {
+        let definition = definition.filter(|_| !abilities.is_empty())?;
+        Some(Self {
+            stats: crate::game::PieceStatsView::new(crate::CombatStats::preview(
+                definition, abilities,
+            )),
+            move_mana_cost: crate::battle::movement_costs::cost(definition.kind)
+                .saturating_add_signed(crate::content::random_abilities::move_mana_delta(abilities)),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OwnedPieceView {
     pub id: OwnedPieceId,
     pub kind: PieceType,
     pub key: &'static str,
     pub name: &'static str,
     pub score: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combat_preview: Option<PieceCombatPreview>,
     pub random_abilities: Vec<RandomAbilityView>,
     pub deployed: bool,
     pub source: Option<AcquisitionSource>,
@@ -1405,11 +1708,14 @@ pub struct ClearRewardCandidateView {
     pub key: &'static str,
     pub name: &'static str,
     pub score: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combat_preview: Option<PieceCombatPreview>,
     pub random_abilities: Vec<RandomAbilityView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PendingClearRewardView {
+    pub ascension_unlocked: Option<u8>,
     pub expedition_id: String,
     pub dungeon_id: String,
     pub candidates: Vec<ClearRewardCandidateView>,
@@ -1426,12 +1732,16 @@ pub struct StartingSlotView {
     pub name: &'static str,
     pub owned_piece_id: Option<OwnedPieceId>,
     pub royal: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combat_preview: Option<PieceCombatPreview>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub random_abilities: Vec<RandomAbilityView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProfileSnapshot {
+    pub max_ascension_unlocked: u8,
+    pub ascension_entries: Vec<AscensionEntryView>,
     pub revision: u64,
     pub currencies: ProfileCurrencies,
     pub exchange_rates: ContractExchangeRates,
@@ -1440,6 +1750,13 @@ pub struct ProfileSnapshot {
     pub starting_position: Vec<StartingSlotView>,
     pub pending_clear_reward: Option<PendingClearRewardView>,
     pub upgrade_paths: Vec<crate::game::UpgradeView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AscensionEntryView {
+    #[serde(flatten)]
+    pub rules: crate::ascension::AscensionRules,
+    pub formation_error: Option<String>,
 }
 
 /// Deterministically resolves the shard kind granted by sacrificing `owned_piece_id` with a 50/50 split.

@@ -127,7 +127,7 @@ fn dungeon_maps_draw_from_the_authored_pools() {
 
     for (dungeon_id, prefix, pool_sizes) in [
         (dungeons::POLY_ID, "plain-2F-", [5, 10, 1]),
-        (dungeons::MONO_ID, "mono-3F-", [5, 4, 1]),
+        (dungeons::MONO_ID, "mono-3F-", [8, 9, 1]),
     ] {
         let mut seen: [HashSet<usize>; 3] = Default::default();
         for seed in 0..32 {

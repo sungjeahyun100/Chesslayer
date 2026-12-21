@@ -5,15 +5,23 @@ use crate::game::EventKind;
 
 pub const ID: &str = "mono";
 
-const NORMALS: [EncounterDefinition; 5] = [
+const NORMALS: [EncounterDefinition; 8] = [
+    ENCOUNTERS[63],
+    ENCOUNTERS[64],
+    ENCOUNTERS[65],
+    ENCOUNTERS[66],
+    ENCOUNTERS[67],
+    ENCOUNTERS[68],
+    ENCOUNTERS[69],
+    ENCOUNTERS[70],
+];
+
+const ELITES: [EncounterDefinition; 9] = [
     ENCOUNTERS[53],
     ENCOUNTERS[54],
     ENCOUNTERS[55],
     ENCOUNTERS[56],
     ENCOUNTERS[57],
-];
-
-const ELITES: [EncounterDefinition; 4] = [
     ENCOUNTERS[58],
     ENCOUNTERS[59],
     ENCOUNTERS[60],

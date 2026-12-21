@@ -780,6 +780,18 @@ impl Battle {
             let deployed: Vec<_> = battle.board.cells().iter().flatten().copied().collect();
             for piece in deployed {
                 battle.initialize_boss_piece(piece);
+                if piece.owner == PLAYER {
+                    let attack = battle.piece_attack_bonus(piece.id);
+                    let health = battle.piece_health_bonus(piece.id);
+                    if attack != 0 || health != 0 {
+                        let stats = battle.stats(piece.id).with_bonuses(attack, health);
+                        if let Some(boss) = battle.bosses.get_mut(&piece.id) {
+                            boss.hp = stats.health;
+                            boss.max_health = stats.max_health;
+                        }
+                        battle.combat_stats.insert(piece.id, stats);
+                    }
+                }
             }
         }
         battle.initialize_statuses();
@@ -1698,12 +1710,11 @@ mod rules_tests {
         pieces::king::DEFINITION,
         pieces::knight::DEFINITION,
         PieceDefinition {
-            active_abilities: &[ActiveAbilityDefinition::shot(ShotProfile::new(
-                100,
-                0,
-                3,
-                ShotPath::Orthogonal,
-            ))],
+            active_abilities: &[ActiveAbilityDefinition::named_shot(
+                ShotProfile::new(100, 0, 3, ShotPath::Orthogonal),
+                "사격",
+                "직교 방향으로 3칸 이내를 사격합니다.",
+            )],
             ..PieceDefinition::new(ROOK, "rook", "룩", knight_movement)
         },
     ];

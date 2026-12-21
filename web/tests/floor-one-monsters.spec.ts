@@ -1,9 +1,20 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { combatPresentationSteps, disclosedEnemyMove } from "../src/game/combatPlan";
 import { idleInput, inputPolicy } from "../src/game/inputState";
 import type { CompendiumPiece } from "../src/Compendium";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
 import { startSimulator } from "./helpers/uiRuns";
+
+// Mock the instance used by the app, including Vite's cache-busting query.
+async function loadedEngineUrl(page: Page) {
+  return page.evaluate(() => {
+    const entry = performance.getEntriesByType("resource").find(resource =>
+      new URL(resource.name).pathname === "/src/wasm/chesslayer_web.js"
+    );
+    if (!entry) throw new Error("전투 엔진 모듈을 찾을 수 없습니다.");
+    return entry.name;
+  });
+}
 
 const CAMPAIGN_SAVE_KEY = "chesslayer.run.v2";
 
@@ -471,8 +482,8 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
   await page.goto("/battle-simulator.html");
   await expect(page.getByRole("button", { name: "전투 시작" })).toBeEnabled();
 
-  await page.evaluate(async () => {
-    const { default: init, WebGame, compendium } = await import("/src/wasm/chesslayer_web.js");
+  await page.evaluate(async (engineUrl) => {
+    const { default: init, WebGame, compendium } = await import(engineUrl);
     await init();
 
     const sim = WebGame.start_simulator(JSON.stringify({
@@ -587,7 +598,7 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
       terminate() {}
     }
     (window as unknown as { Worker: typeof Worker }).Worker = StubWorker as unknown as typeof Worker;
-  });
+  }, await loadedEngineUrl(page));
 
   await page.getByRole("button", { name: "전투 시작" }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
@@ -675,8 +686,8 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
     }, [CAMPAIGN_SAVE_KEY, baseSave]);
     await page.reload();
 
-    await page.evaluate(async ([saved, resumeMode]) => {
-      const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+    await page.evaluate(async ([saved, resumeMode, engineUrl]) => {
+      const { default: init, WebGame } = await import(engineUrl);
       await init();
       const sim = WebGame.start_simulator(JSON.stringify({
         encounter: 1005, seed: 1, relics: [], upgrades: [],
@@ -718,7 +729,7 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
         dispatch: () => JSON.stringify(restoredSnapshot),
         inspect_enemy: () => { throw new Error("not needed"); },
       }) as unknown as WebGame;
-    }, [baseSave, mode]);
+    }, [baseSave, mode, await loadedEngineUrl(page)]);
 
     await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
     await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
@@ -867,8 +878,13 @@ test("더 월드의 시간정지는 턴 종료만 허용하며 3수 후 정상 �
 
   // 시간정지 중에도 적 기물 정보 조회가 가능하다.
   const enemyCell = Number(await page.locator(".piece.owner-1").getAttribute("data-cell"));
-  await page.locator(".board .square").nth(enemyCell).click();
+  const enemySquare = page.locator(".board .square").nth(enemyCell);
+  await enemySquare.click();
   await expect(page.locator(".enemy-piece-info")).toBeVisible();
+  await enemySquare.click({ button: "right" });
+  const detail = page.getByRole("dialog", { name: /상세정보/ });
+  await expect(detail.getByText("상대는 턴 종료만 할 수 있습니다.", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "닫기" }).click();
 
   for (let remaining = 3; remaining >= 1; remaining--) {
     await expect(page.getByTestId("time-stop-status")).toContainText(`남은 ${remaining}수`);

@@ -34,7 +34,7 @@ test("선택 없이 시작하고 원정 현황과 마나 전투를 표시한다"
   await expect(endTurn).toBeEnabled();
   const mana = page.getByTestId("mana-readout").locator("strong");
   await expect(mana).toHaveText("4");
-  await expect(page.locator(".ammo-resource")).toBeVisible();
+  await expect(page.locator(".combat-resources .mana-gem.available")).toHaveCount(4);
 
   const e1 = page.locator('.board .square[data-square="e1"]');
   await e1.click({ button: "right" });
@@ -493,4 +493,58 @@ test("진형 슬롯이 가득 찬 휴식에서 영입 스킵(+10G)이 동작한�
 
   await hub.getByRole("button", { name: /휴식 종료/ }).click();
   await expect(page.locator(".act-map-screen")).toBeVisible();
+});
+
+test("지도와 전투에서 원정 포기 취소·확정 및 저장 슬롯 정리가 동작한다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+
+  await startDungeonFromTitle(page, "오프닝");
+  await expect(page.locator("main.act-map-screen")).toBeVisible();
+
+  const toolbar = page.locator(".expedition-toolbar");
+  const abandonButton = toolbar.getByRole("button", { name: "원정 포기" });
+  await expect(abandonButton).toBeVisible();
+
+  // 지도 화면에서 원정 현황 옆 원정 포기 -> 취소 / Escape 시 원정 유지
+  await abandonButton.click();
+  const confirmDialog = page.getByRole("dialog", { name: "원정 포기 확인" });
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toContainText("현재 진행 중인 원정을 포기하시겠습니까?");
+  await confirmDialog.getByRole("button", { name: "취소" }).click();
+  await expect(confirmDialog).toHaveCount(0);
+  await expect(page.locator("main.act-map-screen")).toBeVisible();
+
+  await abandonButton.click();
+  await expect(confirmDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(confirmDialog).toHaveCount(0);
+  await expect(page.locator("main.act-map-screen")).toBeVisible();
+
+  // 전투 진입 후 원정 포기 -> 취소 시 유지, 확정 시 defeat 및 저장 슬롯 제거
+  await page.locator('.map-node[data-row="0"]:not(:disabled)').first().click();
+  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("chesslayer.run.v2"))).not.toBeNull();
+
+  await abandonButton.click();
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "취소" }).click();
+  await expect(confirmDialog).toHaveCount(0);
+  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+
+  await abandonButton.click();
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "원정 포기 확정" }).click();
+
+  await expect(page.locator('main[data-phase="defeat"]')).toBeVisible();
+  await expect(page.locator('.outcome-result[data-outcome="defeat"]')).toBeVisible();
+  await expect(abandonButton).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("chesslayer.run.v2"))).toBeNull();
+
+  // 메인 허브 복귀 시 이어하기 버튼 미노출/비활성
+  await page.getByRole("button", { name: /메인 허브로 돌아가기/ }).click();
+  const resumeBtn = page.getByRole("button", { name: /이어하기/ });
+  if (await resumeBtn.count() > 0) {
+    await expect(resumeBtn.first()).toBeDisabled();
+  }
 });

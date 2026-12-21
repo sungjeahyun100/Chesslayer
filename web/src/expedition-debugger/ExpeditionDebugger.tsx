@@ -195,7 +195,14 @@ export function ExpeditionDebugger() {
         if (next.phase !== "map" || next.map.current !== null) {
           setHasEnteredNode(true);
         }
-        persist(game);
+        if (command.type === "abandon_expedition") {
+          void localRunSaves.clear("debugger").then(() => {
+            setHasSavedRun(false);
+            setSaveNotice("");
+          }, () => setSaveNotice("디버거 원정 저장을 정리하지 못했습니다."));
+        } else {
+          persist(game);
+        }
         setError("");
         return true;
       } catch (cause) {
