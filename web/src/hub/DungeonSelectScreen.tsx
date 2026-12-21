@@ -19,14 +19,14 @@ export function DungeonSelectScreen({
   developerMode: boolean;
   onBack: () => void;
   onResume: () => void;
-  onStartDungeon: (dungeonId: string, ascension: number) => void;
+  onStartDungeon: (dungeonId: string) => void;
   onStartChronicle: (ascension: number) => void;
 }) {
   const [ascension, setAscension] = useState(0);
   const maxUnlocked = profile?.max_ascension_unlocked ?? 0;
   const entries = profile?.ascension_entries ?? [];
   const rules = entries.find((entry) => entry.level === ascension);
-  const entryBlocked = !ready || !!rules?.formation_error || (!developerMode && ascension > maxUnlocked);
+  const chronicleBlocked = !ready || !!rules?.formation_error || (!developerMode && ascension > maxUnlocked);
   const dungeons = dungeonCatalog?.dungeons ?? [];
   const chronicle = dungeonCatalog?.chronicle;
   const dungeonById = new Map(dungeons.map((entry) => [entry.id, entry]));
@@ -53,43 +53,6 @@ export function DungeonSelectScreen({
           </div>
         )}
       </header>
-
-      {entries.length > 0 && (
-        <section className="dungeon-ascension" aria-labelledby="ascension-title">
-          <h2 id="ascension-title">승천</h2>
-          <fieldset className="dungeon-ascension-levels">
-            <legend>승천 단계 선택</legend>
-            {entries.map(({ level }) => {
-              const locked = !developerMode && level > maxUnlocked;
-              return (
-                <label key={level}>
-                  <input
-                    type="radio"
-                    name="ascension"
-                    aria-labelledby={`ascension-level-${level}`}
-                    aria-describedby={locked ? `ascension-unlock-${level}` : undefined}
-                    checked={ascension === level}
-                    disabled={locked}
-                    onChange={() => setAscension(level)}
-                  />
-                  <span id={`ascension-level-${level}`}>승천 {level}단계{locked ? " · 잠김" : ""}</span>
-                  {locked && <small id={`ascension-unlock-${level}`}>승천 {level - 1}단계 크로니클 클리어 시 해금</small>}
-                </label>
-              );
-            })}
-          </fieldset>
-          {rules?.level === 0 ? <p>일반 모드 · 승천 제약 없음</p> : rules && (
-            <ul aria-label="적용되는 승천 제약">
-              {rules.battle_time_limit_ms !== null && (
-                <li>전투마다 플레이어 턴에만 {rules.battle_time_limit_ms / 60_000}분 제한</li>
-              )}
-              {rules.max_starting_pieces !== null && <li>시작 편성은 로얄 포함 최대 {rules.max_starting_pieces}기</li>}
-              {rules.require_unenhanced_starting_pieces && <li>미강화 기물만 시작 편성 가능 · 랜덤 특수능력 허용</li>}
-            </ul>
-          )}
-          {rules?.formation_error && <p role="status" className="dungeon-ascension-error">{rules.formation_error}</p>}
-        </section>
-      )}
 
       <section className="dungeon-section" aria-label="기본 던전">
         <div className="dungeon-section-head">
@@ -148,8 +111,8 @@ export function DungeonSelectScreen({
               <button
                 type="button"
                 className="primary large dungeon-enter-btn"
-                disabled={entryBlocked}
-                onClick={() => onStartDungeon(dungeon.id, ascension)}
+                disabled={!ready}
+                onClick={() => onStartDungeon(dungeon.id)}
               >
                 {dungeon.name} 입장 <span>↗</span>
               </button>
@@ -207,10 +170,47 @@ export function DungeonSelectScreen({
               </dl>
             )}
 
+            {entries.length > 0 && (
+              <section className="dungeon-ascension" aria-labelledby="ascension-title">
+                <h4 id="ascension-title">승천 (크로니클 전용)</h4>
+                <fieldset className="dungeon-ascension-levels">
+                  <legend>승천 단계 선택</legend>
+                  {entries.map(({ level }) => {
+                    const locked = !developerMode && level > maxUnlocked;
+                    return (
+                      <label key={level}>
+                        <input
+                          type="radio"
+                          name="ascension"
+                          aria-labelledby={`ascension-level-${level}`}
+                          aria-describedby={locked ? `ascension-unlock-${level}` : undefined}
+                          checked={ascension === level}
+                          disabled={locked}
+                          onChange={() => setAscension(level)}
+                        />
+                        <span id={`ascension-level-${level}`}>승천 {level}단계{locked ? " · 잠김" : ""}</span>
+                        {locked && <small id={`ascension-unlock-${level}`}>승천 {level - 1}단계 크로니클 클리어 시 해금</small>}
+                      </label>
+                    );
+                  })}
+                </fieldset>
+                {rules?.level === 0 ? <p>일반 모드 · 승천 제약 없음</p> : rules && (
+                  <ul aria-label="적용되는 승천 제약">
+                    {rules.battle_time_limit_ms !== null && (
+                      <li>전투마다 플레이어 턴에만 {rules.battle_time_limit_ms / 60_000}분 제한</li>
+                    )}
+                    {rules.max_starting_pieces !== null && <li>시작 편성은 로얄 포함 최대 {rules.max_starting_pieces}기</li>}
+                    {rules.require_unenhanced_starting_pieces && <li>미강화 기물만 시작 편성 가능 · 랜덤 특수능력 허용</li>}
+                  </ul>
+                )}
+                {rules?.formation_error && <p role="status" className="dungeon-ascension-error">{rules.formation_error}</p>}
+              </section>
+            )}
+
             <button
               type="button"
               className="primary large dungeon-enter-btn"
-              disabled={entryBlocked}
+              disabled={chronicleBlocked}
               onClick={() => onStartChronicle(ascension)}
             >
               {chronicle.name} 입장 <span>↗</span>

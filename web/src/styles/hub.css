@@ -1102,8 +1102,8 @@ body:has(.inventory-screen[data-room-mode="join"]) {
 }
 
 body:has(.inventory-screen[data-room-mode="sacrifice"]) {
-  background: radial-gradient(circle at top right, rgba(168, 56, 42, 0.12), transparent 56%),
-    linear-gradient(180deg, rgba(251, 241, 238, 0.86) 0%, rgba(246, 233, 229, 0.55) 100%);
+  background: radial-gradient(circle at top center, rgba(184, 155, 100, 0.14), transparent 54%),
+    linear-gradient(180deg, #f8f8f0 0%, #efefe4 100%);
 }
 
 body:has(.inventory-screen[data-room-mode="enhancement"]) {
@@ -1150,7 +1150,9 @@ body:has(.inventory-screen[data-room-mode="enhancement"]) {
 }
 
 .inventory-screen[data-room-mode="sacrifice"] .inventory-mode-tab.is-active {
-  background: #873223;
+  background: #284735;
+  color: #f8f8f0;
+  box-shadow: 0 2px 6px rgba(40, 71, 53, 0.24);
 }
 
 .inventory-screen[data-room-mode="enhancement"] .inventory-mode-tab.is-active {
@@ -1180,8 +1182,17 @@ body:has(.inventory-screen[data-room-mode="enhancement"]) {
   justify-content: center;
 }
 
-.inventory-screen[data-room-mode="join"] .inventory-topline {
+.inventory-screen[data-room-mode="join"] .inventory-topline,
+.inventory-screen[data-room-mode="sacrifice"] .inventory-topline {
   grid-column: 1 / -1;
+}
+
+.inventory-screen[data-room-mode="sacrifice"] {
+  max-width: 1340px;
+}
+
+.inventory-screen[data-room-mode="sacrifice"] .inventory-layout {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .inventory-screen[data-room-mode="inventory"] .inventory-board-panel {
@@ -1304,11 +1315,39 @@ body:has(.inventory-screen[data-room-mode="enhancement"]) {
 }
 
 .inventory-board-stage-wrap {
+  position: relative;
   width: 100%;
 }
 
 .inventory-board-frame {
   width: 100%;
+}
+
+.inventory-board-frame.is-return-drop-target .board {
+  outline: 2px dashed rgba(31, 91, 74, 0.55);
+  outline-offset: 4px;
+}
+
+.inventory-board-frame.is-return-drop-hover .board {
+  outline: 3px solid #1f5b4a;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 6px rgba(31, 91, 74, 0.16);
+}
+
+.inventory-return-drop-badge {
+  position: absolute;
+  inset: auto 50% 16px auto;
+  transform: translateX(50%);
+  pointer-events: none;
+  z-index: 6;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--green, #1f5b4a);
+  color: #fffdf6;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(24, 72, 56, 0.28);
 }
 
 .inventory-screen[data-room-mode="join"] .inventory-board-frame .board {
@@ -1348,6 +1387,14 @@ body:has(.inventory-screen[data-room-mode="enhancement"]) {
 
 .inventory-board-square.is-join-blocked {
   cursor: not-allowed;
+}
+
+.inventory-board-square.is-join-deployed {
+  cursor: pointer;
+}
+
+.inventory-board-square.is-return-empty-target {
+  cursor: pointer;
 }
 
 .inventory-screen[data-room-mode="sacrifice"] .inventory-board-square.is-selected {
@@ -1449,4 +1496,920 @@ body:has(.inventory-screen[data-room-mode="enhancement"]) {
   font-weight: 700;
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+
+/* =========================================================
+   Sacrifice Room — 3-Zone Ritual Altar Layout
+   Palette: Ivory #f8f8f0, Forest #284735/#31553d, Gold #d7c38a/#b89b64
+   ========================================================= */
+.sacrifice-altar-layout {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(270px, 330px) minmax(380px, 1fr) minmax(260px, 320px);
+  gap: 16px;
+  align-items: start;
+  animation: inventory-panel-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sacrifice-tray,
+.sacrifice-altar-stage,
+.sacrifice-result-panel {
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid #cbd2bf;
+  background: #fffef8;
+  box-shadow: 0 6px 20px rgba(40, 71, 53, 0.08);
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+
+.sacrifice-altar-stage {
+  border-color: #b89b64;
+  background:
+    radial-gradient(circle at top center, rgba(215, 195, 138, 0.2), transparent 58%),
+    #f8f8f0;
+  box-shadow: 0 10px 26px rgba(40, 71, 53, 0.12);
+}
+
+.sacrifice-eyebrow {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #7c673b;
+}
+
+/* Left Zone — Inventory Selection Tray */
+.sacrifice-step-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #eeefe4;
+  border: 1px solid #d5dac7;
+}
+
+.sacrifice-step-tab {
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #3c5342;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.sacrifice-step-tab.is-active {
+  background: #284735;
+  color: #f8f8f0;
+  border-color: #284735;
+}
+
+.sacrifice-step-tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sacrifice-tray-summary {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #f2f3e8;
+  border: 1px solid #dde1cf;
+  font-size: 12.5px;
+  color: #314a39;
+  line-height: 1.45;
+}
+
+.sacrifice-tray-empty {
+  padding: 24px 12px;
+  text-align: center;
+  border-radius: 8px;
+  border: 1px dashed #c7ceb8;
+  color: #5b6d5c;
+  font-size: 13px;
+}
+
+.sacrifice-piece-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  max-height: 540px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.sacrifice-piece-tile {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-height: 102px;
+  padding: 22px 6px 8px;
+  border-radius: 9px;
+  border: 1px solid #cbd3be;
+  background: #f8f8f0;
+  color: #243b2c;
+  text-align: center;
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background 150ms ease;
+}
+
+.sacrifice-piece-tile:hover:not(:disabled) {
+  transform: translateY(-4px);
+  border-color: #b89b64;
+  box-shadow: 0 8px 16px rgba(40, 71, 53, 0.14);
+  background: #fffef6;
+}
+
+.sacrifice-piece-tile.is-target-selected {
+  border-color: #284735;
+  box-shadow: inset 0 0 0 2px #284735;
+  background: #eef4ec;
+}
+
+.sacrifice-piece-tile.is-sacrifice-selected {
+  border-color: #b89b64;
+  box-shadow: inset 0 0 0 2px #b89b64, 0 4px 12px rgba(184, 155, 100, 0.28);
+  background: #faf3de;
+}
+
+.sacrifice-piece-tile.is-tile-disabled,
+.sacrifice-piece-tile:disabled {
+  opacity: 0.48;
+  filter: grayscale(0.75);
+  background: #eceee6;
+  cursor: not-allowed;
+}
+
+.sacrifice-tile-badges {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  right: 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.sacrifice-tile-ability-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #284735;
+  color: #f8f8f0;
+}
+
+.sacrifice-tile-tag {
+  margin-left: auto;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.sacrifice-tile-tag.is-target {
+  background: #284735;
+  color: #d7c38a;
+}
+
+.sacrifice-tile-tag.is-sacrifice {
+  background: #b89b64;
+  color: #1f2e22;
+}
+
+.sacrifice-tile-tag.is-deployed {
+  background: #5c685e;
+  color: #f8f8f0;
+}
+
+.sacrifice-tile-art {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+
+.sacrifice-tile-art .piece-image {
+  width: 40px;
+  height: 40px;
+}
+
+.sacrifice-tile-meta {
+  display: grid;
+  line-height: 1.2;
+}
+
+.sacrifice-tile-name {
+  font-size: 12px;
+  color: #203929;
+  word-break: keep-all;
+}
+
+.sacrifice-tile-id {
+  font-size: 10.5px;
+  color: #637364;
+}
+
+.sacrifice-tile-reason {
+  font-size: 10px;
+  font-weight: 700;
+  color: #6d4a2f;
+}
+
+/* Center Zone — Ritual Altar Stage */
+.sacrifice-pedestal {
+  border-radius: 10px;
+  border: 1.5px solid #cbd2be;
+  background: #fffef8;
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.sacrifice-pedestal.is-reroll-pulse {
+  animation: sacrifice-pedestal-pulse 280ms ease-out;
+}
+
+.sacrifice-pedestal-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sacrifice-pedestal-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sacrifice-pedestal-identity h2 {
+  margin: 2px 0 4px;
+  font-family: "Noto Serif KR", serif;
+  font-size: 19px;
+  color: #284735;
+}
+
+.sacrifice-pedestal-portrait {
+  width: 66px;
+  height: 66px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1.5px solid #d7c38a;
+  background: radial-gradient(circle, #fffef6 0%, #eaefe2 100%);
+  display: grid;
+  place-items: center;
+}
+
+.sacrifice-pedestal-portrait .piece-image {
+  width: 54px;
+  height: 54px;
+}
+
+.sacrifice-pedestal-placeholder {
+  font-size: 26px;
+  color: #b89b64;
+}
+
+.sacrifice-pedestal-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sacrifice-status-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #edf1e6;
+  border: 1px solid #cdd6c1;
+  color: #31553d;
+}
+
+.sacrifice-status-badge.is-deployed {
+  background: #284735;
+  border-color: #284735;
+  color: #f8f8f0;
+}
+
+.sacrifice-change-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid #b8c2ac;
+  background: #f4f5ec;
+  color: #284735;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.sacrifice-change-btn:hover:not(:disabled) {
+  border-color: #284735;
+  background: #e9ede1;
+}
+
+.sacrifice-ability-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sacrifice-ability-slot {
+  min-height: 104px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1.5px solid #d4dac7;
+  background: #f5f6ee;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+.sacrifice-ability-slot.is-benefit {
+  border-color: #31553d;
+  background: #eef4ec;
+}
+
+.sacrifice-ability-slot.is-penalty {
+  border-color: #8f3a2c;
+  background: #faf0ec;
+}
+
+.sacrifice-ability-slot.is-reroll-targeted {
+  border-color: #b89b64;
+  box-shadow: 0 0 0 2px rgba(215, 195, 138, 0.55);
+  background: #fcf6e3;
+}
+
+.sacrifice-ability-slot.is-will-replace .sacrifice-ability-slot-body {
+  opacity: 0.58;
+}
+
+.sacrifice-ability-slot.is-will-be-lost {
+  border: 1.5px dashed #9e3528;
+  background: #f8ece9;
+  opacity: 0.72;
+  filter: saturate(0.65);
+}
+
+.sacrifice-ability-slot.is-will-be-lost .sacrifice-ability-name {
+  text-decoration: line-through;
+  color: #7a2c22;
+}
+
+.sacrifice-ability-slot.is-ability-pop {
+  animation: sacrifice-ability-pop 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sacrifice-ability-slot-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.sacrifice-slot-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #5d6e5d;
+}
+
+.sacrifice-slot-tag,
+.sacrifice-tone-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.sacrifice-slot-tag.is-gold {
+  background: #d7c38a;
+  color: #2c2310;
+}
+
+.sacrifice-slot-tag.is-lost {
+  background: #9e3528;
+  color: #fff6f4;
+}
+
+.sacrifice-tone-tag.is-benefit {
+  background: #31553d;
+  color: #f8f8f0;
+}
+
+.sacrifice-tone-tag.is-penalty {
+  background: #8f3a2c;
+  color: #fff6f3;
+}
+
+.sacrifice-ability-slot-body {
+  display: grid;
+  gap: 3px;
+}
+
+.sacrifice-ability-name {
+  font-size: 12.5px;
+  color: #1f3325;
+  word-break: keep-all;
+}
+
+.sacrifice-ability-desc {
+  font-size: 11px;
+  line-height: 1.38;
+  color: #4f6150;
+  overflow-wrap: anywhere;
+}
+
+.sacrifice-ability-slot-empty {
+  display: grid;
+  place-items: center;
+  min-height: 56px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #778375;
+}
+
+/* Conduit between pedestal & offering slots */
+.sacrifice-conduit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sacrifice-conduit-line {
+  flex: 1;
+  height: 1px;
+  background: #cfd5c3;
+}
+
+.sacrifice-conduit-line.is-active {
+  background: #b89b64;
+  height: 2px;
+}
+
+.sacrifice-conduit-pill {
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #eceee4;
+  border: 1px solid #cfd5c3;
+  color: #556656;
+  white-space: nowrap;
+}
+
+.sacrifice-conduit-pill.is-active {
+  background: #284735;
+  border-color: #b89b64;
+  color: #f3e4b8;
+}
+
+/* 3 Offering Slots */
+.sacrifice-offering-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sacrifice-offering-slot {
+  min-height: 124px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1.5px dashed #b9c2ab;
+  background: #f6f7ef;
+  color: #3a4f3f;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+.sacrifice-offering-slot.is-filled {
+  border-style: solid;
+  border-color: #b89b64;
+  background: #faf4e1;
+  box-shadow: 0 4px 10px rgba(184, 155, 100, 0.2);
+}
+
+.sacrifice-offering-slot:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #284735;
+}
+
+.sacrifice-offering-slot.is-offering-consumed {
+  animation: sacrifice-offering-shrink 150ms ease-in forwards;
+}
+
+.sacrifice-offering-index {
+  font-size: 11px;
+  font-weight: 800;
+  color: #6b582d;
+}
+
+.sacrifice-offering-art {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+}
+
+.sacrifice-offering-art .piece-image {
+  width: 44px;
+  height: 44px;
+}
+
+.sacrifice-offering-name {
+  font-size: 13px;
+  color: #203929;
+}
+
+.sacrifice-offering-plus {
+  font-size: 24px;
+  color: #9ba693;
+  line-height: 1;
+}
+
+.sacrifice-offering-hint {
+  font-size: 11px;
+  color: #667565;
+}
+
+.sacrifice-altar-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.sacrifice-reduction-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid #c97d70;
+  background: #faeae6;
+  color: #7a251a;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.sacrifice-execute-btn {
+  width: 100%;
+  min-height: 48px;
+  justify-content: center;
+  font-size: 14.5px;
+  background: #284735;
+  border-color: #b89b64;
+  color: #f8f8f0;
+}
+
+.sacrifice-execute-btn:hover:not(:disabled) {
+  background: #31553d;
+}
+
+.sacrifice-execute-btn.is-reduction-warning {
+  background: #8b3222;
+  border-color: #d7a59a;
+  color: #fff6f2;
+}
+
+.sacrifice-execute-btn.is-reduction-warning:hover:not(:disabled) {
+  background: #6f2518;
+}
+
+.sacrifice-confirm-loss-box {
+  padding: 9px 11px;
+  border-radius: 7px;
+  border: 1px solid #c97d70;
+  background: #f9e4df;
+  color: #6b2116;
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.sacrifice-confirm-loss-box ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 2px;
+}
+
+.sacrifice-confirm-box h3 {
+  margin: 0;
+  font-family: "Noto Serif KR", serif;
+  font-size: 16px;
+  color: #5c1f14;
+}
+
+.sacrifice-confirm-list {
+  list-style: none;
+  padding: 8px 10px;
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid #dfb4aa;
+  background: #fff8f6;
+  display: grid;
+  gap: 4px;
+}
+
+.sacrifice-confirm-list li {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #5c1f14;
+}
+
+/* Right Zone — Result Comparison Panel */
+.sacrifice-result-panel:focus {
+  outline: 2px solid #b89b64;
+  outline-offset: 2px;
+}
+
+.sacrifice-result-header h3 {
+  margin: 2px 0 0;
+  font-family: "Noto Serif KR", serif;
+  font-size: 17px;
+  color: #284735;
+}
+
+.sacrifice-result-body {
+  display: grid;
+  gap: 12px;
+}
+
+.sacrifice-consumed-summary {
+  display: grid;
+  gap: 6px;
+}
+
+.sacrifice-consumed-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #6b582d;
+}
+
+.sacrifice-consumed-chips {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sacrifice-consumed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 4px;
+  border-radius: 999px;
+  background: #f5ebe8;
+  border: 1px solid #d9b5ab;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6a281c;
+}
+
+.sacrifice-consumed-chip .piece-image {
+  width: 20px;
+  height: 20px;
+}
+
+.sacrifice-compare-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.sacrifice-compare-arrow {
+  text-align: center;
+  font-size: 16px;
+  font-weight: 800;
+  color: #b89b64;
+  line-height: 1;
+}
+
+.sacrifice-compare-group {
+  display: grid;
+  gap: 6px;
+}
+
+.sacrifice-compare-group h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: #284735;
+}
+
+.sacrifice-compare-empty {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f2f3ea;
+  font-size: 12px;
+  color: #657465;
+}
+
+.sacrifice-compare-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.sacrifice-compare-item {
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1px solid #cfd6c2;
+  background: #f3f6ef;
+  display: grid;
+  gap: 2px;
+}
+
+.sacrifice-compare-item.is-benefit {
+  border-color: #31553d;
+  background: #eef4ec;
+}
+
+.sacrifice-compare-item.is-penalty {
+  border-color: #8f3a2c;
+  background: #faf0ec;
+}
+
+.sacrifice-compare-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #203929;
+}
+
+.sacrifice-compare-desc {
+  font-size: 11px;
+  color: #4f6150;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.sacrifice-continue-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #faf4e1;
+  border: 1px solid #d7c38a;
+  font-size: 12px;
+  color: #54431d;
+  line-height: 1.4;
+}
+
+.sacrifice-rules-card {
+  display: grid;
+  gap: 10px;
+}
+
+.sacrifice-rules-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.sacrifice-rules-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 1px solid #d8decb;
+  background: #f6f7ef;
+  font-size: 12.5px;
+}
+
+.sacrifice-rules-list strong {
+  color: #284735;
+}
+
+.sacrifice-rules-list span {
+  color: #506351;
+}
+
+.sacrifice-rules-warning {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 1px solid #d49a89;
+  background: #faf0ec;
+  color: #74281d;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.sacrifice-rules-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #5c6e5c;
+}
+
+/* Snap Animations (<= 300ms) */
+@keyframes sacrifice-offering-shrink {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.78);
+  }
+}
+
+@keyframes sacrifice-pedestal-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(184, 155, 100, 0.72);
+    border-color: #b89b64;
+  }
+  55% {
+    box-shadow: 0 0 0 7px rgba(215, 195, 138, 0.25);
+    border-color: #b89b64;
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(215, 195, 138, 0);
+    border-color: #cbd2be;
+  }
+}
+
+@keyframes sacrifice-ability-pop {
+  0% {
+    opacity: 0.4;
+    transform: translateY(5px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 1120px) {
+  .sacrifice-altar-layout {
+    grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+  }
+
+  .sacrifice-result-panel {
+    grid-column: 1 / -1;
+  }
+
+  .sacrifice-compare-grid {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .sacrifice-compare-arrow {
+    align-self: center;
+  }
+}
+
+@media (max-width: 900px) {
+  .sacrifice-altar-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sacrifice-ability-slots,
+  .sacrifice-offering-slots,
+  .sacrifice-compare-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sacrifice-piece-grid {
+    max-height: 320px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sacrifice-altar-layout,
+  .sacrifice-piece-tile,
+  .sacrifice-offering-slot,
+  .sacrifice-ability-slot,
+  .sacrifice-pedestal.is-reroll-pulse,
+  .sacrifice-ability-slot.is-ability-pop,
+  .sacrifice-offering-slot.is-offering-consumed {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }

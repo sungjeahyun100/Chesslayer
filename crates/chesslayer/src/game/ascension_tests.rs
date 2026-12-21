@@ -27,10 +27,9 @@ fn ascension_unlocks_only_from_sequential_product_chronicle_clears() {
             dungeon_id,
             &profile,
             Some(dungeon_id.into()),
-            0,
-            false,
         )
         .unwrap();
+        assert_eq!(game.ascension(), 0);
         clear_route(&mut game);
         let reward = profile
             .prepare_clear_reward_from_game(&game, &policy)
@@ -165,7 +164,7 @@ fn ascension_admission_counts_all_slots_and_keeps_instance_abilities() {
     profile
         .use_join_contract(id, Position::new(1, 7), &FormationPolicy::default(), None)
         .unwrap();
-    let mut game = Game::new_dungeon_with_profile(19, OPENING_ID, &profile, None, 3, true).unwrap();
+    let mut game = Game::new_chronicle_with_profile(19, &profile, None, 3, true).unwrap();
     let id = game.available_nodes()[0];
     game.dispatch(Command::SelectNode { id }).unwrap();
     assert!(game.snapshot().pieces.iter().any(|piece| {
@@ -179,8 +178,8 @@ fn ascension_admission_counts_all_slots_and_keeps_instance_abilities() {
     profile
         .use_join_contract(id, Position::new(0, 6), &FormationPolicy::default(), None)
         .unwrap();
-    assert!(Game::new_dungeon_with_profile(19, OPENING_ID, &profile, None, 2, true).is_ok());
-    let error = Game::new_dungeon_with_profile(19, OPENING_ID, &profile, None, 3, true)
+    assert!(Game::new_chronicle_with_profile(19, &profile, None, 2, true).is_ok());
+    let error = Game::new_chronicle_with_profile(19, &profile, None, 3, true)
         .err()
         .unwrap();
     assert!(error.contains(
@@ -192,10 +191,52 @@ fn ascension_admission_counts_all_slots_and_keeps_instance_abilities() {
 }
 
 #[test]
+fn single_dungeon_ignores_ascension_limits_and_never_starts_timer() {
+    let mut profile = Profile::new();
+    let policy = FormationPolicy::default();
+    let enhanced = profile
+        .register_owned_piece(pieces::TEMPEST_PAWN, None)
+        .unwrap();
+    profile
+        .use_join_contract(enhanced, Position::new(0, 6), &policy, None)
+        .unwrap();
+    for file in 1..6 {
+        let pawn = profile.register_owned_piece(pieces::PAWN, None).unwrap();
+        profile
+            .use_join_contract(pawn, Position::new(file, 6), &policy, None)
+            .unwrap();
+    }
+    assert_eq!(profile.starting_position().slots().len(), 8);
+
+    // Chronicle rejects 8 pieces on ascension 2+ and enhanced piece on ascension 3.
+    assert!(Game::new_chronicle_with_profile(19, &profile, None, 2, true).is_err());
+    assert!(Game::new_chronicle_with_profile(19, &profile, None, 3, true).is_err());
+
+    // Every single dungeon still starts freely at ascension 0 with no battle timer.
+    for dungeon_id in [OPENING_ID, POLY_ID, MONO_ID] {
+        let mut game =
+            Game::new_dungeon_with_profile(19, dungeon_id, &profile, None).unwrap();
+        assert_eq!(game.ascension(), 0);
+        let node = game.available_nodes()[0];
+        game.dispatch(Command::SelectNode { id: node }).unwrap();
+        assert_eq!(game.snapshot().ascension, 0);
+        assert_eq!(game.snapshot().battle_time_limit_ms, None);
+        assert_eq!(game.snapshot().battle_time_remaining_ms, None);
+    }
+
+    // Restoring a non-chronicle save tampered with ascension > 0 is rejected.
+    let mut tampered = Game::new_dungeon_with_profile(19, OPENING_ID, &profile, None)
+        .unwrap()
+        .export_state();
+    tampered.current.ascension = 1;
+    assert!(Game::restore_state(tampered).is_err());
+}
+
+#[test]
 fn ascension_timer_round_trips_prevents_time_increase_and_resets_for_next_battle() {
     for level in 0..=MAX_ASCENSION {
         let mut game =
-            Game::new_dungeon_with_profile(19, OPENING_ID, &Profile::new(), None, level, true)
+            Game::new_chronicle_with_profile(19, &Profile::new(), None, level, true)
                 .unwrap();
         let id = game.available_nodes()[0];
         game.dispatch(Command::SelectNode { id }).unwrap();
@@ -269,7 +310,7 @@ fn ascension_event_duel_has_its_own_clock_and_times_out_the_expedition() {
     let mut duel = (1..=64)
         .find_map(|seed| {
             let mut game =
-                Game::new_dungeon_with_profile(seed, OPENING_ID, &profile, None, 1, true).unwrap();
+                Game::new_chronicle_with_profile(seed, &profile, None, 1, true).unwrap();
             game.debug_enter_node(NodeKind::Event, None).unwrap();
             game.nodes.duel.is_some().then_some(game)
         })

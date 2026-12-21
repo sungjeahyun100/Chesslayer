@@ -22,49 +22,72 @@ async function seedProfile(page: Page, pieces: string[], developer = true) {
   await openDungeonSelect(page);
 }
 
-function entrances(page: Page) {
-  return page.locator(".dungeon-select-screen").getByRole("button", { name: /입장/ }).all();
+function basicEntrances(page: Page) {
+  return page.locator('section[aria-label="기본 던전"]').getByRole("button", { name: /입장/ }).all();
 }
 
-test("잠긴 승천 단계마다 이전 크로니클 클리어 조건을 표시한다", async ({ page }) => {
+function chronicleCard(page: Page) {
+  return page.locator(".dungeon-card.is-chronicle");
+}
+
+function chronicleEntrance(page: Page) {
+  return chronicleCard(page).getByRole("button", { name: /입장/ });
+}
+
+test("잠긴 승천 단계마다 이전 크로니클 클리어 조건을 표시하고 크로니클 카드에만 노출한다", async ({ page }) => {
   await seedProfile(page, [], false);
-  await expect(page.getByRole("radio", { name: "승천 0단계", exact: true })).toBeChecked();
+  await expect(page.locator('section[aria-label="기본 던전"] .dungeon-ascension')).toHaveCount(0);
+  const card = chronicleCard(page);
+  await expect(card.locator(".dungeon-ascension")).toBeVisible();
+  await expect(card.getByRole("radio", { name: "승천 0단계", exact: true })).toBeChecked();
   for (const level of [1, 2, 3]) {
-    await expect(page.getByRole("radio", { name: new RegExp(`승천 ${level}단계 · 잠김`) })).toBeDisabled();
-    await expect(page.getByText(`승천 ${level - 1}단계 크로니클 클리어 시 해금`, { exact: true })).toBeVisible();
+    await expect(card.getByRole("radio", { name: new RegExp(`승천 ${level}단계 · 잠김`) })).toBeDisabled();
+    await expect(card.getByText(`승천 ${level - 1}단계 크로니클 클리어 시 해금`, { exact: true })).toBeVisible();
   }
 });
 
-test("승천 2단계는 7기 편성으로 기본 던전과 크로니클에 입장할 수 없다", async ({ page }) => {
+test("승천 2단계는 7기 편성으로 크로니클만 막고 기본 던전은 입장 가능하다", async ({ page }) => {
   await seedProfile(page, Array(5).fill("pawn"));
-  await page.getByRole("radio", { name: "승천 1단계" }).check();
-  for (const button of await entrances(page)) await expect(button).toBeEnabled();
+  const card = chronicleCard(page);
+  await card.getByRole("radio", { name: "승천 1단계" }).check();
+  await expect(chronicleEntrance(page)).toBeEnabled();
+  for (const button of await basicEntrances(page)) await expect(button).toBeEnabled();
 
-  await page.getByRole("radio", { name: "승천 2단계" }).check();
-  await expect(page.getByRole("list", { name: "적용되는 승천 제약" }).getByRole("listitem")).toHaveCount(2);
-  await expect(page.getByText("시작 기물은 로얄 포함 최대 6기입니다. 현재 7기입니다.")).toBeVisible();
-  for (const button of await entrances(page)) await expect(button).toBeDisabled();
+  await card.getByRole("radio", { name: "승천 2단계" }).check();
+  await expect(card.getByRole("list", { name: "적용되는 승천 제약" }).getByRole("listitem")).toHaveCount(2);
+  await expect(card.getByText("시작 기물은 로얄 포함 최대 6기입니다. 현재 7기입니다.")).toBeVisible();
+  await expect(chronicleEntrance(page)).toBeDisabled();
+  for (const button of await basicEntrances(page)) await expect(button).toBeEnabled();
+
+  // 기본 던전은 승천 2단계 선택 상태에서도 제한 없이 입장되고 타이머가 없다.
+  await page.getByRole("button", { name: /오프닝 입장/ }).click();
+  await page.locator('.map-node[data-kind="combat"]:enabled').first().click();
+  await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
+  await expect(page.getByRole("timer")).toHaveCount(0);
 });
 
-test("승천 3단계는 강화 기물 이름을 표시하고 모든 입장을 막는다", async ({ page }) => {
+test("승천 3단계는 강화 기물 이름을 표시하고 크로니클 입장만 막는다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seedProfile(page, ["tempest_pawn"]);
-  await page.getByRole("radio", { name: "승천 2단계" }).check();
-  for (const button of await entrances(page)) await expect(button).toBeEnabled();
+  const card = chronicleCard(page);
+  await card.getByRole("radio", { name: "승천 2단계" }).check();
+  await expect(chronicleEntrance(page)).toBeEnabled();
+  for (const button of await basicEntrances(page)) await expect(button).toBeEnabled();
 
-  await page.getByRole("radio", { name: "승천 3단계" }).check();
-  await expect(page.getByRole("list", { name: "적용되는 승천 제약" }).getByRole("listitem")).toHaveCount(3);
-  await expect(page.getByText(/강화된 시작 기물을 편성에서 빼세요/)).toContainText("템페스트 폰");
-  for (const button of await entrances(page)) await expect(button).toBeDisabled();
+  await card.getByRole("radio", { name: "승천 3단계" }).check();
+  await expect(card.getByRole("list", { name: "적용되는 승천 제약" }).getByRole("listitem")).toHaveCount(3);
+  await expect(card.getByText(/강화된 시작 기물을 편성에서 빼세요/)).toContainText("템페스트 폰");
+  await expect(chronicleEntrance(page)).toBeDisabled();
+  for (const button of await basicEntrances(page)) await expect(button).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
-test("승천 전투 시간은 모달에서 정지하고 새로고침 뒤에도 이어지며 만료 시 패배한다", async ({ page }) => {
+test("승천 전투 시간은 크로니클에서 동작하고 모달 정지·새로고침 유지·만료 패배를 처리한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.install();
   await seedProfile(page, []);
-  await page.getByRole("radio", { name: "승천 1단계" }).check();
-  await page.getByRole("button", { name: /오프닝 입장/ }).click();
+  await chronicleCard(page).getByRole("radio", { name: "승천 1단계" }).check();
+  await chronicleEntrance(page).click();
   await page.locator('.map-node[data-kind="combat"]:enabled').first().click();
   const clock = page.getByRole("timer");
   await expect(clock).toHaveText("03:00");

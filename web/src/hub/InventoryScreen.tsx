@@ -47,16 +47,16 @@ function modeMeta(mode: InventoryRoomMode): {
         eyebrow: "CHESSLAYER · SQUAD JOIN",
         title: "합류",
         subtitle:
-          "인벤토리의 미배치 기물을 부대 보드로 드래그하거나 선택해 합류시키거나 기존 기물과 교체하세요.",
-        boardHint: "미배치 기물을 부대 보드로 드래그하거나 클릭해 선택 · 우클릭으로 상세창",
+          "인벤토리의 미배치 기물을 부대 보드로 드래그하거나 선택해 합류·교체하고, 배치된 기물은 인벤토리 보드로 되돌리세요.",
+        boardHint: "미배치 기물 드래그·선택으로 합류 · 배치 기물 클릭으로 해제 준비",
       };
     case "sacrifice":
       return {
         eyebrow: "CHESSLAYER · SACRIFICE ROOM",
         title: "제물방",
         subtitle:
-          "미배치 기물 1기를 제물로 바쳐 대상 기물의 랜덤 특수능력을 재추첨합니다.",
-        boardHint: "클릭으로 재추첨 대상 선택 · 우클릭으로 상세창",
+          "미배치 기물 1~3기를 제물로 바쳐 대상 기물의 랜덤 특수능력 1~3개를 새로 추첨합니다.",
+        boardHint: "대상 기물 선택 후 제물 1~3기를 올려 재추첨 · 우클릭으로 상세창",
       };
     case "enhancement":
       return {
@@ -98,7 +98,10 @@ export function InventoryScreen({
   onUseJoinContract: (ownedPieceId: number, cell: number) => Promise<boolean>;
   onUsePositionSwap: (fromCell: number, toCell: number) => Promise<boolean>;
   onReturnStartingPiece: (cell: number) => Promise<boolean>;
-  onRerollRandomAbilities: (targetPieceId: number, sacrificePieceId: number) => Promise<RerollAbilityResult | null>;
+  onRerollRandomAbilities: (
+    targetPieceId: number,
+    sacrificePieceIds: number[],
+  ) => Promise<RerollAbilityResult | null>;
   onEnhancePiece: (
     targetPieceId: number,
     targetKind: number,
@@ -111,13 +114,13 @@ export function InventoryScreen({
   onBack: () => void;
 }) {
   const squadBoardRef = useRef<HTMLDivElement>(null);
+  const inventoryBoardRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<InventoryRoomMode>(initialMode);
   const inventory = snapshot?.inventory ?? [];
   const totalPages = Math.max(1, Math.ceil(inventory.length / BOARD_SLOTS));
   const [rawPage, setRawPage] = useState(0);
   const page = Math.min(rawPage, totalPages - 1);
   const [selectedPieceId, setSelectedPieceId] = useState<number | null>(null);
-  const [rerollTargetId, setRerollTargetId] = useState<number | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [landingCells, setLandingCells] = useState<Set<number>>(() => new Set());
   const [deleteConfirm, setDeleteConfirm] = useState<
@@ -160,6 +163,7 @@ export function InventoryScreen({
   const drag = useFormationDrag({
     snapshot,
     boardRef: squadBoardRef,
+    inventoryBoardRef,
     disabled: mode !== "join" || inspecting !== null || enhancingTarget !== null,
     onUseJoinContract,
     onUsePositionSwap,
@@ -238,12 +242,22 @@ export function InventoryScreen({
     [inventory, pageItems, selectedPieceId],
   );
 
-  const rerollTarget = inventory.find((piece) => piece.id === rerollTargetId) ?? null;
+  const selectedSquadSlot = useMemo(() => {
+    if (drag.selectedSwapCell === null) return null;
+    return (
+      (snapshot?.starting_position ?? []).find((slot) => slot.cell === drag.selectedSwapCell) ??
+      null
+    );
+  }, [drag.selectedSwapCell, snapshot?.starting_position]);
+
+  const canClickToReturn =
+    mode === "join" && selectedSquadSlot !== null && !selectedSquadSlot.royal;
+  const isReturnTargetActive =
+    mode === "join" && (drag.canReturnDraggedSlot || canClickToReturn);
+
   const boardSelectionId = mode === "join"
-    ? drag.selectedJoinId
-    : mode === "sacrifice"
-      ? rerollTarget?.id
-      : selectedPiece?.id;
+    ? (drag.selectedJoinId ?? selectedSquadSlot?.owned_piece_id ?? null)
+    : selectedPiece?.id;
 
   const inspectedPiece = inspecting?.piece ?? null;
 
@@ -290,7 +304,6 @@ export function InventoryScreen({
     drag.resetSelection();
     setHint(null);
     setMode(nextMode);
-    setRerollTargetId(null);
     setEnhancingTarget(null);
   };
 
@@ -390,6 +403,13 @@ export function InventoryScreen({
             ← 메인 허브로 돌아가기
           </button>
         </div>
+        {mode === "sacrifice" ? (
+          <SacrificeRoomScreen
+            inventory={inventory}
+            onReroll={onRerollRandomAbilities}
+            onInspectPiece={inspectOwnedPiece}
+          />
+        ) : (
         <section className="inventory-board-panel" aria-label="인벤토리 체스 보드">
           <div className="inventory-board-toolbar">
             <div>
@@ -502,7 +522,17 @@ export function InventoryScreen({
           )}
 
           <div className="expedition-board-stage-wrap inventory-board-stage-wrap">
-            <BoardFrame showCoords={false} className="inventory-board-frame">
+            <BoardFrame
+              showCoords={false}
+              frameRef={inventoryBoardRef}
+              className={[
+                "inventory-board-frame",
+                isReturnTargetActive ? "is-return-drop-target" : "",
+                mode === "join" && drag.isReturningToInventory ? "is-return-drop-hover" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
               <ChessBoard
                 role="grid"
                 aria-label="8x8 인벤토리 보관 보드"
@@ -511,7 +541,8 @@ export function InventoryScreen({
                   const isSelected = owned !== null && boardSelectionId === owned.id;
                   const isJoinDraggable =
                     mode === "join" && owned !== null && !owned.deployed;
-                  const isJoinBlocked = mode === "join" && owned !== null && owned.deployed;
+                  const isJoinDeployed = mode === "join" && owned !== null && owned.deployed;
+                  const isReturnEmptyTarget = owned === null && canClickToReturn;
                   const isEnhancementTarget = mode === "enhancement" && owned !== null;
 
                   return (
@@ -519,18 +550,25 @@ export function InventoryScreen({
                       key={cell}
                       cell={cell}
                       role="gridcell"
-                      disabled={owned === null}
+                      disabled={owned === null && !isReturnEmptyTarget}
                       data-inventory-slot={cell}
                       data-owned-piece-id={owned?.id}
                       aria-selected={isSelected}
-                      aria-label={owned ? `${owned.name} (ID ${owned.id})` : `빈 보관 칸 ${cell + 1}`}
+                      aria-label={
+                        owned
+                          ? `${owned.name} (ID ${owned.id})${isJoinDeployed ? " · 배치 중" : ""}`
+                          : isReturnEmptyTarget
+                            ? "선택한 기물을 인벤토리로 되돌리기"
+                            : `빈 보관 칸 ${cell + 1}`
+                      }
                       className={[
                         "inventory-board-square",
                         owned ? "has-piece" : "is-empty",
                         isSelected ? "selected is-selected" : "",
                         owned?.deployed ? "is-deployed" : "",
                         isJoinDraggable ? "is-join-draggable" : "",
-                        isJoinBlocked ? "is-join-blocked" : "",
+                        isJoinDeployed ? "is-join-deployed" : "",
+                        isReturnEmptyTarget ? "is-return-empty-target" : "",
                         isEnhancementTarget ? "is-enhancement-target" : "",
                       ]
                         .filter(Boolean)
@@ -549,16 +587,17 @@ export function InventoryScreen({
                         }
                         if (mode === "join") {
                           if (drag.consumeSuppressedClick()) return;
-                          if (!owned) return;
+                          if (!owned) {
+                            if (isReturnEmptyTarget) {
+                              void drag.returnSelectedPiece();
+                            }
+                            return;
+                          }
                           setSelectedPieceId(owned.id);
                           drag.selectInventoryPiece(owned, event.currentTarget);
                           return;
                         }
                         if (!owned) return;
-                        if (mode === "sacrifice") {
-                          setRerollTargetId(owned.id);
-                          return;
-                        }
                         setSelectedPieceId(owned.id);
                         if (mode === "enhancement") {
                           const boardEl = event.currentTarget.closest(".board");
@@ -637,10 +676,16 @@ export function InventoryScreen({
                 }
               />
             </BoardFrame>
+            {mode === "join" && drag.isReturningToInventory && (
+              <div className="inventory-return-drop-badge" aria-hidden="true">
+                놓아서 인벤토리로 되돌리기
+              </div>
+            )}
           </div>
         </section>
+        )}
 
-        {mode !== "inventory" && (
+        {mode !== "inventory" && mode !== "sacrifice" && (
         <aside className="inventory-detail-panel" aria-label="선택된 기물 및 모드 액션">
           {mode === "join" && (
             <section className="inventory-squad-panel" aria-label="부대 보드">
@@ -648,7 +693,7 @@ export function InventoryScreen({
                 <div>
                   <strong>부대 보드 · 시작 포지션 {snapshot?.starting_position.length ?? 0}기</strong>
                   <span className="inventory-board-hint">
-                    보유 기물을 배치하거나 교체 · 배치 기물을 선택해 이동, 교환 또는 해제
+                    보유 기물을 배치·교체 · 배치 기물을 인벤토리로 드래그하거나 선택해 해제
                   </span>
                 </div>
               </div>
@@ -667,15 +712,6 @@ export function InventoryScreen({
                 onHint={setHint}
               />
             </section>
-          )}
-
-          {mode === "sacrifice" && (
-            <SacrificeRoomScreen
-              key={rerollTarget?.id ?? "select-target"}
-              inventory={inventory}
-              target={rerollTarget}
-              onReroll={onRerollRandomAbilities}
-            />
           )}
 
           {mode === "enhancement" && (

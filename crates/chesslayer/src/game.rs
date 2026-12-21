@@ -324,30 +324,19 @@ impl Game {
         dungeon_id: &str,
         profile: &crate::profile::Profile,
         expedition_id: Option<String>,
-        ascension: u8,
-        developer_mode: bool,
     ) -> Result<Self, String> {
-        Self::new_with_route_and_profile(
-            seed, ExpeditionRoute::dungeon(dungeon_id), profile, expedition_id, ascension, developer_mode,
+        let roster = profile.materialize_starting_roster().map_err(|err| err.to_string())?;
+        Self::new_with_route_and_roster(
+            seed,
+            ExpeditionRoute::dungeon(dungeon_id),
+            content::dungeons::registry(),
+            roster,
+            expedition_id,
         )
     }
 
     pub fn new_chronicle_with_profile(
         seed: u32,
-        profile: &crate::profile::Profile,
-        expedition_id: Option<String>,
-        ascension: u8,
-        developer_mode: bool,
-    ) -> Result<Self, String> {
-        Self::new_with_route_and_profile(
-            seed, ExpeditionRoute::chronicle(content::dungeons::registry().chronicle_ids()),
-            profile, expedition_id, ascension, developer_mode,
-        )
-    }
-
-    fn new_with_route_and_profile(
-        seed: u32,
-        route: ExpeditionRoute,
         profile: &crate::profile::Profile,
         expedition_id: Option<String>,
         ascension: u8,
@@ -360,7 +349,11 @@ impl Game {
             .map_err(|err| err.to_string())?;
         let roster = profile.materialize_starting_roster().map_err(|err| err.to_string())?;
         let mut game = Self::new_with_route_and_roster(
-            seed, route, content::dungeons::registry(), roster, expedition_id,
+            seed,
+            ExpeditionRoute::chronicle(content::dungeons::registry().chronicle_ids()),
+            content::dungeons::registry(),
+            roster,
+            expedition_id,
         )?;
         game.ascension = ascension;
         Ok(game)

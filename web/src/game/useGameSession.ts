@@ -168,7 +168,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     if (source === "start") persist(game.export_state(), isDeveloperRun);
     setError("");
   }
-  function startDungeon(dungeonId = "opening", ascension = 0) {
+  function startDungeon(dungeonId = "opening") {
     runRequest.current++;
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -177,7 +177,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
         ? crypto.randomUUID()
         : `run-${Date.now()}-${seed}`;
       const game = profile
-        ? WebGame.start_dungeon_with_profile(seed, dungeonId, profile, expeditionId, ascension, storage.developerMode)
+        ? WebGame.start_dungeon_with_profile(seed, dungeonId, profile, expeditionId)
         : WebGame.start_dungeon(seed, dungeonId);
       install(game, storage.developerMode, "start");
     } catch (cause) { setError(String(cause)); }

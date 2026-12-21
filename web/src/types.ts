@@ -502,11 +502,15 @@ export interface SacrificeResult {
   shard_amount: number;
 }
 
+export interface SacrificedPieceSummary {
+  id: number;
+  key: string;
+  name: string;
+}
+
 export interface RerollAbilityResult {
   target_piece_id: number;
-  sacrificed_piece_id: number;
-  sacrificed_key: string;
-  sacrificed_name: string;
+  sacrificed_pieces: SacrificedPieceSummary[];
   previous_abilities: RandomAbilityView[];
   new_abilities: RandomAbilityView[];
 }

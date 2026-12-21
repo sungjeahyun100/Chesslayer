@@ -337,7 +337,10 @@ impl Game {
     }
 
     fn validate_saved_boundary(&self, ctx: &RestoreContext) -> Result<(), SaveError> {
-        if self.ascension > MAX_ASCENSION || (!self.is_product_run() && self.ascension != 0) {
+        if self.ascension > MAX_ASCENSION
+            || (!self.is_product_run() && self.ascension != 0)
+            || (self.route.kind != ExpeditionKind::Chronicle && self.ascension != 0)
+        {
             return Err(ctx.field("ascension").invalid("invalid ascension level"));
         }
         let limit = AscensionRules::for_level(self.ascension).battle_time_limit_ms;

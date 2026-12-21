@@ -325,10 +325,11 @@ test("신규 플레이어의 초기 프로필이 메인 허브에 올바르게 �
   await expect(page.locator(".hub-board-square.has-living")).toHaveCount(2);
 });
 
-test("제물방에서 배치 기물의 능력을 재추첨하고 제물 소멸과 결과를 복원한다", async ({
+test("제물방에서 배치 기물의 능력을 3기 제물로 재추첨하고 제물 소멸과 결과를 복원한다", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
 
   const seededProfile = await page.evaluate(async (key) => {
@@ -342,6 +343,8 @@ test("제물방에서 배치 기물의 능력을 재추첨하고 제물 소멸�
           { key: "knight", random_abilities: ["max_mana_plus_1"] },
           { key: "pawn" },
           { key: "rook", random_abilities: ["move_mana_plus_3", "attack_plus_2", "health_plus_1"] },
+          { key: "bishop" },
+          { key: "pawn" },
         ],
       }));
       profile.use_join_contract(1n, 57);
@@ -368,32 +371,29 @@ test("제물방에서 배치 기물의 능력을 재추첨하고 제물 소멸�
   expect(squareBox).not.toBeNull();
   expect(Math.abs(squareBox!.width - squareBox!.height)).toBeLessThanOrEqual(1);
 
-  // 보드 DOM 노드에 마커를 달아 모드 전환 시에도 동일 보드가 유지됨을 검증
-  await board.evaluate((el) => {
-    (window as unknown as { __invBoardRef?: Element }).__invBoardRef = el;
-  });
-
   const rerollTab = page.getByRole("tab", { name: "제물방 · 재추첨" });
   await rerollTab.click();
   await expect(invScreen).toHaveAttribute("data-room-mode", "sacrifice");
   await expect(page.getByLabel("보유 조각")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /계약서.*교환/ })).toHaveCount(0);
-  expect(
-    await board.evaluate((el) => (window as unknown as { __invBoardRef?: Element }).__invBoardRef === el),
-  ).toBe(true);
 
-  const knight = page.getByRole("gridcell", { name: "나이트 (ID 1)" });
-  const pawn = page.getByRole("gridcell", { name: "폰 (ID 2)" });
-  const rook = page.getByRole("gridcell", { name: "룩 (ID 3)" });
+  const altar = page.locator(".sacrifice-altar-layout");
+  await expect(altar).toBeVisible();
+  await expect(altar).toHaveAttribute("data-sacrifice-step", "target");
+
+  const knight = altar.locator('.sacrifice-piece-tile[data-owned-piece-id="1"]');
+  const pawn1 = altar.locator('.sacrifice-piece-tile[data-owned-piece-id="2"]');
+  const rook = altar.locator('.sacrifice-piece-tile[data-owned-piece-id="3"]');
+  const bishop = altar.locator('.sacrifice-piece-tile[data-owned-piece-id="4"]');
+  const pawn2 = altar.locator('.sacrifice-piece-tile[data-owned-piece-id="5"]');
   const currentAbilities = page.getByRole("region", { name: "현재 랜덤 특수능력" });
-  const sacrifice = page.getByRole("combobox", { name: "제물 기물" });
-  const reroll = page.getByRole("button", { name: "재추첨", exact: true });
+  const executeBtn = altar.locator(".sacrifice-execute-btn");
   const confirmation = page.getByRole("alertdialog", { name: "랜덤 특수능력 재추첨 확인" });
   const confirm = confirmation.getByRole("button", { name: "제물 소멸 및 재추첨 확정" });
 
-  await expect(reroll).toHaveCount(0);
-  await rook.click();
-  await expect(currentAbilities).toContainText("마나 소비량이 3 증가합니다 (페널티)");
+  await expect(executeBtn).toBeDisabled();
+
+  // 우클릭으로 공용 기물 상세창 표시 확인
   await rook.click({ button: "right" });
   const inspection = page.getByRole("dialog", { name: "룩 상세정보" });
   await expect(inspection.getByTestId("inspection-move-mana")).toContainText("6");
@@ -402,22 +402,91 @@ test("제물방에서 배치 기물의 능력을 재추첨하고 제물 소멸�
   await expect(inspection.locator('[data-random-ability="move_mana_plus_3"]')).toContainText("행마 마나 소비량");
   await inspection.getByRole("button", { name: "닫기" }).click();
 
+  // 우측 제단 규칙 카드에 전체 초기화 문구 강조 확인
+  await expect(page.getByRole("region", { name: "재추첨 결과" })).toContainText(
+    "항상 기존 능력 전체가 초기화되고, 바친 제물 수만큼만 새로 부여됩니다.",
+  );
+
+  // 페널티 톤 + 능력 3개 보유 기물(룩)에 제물 1기만 올렸을 때 감소 경고/소멸 예정 배지 검증
+  await rook.click();
+  await expect(currentAbilities).toContainText("마나 소비량이 3 증가합니다 (페널티)");
+  await expect(currentAbilities.locator('[data-ability-slot="0"]')).toHaveClass(/is-penalty/);
+  await pawn1.click();
+  await expect(currentAbilities.locator('[data-ability-slot="0"]')).toHaveClass(/is-will-replace/);
+  await expect(currentAbilities.locator('[data-ability-slot="0"]')).toContainText("교체 예정");
+  await expect(currentAbilities.locator('[data-ability-slot="1"]')).toHaveClass(/is-will-be-lost/);
+  await expect(currentAbilities.locator('[data-ability-slot="1"]')).toContainText("소멸 예정");
+  await expect(currentAbilities.locator('[data-ability-slot="2"]')).toHaveClass(/is-will-be-lost/);
+  await expect(currentAbilities.locator('[data-ability-slot="2"]')).toContainText("소멸 예정");
+  await expect(altar.locator(".sacrifice-reduction-warning")).toContainText(
+    "주의: 현재 능력 3개가 모두 초기화되고 1개만 남습니다.",
+  );
+  await expect(executeBtn).toHaveClass(/is-reduction-warning/);
+  await expect(executeBtn).toHaveText("제물 1기 바쳐 능력 1개로 전체 교체 (기존 2개 소멸)");
+
+  await executeBtn.click();
+  await expect(confirmation).toContainText(
+    "기존 보유 능력은 모두 초기화되며, 바친 제물 수(1기)만큼만 새로 추첨됩니다.",
+  );
+  const lossBox = confirmation.getByRole("region", { name: "능력 감소 경고" });
+  await expect(lossBox).toContainText("능력 수가 3개 → 1개로 줄어듭니다.");
+  await expect(lossBox).toContainText("무거운 행마 (+3)");
+  await expect(lossBox).toContainText("공격력 증가 (+2)");
+  await expect(lossBox).toContainText("체력 증가 (+1)");
+  await page.keyboard.press("Escape");
+  await expect(confirmation).not.toBeVisible();
+
+  // 대상 변경 -> 배치된 나이트 선택 -> 자동으로 제물 선택 단계 이동 (제물 1기 유지)
+  await page.getByRole("button", { name: "대상 변경" }).click();
+  await expect(altar).toHaveAttribute("data-sacrifice-step", "target");
   await knight.click();
-  await expect(knight).toHaveClass(/is-deployed/);
+  await expect(altar).toHaveAttribute("data-sacrifice-step", "sacrifice");
+  await expect(knight).toBeDisabled();
+  await expect(rook).toBeDisabled();
   await expect(currentAbilities).toContainText("마나 증폭");
   await expect(currentAbilities).toContainText("최대 마나량이 1 증가");
-  await expect(reroll).toBeDisabled();
-  await expect(sacrifice.getByRole("option")).toHaveText(["미배치 기물 선택", "폰 (#2)"]);
-  await sacrifice.selectOption("2");
-  await reroll.click();
+
+  // 기존 제물(폰 #2) 해제 후 미배치 제물 3기 투입 -> 교체 예정(1) + 새 능력 부여(2) 확인
+  await altar.locator('[data-sacrifice-slot="0"]').click();
+  await expect(executeBtn).toBeDisabled();
+  await pawn1.click();
+  await bishop.click();
+  await pawn2.click();
+  await expect(page.getByRole("tab", { name: "2. 제물 선택 (3/3)" })).toBeVisible();
+  await expect(currentAbilities.locator(".is-reroll-targeted")).toHaveCount(3);
+  await expect(currentAbilities.locator('[data-ability-slot="0"]')).toContainText("교체 예정");
+  await expect(currentAbilities.locator('[data-ability-slot="1"]')).toContainText("새 능력 부여");
+  await expect(currentAbilities.locator('[data-ability-slot="2"]')).toContainText("새 능력 부여");
+  await expect(altar.locator('[data-sacrifice-slot="0"]')).toHaveAttribute("data-occupied-piece-id", "2");
+  await expect(altar.locator('[data-sacrifice-slot="1"]')).toHaveAttribute("data-occupied-piece-id", "4");
+  await expect(altar.locator('[data-sacrifice-slot="2"]')).toHaveAttribute("data-occupied-piece-id", "5");
+
+  // 제물 슬롯 클릭 해제 및 재투입
+  await altar.locator('[data-sacrifice-slot="1"]').click();
+  await expect(page.getByRole("tab", { name: "2. 제물 선택 (2/3)" })).toBeVisible();
+  await expect(currentAbilities.locator(".is-reroll-targeted")).toHaveCount(2);
+  await bishop.click();
+  await expect(page.getByRole("tab", { name: "2. 제물 선택 (3/3)" })).toBeVisible();
+
+  // 확인 다이얼로그 Escape 취소 시 상태 미변경
+  await expect(executeBtn).toHaveText("제물 3기 바쳐 능력 3개로 전체 교체");
+  await expect(executeBtn).not.toHaveClass(/is-reduction-warning/);
+  await executeBtn.click();
   await expect(confirmation).toContainText("영구 소멸");
+  await expect(confirmation).toContainText(
+    "기존 보유 능력은 모두 초기화되며, 바친 제물 수(3기)만큼만 새로 추첨됩니다.",
+  );
+  await expect(confirmation.getByRole("region", { name: "능력 감소 경고" })).toHaveCount(0);
+  await expect(confirmation).toContainText("폰 (#2)");
+  await expect(confirmation).toContainText("비숍 (#4)");
+  await expect(confirmation).toContainText("폰 (#5)");
   await expect(confirmation.getByRole("button", { name: "취소" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(confirmation).not.toBeVisible();
-  await expect(reroll).toBeFocused();
+  await expect(executeBtn).toBeFocused();
   expect(await page.evaluate((key) => localStorage.getItem(key), PROFILE_KEY)).toBe(seededProfile);
 
-  // 한 번만 저장 실패를 주입해 제물 소멸과 능력 변경이 함께 롤백되는지 확인한다.
+  // 한 번만 저장 실패를 주입해 제물 소멸과 능력 변경이 함께 롤백되는지 확인
   await page.evaluate((profileKey) => {
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -428,44 +497,69 @@ test("제물방에서 배치 기물의 능력을 재추첨하고 제물 소멸�
       setItem.call(this, key, value);
     };
   }, PROFILE_KEY);
-  await reroll.click();
+  await executeBtn.click();
   await confirm.click();
   await expect(confirmation).not.toBeVisible();
   await expect(page.getByRole("alert")).toContainText("되돌렸습니다");
   await expect(currentAbilities).toContainText("마나 증폭");
-  await expect(pawn).toBeVisible();
+  await expect(pawn1).toBeVisible();
+  await expect(bishop).toBeVisible();
+  await expect(pawn2).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key), PROFILE_KEY)).toBe(seededProfile);
 
-  await reroll.click();
+  // 실제 3기 제물 재추첨 확정
+  await executeBtn.click();
   await confirm.click();
   const result = page.getByRole("region", { name: "재추첨 결과" });
-  await expect(result).toBeVisible();
+  await expect(result.getByRole("heading", { name: "재추첨 완료" })).toBeVisible();
   await expect(result.getByRole("region", { name: "변경 전" })).toContainText("마나 증폭");
-  const newAbility = await result.getByRole("region", { name: "변경 후" }).locator("li").textContent();
-  expect(newAbility).toBeTruthy();
-  expect(newAbility).not.toContain("마나 증폭");
-  await expect(result).toContainText("폰 (#2) 제물 소멸");
-  await expect(currentAbilities.locator("li")).toHaveText(newAbility);
-  await expect(pawn).toHaveCount(0);
+  const newAbilityItems = result.getByRole("region", { name: "변경 후" }).locator("li");
+  await expect(newAbilityItems).toHaveCount(3);
+  const newAbilityNames = await newAbilityItems.locator("strong").allTextContents();
+  expect(newAbilityNames).toHaveLength(3);
+  for (const name of newAbilityNames) {
+    await expect(currentAbilities).toContainText(name.trim());
+  }
+  await expect(result).toContainText("폰 (#2)");
+  await expect(result).toContainText("비숍 (#4)");
+  await expect(result).toContainText("폰 (#5)");
 
-  // 강화방 모드로 전환 -> 동일 보드 유지, 보드에서 룩 선택
+  // 제물 3기 제거 & 대상 유지 & 제물 슬롯 초기화 확인
+  await expect(pawn1).toHaveCount(0);
+  await expect(bishop).toHaveCount(0);
+  await expect(pawn2).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "2. 제물 선택 (0/3)" })).toBeVisible();
+  await expect(page.getByText("제물로 바칠 다른 미배치 기물이 없습니다.")).toBeVisible();
+
+  // 데스크톱 및 모바일 가로 넘침 없음 확인
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+  ).toBe(false);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+  ).toBe(false);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // 강화방 모드로 전환 -> 보드에서 룩 선택 가능 확인
   await page.getByRole("tab", { name: "강화방" }).click();
   await expect(invScreen).toHaveAttribute("data-room-mode", "enhancement");
-  expect(
-    await board.evaluate((el) => (window as unknown as { __invBoardRef?: Element }).__invBoardRef === el),
-  ).toBe(true);
-
   await page.locator('.inventory-board-square[data-owned-piece-id="3"]').click();
   await expect(page.locator(".sacrifice-detail-panel")).toContainText("룩");
   await expect(page.locator(".permanent-upgrade-screen")).toBeVisible();
 
+  // 새로고침 후 제물 3기 제거와 새 능력 3개 유지 확인
   await page.reload();
   await enterMainHub(page);
   await page.getByRole("button", { name: /인벤토리/ }).click();
   await rerollTab.click();
   await knight.click();
-  await expect(currentAbilities.locator("li")).toHaveText(newAbility);
-  await expect(pawn).toHaveCount(0);
+  for (const name of newAbilityNames) {
+    await expect(currentAbilities).toContainText(name.trim());
+  }
+  await expect(pawn1).toHaveCount(0);
+  await expect(bishop).toHaveCount(0);
+  await expect(pawn2).toHaveCount(0);
   await expect(page.getByText("제물로 바칠 다른 미배치 기물이 없습니다.")).toBeVisible();
 });
 
@@ -647,6 +741,30 @@ test("인벤토리 합류 탭에서 인벤토리 보드와 부대 보드를 나�
   await replaceDialog.getByRole("button", { name: "교체 확정" }).click();
   await expect(b1Cell).toHaveAttribute("aria-label", /룩/);
   await expect(rookSlot).toHaveClass(/is-deployed/);
+  await expect(knightSlot).not.toHaveClass(/is-deployed/);
+
+  // 3-1) 부대 보드의 비로얄 기물을 인벤토리 보드로 드래그해 되돌린다.
+  await dragFromTo(page, b1Cell, invBoard);
+  await expect(b1Cell).toHaveAttribute("aria-label", /빈 칸/);
+  await expect(rookSlot).not.toHaveClass(/is-deployed/);
+  await expect(page.locator(".hub-hint-banner")).toContainText("인벤토리로 돌려보냈습니다");
+
+  // 3-2) 로얄 기물은 인벤토리 보드로 드래그해도 반환되지 않는다.
+  await dragFromTo(page, e1Cell, invBoard);
+  await expect(e1Cell).toHaveAttribute("aria-label", /킹/);
+  await expect(page.locator(".hub-hint-banner")).toContainText("로얄 기물은 인벤토리로 되돌릴 수 없습니다");
+
+  // 3-3) 인벤토리의 배치된 기물을 눌러 선택하고 빈 인벤토리 칸을 눌러 되돌린다.
+  await dragFromTo(page, knightSlot, b1Cell);
+  await joinDialog.getByRole("button", { name: "합류 확정" }).click();
+  await expect(b1Cell).toHaveAttribute("aria-label", /나이트/);
+  await expect(knightSlot).toHaveClass(/is-deployed/);
+
+  await knightSlot.click();
+  await expect(b1Cell).toHaveClass(/is-swap-origin/);
+  await expect(page.getByRole("button", { name: "배치 해제" })).toBeVisible();
+  await page.locator('.inventory-board-square[aria-label="선택한 기물을 인벤토리로 되돌리기"]').first().click();
+  await expect(b1Cell).toHaveAttribute("aria-label", /빈 칸/);
   await expect(knightSlot).not.toHaveClass(/is-deployed/);
 
   // 4) 모바일 뷰포트(390x844)에서도 가로 넘침 없이 두 보드가 모두 표시됨을 확인

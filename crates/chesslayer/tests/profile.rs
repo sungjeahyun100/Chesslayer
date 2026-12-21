@@ -278,12 +278,18 @@ fn free_position_swap_supports_move_and_swap_and_rejects_invalid_requests() {
 
 #[test]
 fn reroll_consumes_undeployed_sacrifice_and_updates_the_deployed_target() {
+    use chesslayer::profile::MAX_RANDOM_ABILITIES_PER_PIECE;
+    use std::collections::HashSet;
+
     let mut profile = Profile::new();
     let target = profile
         .register_owned_piece_with_abilities(KNIGHT, vec![RandomAbilityId::MaxManaPlus1], None)
         .unwrap();
     let deployed = profile.register_owned_piece(ROOK, None).unwrap();
-    let sacrifice = profile.register_owned_piece(BISHOP, None).unwrap();
+    let sac1 = profile.register_owned_piece(BISHOP, None).unwrap();
+    let sac2 = profile.register_owned_piece(PAWN, None).unwrap();
+    let sac3 = profile.register_owned_piece(PAWN, None).unwrap();
+    let sac4 = profile.register_owned_piece(PAWN, None).unwrap();
     let policy = FormationPolicy::default();
     let target_cell = Position::new(1, 7);
     profile.use_join_contract(target, target_cell, &policy, None).unwrap();
@@ -291,62 +297,116 @@ fn reroll_consumes_undeployed_sacrifice_and_updates_the_deployed_target() {
     let before = profile.export_state();
 
     let request = Some("reroll-knight");
+    assert!(matches!(
+        profile.reroll_random_abilities(target, &[], 7, request),
+        Err(ProfileError::InvalidSacrificePieces(_))
+    ));
+    assert!(matches!(
+        profile.reroll_random_abilities(target, &[sac1, sac2, sac3, sac4], 7, request),
+        Err(ProfileError::InvalidSacrificePieces(_))
+    ));
+    assert!(matches!(
+        profile.reroll_random_abilities(target, &[sac1, sac1], 7, request),
+        Err(ProfileError::InvalidSacrificePieces(_))
+    ));
     assert_eq!(
-        profile.reroll_random_abilities(target, target, 7, request),
+        profile.reroll_random_abilities(target, &[target], 7, request),
         Err(ProfileError::CannotSacrificeTarget)
     );
     assert_eq!(
-        profile.reroll_random_abilities(target, deployed, 7, request),
+        profile.reroll_random_abilities(target, &[deployed], 7, request),
         Err(ProfileError::PieceAlreadyDeployed(deployed))
     );
     assert_eq!(
-        profile.reroll_random_abilities(999, sacrifice, 7, request),
+        profile.reroll_random_abilities(999, &[sac1], 7, request),
         Err(ProfileError::PieceNotOwned(999))
     );
     assert_eq!(
-        profile.reroll_random_abilities(target, 999, 7, request),
+        profile.reroll_random_abilities(target, &[999], 7, request),
         Err(ProfileError::PieceNotOwned(999))
     );
     assert_eq!(profile.export_state(), before);
 
-    let result = profile.reroll_random_abilities(target, sacrifice, 7, request).unwrap();
-    assert_eq!(result.target_piece_id, target);
-    assert_eq!(result.sacrificed_piece_id, sacrifice);
-    assert_eq!(result.sacrificed_key, "bishop");
-    assert_eq!(result.previous_abilities, vec![RandomAbilityId::MaxManaPlus1.view()]);
-    assert_eq!(result.new_abilities.len(), 1);
-    assert_ne!(result.new_abilities, result.previous_abilities);
-    assert!(profile.inventory().get(sacrifice).is_none());
+    // 1) Sacrifice 1 piece -> 1 random ability rerolled.
+    let res1 = profile
+        .reroll_random_abilities(target, &[sac1], 7, request)
+        .unwrap();
+    assert_eq!(res1.target_piece_id, target);
+    assert_eq!(res1.sacrificed_pieces.len(), 1);
+    assert_eq!(res1.sacrificed_pieces[0].id, sac1);
+    assert_eq!(res1.sacrificed_pieces[0].key, "bishop");
+    assert_eq!(res1.previous_abilities, vec![RandomAbilityId::MaxManaPlus1.view()]);
+    assert_eq!(res1.new_abilities.len(), 1);
+    assert_ne!(res1.new_abilities, res1.previous_abilities);
+    assert!(profile.inventory().get(sac1).is_none());
+    assert!(profile.inventory().get(sac2).is_some());
     assert_eq!(profile.revision(), before.revision + 1);
     assert_eq!(profile.export_state().currencies, before.currencies);
-    assert_eq!(profile.starting_position().slot_at(target_cell).unwrap().owned_piece_id, Some(target));
-    let roster = profile.materialize_starting_roster().unwrap();
-    let knight = roster.iter().find(|piece| piece.origin == target_cell).unwrap();
-    assert_eq!(knight.random_abilities, vec![result.new_abilities[0].id]);
+    assert_eq!(
+        profile.starting_position().slot_at(target_cell).unwrap().owned_piece_id,
+        Some(target)
+    );
 
     let after = profile.export_state();
     assert_eq!(
-        profile.reroll_random_abilities(target, sacrifice, 7, Some(" reroll-knight ")),
+        profile.reroll_random_abilities(target, &[sac1], 7, Some(" reroll-knight ")),
         Err(ProfileError::DuplicateTransaction("reroll-knight".into()))
     );
     assert_eq!(profile.export_state(), after);
+
+    // 2) Sacrifice 2 pieces -> 2 distinct categories rerolled.
+    let extra1 = profile.register_owned_piece(PAWN, None).unwrap();
+    let res2 = profile
+        .reroll_random_abilities(target, &[sac2, extra1], 19, Some("reroll-two"))
+        .unwrap();
+    assert_eq!(res2.sacrificed_pieces.len(), 2);
+    assert_eq!(res2.new_abilities.len(), 2);
+    let cats2: HashSet<_> = res2.new_abilities.iter().map(|ab| ab.category).collect();
+    assert_eq!(cats2.len(), 2);
+    assert!(profile.inventory().get(sac2).is_none());
+    assert!(profile.inventory().get(extra1).is_none());
+
+    // 3) Sacrifice 3 pieces on deployed target -> 3 distinct categories reflected in materialize_starting_roster.
+    let extra2 = profile.register_owned_piece(PAWN, None).unwrap();
+    let res3 = profile
+        .reroll_random_abilities(target, &[sac3, sac4, extra2], 31, Some("reroll-three"))
+        .unwrap();
+    assert_eq!(res3.sacrificed_pieces.len(), MAX_RANDOM_ABILITIES_PER_PIECE);
+    assert_eq!(res3.new_abilities.len(), MAX_RANDOM_ABILITIES_PER_PIECE);
+    let cats3: HashSet<_> = res3.new_abilities.iter().map(|ab| ab.category).collect();
+    assert_eq!(cats3.len(), MAX_RANDOM_ABILITIES_PER_PIECE);
+    assert!(profile.inventory().get(sac3).is_none());
+    assert!(profile.inventory().get(sac4).is_none());
+    assert!(profile.inventory().get(extra2).is_none());
+    assert!(profile.inventory().get(deployed).is_some());
+
+    let roster = profile.materialize_starting_roster().unwrap();
+    let knight = roster.iter().find(|piece| piece.origin == target_cell).unwrap();
+    assert_eq!(
+        knight.random_abilities,
+        res3.new_abilities.iter().map(|ab| ab.id).collect::<Vec<_>>()
+    );
 }
 
 #[test]
 fn reroll_round_trips_new_abilities_and_replays_the_next_request() {
-    use chesslayer::content::random_abilities::ALL;
-    use std::collections::BTreeSet;
+    use chesslayer::profile::MAX_RANDOM_ABILITIES_PER_PIECE;
+    use std::collections::HashSet;
 
     let mut profile = Profile::new();
     let empty = profile.register_owned_piece(KNIGHT, None).unwrap();
-    let legacy_abilities = vec![RandomAbilityId::MaxManaPlus1; ALL.len() + 1];
+    let legacy_abilities = vec![RandomAbilityId::MaxManaPlus1; 5];
     let multi = profile
         .register_owned_piece_with_abilities(ROOK, legacy_abilities, None)
         .unwrap();
     let first = profile.register_owned_piece(PAWN, None).unwrap();
-    let second = profile.register_owned_piece(PAWN, None).unwrap();
+    let s1 = profile.register_owned_piece(PAWN, None).unwrap();
+    let s2 = profile.register_owned_piece(PAWN, None).unwrap();
+    let s3 = profile.register_owned_piece(PAWN, None).unwrap();
 
-    let result = profile.reroll_random_abilities(empty, first, 29, Some("first")).unwrap();
+    let result = profile
+        .reroll_random_abilities(empty, &[first], 29, Some("first"))
+        .unwrap();
     assert!(result.previous_abilities.is_empty());
     assert_eq!(result.new_abilities.len(), 1);
 
@@ -356,17 +416,21 @@ fn reroll_round_trips_new_abilities_and_replays_the_next_request() {
     assert_eq!(restored.export_state(), saved);
     assert_eq!(profile.snapshot(), restored.snapshot());
     assert_eq!(
-        restored.reroll_random_abilities(empty, second, 29, Some("first")),
+        restored.reroll_random_abilities(empty, &[s1], 29, Some("first")),
         Err(ProfileError::DuplicateTransaction("first".into()))
     );
 
-    let original = profile.reroll_random_abilities(multi, second, 41, Some("next")).unwrap();
-    let replayed = restored.reroll_random_abilities(multi, second, 41, Some("next")).unwrap();
+    let original = profile
+        .reroll_random_abilities(multi, &[s1, s2, s3], 41, Some("next"))
+        .unwrap();
+    let replayed = restored
+        .reroll_random_abilities(multi, &[s1, s2, s3], 41, Some("next"))
+        .unwrap();
     assert_eq!(original, replayed);
-    assert_eq!(original.previous_abilities.len(), ALL.len() + 1);
-    assert_eq!(original.new_abilities.len(), ALL.len());
-    let distinct: BTreeSet<_> = original.new_abilities.iter().map(|ability| ability.id).collect();
-    assert_eq!(distinct, ALL.iter().map(|definition| definition.id).collect());
+    assert_eq!(original.previous_abilities.len(), 5);
+    assert_eq!(original.new_abilities.len(), MAX_RANDOM_ABILITIES_PER_PIECE);
+    let categories: HashSet<_> = original.new_abilities.iter().map(|ab| ab.category).collect();
+    assert_eq!(categories.len(), MAX_RANDOM_ABILITIES_PER_PIECE);
     assert_eq!(profile.export_state(), restored.export_state());
 }
 
@@ -1579,7 +1643,7 @@ fn random_ability_catalog_keys_round_trip_through_profile_and_game_saves() {
     assert_eq!(profile.export_state(), saved);
     assert_eq!(profile.inventory().get(id).unwrap().random_abilities, abilities);
 
-    let mut game = Game::new_dungeon_with_profile(19, OPENING_ID, &profile, None, 0, false).unwrap();
+    let mut game = Game::new_dungeon_with_profile(19, OPENING_ID, &profile, None).unwrap();
     let node = game.available_nodes()[0];
     game.dispatch(Command::SelectNode { id: node }).unwrap();
     let snap = game.snapshot();
@@ -1634,8 +1698,6 @@ fn random_abilities_apply_per_instance_in_battle_without_mutating_piece_kind_and
         OPENING_ID,
         &profile,
         Some("exp-random-abilities".into()),
-        0,
-        false,
     )
     .unwrap();
     let node = game.available_nodes()[0];
@@ -1728,8 +1790,6 @@ fn clear_reward_excludes_dead_pieces_prevents_reroll_and_blocks_duplicate_claims
         OPENING_ID,
         &profile,
         Some("exp-clear-flow".into()),
-        0,
-        false,
     )
     .unwrap();
     let boss_encounter = game
@@ -1837,7 +1897,7 @@ fn clear_reward_policy_filters_deduplicates_and_validates_run_state() {
     let mut profile = Profile::new();
 
     // Non-victorious run rejected.
-    let ongoing = Game::new_dungeon_with_profile(5, OPENING_ID, &profile, Some("exp-ongoing".into()), 0, false)
+    let ongoing = Game::new_dungeon_with_profile(5, OPENING_ID, &profile, Some("exp-ongoing".into()))
         .unwrap();
     assert_eq!(
         profile.prepare_clear_reward_from_game(&ongoing, &ClearRewardPolicy::default()),
@@ -2340,6 +2400,45 @@ fn enhance_piece_clamps_chance_at_100_and_validates_inputs() {
         .unwrap();
     assert_eq!(result.chance_percent, 54);
     assert!(result.succeeded);
+}
+
+#[test]
+fn enhance_piece_respects_max_random_abilities_cap() {
+    use chesslayer::content::pieces::KNIGHTRIDER;
+    use chesslayer::profile::MAX_RANDOM_ABILITIES_PER_PIECE;
+
+    let mut profile = Profile::new();
+    let initial = vec![
+        RandomAbilityId::MaxManaPlus1,
+        RandomAbilityId::AttackPlus1,
+        RandomAbilityId::HealthPlus1,
+    ];
+    let target_id = profile
+        .register_owned_piece_with_abilities(KNIGHT, initial.clone(), None)
+        .unwrap();
+    let mat1 = profile.register_owned_piece(QUEEN, None).unwrap();
+    let mat2 = profile.register_owned_piece(QUEEN, None).unwrap();
+    let mat3 = profile.register_owned_piece(QUEEN, None).unwrap();
+    let mats = [mat1, mat2, mat3];
+
+    let winning_seed = (0u32..500)
+        .find(|&s| {
+            let mut probe = profile.clone();
+            probe
+                .enhance_piece(target_id, KNIGHTRIDER, &mats, s, None)
+                .unwrap()
+                .succeeded
+        })
+        .expect("a seed should succeed at 54%");
+    let result = profile
+        .enhance_piece(target_id, KNIGHTRIDER, &mats, winning_seed, Some("enh-cap"))
+        .unwrap();
+    assert!(result.succeeded);
+    assert_eq!(result.granted_ability, None);
+    let upgraded = profile.inventory().get(target_id).unwrap();
+    assert_eq!(upgraded.kind, KNIGHTRIDER);
+    assert_eq!(upgraded.random_abilities.len(), MAX_RANDOM_ABILITIES_PER_PIECE);
+    assert_eq!(upgraded.random_abilities, initial);
 }
 
 #[test]

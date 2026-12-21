@@ -1,5 +1,8 @@
 //! Per-instance random abilities decoupled from piece kind definitions.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+pub const MAX_RANDOM_ABILITIES_PER_PIECE: usize = 3;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
@@ -206,23 +209,105 @@ pub(crate) fn health_bonus(abilities: &[RandomAbilityId]) -> i32 {
         .sum()
 }
 
+fn sample_once(
+    target_count: usize,
+    categories: &[RandomAbilityCategory],
+    rng: &mut super::Rng,
+) -> Vec<RandomAbilityId> {
+    let mut picked = Vec::with_capacity(target_count);
+    let mut picked_set = BTreeSet::new();
+
+    let mut shuffled_categories = categories.to_vec();
+    rng.shuffle(&mut shuffled_categories);
+
+    for &category in shuffled_categories.iter().take(target_count) {
+        let bucket: Vec<RandomAbilityId> = ALL
+            .iter()
+            .filter(|def| def.category == category)
+            .map(|def| def.id)
+            .collect();
+        if !bucket.is_empty() {
+            let id = bucket[rng.index(bucket.len())];
+            if picked_set.insert(id) {
+                picked.push(id);
+            }
+        }
+    }
+
+    if picked.len() < target_count {
+        let mut remaining: Vec<RandomAbilityId> = ALL
+            .iter()
+            .map(|def| def.id)
+            .filter(|id| !picked_set.contains(id))
+            .collect();
+        rng.shuffle(&mut remaining);
+        for id in remaining {
+            if picked.len() >= target_count {
+                break;
+            }
+            if picked_set.insert(id) {
+                picked.push(id);
+            }
+        }
+    }
+
+    picked
+}
+
 pub(crate) fn reroll(
     previous: &[RandomAbilityId],
+    count: usize,
     rng: &mut super::Rng,
 ) -> Option<Vec<RandomAbilityId>> {
     if ALL.is_empty() {
         return None;
     }
-    let count = previous.len().max(1).min(ALL.len());
-    let avoid_previous = count == 1 && ALL.len() > 1;
-    let mut candidates: Vec<_> = ALL
-        .iter()
-        .map(|definition| definition.id)
-        .filter(|id| !avoid_previous || !previous.contains(id))
-        .collect();
-    rng.shuffle(&mut candidates);
-    candidates.truncate(count);
-    Some(candidates)
+    let target_count = count.clamp(1, MAX_RANDOM_ABILITIES_PER_PIECE).min(ALL.len());
+    let mut categories = Vec::new();
+    for def in ALL {
+        if !categories.contains(&def.category) {
+            categories.push(def.category);
+        }
+    }
+    let previous_set: BTreeSet<RandomAbilityId> = previous.iter().copied().collect();
+
+    let mut last = Vec::new();
+    for _ in 0..16 {
+        let candidate = sample_once(target_count, &categories, rng);
+        let candidate_set: BTreeSet<RandomAbilityId> = candidate.iter().copied().collect();
+        if candidate_set != previous_set {
+            return Some(candidate);
+        }
+        last = candidate;
+    }
+
+    if let Some(last_id) = last.last().copied() {
+        let used_categories: Vec<RandomAbilityCategory> = last[..last.len().saturating_sub(1)]
+            .iter()
+            .map(|id| id.definition().category)
+            .collect();
+        let last_category = last_id.definition().category;
+        let replacement = ALL
+            .iter()
+            .map(|def| def.id)
+            .find(|id| {
+                !last.contains(id)
+                    && !used_categories.contains(&id.definition().category)
+                    && id.definition().category != last_category
+            })
+            .or_else(|| {
+                ALL.iter()
+                    .map(|def| def.id)
+                    .find(|id| !last.contains(id) && id.definition().category == last_category)
+            })
+            .or_else(|| ALL.iter().map(|def| def.id).find(|id| !last.contains(id)));
+        if let Some(new_id) = replacement {
+            let len = last.len();
+            last[len - 1] = new_id;
+        }
+    }
+
+    Some(last)
 }
 
 impl RandomAbilityId {
@@ -265,8 +350,23 @@ impl From<RandomAbilityId> for RandomAbilityView {
 }
 
 /// Policy hook isolating undecided random ability generation rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RandomAbilityPolicy {
     pub enabled: bool,
     pub max_per_piece: usize,
+}
+
+impl Default for RandomAbilityPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_per_piece: MAX_RANDOM_ABILITIES_PER_PIECE,
+        }
+    }
+}
+
+impl RandomAbilityPolicy {
+    pub fn effective_max_per_piece(&self) -> usize {
+        self.max_per_piece.min(MAX_RANDOM_ABILITIES_PER_PIECE)
+    }
 }

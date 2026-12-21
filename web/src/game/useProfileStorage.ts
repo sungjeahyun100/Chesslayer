@@ -192,7 +192,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
   const rerollRandomAbilities = useCallback(
     async (
       targetPieceId: number,
-      sacrificePieceId: number,
+      sacrificePieceIds: number[],
       seed?: number,
     ): Promise<RerollAbilityResult | null> => {
       const requestId = nextRequestId("reroll", requestCounter);
@@ -200,7 +200,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
       const result = await runMutation((profile) => {
         const raw = profile.reroll_random_abilities(
           BigInt(targetPieceId),
-          BigInt(sacrificePieceId),
+          JSON.stringify(sacrificePieceIds),
           resolvedSeed,
           requestId,
         );

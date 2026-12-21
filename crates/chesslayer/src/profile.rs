@@ -8,7 +8,10 @@ use std::fmt;
 
 pub mod state;
 
+pub use crate::content::random_abilities::MAX_RANDOM_ABILITIES_PER_PIECE;
+
 pub type OwnedPieceId = u64;
+pub const MAX_SACRIFICE_PIECES: usize = 3;
 pub(crate) const FIRST_STARTING_PIECE_ID: PieceId = 4;
 
 /// Origin of a recruited piece within an expedition, kept separate from permanent export rules.
@@ -315,13 +318,19 @@ pub struct SacrificeResult {
     pub shard_amount: u32,
 }
 
+/// Summary of a single permanent piece consumed as a sacrifice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SacrificedPieceSummary {
+    pub id: OwnedPieceId,
+    pub key: &'static str,
+    pub name: &'static str,
+}
+
 /// Authoritative result of rerolling an owned piece's random abilities.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RerollAbilityResult {
     pub target_piece_id: OwnedPieceId,
-    pub sacrificed_piece_id: OwnedPieceId,
-    pub sacrificed_key: &'static str,
-    pub sacrificed_name: &'static str,
+    pub sacrificed_pieces: Vec<SacrificedPieceSummary>,
     pub previous_abilities: Vec<RandomAbilityView>,
     pub new_abilities: Vec<RandomAbilityView>,
 }
@@ -510,6 +519,7 @@ pub enum ProfileError {
     InvalidEnhancementMaterials(String),
     CannotRemoveRoyal,
     CannotSacrificeTarget,
+    InvalidSacrificePieces(String),
     EmptyRandomAbilityPool,
 }
 
@@ -584,6 +594,9 @@ impl fmt::Display for ProfileError {
                 write!(f, "로얄 기물은 시작 포지션에서 제거할 수 없습니다.")
             }
             Self::CannotSacrificeTarget => write!(f, "재추첨 대상 기물은 제물로 사용할 수 없습니다."),
+            Self::InvalidSacrificePieces(reason) => {
+                write!(f, "유효하지 않은 제물 기물입니다: {reason}")
+            }
             Self::EmptyRandomAbilityPool => write!(f, "재추첨할 랜덤 특수능력이 없습니다."),
         }
     }
@@ -1213,45 +1226,78 @@ impl Profile {
         Ok(owned_id)
     }
 
-    /// Rerolls an owned piece's abilities in exchange for a different, undeployed piece.
+    /// Rerolls an owned piece's random abilities in exchange for 1..=3 distinct undeployed pieces.
     pub fn reroll_random_abilities(
         &mut self,
         target_piece_id: OwnedPieceId,
-        sacrifice_piece_id: OwnedPieceId,
+        sacrifice_piece_ids: &[OwnedPieceId],
         seed: u32,
         request_id: Option<&str>,
     ) -> Result<RerollAbilityResult, ProfileError> {
-        let request_id = self.check_request_id(request_id)?;
-        if target_piece_id == sacrifice_piece_id {
-            return Err(ProfileError::CannotSacrificeTarget);
+        let request_id = self.check_request_id(request_id)?.map(str::to_string);
+        if sacrifice_piece_ids.is_empty() || sacrifice_piece_ids.len() > MAX_SACRIFICE_PIECES {
+            return Err(ProfileError::InvalidSacrificePieces(
+                "제물 기물은 1기 이상 3기 이하만 투입할 수 있습니다.".into(),
+            ));
         }
         let target = self
             .inventory
             .get(target_piece_id)
             .ok_or(ProfileError::PieceNotOwned(target_piece_id))?;
         ensure_registered_piece(target.kind)?;
-        let sacrifice = self
-            .inventory
-            .get(sacrifice_piece_id)
-            .ok_or(ProfileError::PieceNotOwned(sacrifice_piece_id))?;
-        ensure_registered_piece(sacrifice.kind)?;
-        if self.starting_position.contains_owned(sacrifice_piece_id) {
-            return Err(ProfileError::PieceAlreadyDeployed(sacrifice_piece_id));
+        let previous_ability_ids = target.random_abilities.clone();
+
+        let registry = pieces::registry();
+        let mut seen_sacrifices = BTreeSet::new();
+        let mut sacrificed_pieces = Vec::with_capacity(sacrifice_piece_ids.len());
+        for &sacrifice_id in sacrifice_piece_ids {
+            if sacrifice_id == target_piece_id {
+                return Err(ProfileError::CannotSacrificeTarget);
+            }
+            if !seen_sacrifices.insert(sacrifice_id) {
+                return Err(ProfileError::InvalidSacrificePieces(format!(
+                    "중복된 제물 기물입니다: {sacrifice_id}"
+                )));
+            }
+            let sacrifice = self
+                .inventory
+                .get(sacrifice_id)
+                .ok_or(ProfileError::PieceNotOwned(sacrifice_id))?;
+            ensure_registered_piece(sacrifice.kind)?;
+            if self.starting_position.contains_owned(sacrifice_id) {
+                return Err(ProfileError::PieceAlreadyDeployed(sacrifice_id));
+            }
+            let definition = registry
+                .definition(sacrifice.kind)
+                .expect("sacrifice piece kind was validated");
+            sacrificed_pieces.push(SacrificedPieceSummary {
+                id: sacrifice_id,
+                key: definition.key,
+                name: definition.name,
+            });
         }
-        let definition = pieces::registry()
-            .definition(sacrifice.kind)
-            .expect("sacrifice piece kind was validated");
-        let context = self.revision ^ target_piece_id.rotate_left(17) ^ sacrifice_piece_id.rotate_left(39);
+
+        let mut context = self.revision ^ target_piece_id.rotate_left(17);
+        for (idx, &sacrifice_id) in sacrifice_piece_ids.iter().enumerate() {
+            context ^= sacrifice_id.rotate_left(((idx as u32) * 13 + 39) % 64);
+        }
         let mut rng = Rng::new(seed ^ context as u32 ^ (context >> 32) as u32);
-        let abilities = random_abilities::reroll(&target.random_abilities, &mut rng)
+        let count = sacrifice_piece_ids.len().min(MAX_RANDOM_ABILITIES_PER_PIECE);
+        let abilities = random_abilities::reroll(&previous_ability_ids, count, &mut rng)
             .ok_or(ProfileError::EmptyRandomAbilityPool)?;
         let result = RerollAbilityResult {
             target_piece_id,
-            sacrificed_piece_id: sacrifice_piece_id,
-            sacrificed_key: definition.key,
-            sacrificed_name: definition.name,
-            previous_abilities: target.random_abilities.iter().copied().map(RandomAbilityId::view).collect(),
-            new_abilities: abilities.iter().copied().map(RandomAbilityId::view).collect(),
+            sacrificed_pieces,
+            previous_abilities: previous_ability_ids
+                .iter()
+                .copied()
+                .map(RandomAbilityId::view)
+                .collect(),
+            new_abilities: abilities
+                .iter()
+                .copied()
+                .map(RandomAbilityId::view)
+                .collect(),
         };
 
         self.inventory
@@ -1259,9 +1305,11 @@ impl Profile {
             .get_mut(&target_piece_id)
             .expect("target piece was validated")
             .random_abilities = abilities;
-        self.inventory.remove(sacrifice_piece_id);
+        for &sacrifice_id in sacrifice_piece_ids {
+            self.inventory.remove(sacrifice_id);
+        }
         if let Some(id) = request_id {
-            self.applied_transactions.insert(id.to_string());
+            self.applied_transactions.insert(id);
         }
         self.revision += 1;
         Ok(result)
@@ -1461,17 +1509,34 @@ impl Profile {
         }
 
         let granted_ability = if succeeded {
-            let candidates: Vec<RandomAbilityId> = crate::content::random_abilities::ALL
-                .iter()
-                .map(|def| def.id)
-                .filter(|id| !target_piece.random_abilities.contains(id))
-                .collect();
-            let chosen = if !candidates.is_empty() {
-                candidates[rng.index(candidates.len())]
+            let chosen = if target_piece.random_abilities.len() < MAX_RANDOM_ABILITIES_PER_PIECE
+                && !random_abilities::ALL.is_empty()
+            {
+                let used_categories: Vec<_> = target_piece
+                    .random_abilities
+                    .iter()
+                    .map(|id| id.definition().category)
+                    .collect();
+                let category_candidates: Vec<RandomAbilityId> = random_abilities::ALL
+                    .iter()
+                    .filter(|def| !used_categories.contains(&def.category))
+                    .map(|def| def.id)
+                    .collect();
+                let id_candidates: Vec<RandomAbilityId> = random_abilities::ALL
+                    .iter()
+                    .map(|def| def.id)
+                    .filter(|id| !target_piece.random_abilities.contains(id))
+                    .collect();
+                let selected = if !category_candidates.is_empty() {
+                    category_candidates[rng.index(category_candidates.len())]
+                } else if !id_candidates.is_empty() {
+                    id_candidates[rng.index(id_candidates.len())]
+                } else {
+                    random_abilities::ALL[rng.index(random_abilities::ALL.len())].id
+                };
+                Some(selected)
             } else {
-                crate::content::random_abilities::ALL
-                    [rng.index(crate::content::random_abilities::ALL.len())]
-                .id
+                None
             };
 
             let target_mut = self
@@ -1480,14 +1545,16 @@ impl Profile {
                 .get_mut(&target_piece_id)
                 .ok_or(ProfileError::PieceNotOwned(target_piece_id))?;
             target_mut.kind = target_kind;
-            target_mut.random_abilities.push(chosen);
+            if let Some(ability) = chosen {
+                target_mut.random_abilities.push(ability);
+            }
 
             for slot in &mut self.starting_position.slots {
                 if slot.owned_piece_id == Some(target_piece_id) {
                     slot.kind = target_kind;
                 }
             }
-            Some(chosen.view())
+            chosen.map(RandomAbilityId::view)
         } else {
             None
         };

@@ -43,16 +43,12 @@ impl WebGame {
         dungeon_id: &str,
         profile: &WebProfile,
         expedition_id: Option<String>,
-        ascension: Option<u8>,
-        developer_mode: Option<bool>,
     ) -> Result<WebGame, JsValue> {
         let game = Game::new_dungeon_with_profile(
             seed,
             dungeon_id,
             &profile.profile,
             expedition_id,
-            ascension.unwrap_or_default(),
-            developer_mode.unwrap_or_default(),
         )
         .map_err(|e| JsValue::from_str(&e))?;
         Ok(Self::with_game(game, false))
@@ -484,18 +480,28 @@ impl WebProfile {
     pub fn reroll_random_abilities(
         &mut self,
         target_piece_id: u64,
-        sacrifice_piece_id: u64,
+        sacrifice_piece_ids_json: &str,
         seed: Option<u32>,
         request_id: Option<String>,
     ) -> Result<String, JsValue> {
-        let seed = seed.unwrap_or_else(|| {
-            (self.profile.revision() as u32).wrapping_mul(0x9e37_79b9)
-                ^ target_piece_id as u32
-                ^ sacrifice_piece_id as u32
+        let sacrifice_ids: Vec<u64> = serde_json::from_str(sacrifice_piece_ids_json)
+            .map_err(|err| JsValue::from_str(&format!("제물 기물 목록을 읽을 수 없습니다: {err}")))?;
+        let resolved_seed = seed.unwrap_or_else(|| {
+            let mut acc = (self.profile.revision() as u32).wrapping_mul(0x9e37_79b9)
+                ^ target_piece_id as u32;
+            for (idx, id) in sacrifice_ids.iter().enumerate() {
+                acc ^= (*id as u32).wrapping_add((idx as u32) << 16);
+            }
+            acc
         });
         let result = self
             .profile
-            .reroll_random_abilities(target_piece_id, sacrifice_piece_id, seed, request_id.as_deref())
+            .reroll_random_abilities(
+                target_piece_id,
+                &sacrifice_ids,
+                resolved_seed,
+                request_id.as_deref(),
+            )
             .map_err(|err| JsValue::from_str(&err.to_string()))?;
         Ok(serde_json::json!({
             "result": result,
@@ -1217,8 +1223,6 @@ mod save_tests {
             dungeons::OPENING_ID,
             &restored,
             Some("web-exp-1".into()),
-            None,
-            None,
         )
         .unwrap();
         let game_snap: Value = serde_json::from_str(&game.snapshot()).unwrap();
@@ -1250,8 +1254,6 @@ mod save_tests {
             dungeons::OPENING_ID,
             &profile,
             Some("web-clear-exp".into()),
-            None,
-            None,
         )
         .unwrap();
         let boss_encounter = game
