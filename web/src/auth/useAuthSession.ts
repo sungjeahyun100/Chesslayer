@@ -7,6 +7,20 @@ export function useAuthSession() {
   const [status, setStatus] = useState<"loading" | "guest" | "authenticated">(isConfigured ? "loading" : "guest");
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState("");
+  const [permission, setPermission] = useState<{ userId: string; allowed: boolean } | null>(null);
+  const userId = user?.id;
+  useEffect(() => {
+    if (!supabase || !userId) { setPermission(null); return; }
+    let mounted = true;
+    void supabase.from("developer_permissions").select("user_id").eq("user_id", userId).maybeSingle()
+      .then(({ data, error }) => { if (mounted) setPermission({ userId, allowed: !error && data?.user_id === userId }); },
+        () => { if (mounted) setPermission({ userId, allowed: false }); });
+    return () => { mounted = false; };
+  }, [userId]);
+  // The public production build never enables developer tools for guests.
+  const canUseDeveloperMode = (!isConfigured && import.meta.env.DEV) ||
+    (!!userId && permission?.userId === userId && permission.allowed);
+  const permissionReady = !userId || permission?.userId === userId;
   const clearAuthError = useCallback(() => setAuthError(""), []);
 
   useEffect(() => {
@@ -54,6 +68,6 @@ export function useAuthSession() {
       return true;
     } catch (cause) { setAuthError(String(cause)); return false; }
   }, []);
-  return { isConfigured, status, user, authError, signInWithGoogle, signOut, clearAuthError };
+  return { isConfigured, status, user, canUseDeveloperMode, permissionReady, authError, signInWithGoogle, signOut, clearAuthError };
 }
 export type AuthSession = ReturnType<typeof useAuthSession>;

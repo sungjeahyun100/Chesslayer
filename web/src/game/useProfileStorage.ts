@@ -26,7 +26,7 @@ function randomProfileSeed(): number {
   return Math.floor(Math.random() * 0xffffffff) >>> 0;
 }
 
-export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSaves) {
+export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSaves, developerMode = false) {
   const profileRef = useRef<WebProfile | null>(null);
   const [profileSnapshot, setProfileSnapshot] = useState<ProfileSnapshot | null>(null);
   const [profileNotice, setProfileNotice] = useState("");
@@ -262,6 +262,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
       join_shards: number;
       position_shards: number;
     }): Promise<boolean> => {
+      if (!developerMode) return false;
       const clamp = (value: number) => Math.max(0, Math.min(999999, Math.floor(Number.isFinite(value) ? value : 0)));
       const result = await runMutation((profile) =>
         profile.developer_set_currencies(
@@ -273,22 +274,24 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
       );
       return result.ok;
     },
-    [runMutation],
+    [runMutation, developerMode],
   );
 
   const developerAddOwnedPieces = useCallback(
     async (pieceKey: string, count: number): Promise<boolean> => {
+      if (!developerMode) return false;
       const clampedCount = Math.max(1, Math.min(64, Math.floor(Number.isFinite(count) ? count : 1)));
       const result = await runMutation((profile) =>
         profile.developer_add_owned_pieces(pieceKey, clampedCount),
       );
       return result.ok;
     },
-    [runMutation],
+    [runMutation, developerMode],
   );
 
   const developerFormationAction = useCallback(
     async (action: DeveloperFormationAction): Promise<boolean> => {
+      if (!developerMode) return false;
       const result = await runMutation((profile) => {
         switch (action.type) {
           case "return_piece":
@@ -310,11 +313,12 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
       });
       return result.ok;
     },
-    [runMutation],
+    [runMutation, developerMode],
   );
 
   const developerInventoryAction = useCallback(
     async (action: DeveloperInventoryAction): Promise<boolean> => {
+      if (!developerMode) return false;
       const result = await runMutation((profile) => {
         switch (action.type) {
           case "remove_piece":
@@ -327,7 +331,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
       });
       return result.ok;
     },
-    [runMutation],
+    [runMutation, developerMode],
   );
 
   return {

@@ -24,6 +24,7 @@ export function MainHubScreen({
   compendiumPieces,
   encounterStatuses,
   developerMode,
+  canUseDeveloperMode,
   onClearError,
   onUseJoinContract,
   onUsePositionSwap,
@@ -49,6 +50,7 @@ export function MainHubScreen({
   compendiumPieces: CompendiumPiece[];
   encounterStatuses: StatusCatalogEntry[];
   developerMode: boolean;
+  canUseDeveloperMode: boolean;
   onClearError: () => void;
   onUseJoinContract: (ownedPieceId: number, cell: number) => Promise<boolean>;
   onUsePositionSwap: (fromCell: number, toCell: number) => Promise<boolean>;
@@ -251,7 +253,7 @@ export function MainHubScreen({
             </button>
             {settingsOpen && (
               <div className="hub-settings-menu" role="menu" aria-label="설정 메뉴">
-                <button
+                {canUseDeveloperMode && <button
                   type="button"
                   role="menuitemcheckbox"
                   aria-checked={developerMode}
@@ -260,7 +262,7 @@ export function MainHubScreen({
                 >
                   <span>개발자 모드</span>
                   <strong>{developerMode ? "켜짐" : "꺼짐"}</strong>
-                </button>
+                </button>}
                 <button
                   type="button"
                   role="menuitem"

@@ -11,7 +11,7 @@ const user = { id: userId, aud: "authenticated", role: "authenticated", email: "
 
 test.skip(process.env.CHESSLAYER_AUTH_MOCK !== "1", "Run with CHESSLAYER_AUTH_MOCK=1 and the dev server; never uses a real Supabase project.");
 
-type Remote = { profile: string | null; run: { state_json: string; developer_run: boolean } | null; imports: number; writes: number; failReads?: boolean };
+type Remote = { profile: string | null; run: { state_json: string; developer_run: boolean } | null; imports: number; writes: number; failReads?: boolean; developerAllowed?: boolean };
 
 async function mockRemote(page: Page, remote: Remote) {
   await page.route(endpoint + "/**", async (route) => {
@@ -23,6 +23,7 @@ async function mockRemote(page: Page, remote: Remote) {
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
     if (path === "/auth/v1/user") return json(user);
     if (path === "/auth/v1/logout") return route.fulfill({ status: 204, headers });
+    if (path === "/rest/v1/developer_permissions") return json(remote.developerAllowed ? { user_id: userId } : null);
     if (remote.failReads && method === "GET") return json({ message: "mock read failure" }, 500);
     if (path === "/rest/v1/rpc/migrate_guest_saves" && method === "POST") {
       remote.imports++;
@@ -136,4 +137,33 @@ test("원격 프로필이 비어 있어도 기존 캠페인을 덮어쓰지 않�
   await page.getByRole("button", { name: "저장 다시 불러오기" }).click();
   await expect(page.getByRole("button", { name: /메인 허브 입장/ })).toBeEnabled();
   expect(remote.run?.state_json).toBe("remote-original");
+});
+
+test("개발자 권한은 서버 허가 계정에만, 디버거는 공개", async ({ page }) => {
+  const remote: Remote = { profile: null, run: null, imports: 0, writes: 0 };
+  await mockRemote(page, remote);
+  await page.goto("/");
+  await page.evaluate(() => localStorage.setItem("chesslayer.developer_mode.v1", "true"));
+  await page.reload();
+  const checkGuestOrPlayer = async () => {
+    await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+    await page.getByRole("button", { name: "설정" }).click();
+    await expect(page.getByRole("menuitemcheckbox", { name: /개발자 모드/ })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "개발자 모드 수량 조절" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: /원정 레코드/ })).toBeVisible();
+  };
+  await checkGuestOrPlayer();
+  await loginAsMockUser(page);
+  await checkGuestOrPlayer();
+  await page.getByRole("menuitem", { name: /원정 레코드/ }).click();
+  await expect(page.getByRole("button", { name: "원정 시작" })).toBeVisible();
+  expect(remote.writes).toBe(0);
+  remote.developerAllowed = true;
+  await page.goto("/");
+  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+  await page.getByRole("button", { name: "설정" }).click();
+  await expect(page.getByRole("menuitemcheckbox", { name: /개발자 모드/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "개발자 모드 수량 조절" })).toBeVisible();
+  await page.getByRole("button", { name: "로그아웃" }).click();
+  await checkGuestOrPlayer();
 });

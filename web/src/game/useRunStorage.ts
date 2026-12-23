@@ -5,8 +5,9 @@ import { localRunSaves, type RunSaveAdapter } from "./runSaveAdapter";
 
 const unavailable = "브라우저 저장소를 사용할 수 없어 이번 원정은 저장되지 않습니다.";
 
-export function useRunStorage(adapter: RunSaveAdapter = localRunSaves) {
-  const [developerMode, setDeveloperMode] = useState(false);
+export function useRunStorage(adapter: RunSaveAdapter = localRunSaves, canUseDeveloperMode = false) {
+  const [developerPreference, setDeveloperMode] = useState(false);
+  const developerMode = canUseDeveloperMode && developerPreference;
   const [hasSave, setHasSave] = useState(false);
   const [saveNotice, setSaveNotice] = useState("");
   const pendingWrite = useRef<Promise<void>>(Promise.resolve());
@@ -30,11 +31,11 @@ export function useRunStorage(adapter: RunSaveAdapter = localRunSaves) {
 
   const load = useCallback(async (): Promise<boolean> => {
     const request = ++loadRequest.current;
-    try { setDeveloperMode(localStorage.getItem(DEVELOPER_MODE_KEY) === "true"); } catch { /* Local preference is optional. */ }
+    try { setDeveloperMode(canUseDeveloperMode && localStorage.getItem(DEVELOPER_MODE_KEY) === "true"); } catch { /* Local preference is optional. */ }
     try {
       const run = await readRun();
       if (!mounted.current || request !== loadRequest.current) return false;
-      const problem = run && WebGame.resume_problem(run.state, "campaign");
+      const problem = run && (run.developerRun && !canUseDeveloperMode ? "개발자 원정은 허가된 계정에서만 이어할 수 있습니다." : WebGame.resume_problem(run.state, "campaign"));
       if (problem) rejectRun(problem);
       else { setHasSave(run !== null); setSaveNotice(""); }
       return true;
@@ -44,15 +45,16 @@ export function useRunStorage(adapter: RunSaveAdapter = localRunSaves) {
       setSaveNotice(adapter === localRunSaves ? unavailable : "원격 원정을 읽지 못했습니다. 기존 저장은 보호됩니다.");
       return adapter === localRunSaves;
     }
-  }, [adapter, readRun, rejectRun]);
+  }, [adapter, readRun, rejectRun, canUseDeveloperMode]);
 
   const persist = useCallback((state: string, developerRun: boolean) => {
+    if (developerRun && !canUseDeveloperMode) return;
     pendingWrite.current = pendingWrite.current
       .then(() => { if (mounted.current) return adapter.save("campaign", { state, developerRun }); })
       .then(() => {
         if (mounted.current) { setHasSave(true); setSaveNotice(""); }
       }, () => setSaveNotice("진행 상태를 저장하지 못했습니다."));
-  }, [adapter]);
+  }, [adapter, canUseDeveloperMode]);
 
   const clearRun = useCallback(async () => {
     const next = pendingWrite.current
@@ -66,6 +68,7 @@ export function useRunStorage(adapter: RunSaveAdapter = localRunSaves) {
   }, [adapter]);
 
   function toggleDeveloperMode() {
+    if (!canUseDeveloperMode) return;
     const next = !developerMode;
     setDeveloperMode(next);
     try {

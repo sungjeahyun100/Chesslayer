@@ -15,7 +15,7 @@ import { AccountControls } from "../auth/AccountControls";
 export function App() {
   const auth = useAuthSession();
   // Identity-specific game and profile state must never survive an account change.
-  const key = auth.status === "loading" ? "loading" : auth.user?.id ?? "guest";
+  const key = auth.status === "loading" || !auth.permissionReady ? "loading" : `${auth.user?.id ?? "guest"}:${auth.canUseDeveloperMode}`;
   return <GameApp key={key} auth={auth} />;
 }
 
@@ -24,7 +24,7 @@ function GameApp({ auth }: { auth: AuthSession }) {
   const switching = useRef(false);
   const [screen, setScreen] = useState<AppScreen>("title");
   const enterGame = useCallback(() => setScreen("game"), []);
-  const session = useGameSession(screen === "game" && !accountBusy, enterGame, auth.user?.id ?? null, auth.status !== "loading");
+  const session = useGameSession(screen === "game" && !accountBusy, enterGame, auth.user?.id ?? null, auth.status !== "loading" && auth.permissionReady, auth.canUseDeveloperMode);
   const {
     ready,
     entries,
@@ -120,6 +120,7 @@ function GameApp({ auth }: { auth: AuthSession }) {
           compendiumPieces={entries}
           encounterStatuses={encounterStatuses}
           developerMode={developerMode}
+          canUseDeveloperMode={auth.canUseDeveloperMode}
           onClearError={() => profileStorage.setProfileError("")}
           onUseJoinContract={profileStorage.useJoinContract}
           onUsePositionSwap={profileStorage.usePositionSwap}

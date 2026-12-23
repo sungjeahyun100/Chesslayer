@@ -27,7 +27,7 @@ function initializeWasm() {
   return wasmInit ??= init().catch((cause) => { wasmInit = undefined; throw cause; });
 }
 
-export function useGameSession(active: boolean, onEnterGame: () => void, userId: string | null, authReady: boolean) {
+export function useGameSession(active: boolean, onEnterGame: () => void, userId: string | null, authReady: boolean, canUseDeveloperMode: boolean) {
   const engine = useRef<WebGame | null>(null);
   const developerRun = useRef(false);
   const runRequest = useRef(0);
@@ -49,8 +49,8 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
   const [error, setError] = useState("");
   const remoteProfile = useMemo(() => userId ? createSupabaseProfileSaves(userId) : null, [userId]);
   const runAdapter = useMemo(() => userId ? createSupabaseRunSaves(userId) : localRunSaves, [userId]);
-  const storage = useRunStorage(runAdapter);
-  const profileStorage = useProfileStorage(remoteProfile ?? localProfileSaves);
+  const storage = useRunStorage(runAdapter, canUseDeveloperMode);
+  const profileStorage = useProfileStorage(remoteProfile ?? localProfileSaves, storage.developerMode);
   const { load, persist, clearRun } = storage;
   const { load: loadProfile, prepareClearReward, claimClearReward: claimProfileClearReward, profileRef } = profileStorage;
   const preparedClearExpeditionRef = useRef<string | null>(null);
@@ -77,7 +77,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
     setStorageLoadFailed(false);
     setError("");
     void (async () => {
-      if (remoteProfile) await migrateGuestSavesIfRemoteEmpty(remoteProfile, runAdapter);
+      if (remoteProfile) await migrateGuestSavesIfRemoteEmpty(remoteProfile, runAdapter, canUseDeveloperMode);
       if (!mounted) return;
       const results = await Promise.all([load(), loadProfile()]);
       if (!mounted) return;
@@ -90,7 +90,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
       }
     });
     return () => { mounted = false; };
-  }, [wasmReady, authReady, userId, remoteProfile, runAdapter, load, loadProfile, loadAttempt]);
+  }, [wasmReady, authReady, userId, remoteProfile, runAdapter, load, loadProfile, loadAttempt, canUseDeveloperMode]);
 
   useEffect(() => () => {
     runRequest.current++;
@@ -146,10 +146,11 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
   // A new run frees the previous engine. Do not free live state during Vite HMR;
   // the browser releases this WASM instance when the document closes.
   const send = useCallback((command: Command, directDrag = false): boolean => {
-    if (!engine.current) return false;
+    if (!engine.current || (command.type === "developer_set_upgrade" && !storage.developerMode)) return false;
     try {
       const before: Snapshot = JSON.parse(engine.current.snapshot());
       const next: Snapshot = JSON.parse(engine.current.dispatch(JSON.stringify(command)));
+      if (command.type === "developer_set_upgrade") developerRun.current = true;
       // Clock-only updates must preserve selections and ongoing board presentation.
       if (command.type === "sync_battle_timer" && next.phase === "combat") {
         if (userId === null) persist(engine.current.export_state(), developerRun.current);
@@ -167,7 +168,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
       setError("");
       return true;
     } catch (cause) { setError(String(cause)); return false; }
-  }, [clearRun, persist, present, syncOutcomeSummary, userId]);
+  }, [clearRun, persist, present, syncOutcomeSummary, userId, storage.developerMode]);
   useEnemyTurn(active && !presentation.presentationBusy, snapshot, engine, send, setError);
 
   useEffect(() => {
@@ -183,6 +184,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
         const next: Snapshot = JSON.parse(
           engine.current.developer_set_resources(JSON.stringify(resources)),
         );
+        developerRun.current = true;
         setLastDispatch({ sequence: ++dispatchSequence.current, before, next });
         setSnapshot(next);
         syncOutcomeSummary(engine.current, next);
@@ -248,6 +250,10 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
     try {
       const run = await storage.readRun();
       if (runRequest.current !== request) return;
+      if (run?.developerRun && !canUseDeveloperMode) {
+        storage.rejectRun("개발자 원정은 허가된 계정에서만 이어할 수 있습니다.");
+        return;
+      }
       if (!run) {
         storage.rejectRun();
         return;
