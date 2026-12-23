@@ -34,6 +34,9 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
   const pendingWrite = useRef<Promise<unknown>>(Promise.resolve());
   const requestCounter = useRef(0);
   const corruptedRef = useRef(false);
+  const mounted = useRef(false);
+  const loadRequest = useRef(0);
+  const flush = useCallback(() => pendingWrite.current, []);
 
   const installProfile = useCallback((next: WebProfile) => {
     profileRef.current?.free();
@@ -42,22 +45,28 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
   }, []);
 
   useEffect(() => {
+    mounted.current = true;
     return () => {
+      mounted.current = false;
+      loadRequest.current++;
       profileRef.current?.free();
       profileRef.current = null;
     };
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
+    const request = ++loadRequest.current;
+    const isCurrent = () => mounted.current && request === loadRequest.current;
     try {
       const raw = await adapter.load();
+      if (!isCurrent()) return false;
       if (raw === null) {
         corruptedRef.current = false;
         const fresh = new WebProfile();
         installProfile(fresh);
         setProfileNotice("");
         setProfileError("");
-        return;
+        return true;
       }
       try {
         const restored = WebProfile.restore_state(raw);
@@ -72,10 +81,18 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
         installProfile(fresh);
         setProfileNotice(`${String(cause)} 저장 원본은 보존됩니다.`);
       }
+      return true;
     } catch {
+      if (!isCurrent()) return false;
+      if (adapter !== localProfileSaves) {
+        corruptedRef.current = true;
+        setProfileNotice("원격 프로필을 읽지 못했습니다. 기존 저장을 보호하기 위해 진행을 중단했습니다.");
+        return false;
+      }
       const fresh = new WebProfile();
       installProfile(fresh);
       setProfileNotice(unavailable);
+      return true;
     }
   }, [adapter, installProfile]);
 
@@ -83,7 +100,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     <T>(mutate: (profile: WebProfile) => T): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
       const job = pendingWrite.current.then(async () => {
         const current = profileRef.current;
-        if (!current) {
+        if (!mounted.current || !current) {
           const message = "영구 프로필이 아직 초기화되지 않았습니다.";
           setProfileError(message);
           return { ok: false as const, error: message };
@@ -105,11 +122,13 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
         const nextState = current.export_state();
         try {
           await adapter.save(nextState);
+          if (!mounted.current || profileRef.current !== current) return { ok: false as const, error: "계정이 변경되었습니다." };
           setProfileSnapshot(JSON.parse(current.snapshot()));
           setProfileNotice("");
           setProfileError("");
           return { ok: true as const, value };
         } catch {
+          if (!mounted.current || profileRef.current !== current) return { ok: false as const, error: "계정이 변경되었습니다." };
           try {
             const rolledBack = WebProfile.restore_state(previousState);
             installProfile(rolledBack);
@@ -318,6 +337,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     profileError,
     setProfileError,
     load,
+    flush,
     useJoinContract,
     usePositionSwap,
     returnStartingPiece,

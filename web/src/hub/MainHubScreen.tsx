@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
@@ -14,6 +14,7 @@ interface InspectTarget {
 }
 
 export function MainHubScreen({
+  accountControls,
   ready,
   hasSave,
   saveNotice,
@@ -38,6 +39,7 @@ export function MainHubScreen({
   onOpenTitle,
   onToggleDeveloperMode,
 }: {
+  accountControls?: ReactNode;
   ready: boolean;
   hasSave: boolean;
   saveNotice: string;
@@ -144,6 +146,7 @@ export function MainHubScreen({
 
   return (
     <main className="main-hub-screen" aria-label="메인 허브">
+      {accountControls && <div className="main-hub-controls">{accountControls}</div>}
       {saveNotice && (
         <p className="save-notice" role="status">
           {saveNotice}

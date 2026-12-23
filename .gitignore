@@ -7,3 +7,7 @@ target/
 /web/playwright-report/
 /web/*.tsbuildinfo
 /chess_play/
+.env
+.env.*
+!.env.example
+/test-results/

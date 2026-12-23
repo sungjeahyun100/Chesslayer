@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Snapshot } from "../types";
 import { PieceImage } from "../PieceImage";
 import { expeditionLabel } from "../progress";
@@ -33,9 +33,9 @@ function screenEditionLabel(screen: AppScreen, state: Snapshot | null): string {
   }
 }
 
-export function AppChrome({ screen, state, onHome }: { screen: AppScreen; state: Snapshot | null; onHome: () => void }) {
+export function AppChrome({ screen, state, onHome, accountControls }: { screen: AppScreen; state: Snapshot | null; onHome: () => void; accountControls?: ReactNode }) {
   const [help, setHelp] = useState(false);
-  if (screen !== "title") return null;
+  if (screen !== "title") return screen !== "hub" && accountControls ? <aside className="account-toolbar">{accountControls}</aside> : null;
   return <>
     <header className="topbar">
       <a
@@ -49,6 +49,7 @@ export function AppChrome({ screen, state, onHome }: { screen: AppScreen; state:
         <PieceImage pieceKey="knight" owner={1} /> CHESSLAYER
       </a>
       <div className="top-right">
+        {accountControls}
         <span className="edition">v{version} / {screenEditionLabel(screen, state)}</span>
         <button
           className="text-button"

@@ -1,9 +1,9 @@
-name: Deploy Chesslayer experiment
+name: Deploy Chesslayer beta
 
 on:
   push:
     branches:
-      - 'version/v*'
+      - develop
       - 'hotfix/**'
     paths:
       - 'Cargo.toml'
@@ -18,7 +18,7 @@ on:
       - 'web/**'
       - '!web/tests/**'
       - '!web/playwright.config.*'
-      - '.github/workflows/experimental.yml'
+      - '.github/workflows/deploy-beta.yml'
       - '!**/*.md'
   workflow_dispatch:
 
@@ -26,12 +26,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: experiment-${{ github.ref }}
+  group: beta-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    if: startsWith(github.ref, 'refs/heads/version/v') || startsWith(github.ref, 'refs/heads/hotfix/')
+    if: github.ref_name == 'develop' || startsWith(github.ref, 'refs/heads/hotfix/')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -44,23 +44,25 @@ jobs:
         env:
           VITE_BUILD_BRANCH: ${{ github.ref_name }}
           VITE_BUILD_SHA: ${{ github.sha }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
-      - name: Save experimental build
+      - name: Save beta build
         uses: actions/upload-artifact@v4
         with:
-          name: chesslayer-experiment-${{ github.run_id }}
+          name: chesslayer-beta-${{ github.run_id }}
           path: web/dist
           retention-days: 7
 
       - name: Set Pages production branch
-        if: github.ref_name == (vars.CHESSLAYER_TEST_PRODUCTION_BRANCH || 'version/v1.0.0')
+        if: github.ref_name == 'develop'
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           response=$(curl --fail-with-body --silent --show-error \
             --request PATCH \
-            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects/chesslayer-test" \
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects/chesslayer-beta" \
             --header "Authorization: Bearer ${CF_API_TOKEN}" \
             --header 'Content-Type: application/json' \
             --data "$(jq -n --arg branch "$GITHUB_REF_NAME" '{production_branch: $branch}')")
@@ -72,4 +74,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy web/dist --project-name=chesslayer-test
+          command: pages deploy web/dist --project-name=chesslayer-beta --branch=${{ github.ref_name }}

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useGameSession } from "../game/useGameSession";
 import { Compendium } from "../Compendium";
 import { PieceSandbox } from "../PieceSandbox";
@@ -9,11 +9,22 @@ import { HomeScreen } from "../screens/HomeScreen";
 import { GameScreen } from "../screens/GameScreen";
 import { AppChrome, type AppScreen } from "./AppChrome";
 import { FloorOverlay } from "./FloorOverlay";
+import { useAuthSession, type AuthSession } from "../auth/useAuthSession";
+import { AccountControls } from "../auth/AccountControls";
 
 export function App() {
+  const auth = useAuthSession();
+  // Identity-specific game and profile state must never survive an account change.
+  const key = auth.status === "loading" ? "loading" : auth.user?.id ?? "guest";
+  return <GameApp key={key} auth={auth} />;
+}
+
+function GameApp({ auth }: { auth: AuthSession }) {
+  const [accountBusy, setAccountBusy] = useState(false);
+  const switching = useRef(false);
   const [screen, setScreen] = useState<AppScreen>("title");
   const enterGame = useCallback(() => setScreen("game"), []);
-  const session = useGameSession(screen === "game", enterGame);
+  const session = useGameSession(screen === "game" && !accountBusy, enterGame, auth.user?.id ?? null, auth.status !== "loading");
   const {
     ready,
     entries,
@@ -41,10 +52,38 @@ export function App() {
     }
   }, [screen, setError]);
 
+  const changeAccount = async () => {
+    if (switching.current) return;
+    switching.current = true;
+    setAccountBusy(true);
+    // Stop gameplay first, then drain this identity's queued writes before changing tokens.
+    setScreen("title");
+    try {
+      await Promise.all([storage.flush(), profileStorage.flush()]);
+      if (auth.user) await auth.signOut();
+      else await auth.signInWithGoogle();
+    } finally {
+      switching.current = false;
+      setAccountBusy(false);
+    }
+  };
+  const accountControls = auth.isConfigured
+    ? <AccountControls auth={auth} busy={accountBusy} onSwitch={() => { void changeAccount(); }} />
+    : null;
+
   return (
     <>
       <FloorOverlay floorTransition={floorTransition} skipFloorTransition={skipFloorTransition} />
-      <AppChrome screen={screen} state={displayState} onHome={handleBrandHome} />
+      <AppChrome screen={screen} state={displayState} onHome={handleBrandHome} accountControls={accountControls} />
+      {auth.authError && (
+        <div className="error" role="alert">
+          {auth.authError}
+          <button type="button" className="text-button" onClick={auth.clearAuthError}>닫기</button>
+        </div>
+      )}
+      {session.storageLoadFailed && (
+        <button type="button" className="text-button" onClick={session.retryStorage}>저장 다시 불러오기</button>
+      )}
       {error && (
         <div className="error" role="alert">
           {error}
@@ -53,14 +92,14 @@ export function App() {
           </button>
         </div>
       )}
-      {screen === "title" && saveNotice && (
+      {screen !== "hub" && saveNotice && (
         <p className="save-notice" role="status">
           {saveNotice}
         </p>
       )}
       {screen === "title" && (
         <HomeScreen
-          ready={ready}
+          ready={ready && !accountBusy}
           hasSave={hasSave}
           resume={session.resume}
           onEnterHub={() => {
@@ -71,7 +110,8 @@ export function App() {
       )}
       {screen === "hub" && (
         <MainHubScreen
-          ready={ready}
+          accountControls={accountControls}
+          ready={ready && !accountBusy}
           hasSave={hasSave}
           saveNotice={saveNotice}
           snapshot={profileStorage.profileSnapshot}
@@ -198,7 +238,7 @@ export function App() {
       )}
       {screen !== "hub" && screen !== "inventory" && screen !== "compendium" && (
         <footer>
-          CHESSLAYER <span>원정 진행은 이 브라우저에 저장됩니다.</span>
+          CHESSLAYER <span>{auth.user ? "Google 계정에 자동 저장됩니다." : "게스트 모드 · 원정 진행은 이 브라우저에 저장됩니다."}</span>
         </footer>
       )}
     </>

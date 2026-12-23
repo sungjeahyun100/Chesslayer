@@ -2413,3 +2413,10 @@ body:has(.inventory-screen[data-room-mode="enhancement"]) {
     transform: none !important;
   }
 }
+
+.account-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.account-email { font-size: 12px; max-width: min(180px, 30vw); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.account-toolbar { display: flex; justify-content: flex-start; padding: 4px 16px; }
+@media (max-width: 650px) {
+  body:has(.expedition-toolbar) .account-toolbar { padding-top: 48px; }
+}

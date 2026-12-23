@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import init, { WebGame, compendium, dungeon_catalog, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
 import type {
   Command,
@@ -16,11 +16,26 @@ import { useProfileStorage } from "./useProfileStorage";
 import { useGamePresentation } from "./useGamePresentation";
 import { useEnemyTurn } from "./useEnemyTurn";
 
-export function useGameSession(active: boolean, onEnterGame: () => void) {
+import { localProfileSaves } from "./profileSaveAdapter";
+import { localRunSaves } from "./runSaveAdapter";
+import { createSupabaseProfileSaves, createSupabaseRunSaves } from "./supabaseSaveAdapters";
+import { migrateGuestSavesIfRemoteEmpty } from "../auth/migrateGuestSaves";
+
+// Auth identity changes remount the game session, but not the WASM module.
+let wasmInit: ReturnType<typeof init> | undefined;
+function initializeWasm() {
+  return wasmInit ??= init().catch((cause) => { wasmInit = undefined; throw cause; });
+}
+
+export function useGameSession(active: boolean, onEnterGame: () => void, userId: string | null, authReady: boolean) {
   const engine = useRef<WebGame | null>(null);
   const developerRun = useRef(false);
   const runRequest = useRef(0);
   const [ready, setReady] = useState(false);
+  const [wasmReady, setWasmReady] = useState(false);
+  const [storageLoadFailed, setStorageLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const retryStorage = useCallback(() => setLoadAttempt((n) => n + 1), []);
   const [entries, setEntries] = useState<CompendiumPiece[]>([]);
   const [encounters, setEncounters] = useState<EncounterEntry[]>([]);
   const [dungeonCatalog, setDungeonCatalog] = useState<DungeonCatalog | null>(null);
@@ -32,8 +47,10 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
   const dispatchSequence = useRef(0);
   const [runId, setRunId] = useState(0);
   const [error, setError] = useState("");
-  const storage = useRunStorage();
-  const profileStorage = useProfileStorage();
+  const remoteProfile = useMemo(() => userId ? createSupabaseProfileSaves(userId) : null, [userId]);
+  const runAdapter = useMemo(() => userId ? createSupabaseRunSaves(userId) : localRunSaves, [userId]);
+  const storage = useRunStorage(runAdapter);
+  const profileStorage = useProfileStorage(remoteProfile ?? localProfileSaves);
   const { load, persist, clearRun } = storage;
   const { load: loadProfile, prepareClearReward, claimClearReward: claimProfileClearReward, profileRef } = profileStorage;
   const preparedClearExpeditionRef = useRef<string | null>(null);
@@ -42,17 +59,44 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
 
   useEffect(() => {
     let mounted = true;
-    init().then(async () => {
+    initializeWasm().then(() => {
       if (!mounted) return;
       setEntries(JSON.parse(compendium()));
       setEncounters(JSON.parse(encounter_catalog()));
       setDungeonCatalog(JSON.parse(dungeon_catalog()));
       setEncounterStatuses(JSON.parse(encounter_status_catalog()));
-      await Promise.all([load(), loadProfile()]);
-      if (mounted) setReady(true);
+      setWasmReady(true);
     }).catch((cause) => { if (mounted) setError(`게임 엔진을 불러오지 못했습니다. ${String(cause)}`); });
     return () => { mounted = false; };
-  }, [load, loadProfile]);
+  }, []);
+
+  useEffect(() => {
+    if (!wasmReady || !authReady) return;
+    let mounted = true;
+    setReady(false);
+    setStorageLoadFailed(false);
+    setError("");
+    void (async () => {
+      if (remoteProfile) await migrateGuestSavesIfRemoteEmpty(remoteProfile, runAdapter);
+      if (!mounted) return;
+      const results = await Promise.all([load(), loadProfile()]);
+      if (!mounted) return;
+      if (results.every(Boolean)) setReady(true);
+      else { setStorageLoadFailed(true); setError("원격 저장을 불러오지 못했습니다. 다시 시도해 주세요."); }
+    })().catch((cause) => {
+      if (mounted) {
+        setStorageLoadFailed(true);
+        setError(`저장을 불러오지 못했습니다. ${String(cause)}`);
+      }
+    });
+    return () => { mounted = false; };
+  }, [wasmReady, authReady, userId, remoteProfile, runAdapter, load, loadProfile, loadAttempt]);
+
+  useEffect(() => () => {
+    runRequest.current++;
+    engine.current?.free();
+    engine.current = null;
+  }, []);
 
   const syncOutcomeSummary = useCallback((game: WebGame, nextSnapshot: Snapshot) => {
     if (nextSnapshot.phase === "victory" || nextSnapshot.phase === "defeat") {
@@ -108,7 +152,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       const next: Snapshot = JSON.parse(engine.current.dispatch(JSON.stringify(command)));
       // Clock-only updates must preserve selections and ongoing board presentation.
       if (command.type === "sync_battle_timer" && next.phase === "combat") {
-        persist(engine.current.export_state(), developerRun.current);
+        if (userId === null) persist(engine.current.export_state(), developerRun.current);
         return true;
       }
       setLastDispatch({ sequence: ++dispatchSequence.current, before, next });
@@ -123,7 +167,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
       setError("");
       return true;
     } catch (cause) { setError(String(cause)); return false; }
-  }, [clearRun, persist, present, syncOutcomeSummary]);
+  }, [clearRun, persist, present, syncOutcomeSummary, userId]);
   useEnemyTurn(active && !presentation.presentationBusy, snapshot, engine, send, setError);
 
   useEffect(() => {
@@ -169,6 +213,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     setError("");
   }
   function startDungeon(dungeonId = "opening") {
+    if (!ready) return;
     runRequest.current++;
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -183,6 +228,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     } catch (cause) { setError(String(cause)); }
   }
   function startChronicle(ascension = 0) {
+    if (!ready) return;
     runRequest.current++;
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -197,6 +243,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
     } catch (cause) { setError(String(cause)); }
   }
   async function resume() {
+    if (!ready) return;
     const request = ++runRequest.current;
     try {
       const run = await storage.readRun();
@@ -249,7 +296,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void) {
   );
 
   return {
-    ready, entries, encounters, dungeonCatalog, encounterStatuses, snapshot, expeditionSummary, settlement, lastDispatch, runId, error, setError,
+    ready, storageLoadFailed, retryStorage, entries, encounters, dungeonCatalog, encounterStatuses, snapshot, expeditionSummary, settlement, lastDispatch, runId, error, setError,
     send, developerSetResources, startDungeon, startChronicle, resume, inspectEnemy, claimClearReward, storage, profileStorage, presentation,
   };
 }
