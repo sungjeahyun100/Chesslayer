@@ -18,7 +18,7 @@
 
 영구 프로필(`Profile`)이 시작 포지션(`StartingPosition`)을 소유한다. `WebGame::start_dungeon_with_profile`은 `Game::new_dungeon_with_starting_position`을 호출해 `DungeonRegistry`에서 선택된 `DungeonDefinition`의 지도(`ActMap::generate_for_dungeon`), 조우, 이벤트, 보상 규칙으로 원정을 시작한다(`WebGame.start_chronicle`은 등록된 전체 기본 던전을 순서대로 잇는 크로니클을 시작한다). 원정 시작 시 `StartingPosition::materialize_roster()`가 시작 기물을 독립된 `PlayerPiece` 인스턴스로 복제하므로, 원정 중 사망·강화·영입·소모품 사용은 `Profile`에 직접 반영되지 않는다. 개발자 모드와 원정 디버거는 테스트할 던전·층·로스터를 직접 지정할 수 있다. [원정 생성](../../crates/chesslayer/src/game.rs) · [던전 레지스트리](../../crates/chesslayer/src/content/dungeons/mod.rs) · [조우 등록부](../../crates/chesslayer/src/content/encounters/mod.rs)
 
-`Game::dispatch`는 복제본에서 상태와 명령을 검사하고 성공하면 변경을 확정한다. 공통 명령은 `Game`, 방별 명령은 해당 `NodeDefinition`에서 처리한다. `Battle`이 제공한 합법 후보를 플레이어와 AI가 공통으로 사용한다. 브라우저에서 Worker가 반환한 적의 선택도 현재 판과 예고에 맞게 다시 확인한다. [노드 진입과 종료](../../crates/chesslayer/src/game/nodes/mod.rs) · [AI 탐색](AI_SEARCH.md)
+`Game::dispatch`는 복제본에서 상태와 명령을 검사하고 성공하면 변경을 확정한다. 공통 명령은 `Game`, 방별 명령은 해당 `NodeDefinition`에서 처리한다. `Battle`이 제공한 합법 후보를 플레이어와 AI가 공통으로 사용한다. 브라우저에서 Worker가 반환한 적의 선택도 현재 판의 합법 후보와 모노피스 전투의 활성 슬롯을 기준으로 다시 확인한다. [노드 진입과 종료](../../crates/chesslayer/src/game/nodes/mod.rs) · [AI 탐색](AI_SEARCH.md)
 
 ## 전투와 원정·영구 경계
 

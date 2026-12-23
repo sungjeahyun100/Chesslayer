@@ -82,9 +82,10 @@ impl Game {
             .map(|source| {
                 let ctx = ctx.field("enemy_intent_policy.opening_royal_kind");
                 let piece = ctx.definition(&source.opening_royal_kind)?;
-                let policy: IntentPolicy = piece.enemy_intents.ok_or_else(|| {
-                    ctx.missing("enemy_intent_policies", &source.opening_royal_kind.0)
-                })?;
+                if self.phase == RunPhase::Combat && !self.uses_monopiece_intents(piece.kind) {
+                    return Err(ctx.invalid("intent policies require a monopiece encounter or royal"));
+                }
+                let policy = piece.enemy_intents.unwrap_or(IntentPolicy::Uniform);
                 Ok((piece.kind, policy))
             })
             .transpose()?
@@ -114,6 +115,11 @@ impl Game {
                 Ok((ctx.active(&key)?, round))
             })
             .collect::<Result<_, SaveError>>()?;
+        if policy.is_none()
+            && (!self.enemy_intents.is_empty() || !self.enemy_ability_rounds.is_empty())
+        {
+            return Err(ctx.invalid("enemy intent slots and history require a monopiece policy"));
+        }
         Ok(())
     }
 }
@@ -136,9 +142,7 @@ impl Game {
         }
         let remaining_intents = self
             .remaining_enemy_intents()
-            .iter()
-            .map(IntentSlot::export_state)
-            .collect();
+            .map(|slots| slots.iter().map(IntentSlot::export_state).collect());
         Ok(BattleSearchRequest {
             ticket,
             battle: self.battle.export_state_with_events(Vec::new()),

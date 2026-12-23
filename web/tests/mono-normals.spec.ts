@@ -33,17 +33,19 @@ test("모노 도감에 새 기물과 방벽의 행마 및 능력이 노출되고
   }
 });
 
-test("가드맨이 방벽 설치를 예고하고 한 개를 세운 뒤 행마를 예고한다", async ({ page }) => {
+test("가드맨이 방벽 한 개를 세우고 다음 턴에 행마한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await startSimulator(page, { encounter: 68, relics: [] });
-  await expect(page.getByTestId("enemy-intent")).toContainText("방벽 설치");
+  await expect(page.getByTestId("enemy-intent")).toHaveCount(0);
   await page.locator('.board [data-square="e8"]').click();
   await expect(page.locator('[data-effect-note="build_barrier"]')).toContainText("5곳");
   await expect(page.locator('[data-effect-preview="build_barrier"]')).toHaveCount(5);
   await page.getByRole("button", { name: "턴 종료", exact: true }).click();
-  await expect(page.getByTestId("enemy-intent")).toContainText("행마");
   await expect(page.locator('.board [data-piece-key="barrier"]')).toHaveCount(1);
   await page.locator('.board .square[aria-label*="중립 방벽"]').click();
   await expect(page.getByLabel("중립 기물 정보")).toContainText("파괴가 불가능");
+  await page.getByRole("button", { name: "턴 종료", exact: true }).click();
+  await expect(page.locator('.board [data-square="e8"]')).not.toHaveAccessibleName(/가드맨/);
+  await expect(page.locator('.board [data-piece-key="barrier"]')).toHaveCount(1);
   await expect(page.locator(".missing-piece")).toHaveCount(0);
 });

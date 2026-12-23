@@ -6,19 +6,19 @@ use crate::{
     content::Rng,
     ActiveAbilityId, Battle, BattleAction, Error, Phase,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum EnemyIntent {
+pub(crate) enum EnemyIntent {
     Move,
     Ability { ability: ActiveAbilityId },
     Wait,
 }
 
 impl EnemyIntent {
-    pub fn matches(self, action: &BattleAction) -> bool {
+    pub(crate) fn matches(self, action: &BattleAction) -> bool {
         match (self, action) {
             (Self::Move, BattleAction::Move(_)) => true,
             (Self::Ability { ability }, BattleAction::Ability(action)) => ability == action.id,
@@ -27,7 +27,7 @@ impl EnemyIntent {
     }
 }
 
-/// The boss tracks movement and stationary slots independently of the public intent type.
+/// The boss tracks movement and stationary slots independently of the intent type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct IntentSlot {
     pub(crate) intent: EnemyIntent,
@@ -79,7 +79,6 @@ pub(crate) enum IntentPolicy {
     // Encounter-specific tables are available for content authors.
     #[allow(dead_code)]
     Fixed(&'static [&'static [IntentSlot]]),
-    #[allow(dead_code)]
     Random(&'static [WeightedIntent]),
     Uniform,
 }
@@ -116,16 +115,16 @@ impl IntentSeed {
     }
 }
 
-pub(crate) fn announce(
+pub(crate) fn plan_intents(
     battle: &Battle,
-    policy: Option<IntentPolicy>,
+    policy: IntentPolicy,
     seed: IntentSeed,
     last_used: &BTreeMap<ActiveAbilityId, u32>,
 ) -> Result<Vec<IntentSlot>, Error> {
     if battle.is_time_stopped(ENEMY) {
         return Ok(vec![EnemyIntent::Wait.into()]);
     }
-    if let Some(IntentPolicy::Fixed(rounds)) = policy {
+    if let IntentPolicy::Fixed(rounds) = policy {
         let index = seed.round.saturating_sub(1) as usize % rounds.len().max(1);
         return Ok(rounds
             .get(index)
@@ -137,7 +136,7 @@ pub(crate) fn announce(
     // Reserved moves follow the base plan. The game derives them from the battle's
     // allocation so a reservation can also be reflected after the plan is drawn.
     let base_slots = projected.actions_left.saturating_sub(projected.enemy_bonus_moves());
-    if policy.is_none()
+    if matches!(policy, IntentPolicy::Uniform)
         && !projected.board.cells().iter().flatten().any(|piece| {
             piece.owner == ENEMY && !projected.piece_active_abilities(*piece).is_empty()
         })
@@ -159,7 +158,7 @@ pub(crate) fn announce(
         .map(|action| IntentSlot::from_action(action.action(), boss.is_some()))
         .collect();
     let mut weights = Vec::new();
-    if let Some(IntentPolicy::Random(table)) = policy {
+    if let IntentPolicy::Random(table) = policy {
         for entry in table.iter().filter(|entry| {
             entry.weight > 0
                 && entry

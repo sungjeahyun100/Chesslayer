@@ -64,7 +64,7 @@ fn movement() -> String {
 | `value: i32` | `10` | AI 기물 가치 산정의 기본값 |
 | `family: PieceFamily` | `Other` | 나이트·비숍 계열에 해당하면 정의에 분류를 지정한다. |
 | `enemy_policy: Option<EnemyPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 AI 정책. 기본 탐색 예산은 전투 노드 등급을 따른다. |
-| `enemy_intents: Option<IntentPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 행동 예고 정책. 비어 있으면 편성에 공통 기본값을 적용한다. |
+| `enemy_intents: Option<IntentPolicy>` | `None` | 모노피스 조우 또는 `MONOPIECE` 등록 기물이 주 로얄인 전투에서 사용할 내부 의도 정책. 비어 있으면 해당 전투의 기본 추첨을 적용한다. |
 | `description: &'static str` | `""` | 실제 능력 설명. 등록 시 반드시 작성하며 UI가 그대로 표시 |
 | `presentation: PiecePresentation` | `PiecePresentation::EMPTY` | 도감·검사 화면·전투 사이드바에서 공유하는 행마 유형·보조 안내·지속 특성 표시 메타데이터([`presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs) SSOT) |
 | `promotions: &'static [PieceType]` | `&[]` | 최종 랭크 승격 대상. 휴식 강화와 독립적인 목록 |
@@ -97,11 +97,13 @@ dancer::DEFINITION,
 
 `COSTS`에 종류 ID와 행마 마나 소비량을 한 줄로 추가한다. 전투에서 강화나 승격이 적용되면 현재 종류의 비용을 사용한다. `cargo test -p chesslayer --test content compendium_reads_the_registered_piece_catalog_and_upgrades`로 도감 등록을 확인한다. [행마 비용표](../../crates/chesslayer/src/battle/movement_costs.rs)
 
-### 적 행동 예고 표
+### 모노피스 내부 의도 표
+
+주 로얄의 정의에 표를 등록한다. 슬롯은 적 AI의 행동 선택에만 쓰이며 모노피스 전투에서도 공개 스냅샷과 화면에는 표시하지 않는다. 일반·정예·보스 편성의 자유 탐색은 엔진의 합법 수와 티어별 평가를 사용한다. 보스는 양쪽 전력에 같은 가중치를 적용하고 최대 5턴, 2,400노드를 탐색한다.
 
 `IntentPolicy::Fixed`는 라운드별 `IntentSlot` 목록을 받는다. 일반 슬롯의 `boss_movement`는 `None`으로 둔다.
 
-`IntentPolicy::Random`은 `crate::ai::intent::WeightedIntent` 목록을 받는다. 항목에 행동 종류, 가중치, 선택적인 조건 함수를 지정한다. 재사용 간격은 조건 함수에서 능력의 마지막 실행 라운드와 현재 라운드를 비교해 표현할 수 있다. [행동 예고 방식과 기본값](../architecture/AI_SEARCH.md#행동-예고)
+`IntentPolicy::Random`은 `crate::ai::intent::WeightedIntent` 목록을 받는다. 항목에 행동 종류, 가중치, 선택적인 조건 함수를 지정한다. 재사용 간격은 조건 함수에서 능력의 마지막 실행 라운드와 현재 라운드를 비교해 표현할 수 있다. [모노피스 내부 의도와 기본값](../architecture/AI_SEARCH.md#자유-탐색과-모노피스-내부-의도)
 
 ## 3. 행마와 Chesssembly 연결
 

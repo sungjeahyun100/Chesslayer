@@ -8,7 +8,6 @@ pub mod map;
 pub mod profile;
 pub mod sandbox;
 pub mod save;
-pub use ai::EnemyIntent;
 pub use battle::*;
 pub use content::random_abilities::{
     RandomAbilityCategory, RandomAbilityDefinition, RandomAbilityEffect, RandomAbilityId,

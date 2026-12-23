@@ -11,13 +11,11 @@
 
 독재자 기물 정의가 HP와 사망 흡수를 제공한다. 보스의 고유 상태(`BossState`)·샷건·갈고리·능력 습득과 슬롯 처리는 공용 엔진과 분리된 [`battle/specials/boss.rs`](../../crates/chesslayer/src/battle/specials/boss.rs)에 격리되어 있으며, 실제 이동·제거·사격·칸 효과 실행은 공통 엔진 경로를 사용한다. 복제 후보는 이미 습득한 종류의 행마와 사용 가능한 능력 정의에서 생성한다. 정찰병의 전투 시작 가호와 유령 정찰병의 은신이나 영원한 주빈의 오라·종소리 같은 시작 보너스와 상시 규칙은 습득 효과에 포함되지 않는다. [독재자 기물 정의](../../crates/chesslayer/src/content/pieces/tribal_dictator.rs) · [전투 특수 기믹 격리](../architecture/BATTLE_ENGINE.md#콘텐츠-정의와-실행-경계)
 
-## 행동 예고와 표시
+## 행동 선택과 표시
 
-독재자 탐색은 다음 적 턴을 전투 복제 상태에서 시작하고 최대 두 행동이 공유하는 탐색 예산으로 순서를 고른다. 사격 확률 분기의 실제 효과와 남은 행동 슬롯을 평가하며, 후속 예고에는 계속 행동할 수 있는 분기의 대표 상태를 사용한다. 이동 뒤의 사격 범위는 예정된 이동 위치에서 계산한다. [독재자 탐색](../../crates/chesslayer/src/ai/dictator.rs) · [전투 AI](../architecture/AI_SEARCH.md)
+독재자는 현재 사용 가능한 이동·특수 행동을 자유 탐색한다. 사격 확률 분기의 실제 효과와 남은 행동권을 평가하며, 이동 뒤에는 새 위치의 사격 범위를 반영한다. 저장을 복원하면 남은 행동권과 탄약이 반영된 판에서 탐색을 이어간다. [전투 AI](../architecture/AI_SEARCH.md) · [저장 계약](../architecture/SAVE_STATE_DESIGN.md)
 
-플레이어 턴 전에 고정한 행동을 실제 적 턴에서 재검증한다. 대상이 사라지거나 행동이 불가능해지면 해당 슬롯을 소모하고 다음 예고로 진행한다. 갈고리 반응은 턴 시작 처리에서 실행한다. 저장 복원은 남은 예고 슬롯과 현재 전투 상태에서 이어진다. [적 턴 처리](../../crates/chesslayer/src/game/enemy_turn.rs) · [저장 계약](../architecture/SAVE_STATE_DESIGN.md)
-
-전투 제목은 현재 HP·탄약·다음 행동을 표시한다. 전투 연출은 Rust `combat_events`가 기록한 탄도, 피격 결과, 갈고리 끌어오기 좌표를 재생한다. 탄도 차단과 연쇄 폭발은 실제 판정 이벤트를 기준으로 한다. [전투 제목](../../web/src/components/BattleHeading.tsx) · [전투 연출](../../web/src/game/combatPlan.ts)
+전투 제목은 현재 HP와 탄약을 표시한다. 전투 연출은 Rust `combat_events`가 기록한 탄도, 피격 결과, 갈고리 끌어오기 좌표를 재생한다. 탄도 차단과 연쇄 폭발은 실제 판정 이벤트를 기준으로 한다. [전투 제목](../../web/src/components/BattleHeading.tsx) · [전투 연출](../../web/src/game/combatPlan.ts)
 
 ## 확인
 

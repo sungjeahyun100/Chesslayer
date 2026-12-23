@@ -104,7 +104,7 @@ fn standard_values_permanent_attrition_when_its_royal_cannot_escape() {
         branch
     };
 
-    let evaluation = Evaluation::new(&battle, false);
+    let evaluation = Evaluation::new(&battle, false, StandardTier::Normal);
     let mut unharmed = battle.clone();
     unharmed.end_turn().unwrap();
     let unchanged = evaluation.terminal(&finish(unharmed)).unwrap();
@@ -121,12 +121,12 @@ fn standard_values_permanent_attrition_when_its_royal_cannot_escape() {
     let with_loss = evaluation.terminal(&with_capture).unwrap();
     assert!(with_loss.total() > unchanged.total());
     assert_eq!(with_loss.total(), with_loss.persistent_player_loss);
-    let with_revival = Evaluation::new(&battle, true).terminal(&with_capture).unwrap();
+    let with_revival = Evaluation::new(&battle, true, StandardTier::Normal).terminal(&with_capture).unwrap();
     assert_eq!(with_revival.total(), 0);
 
     let mut damaged = battle;
     damaged.set_health(3, 4, 4);
-    let evaluation = Evaluation::new(&damaged, false);
+    let evaluation = Evaluation::new(&damaged, false, StandardTier::Normal);
     damaged.set_health(3, 1, 4);
     assert!(evaluation.player_loss(&damaged) > 0);
     damaged.end_turn().unwrap();

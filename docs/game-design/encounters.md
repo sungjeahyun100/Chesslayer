@@ -18,7 +18,7 @@
 | 폴리 (`poly`) | [플레인형](../../crates/chesslayer/src/content/encounters/plain.rs) |
 | 모노 (`mono`) | [모노피스형](../../crates/chesslayer/src/content/encounters/monopiece.rs) |
 
-일반전에서 `AuthoredFormation`이 없으면 아군 배치를 고려해 방어 배치를 적용한다. `EnemyInitiative`는 적 선공을 요청하고, `Arbiter`는 양측에 아비터를 적용한다. 아비터가 있는 진영은 성공한 행마의 후속 효과와 필수 선택을 마치면 턴을 넘긴다. 조우 등급과 주 로얄의 정책을 읽어 AI 탐색과 행동 예고를 결정한다. [전투 AI](../architecture/AI_SEARCH.md)
+일반전에서 `AuthoredFormation`이 없으면 아군 배치를 고려해 방어 배치를 적용한다. `EnemyInitiative`는 적 선공을 요청하고, `Arbiter`는 양측에 아비터를 적용한다. 아비터가 있는 진영은 성공한 행마의 후속 효과와 필수 선택을 마치면 턴을 넘긴다. 조우 등급과 주 로얄의 정책을 읽어 탐색 예산과 평가 방식을 결정한다. 모노피스 전투는 내부 의도 슬롯도 사용한다. [전투 AI](../architecture/AI_SEARCH.md)
 
 등록과 층별 후보는 `cargo test -p chesslayer --test content_contracts`, 실제 전투 진입은 `cargo test -p chesslayer --test simulator`, 지도 선택 경로는 `cargo test -p chesslayer --test act_map`으로 확인한다. [테스트 정책](../development/TESTING.md)
 

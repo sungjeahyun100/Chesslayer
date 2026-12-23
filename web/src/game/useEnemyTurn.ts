@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from "react";
-import type { EnemyWorkerReply, SearchTicket } from "../enemyWorker";
+import type { BattleSearchRequestJson, EnemyWorkerReply, SearchTicket } from "../enemyWorker";
 import type { WebGame } from "../wasm/chesslayer_web";
 import type { Command, Snapshot } from "../types";
 
@@ -24,7 +24,7 @@ export function useEnemyTurn(active: boolean, snapshot: Snapshot | null, engine:
           revision: String(revision),
           request_id: String(requestId),
         };
-        const request = game.battle_search_request(requestId);
+        const request: BattleSearchRequestJson = game.battle_search_request(requestId);
         const pendingWorker = new Worker(new URL("../enemyWorker.ts", import.meta.url), { type: "module" });
         worker = pendingWorker;
         const finish = () => {

@@ -1083,8 +1083,8 @@ mod save_tests {
         let ended = web.dispatch(r#"{"type":"end_turn"}"#).unwrap();
         assert_eq!(web.state_revision(), revision + 1);
         let after: serde_json::Value = serde_json::from_str(&ended).unwrap();
-        assert!(!before["enemy_intents"].as_array().unwrap().is_empty());
-        assert_eq!(before["enemy_intents"], after["enemy_intents"]);
+        assert!(before.get("enemy_intents").is_none());
+        assert!(after.get("enemy_intents").is_none());
 
         let mut restored = WebGame::restore_state(&web.export_state()).unwrap();
         assert_ne!(restored.session_id(), web.session_id());

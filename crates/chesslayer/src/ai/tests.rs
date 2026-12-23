@@ -74,7 +74,7 @@ fn scene_with_options(
 }
 
 #[test]
-fn movement_default_announces_each_opening_slot() {
+fn monopiece_default_plans_each_opening_move() {
     let from = Position::new(3, 3);
     let target = Position::new(4, 4);
     let battle = scene_with_options(
@@ -87,9 +87,9 @@ fn movement_default_announces_each_opening_slot() {
         },
     );
     let before = battle.search_hash();
-    let announcement = announce(
+    let plan = plan_intents(
         &battle,
-        None,
+        IntentPolicy::Uniform,
         IntentSeed {
             run_seed: 5,
             battle_id: [1, 0, 0, 0],
@@ -98,7 +98,7 @@ fn movement_default_announces_each_opening_slot() {
         &Default::default(),
     )
     .unwrap();
-    assert_eq!(announcement, vec![EnemyIntent::Move.into(); 2]);
+    assert_eq!(plan, vec![EnemyIntent::Move.into(); 2]);
     assert_eq!(battle.search_hash(), before);
 }
 
@@ -109,7 +109,7 @@ fn weighted_intents_require_a_legal_action_and_the_table_condition() {
     const PLANT: EnemyIntent = EnemyIntent::Ability {
         ability: ActiveAbilityId::PlantExplosive,
     };
-    let policy = Some(IntentPolicy::Random(&[
+    let policy = IntentPolicy::Random(&[
         WeightedIntent {
             intent: PLANT,
             weight: 3,
@@ -129,13 +129,13 @@ fn weighted_intents_require_a_legal_action_and_the_table_condition() {
             weight: 100,
             condition: None,
         },
-    ]));
+    ]);
     let mut battle = scene(pieces::KILLER_QUEEN, Position::new(3, 3), Position::new(4, 4));
     battle.end_turn().unwrap();
     let before = battle.search_hash();
     let last_used = BTreeMap::from([(ActiveAbilityId::PlantExplosive, 1)]);
-    let announce = |run_seed, round, history: &BTreeMap<ActiveAbilityId, u32>| {
-        announce(
+    let draw_plan = |run_seed, round, history: &BTreeMap<ActiveAbilityId, u32>| {
+        plan_intents(
             &battle,
             policy,
             IntentSeed {
@@ -149,10 +149,10 @@ fn weighted_intents_require_a_legal_action_and_the_table_condition() {
     };
     let mut drawn = BTreeSet::new();
     for seed in 0..32 {
-        assert_eq!(announce(seed, 1, &BTreeMap::new()), [PLANT.into()]);
-        assert_eq!(announce(seed, 1, &last_used), [EnemyIntent::Wait.into()]);
-        let plan = announce(seed, 2, &last_used);
-        assert_eq!(plan, announce(seed, 2, &last_used));
+        assert_eq!(draw_plan(seed, 1, &BTreeMap::new()), [PLANT.into()]);
+        assert_eq!(draw_plan(seed, 1, &last_used), [EnemyIntent::Wait.into()]);
+        let plan = draw_plan(seed, 2, &last_used);
+        assert_eq!(plan, draw_plan(seed, 2, &last_used));
         drawn.insert(plan[0].intent);
     }
     assert_eq!(drawn, BTreeSet::from([PLANT, EnemyIntent::Move]));
@@ -168,7 +168,7 @@ fn killer_queen_search_can_plant_and_ignite_a_surviving_royal() {
     battle.set_health(battle.king_id, 4, 4);
     let choose = |battle: &Battle, ability| {
         StandardTier::Normal
-            .choose_intended(battle, false, &[EnemyIntent::Ability { ability }.into()])
+            .choose_for_turn(battle, false, Some(&[EnemyIntent::Ability { ability }.into()]))
             .unwrap()
             .unwrap()
     };
@@ -391,7 +391,7 @@ fn search_playouts_accept_original_elite_and_boss_fights() {
             if battle.phase != Phase::Active {
                 break;
             }
-            let evaluation = evaluation::Evaluation::new(&battle, false);
+            let evaluation = evaluation::Evaluation::new(&battle, false, StandardTier::Normal);
             let Some(action) = Search::new(
                 Budget {
                     nodes: 50,
@@ -414,4 +414,88 @@ fn search_playouts_accept_original_elite_and_boss_fights() {
             crate::content::encounters::ENCOUNTERS[index].id
         );
     }
+}
+
+#[test]
+fn boss_material_scores_equal_damage_symmetrically_below_a_certain_win() {
+    use analysis::{PositionAnalysis, SCALE};
+    use evaluation::Evaluation;
+
+    let mut battle = scene(pieces::KING, Position::new(0, 0), Position::new(7, 7));
+    let king = battle.king_id;
+    battle.set_health(100, 4, 4);
+    battle.set_health(king, 4, 4);
+    let boss = Evaluation::new(&battle, false, StandardTier::Boss);
+    let normal = Evaluation::new(&battle, false, StandardTier::Normal);
+    let intact = boss.evaluate(&battle, PositionAnalysis::default());
+    battle.set_health(100, 1, 4);
+    battle.set_health(king, 1, 4);
+    let damaged = boss.evaluate(&battle, PositionAnalysis::default());
+    assert!(damaged.player_loss > 0);
+    assert_eq!(damaged.player_loss, intact.enemy_remaining_power - damaged.enemy_remaining_power);
+    let attrition = normal.evaluate(&battle, PositionAnalysis::default());
+    assert!(attrition.player_loss > damaged.player_loss);
+    assert!(attrition.enemy_remaining_power < damaged.enemy_remaining_power);
+
+    let best_position = PositionAnalysis {
+        tactical: SCALE + SCALE / 5,
+        access: SCALE,
+        mobility: SCALE,
+        space: SCALE,
+        risk: 0,
+    };
+    assert_eq!(battle.result, GameResult::Ongoing);
+    let score = boss.evaluate(&battle, best_position);
+    assert_eq!(score.tactical, SCALE / 4);
+    assert!(score.total() <= 2 * SCALE);
+    assert!(2 * SCALE < standard::CERTAIN_WIN_FLOOR);
+}
+
+#[test]
+fn boss_budget_completes_five_turns_in_a_sparse_position() {
+    let battle = scene(pieces::KING, Position::new(0, 0), Position::new(7, 7));
+    let diagnostic = StandardTier::Boss.diagnose(&battle, false, None).unwrap();
+    assert_eq!(diagnostic["search"]["depth"], 5, "{diagnostic}");
+    assert_eq!(diagnostic["search"]["budget_exhausted"], false);
+}
+
+#[test]
+fn evolved_boss_does_not_self_destruct_on_the_opening_turn() {
+    use crate::game::{Command, Game, SimulatorConfig};
+    use crate::save::SearchTicket;
+
+    let encounter = crate::content::encounters::ENCOUNTERS
+        .iter()
+        .find(|encounter| encounter.id == "plain-2F-B01")
+        .unwrap();
+    // Seed 5 assigned SelfDestruct under the previous default policy.
+    let mut game = Game::new_simulator(&SimulatorConfig {
+        encounter: encounter.index,
+        seed: 5,
+        relics: vec![],
+        upgrades: vec![],
+    }).unwrap();
+    game.dispatch(Command::EndTurn).unwrap();
+    let blast = super::legal(&game.battle).unwrap().into_iter()
+        .find(|a| uses_ability(a.action(), ActiveAbilityId::SelfDestruct))
+        .unwrap();
+    let drone = game.battle.board.piece_at(blast.action().from()).unwrap().unwrap();
+    assert_eq!(drone.kind, pieces::TACTICAL_NUKE_DRONE);
+    let mut exploded = game.battle.clone();
+    exploded.apply_battle_action(blast.action()).unwrap();
+    for piece in game.battle.board.cells().iter().flatten().filter(|p| p.owner == PLAYER) {
+        assert_eq!(game.battle.piece_position(piece.id), exploded.piece_position(piece.id));
+        assert_eq!(game.battle.stats(piece.id).health, exploded.stats(piece.id).health);
+    }
+    assert!(exploded.piece_position(drone.id).is_none());
+
+    let request = game.battle_search_request(SearchTicket {
+        session_id: 1, revision: 1, request_id: 1,
+    }).unwrap();
+    assert_eq!(request.remaining_intents, None);
+    let command = game.enemy_battle_recommendation().unwrap().unwrap();
+    assert!(!matches!(command, Command::EnemyAbilitySelected { ability: ActiveAbilityId::SelfDestruct, .. }));
+    game.dispatch(command).unwrap();
+    assert!(game.battle.piece_position(drone.id).is_some());
+    assert_eq!(game.battle.turn, PLAYER);
 }

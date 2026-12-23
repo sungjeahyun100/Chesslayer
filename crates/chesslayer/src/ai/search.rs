@@ -1,6 +1,9 @@
 //! Iterative deepening, alpha-beta windows and a node-limited transposition table.
 use super::{legal, standard::Standard, Budget, EnemyIntent, IntentSlot, WIN};
-use crate::{battle::GeneratedBattleAction, Battle, BattleAction, Error, Phase};
+use crate::{
+    battle::{GeneratedBattleAction, ENEMY},
+    Battle, BattleAction, Error, Phase,
+};
 use serde::Serialize;
 use std::collections::HashMap;
 const INF: i32 = WIN + 100_000;
@@ -81,7 +84,6 @@ impl<'policy> Search<'policy> {
         self.diagnostics.as_ref()
     }
 
-    #[cfg(test)]
     pub(super) fn choose<'a>(
         &mut self,
         battle: &'a Battle,
@@ -89,13 +91,21 @@ impl<'policy> Search<'policy> {
         self.choose_at(battle, None)
     }
 
-    pub(super) fn choose_intended<'a>(
+    pub(super) fn choose_for_turn<'a>(
         &mut self,
         battle: &'a Battle,
-        intents: &[IntentSlot],
+        intents: Option<&[IntentSlot]>,
     ) -> Result<Option<GeneratedBattleAction<'a>>, Error> {
-        self.intents = intents.to_vec();
-        self.choose_at(battle, Some(0))
+        if battle.turn == ENEMY && battle.is_time_stopped(ENEMY) {
+            return Ok(None);
+        }
+        match intents {
+            None => self.choose(battle),
+            Some(intents) => {
+                self.intents = intents.to_vec();
+                self.choose_at(battle, Some(0))
+            }
+        }
     }
 
     fn actions<'a>(
@@ -119,7 +129,7 @@ impl<'policy> Search<'policy> {
                     .and_then(|(_, royal)| battle.piece_definition(royal.kind))
                     .and_then(|definition| definition.preferred_enemy_move)
                 {
-                    // Preferences never invalidate an announcement or change move indices.
+                    // Keep the full slot as a fallback when no move satisfies the preference.
                     if actions.iter().any(|a| prefer(battle, a.action())) {
                         actions.retain(|a| prefer(battle, a.action()));
                     }

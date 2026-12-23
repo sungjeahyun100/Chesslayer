@@ -552,7 +552,7 @@ fn queued_piece_reactions_restore_the_source_and_apply_in_order() {
 }
 
 #[test]
-fn boss_search_request_preserves_remaining_slots_and_revival_context() {
+fn boss_search_request_preserves_free_search_and_revival_context() {
     use chesslayer::save::{BattleSearchRequest, SearchTicket};
     let encounter = ENCOUNTERS
         .iter()
@@ -578,12 +578,13 @@ fn boss_search_request_preserves_remaining_slots_and_revival_context() {
         assert!(game.battle_search_request(ticket).is_err());
         game.dispatch(Command::EndTurn).unwrap();
         let mut loaded = round_trip(&game);
-        for remaining_slots in [2, 1] {
+        for actions_left in [2, 1] {
+            assert_eq!(game.battle.actions_left(), actions_left);
             let start = game.export_state();
             let search = game.battle_search_request(ticket).unwrap();
             assert_eq!(search, loaded.battle_search_request(ticket).unwrap());
             assert_eq!(search.victory_revives_roster, revives);
-            assert_eq!(search.remaining_intents.len(), remaining_slots);
+            assert_eq!(search.remaining_intents, None);
             let wire = serde_json::to_string(&search).unwrap();
             let response = BattleSearchRequest::from_json(&wire)
                 .unwrap()
@@ -615,7 +616,6 @@ fn boss_search_request_preserves_remaining_slots_and_revival_context() {
 
 #[test]
 fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
-    use chesslayer::game::EnemyIntentView;
     use chesslayer::save::{BattleSearchRequest, SearchTicket};
     use chesslayer::Position;
 
@@ -640,10 +640,6 @@ fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
     assert!(reserved.pending_enemy_blessing);
     assert_eq!(reserved.pending_enemy_guest_moves, 1);
     assert_eq!(reserved.enemy_bonus_moves, 0);
-    let announced = game.snapshot().enemy_intents;
-    assert_eq!(announced.len(), 5);
-    assert_eq!(announced[1..], [EnemyIntentView::Move; 4]);
-
     let mut restored = round_trip(&game);
     apply_both(&mut game, &mut restored, Command::EndTurn);
     let active = game.export_state().current.battle.state.mechanics;
@@ -651,7 +647,6 @@ fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
     assert_eq!(active.pending_enemy_guest_moves, 0);
     assert_eq!(active.enemy_bonus_moves, 4);
     assert_eq!(game.battle.actions_left(), 5);
-    assert_eq!(game.snapshot().enemy_intents, announced);
     apply_both(&mut game, &mut restored, Command::EnemyStep);
 
     let ticket = SearchTicket {
@@ -662,12 +657,8 @@ fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
     for remaining in (1..=4).rev() {
         assert_eq!(game.battle.turn, ENEMY);
         assert_eq!(game.battle.actions_left(), remaining);
-        assert_eq!(
-            game.snapshot().enemy_intents,
-            vec![EnemyIntentView::Move; usize::from(remaining)]
-        );
         let request = game.battle_search_request(ticket).unwrap();
-        assert_eq!(request.remaining_intents.len(), usize::from(remaining));
+        assert_eq!(request.remaining_intents, None);
         if remaining == 3 {
             restored = round_trip(&game);
             let wire = serde_json::to_string(&request).unwrap();
@@ -713,7 +704,6 @@ fn reserved_enemy_moves_round_trip_before_and_during_the_next_enemy_turn() {
         );
     }
     assert_eq!(game.battle.turn, PLAYER);
-    assert_eq!(game.snapshot().enemy_intents.len(), 1);
 }
 
 #[test]

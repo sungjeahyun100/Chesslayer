@@ -1,5 +1,8 @@
-//! Expedition attrition and positional utility, measured from the monster side.
-use super::analysis::{PositionAnalysis, SCALE};
+//! Material and positional utility, measured from the monster side.
+use super::{
+    analysis::{PositionAnalysis, SCALE},
+    StandardTier,
+};
 use crate::{
     battle::{ENEMY, PLAYER},
     content::{
@@ -9,23 +12,57 @@ use crate::{
     Battle, GameResult, PieceType, PlayerId,
 };
 
-const PLAYER_LOSS_WEIGHT: i32 = 100;
-const ENEMY_POWER_WEIGHT: i32 = 40;
-const TACTICAL_WEIGHT: i32 = 30;
-const ACCESS_WEIGHT: i32 = 15;
-const MOBILITY_WEIGHT: i32 = 10;
-const SPACE_WEIGHT: i32 = 5;
-const RISK_WEIGHT: i32 = 30;
+#[derive(Clone, Copy)]
+struct Weights {
+    player_loss: i32,
+    enemy_power: i32,
+    tactical: i32,
+    access: i32,
+    mobility: i32,
+    space: i32,
+    risk: i32,
+}
+
+impl Weights {
+    const ATTRITION: Self = Self {
+        player_loss: 100,
+        enemy_power: 40,
+        tactical: 30,
+        access: 15,
+        mobility: 10,
+        space: 5,
+        risk: 30,
+    };
+    const BOSS: Self = Self {
+        player_loss: 70,
+        enemy_power: 70,
+        tactical: 25,
+        access: 10,
+        mobility: 10,
+        space: 5,
+        risk: 45,
+    };
+
+    const fn positive_total(self) -> i32 {
+        self.player_loss + self.enemy_power + self.tactical + self.access + self.mobility + self.space
+    }
+}
+
+// The boss evaluator bounds each positive input at SCALE.
+const _: () = {
+    assert!(Weights::ATTRITION.positive_total() <= 200);
+    assert!(Weights::BOSS.positive_total() <= 200);
+};
+
 const TEMPORARY_MATERIAL_WEIGHT: i32 = 25;
 
-/// Playable positions score at most twice SCALE. Even a win with the lowest
-/// possible player loss stays above that range.
+/// A win with the lowest possible player loss stays above 2 * SCALE.
 pub(super) const VICTORY_BONUS: i32 = 3 * SCALE + SCALE / 10;
 
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 pub(super) struct ScoreBreakdown {
     pub(super) player_loss: i32,
-    /// The portion of player_loss that carries beyond the current battle.
+    /// Player losses valued using the expedition roster and carry-health rules.
     pub(super) persistent_player_loss: i32,
     pub(super) enemy_remaining_power: i32,
     pub(super) tactical: i32,
@@ -67,6 +104,8 @@ struct PlayerPower {
 
 #[derive(Clone, Copy)]
 pub(super) struct Evaluation {
+    weights: Weights,
+    root_player_combat_power: Option<i32>,
     player: PlayerPower,
     recovered_player: Option<i32>,
     material_scale: i32,
@@ -74,22 +113,26 @@ pub(super) struct Evaluation {
 }
 
 impl Evaluation {
-    pub(super) fn new(root: &Battle, revive_after_player_win: bool) -> Self {
+    pub(super) fn new(root: &Battle, revive_after_player_win: bool, tier: StandardTier) -> Self {
         let carry_health = enables(root.sandbox_relics(), RunRule::CarryHealth);
         let player = player_power(root, carry_health, true);
-        let enemy_undamaged = root
-            .board
-            .cells()
-            .iter()
-            .flatten()
-            .filter(|piece| piece.owner == ENEMY && piece.kind != pieces::CORPSE)
-            .map(|piece| base_value(root, piece.kind))
-            .sum();
+        let (weights, root_player_combat_power, player_scale) = match tier {
+            StandardTier::Normal | StandardTier::Elite => {
+                (Weights::ATTRITION, None, player.undamaged)
+            }
+            StandardTier::Boss => (
+                Weights::BOSS,
+                Some(combat_power(root, PLAYER)),
+                undamaged_power(root, PLAYER),
+            ),
+        };
         Self {
+            weights,
+            root_player_combat_power,
             player,
             recovered_player: revive_after_player_win
                 .then(|| player.persistent + revived_power(root)),
-            material_scale: player.undamaged.max(enemy_undamaged).max(1),
+            material_scale: player_scale.max(undamaged_power(root, ENEMY)).max(1),
             carry_health,
         }
     }
@@ -98,16 +141,21 @@ impl Evaluation {
         if let Some(terminal) = self.terminal(battle) {
             return terminal;
         }
-        let (player_loss, persistent_player_loss) = self.losses(battle, true);
+        let (player_loss, persistent_player_loss) = self.active_losses(battle);
+        let tactical = if self.uses_combat_material() {
+            position.tactical.min(SCALE)
+        } else {
+            position.tactical
+        };
         ScoreBreakdown {
             player_loss,
             persistent_player_loss,
             enemy_remaining_power: self.enemy_power(battle),
-            tactical: weighted(position.tactical, TACTICAL_WEIGHT),
-            access: weighted(position.access, ACCESS_WEIGHT),
-            mobility: weighted(position.mobility, MOBILITY_WEIGHT),
-            space: weighted(position.space, SPACE_WEIGHT),
-            risk: weighted(position.risk, RISK_WEIGHT),
+            tactical: weighted(tactical, self.weights.tactical),
+            access: weighted(position.access, self.weights.access),
+            mobility: weighted(position.mobility, self.weights.mobility),
+            space: weighted(position.space, self.weights.space),
+            risk: weighted(position.risk, self.weights.risk),
             victory_bonus: 0,
         }
     }
@@ -132,7 +180,7 @@ impl Evaluation {
 
     pub(super) fn player_loss(self, battle: &Battle) -> i32 {
         match battle.result {
-            GameResult::Ongoing => self.losses(battle, true).0,
+            GameResult::Ongoing => self.active_losses(battle).0,
             GameResult::Win { winner, .. } => self.terminal_loss(battle, winner).0,
         }
     }
@@ -143,7 +191,7 @@ impl Evaluation {
                 let current = player_power(battle, self.carry_health, false).persistent;
                 let loss = weighted(
                     self.normalize_material(reference - current - revived_power(battle)),
-                    PLAYER_LOSS_WEIGHT,
+                    self.weights.player_loss,
                 );
                 return (loss, loss);
             }
@@ -152,28 +200,25 @@ impl Evaluation {
     }
 
     pub(super) fn enemy_power(self, battle: &Battle) -> i32 {
-        let power = battle
-            .board
-            .cells()
-            .iter()
-            .flatten()
-            .filter(|piece| piece.owner == ENEMY && piece.kind != pieces::CORPSE)
-            .map(|piece| {
-                let value = base_value(battle, piece.kind);
-                let stats = battle.stats(piece.id);
-                let extra_health = if piece.kind == pieces::VAMPIRE {
-                    let initial_health = battle
-                        .piece_definition(piece.kind)
-                        .and_then(|definition| definition.starting_stats)
-                        .map_or(1, |(health, _)| health);
-                    stats.health.saturating_sub(initial_health).clamp(0, 8) * value / 8
-                } else {
-                    0
-                };
-                value + extra_health - health_loss(value, stats.health, stats.max_health)
-            })
-            .sum();
-        weighted(self.normalize_material(power), ENEMY_POWER_WEIGHT)
+        weighted(
+            self.normalize_material(combat_power(battle, ENEMY)),
+            self.weights.enemy_power,
+        )
+    }
+
+    pub(super) fn uses_combat_material(self) -> bool {
+        self.root_player_combat_power.is_some()
+    }
+
+    fn active_losses(self, battle: &Battle) -> (i32, i32) {
+        let (attrition_loss, persistent_loss) = self.losses(battle, true);
+        let loss = self.root_player_combat_power.map_or(attrition_loss, |reference| {
+            weighted(
+                self.normalize_material(reference - combat_power(battle, PLAYER)),
+                self.weights.player_loss,
+            )
+        });
+        (loss, persistent_loss)
     }
 
     fn losses(self, battle: &Battle, active: bool) -> (i32, i32) {
@@ -187,9 +232,9 @@ impl Evaluation {
         (
             weighted(
                 self.normalize_material(durable + temporary),
-                PLAYER_LOSS_WEIGHT,
+                self.weights.player_loss,
             ),
-            weighted(self.normalize_material(durable), PLAYER_LOSS_WEIGHT),
+            weighted(self.normalize_material(durable), self.weights.player_loss),
         )
     }
 
@@ -201,6 +246,41 @@ impl Evaluation {
 
 fn weighted(value: i32, weight: i32) -> i32 {
     value * weight / 100
+}
+
+fn undamaged_power(battle: &Battle, side: PlayerId) -> i32 {
+    battle
+        .board
+        .cells()
+        .iter()
+        .flatten()
+        .filter(|piece| piece.owner == side && piece.kind != pieces::CORPSE)
+        .map(|piece| base_value(battle, piece.kind))
+        .sum()
+}
+
+fn combat_power(battle: &Battle, side: PlayerId) -> i32 {
+    battle
+        .board
+        .cells()
+        .iter()
+        .flatten()
+        .filter(|piece| piece.owner == side && piece.kind != pieces::CORPSE)
+        .map(|piece| {
+            let value = base_value(battle, piece.kind);
+            let stats = battle.stats(piece.id);
+            let extra_health = if piece.kind == pieces::VAMPIRE {
+                let initial_health = battle
+                    .piece_definition(piece.kind)
+                    .and_then(|definition| definition.starting_stats)
+                    .map_or(1, |(health, _)| health);
+                stats.health.saturating_sub(initial_health).clamp(0, 8) * value / 8
+            } else {
+                0
+            };
+            value + extra_health - health_loss(value, stats.health, stats.max_health)
+        })
+        .sum()
 }
 
 fn revived_power(battle: &Battle) -> i32 {

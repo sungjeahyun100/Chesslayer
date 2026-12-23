@@ -527,7 +527,6 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
       moves: [],
       abilities: [],
       combat_events: [],
-      enemy_intents: [{ type: "move" }],
       ...overrides,
     });
 
@@ -718,7 +717,6 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
         combat_events: [],
         moves: [],
         abilities: [],
-        enemy_intents: [{ type: "move" }],
       };
 
       WebGame.restore_slot = () => ({
@@ -793,7 +791,6 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
   expect(initialBox).not.toBeNull();
   const endTurn = page.getByRole("button", { name: "턴 종료", exact: true });
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await expect(page.getByTestId("enemy-intent")).toContainText("공간 팽창");
   await endTurn.click();
   await expect(page.getByTestId("subspace-status")).toContainText("남은 2수");
   await expect(page.locator(".combat-effects")).toHaveCount(0);
@@ -811,7 +808,6 @@ test("4차원 게릴라의 아공간은 외곽 36칸을 표시하고 64칸 보�
   const expandedBox = await page.locator(".board-frame").boundingBox();
   expect(Math.abs((expandedBox?.width ?? 0) - initialBox!.width)).toBeLessThan(2);
 
-  await expect(page.getByTestId("enemy-intent")).toContainText("행마");
   await endTurn.click();
   const guerrilla = page.locator('.board .piece[data-piece-id="100"]');
   await expect(guerrilla).toHaveAttribute("data-subspace-piece", "true");

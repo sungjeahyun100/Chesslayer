@@ -15,6 +15,10 @@ mod monopiece;
 mod plain;
 mod simulator_monopiece;
 
+pub(crate) fn is_monopiece_encounter(id: &str) -> bool {
+    monopiece::CAMPAIGN.iter().any(|encounter| encounter.id == id)
+}
+
 pub const MAHARAJA: usize = 4;
 pub const STOCKFISH: usize = 6;
 pub const LONDON: usize = 7;

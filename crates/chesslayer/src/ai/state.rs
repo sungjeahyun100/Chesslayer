@@ -23,7 +23,9 @@ pub struct BattleSearchRequest {
     pub ticket: SearchTicket,
     pub battle: BattleSave,
     pub tier: Tier,
-    pub remaining_intents: Vec<IntentSlotSave>,
+    /// None selects free search. A present list is a monopiece plan.
+    #[serde(deserialize_with = "crate::save::required")]
+    pub remaining_intents: Option<Vec<IntentSlotSave>>,
     pub victory_revives_roster: bool,
 }
 
@@ -57,14 +59,21 @@ impl BattleSearchRequest {
         }
         let intents = self
             .remaining_intents
-            .into_iter()
-            .enumerate()
-            .map(|(index, intent)| {
-                IntentSlot::restore_state(intent, &ctx.field("remaining_intents").index(index))
+            .map(|slots| {
+                slots
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, intent)| {
+                        IntentSlot::restore_state(
+                            intent,
+                            &ctx.field("remaining_intents").index(index),
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .transpose()?;
         let recommendation = StandardTier::from(self.tier)
-            .choose_intended(&battle, self.victory_revives_roster, &intents)
+            .choose_for_turn(&battle, self.victory_revives_roster, intents.as_deref())
             .map_err(|err| ctx.invalid(format!("enemy recommendation: {err:?}")))?
             .map(|action| enemy_selection_command(&battle, action))
             .transpose()

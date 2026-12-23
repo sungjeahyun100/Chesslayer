@@ -1,7 +1,7 @@
 use crate::ascension::{validate_starting_position_for_ascension, AscensionRules, MAX_ASCENSION};
 use crate::content::relics::{enables as relics_enable, RelicOpening, RunRule};
 use crate::{
-    ai::{self, EnemyPolicy, IntentPolicy, IntentSlot, StandardTier},
+    ai::{self, EnemyIntent, EnemyPolicy, IntentPolicy, IntentSlot, StandardTier},
     battle::GeneratedBattleAction,
     content::*,
     map::*,
@@ -1162,105 +1162,40 @@ mod abandon_tests {
 }
 
 #[cfg(test)]
-mod final_boss_tests {
+mod enemy_turn_tests {
     use super::*;
 
     #[test]
-    fn boss_executes_ordered_move_and_shot_from_live_positions() {
+    fn free_search_uses_both_boss_slots_without_an_intent_plan() {
         let mut game = Game::new_simulator(&SimulatorConfig {
             encounter: encounters::DICTATOR_BOSS,
             seed: 19,
             relics: vec![],
             upgrades: vec![],
         }).unwrap();
-        let mut projected = game.battle.clone();
-        projected.end_turn().unwrap();
-        let from = projected.piece_position(projected.royal_id).unwrap().0;
-        let movement = projected
-            .battle_actions(from)
-            .unwrap()
-            .into_iter()
-            .find(Battle::boss_battle_action_is_movement)
-            .unwrap();
-        let first = ai::IntentSlot::from_action(&movement, true);
-        projected.apply_battle_action(&movement).unwrap();
-        let at = projected.piece_position(projected.royal_id).unwrap().0;
-        let shot = projected
-            .battle_actions(at)
-            .unwrap()
-            .into_iter()
-            .find(|action| matches!(action, BattleAction::Ability(action) if action.id == ActiveAbilityId::BossShot))
-            .unwrap();
-        let second = ai::IntentSlot::from_action(&shot, true);
-        game.enemy_intents = vec![first, second];
-        let intended = intent_snapshot(&game);
-        assert_eq!(intended[0]["type"], "move");
-        assert_eq!(intended[1]["ability"], "boss_shot");
-        let live_from = Position::new(7, 4);
-        relocate(&mut game, from, live_from);
-        assert_eq!(intent_snapshot(&game), intended);
         game.dispatch(Command::EndTurn).unwrap();
-        let round = game.round;
+        assert!(game.remaining_enemy_intents().is_none());
         assert_eq!(game.battle.actions_left, 2);
-        assert!(matches!(
-            game.enemy_battle_recommendation().unwrap(),
-            Some(Command::EnemyStepSelected { from: Some(index), .. }) if index == cell(live_from)
-        ));
-        game.enemy_step().unwrap();
-        assert_eq!(game.battle.turn, ENEMY);
-        assert_eq!(game.round, round);
-        assert_eq!(game.battle.actions_left, 1);
-        let at = game.battle.piece_position(game.battle.royal_id).unwrap().0;
-        assert_ne!(at, live_from);
-        assert_eq!(game.battle.boss().unwrap().ammo, 2);
-        assert_eq!(intent_snapshot(&game), serde_json::json!([intended[1]]));
-        game.enemy_step().unwrap();
-        assert_eq!(game.battle.turn, PLAYER);
-        assert_eq!(game.round, round + 1);
-        assert_eq!(game.battle.boss().unwrap().ammo, 1);
-        assert!(game
-            .battle
-            .combat_events
-            .iter()
-            .any(|event| matches!(event, CombatEvent::Shotgun { from, .. } if *from == at)));
-    }
+        assert!(game.enemy_battle_step_selected(None).is_err());
+        assert_eq!(game.battle.actions_left, 2);
 
-    #[test]
-    fn boss_forfeits_only_the_unavailable_slot() {
-        let mut game = Game::new_simulator(&SimulatorConfig {
-            encounter: encounters::DICTATOR_BOSS,
-            seed: 19,
-            relics: vec![],
-            upgrades: vec![],
-        }).unwrap();
-        game.enemy_intents = vec![
-            ai::IntentSlot {
-                intent: ai::EnemyIntent::Ability {
-                    ability: ActiveAbilityId::BossReload,
-                },
-                boss_movement: Some(false),
-            },
-            ai::IntentSlot {
-                intent: ai::EnemyIntent::Move,
-                boss_movement: Some(true),
-            },
-        ];
-        game.dispatch(Command::EndTurn).unwrap();
-        assert!(game.enemy_battle_recommendation().unwrap().is_none());
-        let mut restored = Game::restore_state(game.export_state()).unwrap();
-        game.dispatch(Command::EnemyStep).unwrap();
-        restored.dispatch(Command::EnemyStepSelected { from: None, index: None }).unwrap();
-        assert_eq!(restored.battle.search_hash(), game.battle.search_hash());
-        assert_eq!(intent_snapshot(&restored), intent_snapshot(&game));
+        // The stationary slot can be used first whenever the engine allows it.
+        let shot = ai::legal(&game.battle).unwrap().into_iter()
+            .find(|a| matches!(a.action(), BattleAction::Ability(a) if a.id == ActiveAbilityId::BossShot))
+            .unwrap()
+            .into_action();
+        game.enemy_battle_step_selected(Some(shot)).unwrap();
         assert_eq!(game.battle.turn, ENEMY);
         assert_eq!(game.battle.actions_left, 1);
         let boss = game.battle.boss().unwrap();
         assert!(boss.special_used);
         assert!(!boss.movement_used);
-        assert_eq!(boss.ammo, 2);
-        assert_eq!(intent_snapshot(&game), serde_json::json!([{"type":"move"}]));
+        assert_eq!(boss.ammo, 1);
+
+        assert!(game.enemy_battle_recommendation().unwrap().is_some());
         game.enemy_step().unwrap();
         assert_eq!(game.battle.turn, PLAYER);
+        assert_eq!(game.round, 2);
     }
 
     #[test]
@@ -1317,14 +1252,13 @@ mod final_boss_tests {
             },
             boss_movement: None,
         }];
-        let announced = intent_snapshot(&game);
-        assert_eq!(announced[0]["ability"], "shoot");
+        let planned = game.enemy_intents.clone();
 
         let mut forfeited = game.clone();
         let in_range = Position::new(5, 5);
         relocate(&mut game, king, in_range);
         game.dispatch(Command::EndTurn).unwrap();
-        assert_eq!(intent_snapshot(&game), announced);
+        assert_eq!(game.remaining_enemy_intents().unwrap().as_ref(), planned);
         assert!(matches!(
             game.enemy_battle_recommendation().unwrap(),
             Some(Command::EnemyAbilitySelected { ability: ActiveAbilityId::Shoot, targets, .. })
@@ -1333,7 +1267,7 @@ mod final_boss_tests {
 
         relocate(&mut forfeited, king, Position::new(7, 6));
         forfeited.dispatch(Command::EndTurn).unwrap();
-        assert_eq!(intent_snapshot(&forfeited), announced);
+        assert_eq!(forfeited.remaining_enemy_intents().unwrap().as_ref(), planned);
         let index = forfeited
             .battle
             .battle_actions(from)
@@ -1359,23 +1293,23 @@ mod final_boss_tests {
         let from = Position::new(0, 0);
         let mut game = enemy_battle(content::pieces::KING, from, Position::new(7, 7), 2);
         game.plan_enemy_turn();
-        let movement = serde_json::json!({"type":"move"});
+        let movement = EnemyIntent::Move.into();
         assert_eq!(
-            intent_snapshot(&game),
-            serde_json::json!([movement, movement])
+            game.remaining_enemy_intents().unwrap().as_ref(),
+            &[movement, movement]
         );
 
         game.dispatch(Command::EndTurn).unwrap();
         game.enemy_step().unwrap();
         assert_eq!(game.battle.turn, ENEMY);
         assert_eq!(game.battle.actions_left, 1);
-        assert_eq!(intent_snapshot(&game), serde_json::json!([movement]));
+        assert_eq!(game.remaining_enemy_intents().unwrap().as_ref(), &[movement]);
         game.enemy_step().unwrap();
         assert_eq!(game.battle.turn, PLAYER);
         assert_eq!(game.round, 2);
         assert_eq!(
-            intent_snapshot(&game),
-            serde_json::json!([movement, movement])
+            game.remaining_enemy_intents().unwrap().as_ref(),
+            &[movement, movement]
         );
     }
 
@@ -1401,7 +1335,7 @@ mod final_boss_tests {
         game.plan_enemy_turn();
         for (round, slot) in [SHOOT, WAIT, SHOOT, WAIT, SHOOT].into_iter().enumerate() {
             assert_eq!(game.round, round as u32 + 1);
-            assert_eq!(game.remaining_enemy_intents().as_ref(), &[slot]);
+            assert_eq!(game.remaining_enemy_intents().unwrap().as_ref(), &[slot]);
             game.dispatch(Command::EndTurn).unwrap();
             assert!(game.enemy_battle_recommendation().unwrap().is_none());
             game.enemy_step().unwrap();
@@ -1470,7 +1404,7 @@ mod final_boss_tests {
         assert_eq!(no_target.battle.turn, ENEMY);
         assert_eq!(no_target.battle.actions_left, 1);
         assert_eq!(
-            no_target.remaining_enemy_intents().as_ref(),
+            no_target.remaining_enemy_intents().unwrap().as_ref(),
             &[EnemyIntent::Move.into()]
         );
     }
@@ -1502,11 +1436,8 @@ mod final_boss_tests {
         )
         .unwrap();
         game.phase = RunPhase::Combat;
+        game.enemy_intent_policy = Some(IntentPolicy::Uniform);
         game
-    }
-
-    fn intent_snapshot(game: &Game) -> serde_json::Value {
-        serde_json::to_value(game.snapshot()).unwrap()["enemy_intents"].clone()
     }
 
     fn relocate(game: &mut Game, from: Position, to: Position) {

@@ -108,36 +108,6 @@ impl ActiveAbilityId {
     pub const fn is_custom(self) -> bool {
         matches!(self, Self::Custom(_))
     }
-
-    /// The ability's label shared by all actors and copied kinds.
-    pub(crate) fn intent_name(self) -> &'static str {
-        use ActiveAbilityDefinition as Ability;
-
-        match self {
-            Self::Shoot => "사격",
-            Self::SelfDestruct => "자폭",
-            Self::CorpseThrow => Ability::CORPSE_THROW.name(),
-            Self::Feast => Ability::FEAST.name(),
-            Self::Sacrifice => "희생",
-            Self::TyphoonShift => Ability::TYPHOON_SHIFT.name(),
-            Self::KingReposition => "위치 재배치",
-            Self::BossShot => "샷건 발사",
-            Self::BossReload => Ability::BOSS_RELOAD.name(),
-            Self::PlantExplosive => Ability::PLANT_EXPLOSIVE.name(),
-            Self::IgniteExplosives => Ability::IGNITE_EXPLOSIVES.name(),
-            Self::PositionShift => Ability::POSITION_SHIFT.name(),
-            Self::UnequalExchange => Ability::UNEQUAL_EXCHANGE.name(),
-            Self::Vampirism => Ability::VAMPIRISM.name(),
-            Self::Whirlwind => Ability::WHIRLWIND.name(),
-            Self::Escort => Ability::ESCORT.name(),
-            Self::SpaceExpansion => Ability::SPACE_EXPANSION.name(),
-            Self::TimeStop => Ability::TIME_STOP.name(),
-            Self::SpaceErasure => Ability::SPACE_ERASURE.name(),
-            Self::Annihilation => Ability::ANNIHILATION.name(),
-            Self::BuildBarrier => Ability::BUILD_BARRIER.name(),
-            Self::Custom(_) => "특수 능력",
-        }
-    }
 }
 
 impl BattleAction {

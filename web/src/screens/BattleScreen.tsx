@@ -6,7 +6,6 @@ import { BattleHeading, TurnPill } from "../components/BattleHeading";
 import { ActionHint } from "../components/ActionHint";
 import { CombatResources } from "../components/CombatResources";
 import { InventoryPanel } from "../components/InventoryPanel";
-import { EnemyIntentPanel } from "../components/EnemyIntentPanel";
 import { PieceInspector } from "../components/PieceInspector";
 import { RelicList } from "../components/RelicList";
 import { PieceImage } from "../PieceImage";
@@ -39,7 +38,6 @@ export function BattleScreen({ state, input, board, timeRemainingSeconds, battle
           </div>
         )}
         {state.relics.some(r => r.id === "omnipotence") && <p className="battle-rule-note">전능: 적 로얄의 1랭크 도착을 막으세요.</p>}
-        <EnemyIntentPanel state={state} />
       </div>
       {state.phase === "combat" && manaAmount !== null && (
         <div className="battle-hud-left-resources">

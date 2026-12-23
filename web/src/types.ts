@@ -136,10 +136,6 @@ export interface BossState {
   learned: string[];
   learned_abilities: { name: string; description: string }[];
 }
-export type EnemyIntent =
-  | { type: "move" }
-  | { type: "ability"; ability: Ability["id"]; name: string }
-  | { type: "wait" };
 export type ImpactResult = "none" | "hit" | "miss" | "ward" | "corpse";
 export type ActionTarget = { cell: number; piece_id: number | null };
 export type EffectHit = { cell: number; piece_id: number; hp_before: number; hp_after: number };
@@ -318,7 +314,6 @@ export interface Snapshot {
   expedition: ExpeditionView;
   event: EventView | null;
   boss: BossState | null;
-  enemy_intents: EnemyIntent[];
   combat_events: CombatEvent[];
   subspace?: { actor_id: number; remaining: number; cells: { cell: number; file: number; rank: number }[] };
   time_stop?: { actor_id: number; frozen_owner: number; remaining: number };

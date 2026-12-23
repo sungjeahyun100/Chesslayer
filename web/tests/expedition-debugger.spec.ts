@@ -71,7 +71,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   expect(saves.campaign).toBe("untouched-campaign");
   const openingSave = JSON.parse(JSON.parse(saves.debugger!).run);
   expect(openingSave).toMatchObject({
-    header: { schema_version: 8, ruleset_id: "chesslayer-r15" },
+    header: { schema_version: 10, ruleset_id: "chesslayer-r17" },
     current: { session: { type: "debugger" } },
   });
 

@@ -130,23 +130,24 @@ test("적 Worker가 선택한 소총 사격이 탄도 애니메이션으로 표�
     const { default: init, WebGame, expedition_debug_piece_catalog } = await import("/src/wasm/chesslayer_web.js");
     await init();
     const pieces = JSON.parse(expedition_debug_piece_catalog()) as { key: string; kind: number }[];
-    const pawn = { file: 4, rank: 2 };
-    for (let seed = 1; seed <= 16; seed++) {
-      const game = WebGame.start_expedition_debugger(JSON.stringify({
-        floor: 1, seed,
-        roster: { upsert: [{ id: 200, kind: pieces.find((piece) => piece.key === "pawn")!.kind, origin: pawn, position: pawn }] },
-      }));
-      try {
-        const state = JSON.parse(game.debug_enter_node("combat", 23)) as Snapshot;
-        if (state.enemy_intents.some((intent) => intent.type === "ability" && intent.ability === "shoot")) {
-          localStorage.setItem("chesslayer.expedition-debugger.run.v2", game.export_state());
-          return;
-        }
-      } finally {
-        game.free();
-      }
+    const king = { file: 0, rank: 7 };
+    const queen = { file: 4, rank: 3 };
+    const game = WebGame.start_expedition_debugger(JSON.stringify({
+      floor: 1, seed: 5,
+      roster: {
+        replace_all: true, king_id: 5,
+        upsert: [
+          { id: 5, kind: pieces.find((piece) => piece.key === "king")!.kind, origin: king, position: king },
+          { id: 200, kind: pieces.find((piece) => piece.key === "queen")!.kind, origin: queen, position: queen },
+        ],
+      },
+    }));
+    try {
+      game.debug_enter_node("combat", 23);
+      localStorage.setItem("chesslayer.expedition-debugger.run.v2", game.export_state());
+    } finally {
+      game.free();
     }
-    throw new Error("소총 사격을 예고하는 시작 전투를 찾지 못했습니다.");
   });
   await page.reload();
   await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();

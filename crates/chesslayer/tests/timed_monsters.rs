@@ -1,5 +1,5 @@
 use chesslayer::content::{encounters::ENCOUNTERS, pieces};
-use chesslayer::game::{Command, EnemyIntentView, ExpeditionDebugConfig, Game, SimulatorConfig};
+use chesslayer::game::{Command, ExpeditionDebugConfig, Game, SimulatorConfig};
 use chesslayer::{
     battle_cell, battle_position, ActiveAbilityId, Battle, BattleAction, CombatEvent, Effect,
     Piece, ENEMY, PLAYER,
@@ -156,20 +156,16 @@ fn collapse_waits_for_a_playable_vacancy_instead_of_losing_the_guerrilla() {
 }
 
 #[test]
-fn guerrilla_ai_follows_its_announcements_and_shelters_for_a_player_turn() {
+fn guerrilla_ai_opens_subspace_and_shelters_for_a_player_turn() {
     let mut game = simulator("mono-3F-E02", 17);
-    assert!(matches!(
-        game.snapshot().enemy_intents.as_slice(),
-        [EnemyIntentView::Ability {
-            ability: ActiveAbilityId::SpaceExpansion,
-            ..
-        }]
-    ));
     game.dispatch(Command::EndTurn).unwrap();
+    assert!(matches!(game.enemy_battle_recommendation().unwrap(),
+        Some(Command::EnemyAbilitySelected { ability: ActiveAbilityId::SpaceExpansion, .. })
+    ));
     game.dispatch(Command::EnemyStep).unwrap();
     assert_eq!(game.battle.subspace().unwrap().remaining, 2);
 
-    // Threaten e8 before the announced move, then try the same attack after entry.
+    // Threaten e8 before the guerrilla moves, then try the same attack after entry.
     let queen = Piece {
         id: 701,
         kind: pieces::QUEEN,
@@ -183,7 +179,6 @@ fn guerrilla_ai_follows_its_announcements_and_shelters_for_a_player_turn() {
     assert!(game.snapshot().moves.iter().any(|m| m.from == 12 && m.to == 4));
 
     for remaining in [2, 1] {
-        assert_eq!(game.snapshot().enemy_intents, [EnemyIntentView::Move]);
         game.dispatch(Command::EndTurn).unwrap();
         assert_eq!(game.battle.subspace().unwrap().remaining, remaining);
         let before = game.battle.piece_position(100).unwrap().0;
@@ -226,7 +221,8 @@ fn guerrilla_skips_expansion_when_its_next_move_cannot_reach_the_ring() {
         game.dispatch(movement_command(&game, from, to)).unwrap();
     }
     assert!(game.battle.subspace().is_none());
-    assert_eq!(game.snapshot().enemy_intents, [EnemyIntentView::Move]);
+    game.dispatch(Command::EndTurn).unwrap();
+    assert!(matches!(game.enemy_battle_recommendation().unwrap(), Some(Command::EnemyStepSelected { .. })));
 }
 
 #[test]
@@ -497,7 +493,6 @@ fn player_world_keeps_player_commands_available_and_ai_skips_frozen_turns() {
     for remaining in (1..=3).rev() {
         assert_eq!(game.battle.turn, ENEMY);
         assert_eq!(game.snapshot().time_stop.unwrap().remaining, remaining);
-        assert_eq!(game.snapshot().enemy_intents, [EnemyIntentView::Wait]);
         assert!(game.enemy_battle_recommendation().unwrap().is_none());
         let mut restored = Game::restore_state(game.export_state()).unwrap();
         for next in [&mut game, &mut restored] {

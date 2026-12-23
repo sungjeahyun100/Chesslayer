@@ -2,28 +2,6 @@
 use super::*;
 
 impl Battle {
-    pub(crate) fn enemy_active_ability_name(&self, id: ActiveAbilityId) -> Option<&'static str> {
-        let enemy_pieces = self.board.cells().iter().flatten().filter(|piece| piece.owner == ENEMY);
-        for &piece in enemy_pieces {
-            if let Some(definition) = self.piece_active_abilities(piece).iter().find(|def| def.id == id)
-            {
-                return Some(definition.name());
-            }
-            if self.is_boss_actor(piece) {
-                for kind in self.absorbed_kinds(piece.id) {
-                    if let Some(definition) = self
-                        .active_ability_set(piece, Some(kind))
-                        .iter()
-                        .find(|def| def.id == id)
-                    {
-                        return Some(definition.name());
-                    }
-                }
-            }
-        }
-        None
-    }
-
     pub(crate) fn active_ability_set(
         &self,
         actor: Piece,

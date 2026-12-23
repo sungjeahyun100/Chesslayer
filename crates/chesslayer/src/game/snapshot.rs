@@ -438,14 +438,6 @@ impl Game {
                 .iter()
                 .map(CombatEventView::from)
                 .collect(),
-            enemy_intents: if self.phase == RunPhase::Combat {
-                self.remaining_enemy_intents()
-                    .iter()
-                    .map(|slot| EnemyIntentView::for_battle(&self.battle, slot.intent))
-                    .collect()
-            } else {
-                vec![]
-            },
             boss: self.boss_view(self.battle.boss_id, |id| fog.hides_piece(id)),
             effect_choice: self.battle.pending_choice(),
             expedition,
@@ -922,33 +914,6 @@ pub struct BossAbilityView {
     pub description: &'static str,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum EnemyIntentView {
-    Move,
-    Ability {
-        ability: ActiveAbilityId,
-        name: &'static str,
-    },
-    Wait,
-}
-
-impl EnemyIntentView {
-    fn for_battle(battle: &Battle, intent: EnemyIntent) -> Self {
-        match intent {
-            EnemyIntent::Move => Self::Move,
-            EnemyIntent::Ability { ability } => Self::Ability {
-                ability,
-                name: if ability.is_custom() {
-                    battle.enemy_active_ability_name(ability).unwrap_or_else(|| ability.intent_name())
-                } else {
-                    ability.intent_name()
-                },
-            },
-            EnemyIntent::Wait => Self::Wait,
-        }
-    }
-}
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CombatEventView {
@@ -1258,7 +1223,6 @@ pub struct Snapshot {
     pub bosses_defeated: u32,
     pub event: Option<EventView>,
     pub combat_events: Vec<CombatEventView>,
-    pub enemy_intents: Vec<EnemyIntentView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subspace: Option<SubspaceSnapshotView>,
     #[serde(skip_serializing_if = "Option::is_none")]

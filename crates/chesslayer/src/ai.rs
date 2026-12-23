@@ -15,8 +15,7 @@ use crate::{battle::GeneratedBattleAction, Battle, BattleAction, Error};
 use crate::Position;
 use search::Search;
 use standard::Standard;
-pub use intent::EnemyIntent;
-pub(crate) use intent::{announce, IntentPolicy, IntentSeed, IntentSlot};
+pub(crate) use intent::{plan_intents, EnemyIntent, IntentPolicy, IntentSeed, IntentSlot};
 const WIN: i32 = 1_000_000;
 
 #[derive(Clone, Copy)]
@@ -34,8 +33,8 @@ impl Budget {
         turns: 3,
     };
     const BOSS: Self = Self {
-        nodes: 800,
-        turns: 4,
+        nodes: 2_400,
+        turns: 5,
     };
 }
 
@@ -94,25 +93,22 @@ impl StandardTier {
 
     #[cfg(test)]
     pub(crate) fn choose(self, battle: &Battle) -> Result<Option<BattleAction>, Error> {
-        let evaluation = evaluation::Evaluation::new(battle, false);
-        Search::new(self.budget(), Standard::new(&evaluation))
-            .choose(battle)
-            .map(|choice| choice.map(GeneratedBattleAction::into_action))
+        self.choose_for_turn(battle, false, None)
     }
 
     pub(crate) fn diagnose(
         self,
         battle: &Battle,
         revive_after_player_win: bool,
-        intents: &[IntentSlot],
+        intents: Option<&[IntentSlot]>,
     ) -> Result<serde_json::Value, Error> {
-        let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win);
+        let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win, self);
         let policy = Standard::new(&evaluation);
         let mut search = Search::new(self.budget(), policy);
         search.enable_diagnostics();
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
-        let selected = search.choose_intended(battle, intents)?;
+        let selected = search.choose_for_turn(battle, intents)?;
         #[cfg(not(target_arch = "wasm32"))]
         let elapsed_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
         #[cfg(target_arch = "wasm32")]
@@ -120,7 +116,7 @@ impl StandardTier {
         let position = policy.breakdown(battle, None)?;
         Ok(serde_json::json!({
             "policy": "standard",
-            "intent": intents.first().map(|slot| slot.intent),
+            "intent": intents.and_then(|slots| slots.first()).map(|slot| slot.intent),
             "selected": selected.as_ref().map(|action| diagnostic_action(action.action())),
             "position": position,
             "position_score": position.total(),
@@ -129,15 +125,15 @@ impl StandardTier {
         }))
     }
 
-    pub(crate) fn choose_intended(
+    pub(crate) fn choose_for_turn(
         self,
         battle: &Battle,
         revive_after_player_win: bool,
-        intents: &[IntentSlot],
+        intents: Option<&[IntentSlot]>,
     ) -> Result<Option<BattleAction>, Error> {
-        let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win);
+        let evaluation = evaluation::Evaluation::new(battle, revive_after_player_win, self);
         Search::new(self.budget(), Standard::new(&evaluation))
-            .choose_intended(battle, intents)
+            .choose_for_turn(battle, intents)
             .map(|choice| choice.map(GeneratedBattleAction::into_action))
     }
 }

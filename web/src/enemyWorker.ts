@@ -11,7 +11,10 @@ export type EnemyWorkerReply =
   | { ticket: SearchTicket; recommendation: EnemyCommand | null }
   | { error: string };
 
-self.onmessage = async (event: MessageEvent<string>) => {
+// The request is serialized by WASM and includes the enemy search mode.
+export type BattleSearchRequestJson = string;
+
+self.onmessage = async (event: MessageEvent<BattleSearchRequestJson>) => {
   try {
     await init();
     const response: EnemyWorkerReply = JSON.parse(recommend_battle_search(event.data));

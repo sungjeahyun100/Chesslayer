@@ -35,12 +35,34 @@ impl EnemySelection {
 }
 
 impl Game {
+    pub(super) fn uses_monopiece_intents(&self, royal_kind: PieceType) -> bool {
+        if self.enemy_policy == EnemyPolicy::TribalDictator {
+            return false;
+        }
+        if pieces::MONOPIECE.iter().any(|piece| piece.kind == royal_kind) {
+            return true;
+        }
+        self.current_node
+            .and_then(|id| self.map.nodes.get(id))
+            .filter(|node| matches!(node.kind, NodeKind::Combat | NodeKind::Elite | NodeKind::Boss))
+            .and_then(|node| self.encounter_definition(node.encounter?))
+            .is_some_and(|definition| {
+                encounters::is_monopiece_encounter(definition.id)
+                    || self.dungeons.get(content::dungeons::MONO_ID).is_some_and(|dungeon| {
+                        dungeon.encounters().any(|encounter| encounter.id == definition.id)
+                    })
+            })
+    }
+
     pub(super) fn plan_enemy_turn(&mut self) {
         self.enemy_intents.clear();
         self.enemy_intent_step = 0;
         if self.phase != RunPhase::Combat {
             return;
         }
+        let Some(policy) = self.enemy_intent_policy else {
+            return;
+        };
         let node = self.current_node.and_then(|id| self.map.nodes.get(id));
         let seed = ai::IntentSeed {
             run_seed: self.seed,
@@ -53,9 +75,9 @@ impl Game {
             ],
             round: self.round,
         };
-        self.enemy_intents = ai::announce(
+        self.enemy_intents = ai::plan_intents(
             &self.battle,
-            self.enemy_intent_policy,
+            policy,
             seed,
             &self.enemy_ability_rounds,
         )
@@ -80,12 +102,13 @@ impl Game {
         {
             return Err("적 AI가 행동을 선택할 수 있는 턴이 아닙니다.".into());
         }
+        let intents = self.remaining_enemy_intents();
         self.enemy_policy
             .tier()
             .diagnose(
                 &self.battle,
                 self.victory_revives_roster(),
-                &self.remaining_enemy_intents(),
+                intents.as_deref(),
             )
             .map_err(engine_error)
     }
@@ -93,15 +116,13 @@ impl Game {
         if self.phase != RunPhase::Combat || self.battle.turn != ENEMY {
             return Err("적의 턴이 아닙니다.".into());
         }
-        if self.battle.is_time_stopped(ENEMY) {
-            return Ok(None);
-        }
+        let intents = self.remaining_enemy_intents();
         self.enemy_policy
             .tier()
-            .choose_intended(
+            .choose_for_turn(
                 &self.battle,
                 self.victory_revives_roster(),
-                &self.remaining_enemy_intents(),
+                intents.as_deref(),
             )
             .map_err(engine_error)
     }
@@ -166,22 +187,24 @@ impl Game {
             self.battle.end_turn().map_err(engine_error)?;
             return self.finish_enemy_turn_transition();
         }
-        let slot = self.remaining_enemy_intents().first().copied();
+        let intents = self.remaining_enemy_intents();
+        let planned = intents.is_some();
+        let slot = intents.and_then(|slots| slots.first().copied());
+        let allows = |battle: &Battle, action: &BattleAction| {
+            !planned || slot.is_some_and(|slot| slot.accepts(battle, action))
+        };
         let acted = self.perform_action(|battle| {
             if let Some(selection) = selected {
                 let candidate = selection.resolve(battle)?;
-                if slot.is_some_and(|slot| slot.accepts(battle, candidate.action())) {
+                if allows(battle, candidate.action()) {
                     return Ok(Some(candidate));
                 }
                 return Err(Error::IllegalAction);
             }
-            if let Some(slot) = slot.filter(|slot| slot.intent != EnemyIntent::Wait) {
-                if ai::legal(battle)?
-                    .iter()
-                    .any(|a| slot.accepts(battle, a.action()))
-                {
-                    return Err(Error::IllegalAction);
-                }
+            if (!planned || slot.is_some_and(|slot| slot.intent != EnemyIntent::Wait))
+                && ai::legal(battle)?.iter().any(|a| allows(battle, a.action()))
+            {
+                return Err(Error::IllegalAction);
             }
             Ok(None)
         })?;
@@ -189,40 +212,47 @@ impl Game {
             return Ok(());
         }
 
-        self.enemy_intent_step += usize::from(self.enemy_intent_step < self.enemy_intents.len());
-        if !acted {
-            if slot.is_some_and(|slot| slot.intent != EnemyIntent::Wait) {
-                self.log("예고된 적 행동이 불가능해져 실패했습니다.");
-            }
-            if let Some(slot) = slot {
-                self.battle
-                    .forfeit_enemy_action(slot.boss_movement)
-                    .map_err(engine_error)?;
+        if !planned {
+            if !acted {
+                self.battle.end_turn().map_err(engine_error)?;
                 self.finish_enemy_turn_transition()?;
             }
+            return Ok(());
         }
-        self.finish_enemy_intent_turn()
+
+        self.enemy_intent_step += usize::from(self.enemy_intent_step < self.enemy_intents.len());
+        if let Some(slot) = slot.filter(|_| !acted) {
+            self.battle
+                .forfeit_enemy_action(slot.boss_movement)
+                .map_err(engine_error)?;
+            self.finish_enemy_turn_transition()?;
+        }
+        self.finish_enemy_plan()
     }
 
-    pub(super) fn remaining_enemy_intents(&self) -> Cow<'_, [IntentSlot]> {
+    pub(super) fn remaining_enemy_intents(&self) -> Option<Cow<'_, [IntentSlot]>> {
+        self.enemy_intent_policy?;
         if self.battle.is_time_stopped(ENEMY) {
-            return Cow::Borrowed(&[IntentSlot { intent: EnemyIntent::Wait, boss_movement: None }]);
+            return Some(Cow::Borrowed(&[IntentSlot {
+                intent: EnemyIntent::Wait,
+                boss_movement: None,
+            }]));
         }
         let base = &self.enemy_intents[self.enemy_intent_step..];
         let bonus = usize::from(self.battle.enemy_bonus_moves());
         if bonus == 0 {
-            return Cow::Borrowed(base);
+            return Some(Cow::Borrowed(base));
         }
         let mut remaining = base.to_vec();
         remaining.resize(remaining.len() + bonus, EnemyIntent::Move.into());
-        Cow::Owned(remaining)
+        Some(Cow::Owned(remaining))
     }
 
-    pub(super) fn finish_enemy_intent_turn(&mut self) -> Result<(), String> {
+    pub(super) fn finish_enemy_plan(&mut self) -> Result<(), String> {
         if self.phase == RunPhase::Combat
             && self.battle.turn == ENEMY
-            && self.remaining_enemy_intents().is_empty()
             && self.battle.pending_choice().is_none()
+            && self.remaining_enemy_intents().is_some_and(|intents| intents.is_empty())
         {
             self.battle.end_turn().map_err(engine_error)?;
             self.finish_enemy_turn_transition()?;

@@ -109,7 +109,10 @@ impl Game {
             .iter()
             .find(|piece| piece.id == encounter.royal_id)
             .and_then(|piece| pieces::registry().definition(piece.kind))
-            .and_then(|definition| definition.enemy_intents.map(|policy| (definition.kind, policy)));
+            .filter(|definition| self.uses_monopiece_intents(definition.kind))
+            .map(|definition| {
+                (definition.kind, definition.enemy_intents.unwrap_or(IntentPolicy::Uniform))
+            });
         (self.enemy_intent_source, self.enemy_intent_policy) = intent_source.unzip();
         let profile = self.battle_rules_profile();
         let battle = Battle::with_registered_rules(
@@ -218,7 +221,7 @@ impl Game {
             BattleAction::Ability(ability) => Some(ability.id),
             BattleAction::Move(_) => None,
         };
-        if let Some(ability) = ability.filter(|_| side == ENEMY) {
+        if let Some(ability) = ability.filter(|_| side == ENEMY && self.enemy_intent_policy.is_some()) {
             self.enemy_ability_rounds.insert(ability, self.round);
         }
         let rule = if ability == Some(ActiveAbilityId::TyphoonShift) {
@@ -295,7 +298,7 @@ impl Game {
         self.battle.resolve_choice(target)?;
         self.finish_action(side)?;
         if side == ENEMY {
-            self.finish_enemy_intent_turn()?;
+            self.finish_enemy_plan()?;
         }
         Ok(())
     }

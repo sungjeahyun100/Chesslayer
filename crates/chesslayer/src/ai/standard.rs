@@ -1,4 +1,4 @@
-//! Common attrition policy and chance handling for standard enemy turns.
+//! Position scoring, action ordering and chance handling for standard enemy turns.
 use super::{analysis, evaluation, search::ActionRank};
 use crate::{
     battle::{GeneratedBattleAction, PLAYER},
@@ -50,13 +50,19 @@ impl<'a> Standard<'a> {
                 Ok(Some(perspective * (self.evaluation.player_loss(next) - before)))
             })?.expect("ordering visits every chance outcome");
             power_delta /= CHANCE_WEIGHT;
+            let material_gain = loss + power_delta;
+            let priority_gain = if self.evaluation.uses_combat_material() {
+                material_gain
+            } else {
+                loss
+            };
             let priority = if win {
                 ActionRank::WIN
             } else if defeat && loss <= 0 {
                 0
-            } else if loss >= analysis::SCALE / 20 {
+            } else if priority_gain >= analysis::SCALE / 20 {
                 5
-            } else if loss > 0 && loss + power_delta > 0 {
+            } else if priority_gain > 0 && material_gain > 0 {
                 3
             } else if hint.attack || matches!(candidate.action(), BattleAction::Ability(_)) {
                 2
@@ -66,7 +72,7 @@ impl<'a> Standard<'a> {
             let score = if win {
                 loss
             } else {
-                4 * (loss + power_delta) + hint.priority.clamp(-999, 999)
+                4 * material_gain + hint.priority.clamp(-999, 999)
             };
             ranks.push(ActionRank { priority, score });
         }

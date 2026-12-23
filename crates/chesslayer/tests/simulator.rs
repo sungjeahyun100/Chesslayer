@@ -219,9 +219,10 @@ fn simulator_upgrade_keeps_the_starting_roster_and_lineage() {
 }
 
 #[test]
-fn mono_normals_deploy_alone_with_authored_stats_and_intents() {
+fn mono_normals_deploy_alone_and_guardsman_builds_one_barrier() {
     use chesslayer::content::dungeons;
-    use chesslayer::game::{Command, EnemyIntentView};
+    use chesslayer::game::Command;
+    use chesslayer::save::{BattleSearchRequest, SearchTicket};
     use chesslayer::ActiveAbilityId;
     let mono = Game::new_dungeon(17, dungeons::MONO_ID).unwrap();
     let normals = mono.active_dungeon().normal_encounters;
@@ -242,24 +243,29 @@ fn mono_normals_deploy_alone_with_authored_stats_and_intents() {
         let (at, piece) = game.battle.piece_position(entry.royal_id).unwrap();
         let stats = game.battle.stats(piece.id);
         assert_eq!((piece.kind, stats.health, stats.attack), (kind, hp, atk));
-        if kind == pieces::PRIME_MINISTER {
-            assert_eq!(game.snapshot().enemy_intents, [EnemyIntentView::Move]);
-        }
         if kind == pieces::GUARDSMAN {
-            assert_eq!(game.snapshot().enemy_intents, [EnemyIntentView::Ability {
-                ability: ActiveAbilityId::BuildBarrier, name: "방벽 설치",
-            }]);
             game.dispatch(Command::EndTurn).unwrap();
+            let request = game.battle_search_request(SearchTicket {
+                session_id: 1, revision: 1, request_id: 1,
+            }).unwrap();
+            let request = serde_json::to_string(&request).unwrap();
+            let recommendation = BattleSearchRequest::from_json(&request).unwrap().recommend().unwrap();
+            let command = recommendation.recommendation.unwrap();
+            assert!(matches!(command, Command::EnemyAbilitySelected {
+                ability: ActiveAbilityId::BuildBarrier, ..
+            }));
             let mut loaded = Game::restore_state(game.export_state()).unwrap();
             assert_eq!(loaded.export_state(), game.export_state());
+            game.dispatch(Command::EnemyStep).unwrap();
+            loaded.dispatch(command).unwrap();
             for current in [&mut game, &mut loaded] {
-                current.dispatch(Command::EnemyStep).unwrap();
                 assert_eq!(current.battle.piece_position(piece.id).unwrap().0, at);
-                assert_eq!(current.snapshot().enemy_intents, [EnemyIntentView::Move]);
                 let wall = current.snapshot().pieces.into_iter().find(|p| p.kind == pieces::BARRIER).unwrap();
                 assert!(current.inspect_enemy(wall.cell).unwrap().moves.is_empty());
             }
             assert_eq!(loaded.export_state(), game.export_state());
+            game.dispatch(Command::EndTurn).unwrap();
+            assert!(matches!(game.enemy_battle_recommendation().unwrap(), Some(Command::EnemyStepSelected { .. })));
         }
     }
 }
