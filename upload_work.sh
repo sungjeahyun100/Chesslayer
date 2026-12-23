@@ -30,6 +30,10 @@ rclone copy . "gdrive:Chesslayer-drive/$(basename "$(pwd)")" \
   --exclude "target/**" \
   --exclude "dist/**" \
   --exclude "chess_play/**" \
+  --exclude ".env" \
+  --exclude ".env.*" \
+  --exclude "*.pem" \
+  --exclude "*.key" \
 
 
 if [ $? -eq 0 ]; then
