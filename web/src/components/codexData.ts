@@ -2,7 +2,7 @@ import type { CompendiumPiece } from "../Compendium";
 import { encounterTierNames, type EncounterEntry } from "../encounters";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
 import type { ProfileSnapshot } from "../types";
-import { buildUpgradeGraph } from "./codexUpgradeGraph";
+import { buildCodexUpgradeTree } from "./codexUpgradeGraph";
 import type {
   AbilityDisplayMeta,
   CodexDetailExtras,
@@ -16,14 +16,10 @@ export interface CodexPieceRecord {
   faction: "ally" | "enemy" | "neutral";
   tier: "base" | "upgraded" | "special";
   unlocked: boolean;
+  collected: boolean;
   pairedKind: number | null;
   availableTiers?: ("base" | "upgraded")[];
-  incomingEdges: {
-    from: number;
-    fromName: string;
-    effect: string;
-    requirement: string;
-  }[];
+  incomingEdges: CompendiumPiece["upgrades"];
 }
 
 export interface CodexAbilityCatalogEntry {
@@ -135,19 +131,11 @@ export function buildCodexIndex({
   byKind: Map<number, CodexPieceRecord>;
   encounterSourcesByKind: Map<number, string[]>;
 } {
-  const incomingByKind = new Map<
-    number,
-    { from: number; fromName: string; effect: string; requirement: string }[]
-  >();
+  const incomingByKind = new Map<number, CompendiumPiece["upgrades"]>();
   for (const entry of pieces) {
     for (const edge of entry.upgrades) {
       const list = incomingByKind.get(edge.to) ?? [];
-      list.push({
-        from: edge.from,
-        fromName: edge.from_name,
-        effect: edge.effect,
-        requirement: edge.requirement,
-      });
+      list.push(edge);
       incomingByKind.set(edge.to, list);
     }
   }
@@ -236,6 +224,7 @@ export function buildCodexIndex({
       faction,
       tier,
       unlocked: unlockedKinds.has(piece.kind),
+      collected: ownedKinds.has(piece.kind),
       pairedKind,
       availableTiers,
       incomingEdges,
@@ -248,6 +237,7 @@ export function buildCodexIndex({
 
 function resolveUnlockCondition(
   record: CodexPieceRecord,
+  byKind: ReadonlyMap<number, CodexPieceRecord>,
   encounterSourcesByKind: Map<number, string[]>,
 ): string {
   const { piece, incomingEdges } = record;
@@ -259,8 +249,16 @@ function resolveUnlockCondition(
     return "원정 시작 기본 보유 기물";
   }
   if (incomingEdges.length > 0) {
-    const first = incomingEdges[0];
-    return `${first.fromName}에서 영구 강화 (${first.requirement})`;
+    const routes = incomingEdges.map((edge) => {
+      const source = byKind.get(edge.from);
+      if (!source?.unlocked || edge.required_pieces.some(({ kind }) => !byKind.get(kind)?.unlocked)) {
+        return "관련 기물 발견 후 공개";
+      }
+      return edge.requirement
+        ? `${source.piece.name}에서 영구 강화 (${edge.requirement})`
+        : `${source.piece.name}에서 영구 강화`;
+    });
+    return [...new Set(routes)].join(" · ");
   }
   const encounterSources = encounterSourcesByKind.get(piece.kind) ?? [];
   if (encounterSources.length > 0) {
@@ -361,7 +359,7 @@ export function buildCodexUnitDetail({
     }
   }
 
-  const upgradeGraph = record.unlocked ? buildUpgradeGraph(piece.kind, byKind) : null;
+  const upgradeTree = record.unlocked ? buildCodexUpgradeTree(record, byKind) : null;
   const synergyItems: CodexSynergyItem[] = [];
   const seenSynergyKinds = new Set([
     piece.kind,
@@ -414,7 +412,7 @@ export function buildCodexUnitDetail({
     }
   }
 
-  const unlockCondition = resolveUnlockCondition(record, encounterSourcesByKind);
+  const unlockCondition = resolveUnlockCondition(record, byKind, encounterSourcesByKind);
   const categoryLabel =
     record.faction === "neutral"
       ? "중립 개체"
@@ -461,7 +459,7 @@ export function buildCodexUnitDetail({
   const codexExtras: CodexDetailExtras = {
     startingStats: piece.starting_stats ?? null,
     hasManaCost: piece.move_mana_cost != null,
-    upgradeGraph,
+    upgradeTree,
     synergyItems,
     keywordDescriptions,
   };

@@ -1,108 +1,63 @@
+import type { UpgradePath } from "../types";
+import { buildUpgradeTree, upgradeEdgeKey, type UpgradeEdgeStatus } from "../upgradeTree";
 import type { CodexPieceRecord } from "./codexData";
 
-export interface UpgradeNode {
-  kind: number;
+export interface CodexTreeNode {
   codexNo: string;
-  name: string;
-  unlocked: boolean;
-  tag: string;
-  requirements: string[];
+  owner: 0 | 1;
+  status: "undiscovered" | "discovered" | "collected";
 }
 
-interface UpgradeEdge {
-  from: number;
-  to: number;
-}
-
-export interface UpgradeGraph {
-  currentKind: number;
-  columns: UpgradeNode[][];
-  edges: UpgradeEdge[];
-}
-
-export function buildUpgradeGraph(
-  currentKind: number,
+export function buildCodexUpgradeTree(
+  current: CodexPieceRecord,
   byKind: ReadonlyMap<number, CodexPieceRecord>,
-): UpgradeGraph {
-  const columns = new Map<number, UpgradeNode[]>();
-  const ranks = new Map([[currentKind, 0]]);
-
-  function visit(kind: number, rank: number, step: -1 | 1, path: Set<number>) {
-    const record = byKind.get(kind);
-    if (!record || path.has(kind)) return;
-    const previousRank = ranks.get(kind);
-    if (rank !== 0 && previousRank !== undefined && Math.abs(previousRank) >= Math.abs(rank)) return;
-    ranks.set(kind, rank);
-
-    path.add(kind);
-    const neighbors = step === -1
-      ? record.incomingEdges.map((edge) => edge.from)
-      : record.piece.upgrades.map((edge) => edge.to);
-    for (const next of neighbors) visit(next, rank + step, step, path);
-    path.delete(kind);
-  }
-
-  visit(currentKind, 0, -1, new Set());
-  visit(currentKind, 0, 1, new Set());
-
-  const edges: UpgradeEdge[] = [];
-  const requirementsByKind = new Map<number, Set<string>>();
-  for (const [kind, rank] of ranks) {
-    const source = byKind.get(kind)!;
-    const targets = new Set<number>();
-    for (const upgrade of source.piece.upgrades) {
-      const targetRank = ranks.get(upgrade.to);
-      if (targetRank === undefined || targetRank <= rank) continue;
-      // Incoming and outgoing branches meet at the current node.
-      if (rank < 0 && targetRank > 0) continue;
-
-      const canShowRequirement = source.unlocked
-        && upgrade.required_pieces.every(({ kind: requiredKind }) => byKind.get(requiredKind)?.unlocked);
-      const requirements = requirementsByKind.get(upgrade.to) ?? new Set<string>();
-      if (!targets.has(upgrade.to)) {
-        targets.add(upgrade.to);
-        edges.push({ from: kind, to: upgrade.to });
-      }
-      requirements.add(canShowRequirement ? upgrade.requirement : "관련 기물 발견 후 공개");
-      requirementsByKind.set(upgrade.to, requirements);
+) {
+  const paths = new Map<string, UpgradePath>();
+  for (const source of byKind.values()) {
+    for (const { to } of source.piece.upgrades) {
+      const target = byKind.get(to);
+      if (!target) continue;
+      const from = source.piece.kind;
+      const key = upgradeEdgeKey(from, to);
+      paths.set(key, {
+        key,
+        from,
+        from_key: source.unlocked ? source.piece.key : "",
+        from_name: source.unlocked ? source.piece.name : "???",
+        to,
+        to_key: target.unlocked ? target.piece.key : "",
+        to_name: target.unlocked ? target.piece.name : "???",
+        effect: "",
+        requirement: "",
+        required_pieces: [],
+        unlocked: false,
+      });
     }
   }
 
-  for (const [kind, rank] of ranks) {
+  const { kind, key, name, description } = current.piece;
+  const piece = { id: kind, kind, key, name, description };
+  const tree = buildUpgradeTree([...paths.values()], piece);
+  if (!tree.edges.length) return null;
+
+  const nodes = new Map<number, CodexTreeNode>();
+  for (const { kind } of tree.nodes) {
     const record = byKind.get(kind)!;
-    const requirements = [...(requirementsByKind.get(kind) ?? [])].filter(Boolean);
-    const nodes = columns.get(rank) ?? [];
-    nodes.push({
-      kind,
+    nodes.set(kind, {
       codexNo: record.codexNo,
-      name: record.unlocked ? record.piece.name : "???",
-      unlocked: record.unlocked,
-      tag: rank === 0 ? "현재 기물" : rank < 0 ? "선행" : "강화",
-      requirements,
+      owner: record.faction === "enemy" ? 1 : 0,
+      status: record.collected ? "collected" : record.unlocked ? "discovered" : "undiscovered",
     });
-    columns.set(rank, nodes);
   }
 
-  return {
-    currentKind,
-    columns: [...columns.entries()].sort(([left], [right]) => left - right).map(([, nodes]) => nodes),
-    edges,
-  };
-}
-
-export function upgradePathKinds(edges: UpgradeEdge[], kind: number | null) {
-  function walk(start: number, from: "from" | "to", to: "from" | "to"): Set<number> {
-    const visited = new Set([start]);
-    for (const current of visited) {
-      for (const edge of edges) {
-        if (edge[from] === current) visited.add(edge[to]);
-      }
-    }
-    return visited;
+  const edgeStates = new Map<string, UpgradeEdgeStatus>();
+  for (const { key, from, to } of tree.edges) {
+    const source = nodes.get(from)!.status;
+    const target = nodes.get(to)!.status;
+    const state = source === "undiscovered" || target === "undiscovered" ? "locked"
+      : source === "collected" && target === "collected" ? "passed"
+      : "available";
+    edgeStates.set(key, state);
   }
-
-  return kind === null ? null : {
-    ancestors: walk(kind, "to", "from"),
-    descendants: walk(kind, "from", "to"),
-  };
+  return { piece, tree, nodes, edgeStates };
 }

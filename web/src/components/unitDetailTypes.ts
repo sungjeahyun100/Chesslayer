@@ -1,4 +1,4 @@
-import type { UpgradeGraph } from "./codexUpgradeGraph";
+import type { buildCodexUpgradeTree } from "./codexUpgradeGraph";
 import type { CompendiumPiece } from "../Compendium";
 import type { Piece, RandomAbilityView } from "../types";
 
@@ -96,7 +96,7 @@ export interface CodexSynergyItem {
 export interface CodexDetailExtras {
   startingStats: [number, number] | null;
   hasManaCost: boolean;
-  upgradeGraph: UpgradeGraph | null;
+  upgradeTree: ReturnType<typeof buildCodexUpgradeTree>;
   synergyItems: CodexSynergyItem[];
   keywordDescriptions: Record<string, { title: string; summary: string; targetTab?: "abilities" | "statuses"; targetKey?: string }>;
 }

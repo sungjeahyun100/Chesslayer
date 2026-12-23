@@ -9,7 +9,7 @@ test("codex 3-part layout, filters, locked state, tier toggle, and interactive o
   const codex = page.locator(".codex-shell");
   await expect(codex).toBeVisible();
   await expect(codex.getByRole("heading", { name: "전술 도감" })).toBeVisible();
-  await expect(codex.getByTestId("codex-collection-rate")).toContainText(/수집 \d+\/\d+/);
+  await expect(codex.getByTestId("codex-collection-rate")).toContainText(/발견 \d+\/\d+/);
 
   // Category tabs
   const tabs = codex.getByRole("navigation", { name: "도감 종류" });
@@ -164,46 +164,120 @@ test("codex layout fits cleanly at desktop and mobile viewports without horizont
   }
 });
 
-test("codex upgrade tree shows branches, protects undiscovered names, and opens discovered nodes", async ({ page }) => {
-  await page.goto("/");
-  await enterMainHub(page);
-  await page.getByRole("button", { name: /^도감/ }).click();
+test.describe("codex upgrade tree", () => {
+  test.use({ hasTouch: true });
 
-  const codex = page.locator(".codex-shell");
-  const list = codex.getByRole("navigation", { name: "기물 선택" });
-  await list.locator(".codex-rail-item", { hasText: /^폰/ }).first().click();
+  test("codex upgrade tree opens in a fullscreen modal, masks locked entries, supports dismissal, and leaves the profile unchanged", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await enterMainHub(page);
+    const savedProfile = () => page.evaluate(() => localStorage.getItem("chesslayer.profile.v1"));
+    const profileBefore = await savedProfile();
+    await page.getByRole("button", { name: /^도감/ }).click();
 
-  const tree = codex.getByRole("region", { name: "승급 · 진화 경로" });
-  const current = tree.locator('[aria-current="true"]');
-  const tempest = tree.getByRole("button", { name: /템페스트 퀸/ });
-  const locked = tree.locator('[data-locked="true"]').first();
-  const highlightedEdges = tree.locator('path[data-highlighted="true"]');
+    const codex = page.locator(".codex-shell");
+    const list = codex.getByRole("navigation", { name: "기물 선택" });
+    const openTreeBtn = codex.getByRole("button", { name: "트리 보기" });
+    const dialog = page.getByRole("dialog", { name: /승급 · 진화 경로/ });
+    const tree = dialog.getByRole("region", { name: "승급 · 진화 경로" });
+    const current = tree.locator('[aria-current="true"]');
+    const heading = codex.locator(".inspection-identity h2");
+    const lockedHeading = codex.getByRole("heading", { name: "해금 · 조우 조건" });
 
-  await expect(current).toHaveText(/현재 기물.*No\.\d+ 폰/);
-  await expect(tree.locator(".codex-upgrade-column").nth(1).locator(".codex-upgrade-node")).toHaveCount(4);
-  await expect(tree.locator(".codex-upgrade-column").nth(2)).toBeVisible();
-  await expect(locked).toHaveText(/미발견.*No\.\d+ \?\?\?/);
-  await expect(locked).toContainText("살아 있는 일반 폰");
-  await expect(tree.locator(".codex-upgrade-column").nth(2)).toContainText("관련 기물 발견 후 공개");
-  await locked.click();
-  await expect(codex.locator(".inspection-identity h2")).toHaveText("폰");
+    // Inline tree should not be rendered inside codex before clicking '트리 보기'
+    await list.locator(".codex-rail-item", { hasText: /^폰/ }).first().click();
+    await expect(codex.getByRole("region", { name: "승급 · 진화 경로" })).toHaveCount(0);
+    await expect(openTreeBtn).toBeVisible();
 
-  await list.locator(".codex-rail-item", { hasText: /^퀸/ }).first().click();
-  await expect(tempest).toContainText("살아 있는 일반 퀸");
-  await tempest.hover();
-  await expect(highlightedEdges).toHaveCount(3);
-  await tree.focus();
-  await page.keyboard.press("Tab");
-  await expect(tempest).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(codex.locator(".inspection-identity h2")).toHaveText("템페스트 퀸");
-  await expect(current).toContainText("템페스트 퀸");
-  const predecessor = tree.getByRole("button", { name: /선행.*No\.\d+ 퀸$/ });
-  await expect(predecessor).toBeVisible();
+    // Open fullscreen modal for Pawn
+    await openTreeBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(current).toContainText("폰");
+    const pawnKind = await current.getAttribute("data-ut-kind");
+    await expect(tree.locator(`.ut-connection[data-from="${pawnKind}"]`)).toHaveCount(4);
+    const locked = tree.getByRole("button", { name: /No\.\d+ \?\?\? · 미발견/ }).first();
+    await expect(locked.locator("img")).toHaveCount(0);
+    await locked.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(heading).toHaveText("???");
+    await expect(lockedHeading).toBeFocused();
+    await expect(codex.locator(".codex-locked-copy p")).toContainText(/영구 강화|관련 기물 발견 후 공개/);
+    await expect(codex.getByRole("heading", { name: "행마법" })).toHaveCount(0);
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(() => tree.evaluate((region) => region.scrollWidth > region.clientWidth)).toBe(true);
-  await expect.poll(() => codex.evaluate((shell) => shell.scrollWidth === shell.clientWidth)).toBe(true);
-  await predecessor.click();
-  await expect(current).toHaveText(/현재 기물.*No\.\d+ 퀸/);
+    // Select Queen and open fullscreen modal
+    await list.locator(".codex-rail-item", { hasText: /^퀸/ }).first().click();
+    await expect(codex.getByRole("region", { name: "승급 · 진화 경로" })).toHaveCount(0);
+    await openTreeBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(current).toHaveAccessibleName(/No\.\d+ 퀸 · 수집 완료/);
+    const tempest = tree.getByRole("button", { name: /템페스트 퀸 · 발견$/ });
+    await tempest.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(heading).toHaveText("템페스트 퀸");
+    await expect(heading).toBeFocused();
+    await expect(codex.locator(".codex-unlock-text")).toContainText("살아 있는 일반 퀸");
+    await expect(codex.getByRole("button", { name: /강화하기|연구|구매/ })).toHaveCount(0);
+
+    // Re-open modal for zoom, pan, and dismissal tests
+    await openTreeBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(current).toHaveAccessibleName(/템페스트 퀸 · 발견$/);
+
+    const zoom = dialog.getByRole("group", { name: "도감 트리 카메라 조작" });
+    const stage = tree.locator(".ut-stage");
+    await zoom.getByRole("button", { name: "전체 보기" }).click();
+    const fit = await stage.evaluate((el) => el.style.transform);
+    await zoom.getByRole("button", { name: "트리 확대" }).click();
+    await expect.poll(() => stage.evaluate((el) => el.style.transform)).not.toBe(fit);
+
+    const box = (await tree.boundingBox())!;
+    await page.mouse.move(box.x + 12, box.y + 12);
+    const beforePan = await stage.evaluate((el) => el.style.transform);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 52, box.y + 42, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(() => stage.evaluate((el) => el.style.transform)).not.toBe(beforePan);
+    await expect(heading).toHaveText("템페스트 퀸");
+    await zoom.getByRole("button", { name: "전체 보기" }).click();
+    await expect.poll(() => stage.evaluate((el) => el.style.transform)).toBe(fit);
+
+    // Escape closes ONLY the modal and restores focus to '트리 보기'
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(codex).toBeVisible();
+    await expect(openTreeBtn).toBeFocused();
+
+    // Close button closes modal
+    await openTreeBtn.click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "트리 닫기" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(codex).toBeVisible();
+    await expect(openTreeBtn).toBeFocused();
+
+    // Backdrop click closes modal
+    await openTreeBtn.click();
+    await expect(dialog).toBeVisible();
+    await page.locator(".codex-tree-modal-backdrop").click({ position: { x: 4, y: 4 } });
+    await expect(dialog).toHaveCount(0);
+    await expect(codex).toBeVisible();
+
+    // Mobile viewport overflow and touch navigation
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => codex.evaluate((shell) => shell.scrollWidth === shell.clientWidth)).toBe(true);
+    await openTreeBtn.tap();
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await zoom.getByRole("button", { name: "현재 기물", exact: true }).tap();
+    await current.tap();
+    await expect(heading).toHaveText("템페스트 퀸");
+    await expect(dialog).toBeVisible();
+
+    const predecessor = tree.getByRole("button", { name: /No\.\d+ 퀸 · 수집 완료/ });
+    await zoom.getByRole("button", { name: "전체 보기" }).tap();
+    await predecessor.tap();
+    await expect(dialog).toHaveCount(0);
+    await expect(heading).toHaveText("퀸");
+    expect(await savedProfile()).toBe(profileBefore);
+  });
 });

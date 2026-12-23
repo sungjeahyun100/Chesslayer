@@ -333,6 +333,8 @@ export function Compendium({
   // Keyboard navigation: ↑/↓ list move, Tab tier toggle, ESC close
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('[data-codex-tree-modal="true"]')) return;
+
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -341,7 +343,7 @@ export function Compendium({
       }
 
       const target = event.target instanceof HTMLElement ? event.target : null;
-      if (target?.closest(".codex-upgrade-tree")) return;
+      if (target?.closest('.ut-canvas-shell[data-mode="codex"]')) return;
 
       if (
         event.key === "Tab" && !event.shiftKey && category === "pieces" &&
@@ -553,7 +555,7 @@ export function Compendium({
           )}
 
           <span className="codex-collection-pill" data-testid="codex-collection-rate">
-            수집 {unlockedCount}/{codexIndex.records.length}
+            발견 {unlockedCount}/{codexIndex.records.length}
           </span>
 
           <button

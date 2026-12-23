@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import { PieceImage } from "../PieceImage";
-import { CodexUpgradeTree } from "./CodexUpgradeTree";
+import { CodexUpgradeTreeModal } from "./CodexUpgradeTree";
 import { ManaIcon } from "./ManaIcon";
 import { MovementMiniBoard } from "./MovementVisualizer";
 import { randomAbilityCategoryLabels } from "./pieceInfo";
@@ -55,10 +55,14 @@ export function UnitDetailViewer({
 }: UnitDetailViewerProps) {
   const [boardView, setBoardView] = useState<BoardViewMode>("active");
   const [activeKeywordKey, setActiveKeywordKey] = useState<string | null>(null);
+  const [isTreeModalOpen, setIsTreeModalOpen] = useState(false);
+  const codexHeadingRef = useRef<HTMLHeadingElement>(null);
+  const treeTriggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setBoardView("active");
     setActiveKeywordKey(null);
+    setIsTreeModalOpen(false);
   }, [viewModel.id, viewModel.tier]);
 
   const resolvedBoardPiece: CompendiumPiece | null = useMemo(() => {
@@ -162,7 +166,9 @@ export function UnitDetailViewer({
                 {!isCodex && typeof battleExtras?.score === "number" ? ` · 기물점수 ${battleExtras.score}` : ""}
                 {!isCodex && battleExtras?.baseName ? ` · 원형 ${battleExtras.baseName}` : ""}
               </p>
-              <h2>{viewModel.name}</h2>
+              <h2 ref={isCodex ? codexHeadingRef : undefined} tabIndex={isCodex ? -1 : undefined}>
+                {viewModel.name}
+              </h2>
 
               {(battleExtras?.stats ||
                 battleExtras?.bossStats ||
@@ -256,7 +262,7 @@ export function UnitDetailViewer({
         {isLocked ? (
           <div className="inspection-section codex-locked-panel" style={{ "--stagger": "50ms" } as CSSProperties}>
             <div className="inspection-section-head">
-              <h3>해금 · 조우 조건</h3>
+              <h3 ref={codexHeadingRef} tabIndex={-1}>해금 · 조우 조건</h3>
               <span className="inspection-section-count">미발견</span>
             </div>
             <div className="codex-locked-card">
@@ -548,7 +554,7 @@ export function UnitDetailViewer({
                 <div className="inspection-section-head">
                   <h3>연계 · 해금</h3>
                   <span className="inspection-section-count">
-                    {(codexExtras?.upgradeGraph?.edges.length ?? 0) + (codexExtras?.synergyItems.length ?? 0) > 0
+                    {codexExtras?.upgradeTree || codexExtras?.synergyItems.length
                       ? "경로 및 연계"
                       : "기본 정보"}
                   </span>
@@ -557,8 +563,18 @@ export function UnitDetailViewer({
                 <div className="codex-relation-grid">
                   <div className="codex-relation-block">
                     <h4 className="codex-relation-label">승급 · 진화 경로</h4>
-                    {codexExtras?.upgradeGraph?.edges.length ? (
-                      <CodexUpgradeTree graph={codexExtras.upgradeGraph} onSelect={onSelectSynergy} />
+                    {codexExtras?.upgradeTree ? (
+                      <div className="codex-tree-trigger-row">
+                        <button
+                          ref={treeTriggerRef}
+                          type="button"
+                          className="codex-tree-open-btn"
+                          data-testid="codex-open-tree"
+                          onClick={() => setIsTreeModalOpen(true)}
+                        >
+                          트리 보기
+                        </button>
+                      </div>
                     ) : (
                       <p className="inspection-empty">별도의 영구 강화 경로가 없습니다.</p>
                     )}
@@ -602,6 +618,22 @@ export function UnitDetailViewer({
           </>
         )}
       </section>
+
+      {isCodex && !isLocked && isTreeModalOpen && codexExtras?.upgradeTree && (
+        <CodexUpgradeTreeModal
+          data={codexExtras.upgradeTree}
+          faction={viewModel.faction}
+          onClose={() => {
+            setIsTreeModalOpen(false);
+            window.requestAnimationFrame(() => treeTriggerRef.current?.focus());
+          }}
+          onSelect={(id) => {
+            setIsTreeModalOpen(false);
+            onSelectSynergy?.(id);
+            window.requestAnimationFrame(() => codexHeadingRef.current?.focus());
+          }}
+        />
+      )}
     </div>
   );
 }

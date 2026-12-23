@@ -20,6 +20,8 @@ export interface SkillLane {
   height: number;
 }
 
+type TreePiece = Pick<RestOption, "kind" | "key" | "name" | "description">;
+
 const COLUMN = 225;
 const ROW = 136;
 const BRANCH_GAP = 8;
@@ -44,7 +46,7 @@ function collectFamily(paths: UpgradePath[], kind: number) {
     .sort((a, b) => a.from - b.from || a.to - b.to || a.key.localeCompare(b.key));
 }
 
-function makeNodes(edges: UpgradePath[], piece: RestOption) {
+function makeNodes(edges: UpgradePath[], piece: TreePiece) {
   const kinds = new Set([piece.kind]);
   edges.forEach((edge) => { kinds.add(edge.from); kinds.add(edge.to); });
   return [...kinds].sort((a, b) => a - b).map((kind): SkillNode => {
@@ -176,7 +178,7 @@ function routeEdges(edges: UpgradePath[], nodes: SkillNode[]) {
   });
 }
 
-export function buildUpgradeTree(paths: UpgradePath[], piece: RestOption) {
+export function buildUpgradeTree(paths: UpgradePath[], piece: TreePiece) {
   const edges = collectFamily(paths, piece.kind);
   const nodes = makeNodes(edges, piece);
   const hierarchy = makeHierarchy(nodes, edges);
