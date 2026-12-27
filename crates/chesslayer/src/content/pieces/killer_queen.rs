@@ -122,7 +122,7 @@ mod tests {
             position: Some(at),
             moved: false,
             upgrades: vec![],
-            persistent: Default::default(),
+            persistent: if id == 1 { [("royal".into(), 1)].into() } else { Default::default() },
             random_abilities: vec![],
         });
         let mut battle = Battle::with_options(
@@ -133,6 +133,7 @@ mod tests {
                         id: 100,
                         kind: KILLER_QUEEN,
                         position: from,
+                        stats_override: None,
                     }],
                     royal_id: 100,
                     additional_royal_ids: vec![],

@@ -107,6 +107,7 @@ impl ActMap {
             ^ dungeon_hash(dungeon.id);
         let mut rng = Rng::new(seed ^ 0x41c7_9e35 ^ stage_salt);
         let mut elite_rng = Rng::new(seed ^ 0xe11e_0001 ^ stage_salt);
+        let mut relic_rng = Rng::new(seed ^ 0x7e11_c001 ^ stage_salt);
         let mut boss_rng = Rng::new(seed ^ 0x3fac_2701 ^ stage_salt);
 
         let grid_rows = dungeon.map.grid_rows.max(2);
@@ -143,6 +144,7 @@ impl ActMap {
         let mut ids = vec![vec![None; lanes]; grid_rows];
         let total_weight = dungeon.map.weights.total().max(1);
         let relic_pool = dungeon.map.relic_pool;
+        let mut assigned_relics: Vec<Relic> = Vec::new();
         for row in 0..grid_rows {
             for lane in 0..lanes {
                 if !occupied[row][lane] {
@@ -167,7 +169,21 @@ impl ActMap {
                 };
                 let relic = (!relic_pool.is_empty()
                     && matches!(kind, NodeKind::Elite | NodeKind::Treasure))
-                .then(|| relic_pool[rng.index(relic_pool.len())]);
+                .then(|| {
+                    let remaining: Vec<Relic> = relic_pool
+                        .iter()
+                        .copied()
+                        .filter(|relic| !assigned_relics.contains(relic))
+                        .collect();
+                    let choices = if remaining.is_empty() {
+                        relic_pool
+                    } else {
+                        remaining.as_slice()
+                    };
+                    let chosen = choices[relic_rng.index(choices.len())];
+                    assigned_relics.push(chosen);
+                    chosen
+                });
                 let id = nodes.len();
                 ids[row][lane] = Some(id);
                 nodes.push(MapNode {

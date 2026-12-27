@@ -27,6 +27,7 @@ impl Battle {
         }
         self.active_ability_set(actor, action.copied_kind)
             .iter()
+            .chain(self.relic_abilities(actor, action.copied_kind))
             .find(|def| def.id == action.id)
     }
 
@@ -109,6 +110,7 @@ impl Battle {
         ];
         let offset = |dx, dy| Position::new(from.file + dx, from.rank + dy);
         match definition.targeting {
+            Targeting::RelicPlacement => self.relic_placement_targets(actor, from, definition.id),
             Targeting::Origin => vec![from],
             Targeting::AdjacentUnmarked => self.explosive_plant_targets(from),
             Targeting::Ignition => {
@@ -198,6 +200,7 @@ impl Battle {
         }
         self.active_ability_set(actor, copied_kind)
             .iter()
+            .chain(self.relic_abilities(actor, copied_kind))
             .filter(|definition| self.ability_enabled(actor, definition))
             .flat_map(|definition| {
                 if matches!(definition.targeting, Targeting::Enemies { .. }) {
@@ -466,6 +469,8 @@ impl Battle {
                     .map(|at| (at, self.hit_chance(ability.from, at)))
                     .collect(),
                 ActiveAbilityId::BossReload
+                | ActiveAbilityId::AlekhineBattery
+                | ActiveAbilityId::FrontlineLeap
                 | ActiveAbilityId::TyphoonShift
                 | ActiveAbilityId::KingReposition => vec![],
                 _ => {
@@ -483,22 +488,19 @@ impl Battle {
         &self,
         action: &AbilityAction,
     ) -> (Option<u8>, Vec<Position>, Vec<Vec<Position>>) {
-        let Some((actor, definition)) =
+        let Some(definition) =
             self.board
                 .piece_at(action.from)
                 .ok()
                 .flatten()
-                .and_then(|actor| {
-                    self.ability_definition(actor, action)
-                        .map(|def| (actor, def))
-                })
+                .and_then(|actor| self.ability_definition(actor, action))
         else {
             return (None, vec![], vec![]);
         };
         let at = action.targets.first().copied().unwrap_or(action.from);
         match definition.effect {
             ActiveAbilityEffect::FloorOne(ability) => {
-                (None, self.floor_one_preview(actor, action, ability), vec![])
+                (None, self.floor_one_preview(action, ability), vec![])
             }
             ActiveAbilityEffect::IgniteExplosives => {
                 (None, self.ignition_area(&self.explosive_centers()), vec![])

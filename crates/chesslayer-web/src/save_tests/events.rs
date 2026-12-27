@@ -36,7 +36,7 @@ fn debugger_catalog_events_restore_during_selection_combat_shop_and_after_comple
             }
             "prayer" => Some(json!({"type":"revive","piece_id":4})),
             "enhancement" => Some(json!({"type":"evolve","piece_id":4,
-                "target":chesslayer::content::pieces::TEMPEST_QUEEN,"stone":"perfect","count":1})),
+                "target":chesslayer::content::pieces::AMAZON,"stone":"perfect","count":1})),
             "sacrifice" => Some(json!({"type":"sacrifice","piece_ids":[4]})),
             "ambush" => {
                 game.dispatch(r#"{"type":"move","from":52,"to":51}"#).unwrap();

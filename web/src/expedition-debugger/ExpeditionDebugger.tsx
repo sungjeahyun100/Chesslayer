@@ -112,7 +112,7 @@ export function ExpeditionDebugger() {
         const catalogDungeons = JSON.parse(dungeon_catalog()) as DungeonCatalog;
         setDungeonEntries(catalogDungeons.dungeons);
         setMaxFloors(catalogDungeons.dungeons.length);
-        setScenario(loadDraft() ?? createDefaultScenario(simCatalog.pieces, pieces, catalog));
+        setScenario(loadDraft() ?? createDefaultScenario(simCatalog.pieces, catalog));
         try {
           const saved = await localRunSaves.load("debugger");
           if (!active) return;
@@ -594,7 +594,7 @@ export function ExpeditionDebugger() {
                 }));
               }}
               onResetDefault={() => {
-                const { roster, kingId } = createDefaultRoster(starters, pieceCatalog);
+                const { roster, kingId } = createDefaultRoster(starters);
                 updateScenario((cur) => ({
                   ...cur,
                   roster,
@@ -651,8 +651,7 @@ export function ExpeditionDebugger() {
                     const remaining = cur.roster.filter((p) => p.id !== selectedEditorPiece.id);
                     const nextKing =
                       cur.kingId === selectedEditorPiece.id
-                        ? remaining.find((p) => p.alive && pieceMap.get(p.kind)?.royal)?.id ??
-                          remaining.find((p) => p.alive)?.id ??
+                        ? remaining.find((p) => p.alive)?.id ??
                           0
                         : cur.kingId;
                     const { [selectedEditorPiece.id]: _, ...restStatuses } = cur.statuses;

@@ -109,7 +109,7 @@ impl Game {
             .iter()
             .find(|piece| piece.id == encounter.royal_id)
             .and_then(|piece| pieces::registry().definition(piece.kind))
-            .filter(|definition| self.uses_monopiece_intents(definition.kind))
+            .filter(|_| self.uses_monopiece_intents())
             .map(|definition| {
                 (definition.kind, definition.enemy_intents.unwrap_or(IntentPolicy::Uniform))
             });
@@ -134,6 +134,9 @@ impl Game {
         self.round = 1;
         self.enemy_ability_rounds.clear();
         self.battle.configure_relics(&self.relics);
+        if policy_kind == NodeKind::Combat {
+            self.battle.apply_dress_code();
+        }
         self.debug_event("relic_setup", None, None, "보유 유물의 전투 설정 적용");
         self.configure_expansion(&opening)?;
         self.resource_effects();

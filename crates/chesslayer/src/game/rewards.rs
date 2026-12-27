@@ -17,6 +17,27 @@ impl RewardState {
     }
 }
 
+pub(crate) fn pick_relic_from_pool(
+    pool: &[Relic],
+    owned: &[Relic],
+    rng: &mut Rng,
+) -> Option<Relic> {
+    if pool.is_empty() {
+        return None;
+    }
+    let unowned: Vec<Relic> = pool
+        .iter()
+        .copied()
+        .filter(|relic| !owned.contains(relic))
+        .collect();
+    let choices = if unowned.is_empty() {
+        pool
+    } else {
+        unowned.as_slice()
+    };
+    Some(choices[rng.index(choices.len())])
+}
+
 fn item_reward(game: &Game, id: &'static str, quantity: u32) -> Reward {
     let item = game
         .item_definition(id)
@@ -66,6 +87,19 @@ impl Game {
             return vec![];
         };
         let mut offers = vec![item_reward(self, drop.guaranteed_item, 1)];
+        if let Some(mut relic) = self.current_node
+            .map(|id| &self.map.nodes[id])
+            .filter(|node| node.kind == NodeKind::Elite)
+            .and_then(|node| node.relic)
+        {
+            if self.relics.contains(&relic) {
+                let pool = self.active_dungeon().map.relic_pool;
+                if pool.iter().any(|candidate| !self.relics.contains(candidate)) {
+                    relic = pick_relic_from_pool(pool, &self.relics, &mut self.rng).unwrap_or(relic);
+                }
+            }
+            offers.push(Reward::Relic(relic));
+        }
         if drop.bonus_chance_percent > 0 && self.rng.index(100) < drop.bonus_chance_percent {
             offers.push(item_reward(self, drop.bonus_item, 1));
         }
@@ -326,6 +360,7 @@ mod upgrade_tests {
             .find(|p| p.kind == QUEEN)
             .unwrap()
             .id;
+        game.upgrade_piece(queen, AMAZON, "테스트").unwrap();
         game.upgrade_piece(queen, TEMPEST_QUEEN, "테스트").unwrap();
         game.upgrade_piece(queen, TYPHOON_QUEEN, "테스트").unwrap();
         let owned = game
@@ -340,10 +375,10 @@ mod upgrade_tests {
                 owned.kind,
                 &owned.upgrades
             ),
-            vec![TYPHOON_QUEEN, TEMPEST_QUEEN, QUEEN]
+            vec![TYPHOON_QUEEN, TEMPEST_QUEEN, AMAZON, QUEEN]
         );
         assert!(game.upgrade_piece(queen, KILLER_QUEEN, "테스트").is_err());
-        assert!(game.developer_set_upgrade(queen, KILLER_QUEEN).is_err());
+        assert!(game.developer_set_upgrade(queen, NOVA_PHOENIX).is_err());
         assert_eq!(
             game.battle
                 .outcome()
@@ -364,15 +399,36 @@ mod upgrade_tests {
         assert_eq!(reset.kind, QUEEN);
         assert!(reset.upgrades.is_empty());
 
-        game.developer_set_upgrade(queen, MASKED_LADY).unwrap();
+        game.upgrade_piece(queen, AMAZON, "테스트").unwrap();
+        game.upgrade_piece(queen, BOUNCING_QUEEN, "테스트").unwrap();
+        game.upgrade_piece(queen, CULT_LEADER, "테스트").unwrap();
+        let upgraded = game
+            .battle
+            .outcome()
+            .into_iter()
+            .find(|p| p.id == queen)
+            .unwrap();
+        assert_eq!(
+            upgrades::upgrade_tree().upgrade_lineage(
+                pieces::registry(),
+                upgraded.kind,
+                &upgraded.upgrades
+            ),
+            vec![CULT_LEADER, BOUNCING_QUEEN, AMAZON, QUEEN]
+        );
+
+        game.developer_set_upgrade(queen, KILLER_QUEEN).unwrap();
         let switched = game
             .battle
             .outcome()
             .into_iter()
             .find(|p| p.id == queen)
             .unwrap();
-        assert_eq!(switched.kind, MASKED_LADY);
-        assert_eq!(switched.upgrades, vec!["masked_lady".to_string()]);
+        assert_eq!(switched.kind, KILLER_QUEEN);
+        assert_eq!(
+            switched.upgrades,
+            ["masked_lady", "red_lady", "banquet_lady", "killer_queen"]
+        );
     }
 }
 

@@ -1,7 +1,7 @@
 //! Defeat and hatching reactions registered by the Phoenix and egg definitions.
 use crate::battle::*;
 use pieces::{
-    divine_egg, nova_phoenix, DIVINE_EGG, NOVA_PHOENIX, NOVA_PHOENIX_BODY_LAYER,
+    divine_egg, NOVA_PHOENIX, NOVA_PHOENIX_BODY_LAYER,
     NOVA_PHOENIX_EGG_LAYER,
 };
 
@@ -20,8 +20,7 @@ impl Battle {
     }
 
     pub fn hatch_turns_remaining(&self, piece: Piece) -> Option<u8> {
-        (piece.kind == DIVINE_EGG
-            || (piece.kind == NOVA_PHOENIX && self.active_layer(piece) == NOVA_PHOENIX_EGG_LAYER))
+        (piece.kind == NOVA_PHOENIX && self.active_layer(piece) == NOVA_PHOENIX_EGG_LAYER)
             .then(|| self.status(piece.id).hatch_turns_remaining)
     }
 
@@ -52,23 +51,7 @@ impl Battle {
         let hatched =
             self.board.piece_at(at)? == Some(egg) && self.hatch_turns_remaining(egg).is_some();
         let effect = if hatched {
-            if egg.kind == DIVINE_EGG {
-                // Explicit placements from before layers still use the registered legacy kind.
-                self.board.set_piece(
-                    at,
-                    Some(Piece {
-                        kind: NOVA_PHOENIX,
-                        ..egg
-                    }),
-                )?;
-                self.apply_layer_entry_stats(
-                    egg.id,
-                    nova_phoenix::REVIVED_HEALTH,
-                    nova_phoenix::ATTACK,
-                );
-            } else {
-                self.transition_piece_layer(at, NOVA_PHOENIX_BODY_LAYER)?;
-            }
+            self.transition_piece_layer(at, NOVA_PHOENIX_BODY_LAYER)?;
             "divine_egg_hatch"
         } else {
             "divine_egg_blast"
@@ -136,6 +119,7 @@ mod tests {
                     id: BOSS,
                     kind: royal_kind,
                     position: D8,
+                    stats_override: None,
                 }],
                 royal_id: BOSS,
                 additional_royal_ids: vec![],
@@ -296,7 +280,7 @@ mod tests {
         battle.end_turn().unwrap();
         assert_eq!(battle.piece_position(egg.id), Some((D7, egg)));
         assert_eq!(battle.active_layer(egg), NOVA_PHOENIX_BODY_LAYER);
-        assert_eq!(battle.stats(egg.id).health, nova_phoenix::REVIVED_HEALTH);
+        assert_eq!(battle.stats(egg.id).health, pieces::nova_phoenix::REVIVED_HEALTH);
         assert_eq!(
             battle.capture_records(),
             &[CaptureRecord {
@@ -347,26 +331,6 @@ mod tests {
         let (_, phoenix) = battle.piece_position(secondary).unwrap();
         assert_eq!(battle.active_layer(phoenix), NOVA_PHOENIX_BODY_LAYER);
         assert!(battle.enemy_royal_objective_locked());
-    }
-
-    #[test]
-    fn standalone_egg_placement_uses_the_same_hatching_rule() {
-        let mut battle = encounter_with_pieces(ROOK, DIVINE_EGG);
-        let egg = battle.piece_position(BOSS).unwrap().1;
-        assert_eq!(egg.kind, DIVINE_EGG);
-        assert_eq!(battle.piece_image_key(egg), Some(divine_egg::KEY));
-        assert_eq!(battle.hatch_turns_remaining(egg), Some(0));
-        battle.set_health(ROOK_ID, 2, 2);
-        battle.end_turn().unwrap();
-        battle.end_turn().unwrap();
-        let (at, phoenix) = battle.piece_position(BOSS).unwrap();
-        assert_eq!(
-            (at, phoenix.kind, phoenix.id, phoenix.owner),
-            (D8, NOVA_PHOENIX, BOSS, ENEMY)
-        );
-        assert_eq!(battle.active_layer(phoenix), NOVA_PHOENIX_BODY_LAYER);
-        assert_eq!(battle.stats(BOSS).health, 2);
-        assert_eq!(battle.stats(ROOK_ID).health, 1);
     }
 
     #[test]

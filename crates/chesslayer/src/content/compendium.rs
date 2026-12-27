@@ -428,6 +428,11 @@ mod tests {
         let sniper = entries.iter().find(|entry| entry.key == "sniper").unwrap();
         let sniper_json = serde_json::to_value(&sniper.abilities[0]).unwrap();
         assert_eq!(sniper_json["mana_cost"], 0);
-        assert_eq!(sniper_json["cooldown"], 0);
+        assert_eq!(sniper_json["cooldown"], 1);
+
+        let drone = entries.iter().find(|entry| entry.key == "drone").unwrap();
+        let drone_json = serde_json::to_value(&drone.abilities[0]).unwrap();
+        assert_eq!(drone_json["mana_cost"], 0);
+        assert_eq!(drone_json["cooldown"], 0);
     }
 }

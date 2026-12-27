@@ -171,12 +171,12 @@ fn both_forges_share_costs_tree_and_stale_input_protection() {
     ] {
         assert_rejected(&mut game, invalid);
     }
-    let first = upgrade(&game, TEMPEST_QUEEN, 1);
+    let first = upgrade(&game, AMAZON, 1);
     game.dispatch(first.clone()).unwrap();
     assert_rejected(&mut game, first);
-    let locked = upgrade(&game, BOUNCING_TEMPEST_QUEEN, 1);
-    assert_rejected(&mut game, locked);
-    game.dispatch(upgrade(&game, TYPHOON_QUEEN, 1)).unwrap();
+    let skipped = upgrade(&game, TYPHOON_QUEEN, 1);
+    assert_rejected(&mut game, skipped);
+    game.dispatch(upgrade(&game, TEMPEST_QUEEN, 1)).unwrap();
     assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 0);
     leave(&mut game);
     enter(&mut game, EventKind::Blacksmith).unwrap();
@@ -196,8 +196,8 @@ fn both_forges_share_costs_tree_and_stale_input_protection() {
 #[test]
 fn prayer_only_revives_one_valid_piece_with_its_growth() {
     let mut game = debugger();
-    game.upgrade_piece(4, TEMPEST_QUEEN, "test").unwrap();
-    let original = piece(&game, TEMPEST_QUEEN);
+    game.upgrade_piece(4, AMAZON, "test").unwrap();
+    let original = piece(&game, AMAZON);
     let pawn = hire(&mut game, PAWN, 1);
     kill_roster_piece(&mut game, 4);
     kill_roster_piece(&mut game, pawn.id);
@@ -210,7 +210,7 @@ fn prayer_only_revives_one_valid_piece_with_its_growth() {
     }
     game.dispatch(action(&game, json!({"type":"revive","piece_id":4})))
         .unwrap();
-    assert_eq!(piece(&game, TEMPEST_QUEEN), original);
+    assert_eq!(piece(&game, AMAZON), original);
     let extra = action(&game, json!({"type":"revive","piece_id":pawn.id}));
     assert_rejected(&mut game, extra);
     assert_eq!(game.gold, 0);
@@ -258,7 +258,7 @@ fn prayer_allows_entry_and_leave_without_revivable_targets_or_reward() {
 #[test]
 fn sacrifice_validates_entire_selection_and_removes_permanently() {
     let mut game = debugger();
-    game.upgrade_piece(4, TEMPEST_QUEEN, "test").unwrap();
+    game.upgrade_piece(4, AMAZON, "test").unwrap();
     let pawn = hire(&mut game, PAWN, 0);
     let dead = hire(&mut game, BISHOP, 1);
     kill_roster_piece(&mut game, dead.id);
@@ -317,6 +317,7 @@ fn ambush_uses_real_actions_and_restores_only_the_confirmed_loss() {
     let mut setup = debugger();
     let pawn = hire(&mut setup, PAWN, 1);
     kill_roster_piece(&mut setup, pawn.id);
+    setup.upgrade_piece(4, AMAZON, "test").unwrap();
     setup.upgrade_piece(4, BOUNCING_QUEEN, "test").unwrap();
     for win in [true, false] {
         let mut game = setup.clone();
@@ -398,7 +399,7 @@ fn event_consumables_and_failed_attempts_require_a_fresh_revision() {
     game.rng = rng_for_roll(99);
     let attempt = action(
         &game,
-        json!({"type":"evolve","piece_id":4,"target":TEMPEST_QUEEN,"stone":"imperfect","count":1}),
+        json!({"type":"evolve","piece_id":4,"target":AMAZON,"stone":"imperfect","count":1}),
     );
     game.dispatch(attempt.clone()).unwrap();
     assert_rejected(&mut game, attempt);

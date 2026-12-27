@@ -66,17 +66,6 @@
   .top-right .text-button {
     font-size: 11px;
   }
-  .home {
-    grid-template-columns: 1fr;
-    padding: 45px 25px 25px;
-    gap: 20px;
-  }
-  .home h1 {
-    font-size: 33px;
-  }
-  .home-copy {
-    margin-bottom: 15px;
-  }
   .hero-art {
     max-height: 260px;
     width: 280px;
@@ -96,20 +85,6 @@
   .hero-knight {
     font-size: 150px;
     top: 0;
-  }
-  .home-foot {
-    margin-top: 5px;
-    font-size: 8px;
-  }
-  .home-foot span {
-    display: none;
-  }
-  .home-facts {
-    gap: 13px;
-    font-size: 10px;
-  }
-  .home-facts span + span {
-    padding-left: 13px;
   }
   .game-layout {
     display: flex;

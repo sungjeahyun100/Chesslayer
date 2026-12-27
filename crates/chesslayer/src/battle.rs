@@ -48,7 +48,7 @@ pub(crate) mod shooting_profile;
 pub(crate) mod specials;
 pub use specials::BossState;
 pub use crate::content::statuses::StatusId;
-pub(crate) use mechanics::StatusChange;
+pub(crate) use mechanics::{RelicActionAvailability, StatusChange};
 pub use mechanics::{EffectChoice, PieceStatus, VisibleStatus, VisibleStatusId};
 pub use shooting_profile::{BlastShape, ShotImpact, ShotObstacles, ShotPath, ShotProfile};
 pub(crate) mod timed_effects;
@@ -151,6 +151,10 @@ pub struct PlayerPiece {
     pub random_abilities: Vec<crate::RandomAbilityId>,
 }
 impl PlayerPiece {
+    pub fn is_royal(&self) -> bool {
+        self.persistent.get("royal").is_some_and(|&value| value != 0)
+    }
+
     pub(crate) fn saved_status(&self, id: StatusId) -> Option<i32> {
         self.persistent
             .get(id.definition().carry.save_key()?)
@@ -172,6 +176,8 @@ pub struct EnemyPiece {
     pub id: PieceId,
     pub kind: PieceType,
     pub position: Position,
+    /// Starting health and attack supplied by this deployment.
+    pub stats_override: Option<(i32, i32)>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Encounter {
@@ -481,7 +487,11 @@ impl Battle {
                 position: Some(Position::new((i % 8) as i32, if i < 8 { 7 } else { 6 })),
                 moved: false,
                 upgrades: vec![],
-                persistent: BTreeMap::new(),
+                persistent: if i == 4 {
+                    BTreeMap::from([("royal".into(), 1)])
+                } else {
+                    BTreeMap::new()
+                },
                 random_abilities: vec![],
             })
             .collect()
@@ -617,13 +627,7 @@ impl Battle {
             {
                 return Err(Error::InvalidSetup);
             }
-            if (p
-                .persistent
-                .get("royal")
-                .map(|&v| v != 0)
-                .unwrap_or_else(|| piece_catalog.is_royal(p.kind)))
-                && king_id.replace(p.id).is_some()
-            {
+            if p.is_royal() && king_id.replace(p.id).is_some() {
                 return Err(Error::InvalidSetup);
             }
             if let Some(pos) = p.position {
@@ -643,13 +647,6 @@ impl Battle {
         // Keep the ordinary objective ID for AI and capture processing without granting royal traits.
         let king_id = king_id
             .or_else(|| options.capture_duel.then(|| start.players[0].id))
-            .or_else(|| {
-                start
-                    .players
-                    .iter()
-                    .find(|p| p.kind == pieces::WAREHOUSE)
-                    .map(|p| p.id)
-            })
             .or(if sandbox { Some(0) } else { None })
             .ok_or(Error::InvalidSetup)?;
         let mut players = start.players;
@@ -667,6 +664,7 @@ impl Battle {
         {
             return Err(Error::InvalidSetup);
         }
+        let mut enemy_stats = BTreeMap::new();
         let mut found_royals = HashSet::new();
         let mut enemy_positions = HashSet::new();
         for e in &start.encounter.enemies {
@@ -675,6 +673,12 @@ impl Battle {
                 || !enemy_positions.insert(e.position)
             {
                 return Err(Error::InvalidSetup);
+            }
+            if let Some((health, attack)) = e.stats_override {
+                if health <= 0 || attack < 0 {
+                    return Err(Error::InvalidSetup);
+                }
+                enemy_stats.insert(e.id, (health, attack));
             }
             if required_royals.contains(&e.id) {
                 found_royals.insert(e.id);
@@ -780,6 +784,15 @@ impl Battle {
             let deployed: Vec<_> = battle.board.cells().iter().flatten().copied().collect();
             for piece in deployed {
                 battle.initialize_boss_piece(piece);
+                if piece.owner == ENEMY {
+                    if let Some((health, attack)) = enemy_stats.get(&piece.id).copied() {
+                        battle.apply_layer_entry_stats(piece.id, health, attack);
+                        if let Some(boss) = battle.bosses.get_mut(&piece.id) {
+                            boss.hp = health;
+                            boss.max_health = health;
+                        }
+                    }
+                }
                 if piece.owner == PLAYER {
                     let attack = battle.piece_attack_bonus(piece.id);
                     let health = battle.piece_health_bonus(piece.id);
@@ -1132,6 +1145,7 @@ impl Battle {
         self.mechanics.turn_used.clear();
         self.mechanics.ability_cooldowns.clear();
         self.mechanics.temporary_pieces.clear();
+        self.mechanics.relic_state = Default::default();
         self.forced_turn_end = false;
         self.self_defense_target = None;
         self.initiative_turns_left = 0;
@@ -1382,7 +1396,13 @@ impl Battle {
         if mana_cost.is_some_and(|cost| !self.can_afford_mana(cost)) {
             return Err(Error::IllegalAction);
         }
+        if self.mechanics.relic_state.free_rook == Some(piece.id) {
+            self.mechanics.relic_state.free_rook = None;
+        }
         let arbiter_move = piece.owner == self.turn && self.status(piece.id).arbiter;
+        let captures_before = self.capture_records.len();
+        let ambush = self.ambush_victim(action)
+            .and_then(|at| self.board.piece_at(at).ok().flatten());
         let victim = self.warded_victim(action, piece.owner)?;
         let swapped_piece = if action.first.effect == crate::Effect::Shift {
             self.board.piece_at(action.first.take)?
@@ -1404,6 +1424,12 @@ impl Battle {
             movement
         };
         let move_succeeded = victim.is_none() && movement.last_landing.is_some();
+        if let Some(to) = movement.last_landing.filter(|_| piece.owner == ENEMY) {
+            self.record_ambush_path(piece, action, to);
+        }
+        if piece.owner == PLAYER {
+            self.resolve_frenzy_move(piece.id, captures_before);
+        }
         movement.record(self, action, piece);
         if piece.owner == ENEMY {
             self.en_passant = if action.first.effect != crate::Effect::Shift
@@ -1438,6 +1464,9 @@ impl Battle {
         // A resolved capture attempt can damage or consume a ward without landing.
         if let Some(cost) = mana_cost {
             self.spend_mana(cost)?;
+            if let Some(target) = ambush {
+                self.refund_ambush(piece.id, target.id, captures_before, cost);
+            }
         }
         if self.uses_mana_movement() {
             self.settle_mana();
@@ -1481,11 +1510,15 @@ impl Battle {
     ) -> Result<(), Error> {
         self.check_king_goal(actor, from);
         if let Some((swapped, before)) = swapped {
+            self.mechanics.relic_state.ambush_paths.remove(&swapped.id);
             self.moved_ids.insert(swapped.id);
             self.mechanics.turn_moved.insert(swapped.id);
             self.check_king_goal(swapped, before);
         }
         if let Some((at, _)) = self.piece_position(actor.id) {
+            if at != from {
+                self.mechanics.relic_state.ambush_paths.remove(&actor.id);
+            }
             self.resolve_battle_event(BattleEvent::PieceActionResolved { actor, from, at })?;
         }
         Ok(())
@@ -1593,6 +1626,12 @@ impl Battle {
         self.forced_turn_end = false;
         if self.turn == PLAYER {
             self.en_passant = None;
+            let relics = &mut self.mechanics.relic_state;
+            relics.free_rook = None;
+            relics.battery_used = false;
+            relics.leap_discount.clear();
+            relics.ambush_paths.clear();
+            relics.frenzy.retain(|_, moves| *moves == 0);
         }
         if self.turn == ENEMY && self.initiative_turns_left > 0 {
             self.initiative_turns_left -= 1;
@@ -1634,6 +1673,9 @@ impl Battle {
         {
             self.settle_mana();
             self.recover_mana(policy.turn_start);
+        }
+        if self.turn == PLAYER {
+            self.start_reinforcement_turn()?;
         }
         self.resolve_turn_abilities(true)
     }
@@ -1738,11 +1780,13 @@ mod rules_tests {
                         id: 100,
                         kind: KING,
                         position: Position::new(7, 0),
+                        stats_override: None,
                     },
                     EnemyPiece {
                         id: 101,
                         kind: KNIGHT,
                         position: shot_target,
+                        stats_override: None,
                     },
                 ],
                 royal_id: 100,

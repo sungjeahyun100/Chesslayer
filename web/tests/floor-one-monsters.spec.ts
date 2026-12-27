@@ -3,7 +3,7 @@ import { combatPresentationSteps, disclosedEnemyMove } from "../src/game/combatP
 import { idleInput, inputPolicy } from "../src/game/inputState";
 import type { CompendiumPiece } from "../src/Compendium";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
-import { startSimulator } from "./helpers/uiRuns";
+import { enterMainHub, startSimulator } from "./helpers/uiRuns";
 
 // Mock the instance used by the app, including Vite's cache-busting query.
 async function loadedEngineUrl(page: Page) {
@@ -55,7 +55,6 @@ test("1층 모노피스 몬스터 8종의 연출 계획은 effect_id와 엔진 �
   const actor = { ...makePiece(100, "unknown_key", 4, 1), name: "임의의 적" };
   const king = makePiece(1, "king", 60, 0);
   const pawn = { ...makePiece(12, "pawn", 51, 0), royal: false };
-  const pawn2 = { ...makePiece(13, "pawn", 52, 0), royal: false };
 
   // 1. 순간이동자: 위치 쉬프트 (슬라이딩 아님, 두 기물 동시 재등장)
   const shiftEvent: CombatEvent = {
@@ -269,32 +268,6 @@ test("1층 모노피스 몬스터 8종의 연출 계획은 effect_id와 엔진 �
   expect(jumpSteps[1].plan.path).toBeUndefined();
   expect(disclosedEnemyMove(jumpBefore, jumpAfter)).toBeNull();
 
-  // 5. 태풍: 소용돌이 & 연행
-  const whirlwindEvent: CombatEvent = {
-    kind: "action_resolved", action_id: "whirlwind", effect_id: "whirlwind",
-    actor_id: 100, from: 4, targets: [], destination: 4, result: "none", path: [4], area: [51, 52],
-    relocations: [{ piece_id: 12, from: 51, to: 52 }, { piece_id: 13, from: 52, to: 51 }],
-  };
-  const whirlwindSteps = combatPresentationSteps(
-    makeState([actor, king, pawn, pawn2]),
-    makeState([actor, king, { ...pawn, cell: 52 }, { ...pawn2, cell: 51 }], [whirlwindEvent]),
-  );
-  expect(whirlwindSteps).toHaveLength(1);
-  expect(whirlwindSteps[0].plan.kind).toBe("whirlwind");
-  expect(whirlwindSteps[0].plan.relocations).toHaveLength(2);
-
-  const escortEvent: CombatEvent = {
-    kind: "action_resolved", action_id: "escort", effect_id: "escort",
-    actor_id: 100, from: 4, targets: [{ cell: 51, piece_id: 12 }, { cell: 12, piece_id: null }],
-    destination: 4, result: "none", path: [4], area: [],
-    relocations: [{ piece_id: 12, from: 51, to: 12 }],
-  };
-  const escortSteps = combatPresentationSteps(
-    makeState([actor, pawn]),
-    makeState([actor, { ...pawn, cell: 12 }], [escortEvent]),
-  );
-  expect(escortSteps[0].plan).toMatchObject({ kind: "escort", target: 12 });
-
   // 6. 4차원 게릴라의 개방, 진입, 자력 복귀와 외곽 이동 후 강제 복귀
   const subspaceCells = [{ cell: 69, file: 4, rank: -1 }];
   const openEvents: CombatEvent[] = [
@@ -406,11 +379,11 @@ test("시간정지 중에는 행마와 능력 입력이 막히고 턴 종료와 
   expect(enemyStopped.endTurn).toBe(true);
 });
 
-test("신규 8종 몬스터 기물 에셋이 양 진영 모두 존재하며 누락되지 않는다", async ({ page }) => {
+test("모노 정예 기물 에셋이 양 진영 모두 존재하며 누락되지 않는다", async ({ page }) => {
   await page.goto("/");
   const keys = [
     "teleporter", "pregnant_ghost", "vampire", "stealth_bishop",
-    "typhoon", "dimensional_guerrilla", "the_world", "the_hand",
+    "dimensional_guerrilla", "the_world", "the_hand", "killer_queen",
   ];
   const missing = await page.evaluate(async (monsterKeys) => {
     const { pieceImage } = await import("/src/PieceImage.tsx");
@@ -419,7 +392,7 @@ test("신규 8종 몬스터 기물 에셋이 양 진영 모두 존재하며 누�
   expect(missing).toEqual([]);
 });
 
-test("적 정보 패널은 순간이동자·유령 임산부·혈귀·태풍·4차원 게릴라·더 핸드의 inspect_enemy 효과를 표시한다", async ({ page }) => {
+test("적 정보 패널은 순간이동자·유령 임산부·혈귀·4차원 게릴라·더 핸드의 inspect_enemy 효과를 표시한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
 
   // 순간이동자 (53)
@@ -440,12 +413,6 @@ test("적 정보 패널은 순간이동자·유령 임산부·혈귀·태풍·4�
   await expect(page.locator(".missing-piece")).toHaveCount(0);
   await page.locator(".board .square").nth(4).click();
   await expect(page.locator(".enemy-piece-info")).toContainText("혈귀");
-
-  // 태풍 (58)
-  await startSimulator(page, { encounter: 58, relics: [] });
-  await expect(page.locator(".missing-piece")).toHaveCount(0);
-  await page.locator(".board .square").nth(4).click();
-  await expect(page.locator(".enemy-piece-info")).toContainText("태풍");
 
   // 4차원 게릴라 (59)
   await startSimulator(page, { encounter: 59, relics: [] });
@@ -684,6 +651,7 @@ test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이�
       localStorage.setItem(saveKey, saved);
     }, [CAMPAIGN_SAVE_KEY, baseSave]);
     await page.reload();
+    await enterMainHub(page);
 
     await page.evaluate(async ([saved, resumeMode, engineUrl]) => {
       const { default: init, WebGame } = await import(engineUrl);

@@ -60,6 +60,7 @@ fn scene_with_options(
                     id: 100,
                     kind: enemy_kind,
                     position: enemy_at,
+                    stats_override: None,
                 }],
                 royal_id: 100,
                 additional_royal_ids: vec![],
@@ -196,6 +197,7 @@ fn dictator_scene(king: Position, targets: &[(u16, Position)], allies: Vec<Enemy
         id: 100,
         kind: pieces::TRIBAL_DICTATOR,
         position: Position::new(3, 3),
+        stats_override: None,
     }];
     enemies.extend(allies);
     let mut battle = Battle::new(BattleStart {
@@ -411,7 +413,7 @@ fn search_playouts_accept_original_elite_and_boss_fights() {
         assert!(
             actions > 0,
             "{}",
-            crate::content::encounters::ENCOUNTERS[index].id
+            crate::content::encounters::encounter_definition(index).unwrap().id
         );
     }
 }

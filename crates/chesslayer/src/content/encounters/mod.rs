@@ -11,12 +11,13 @@ mod floor1;
 mod floor2;
 mod floor3;
 mod floor4;
-mod monopiece;
+pub(crate) mod monopiece;
 mod plain;
 mod simulator_monopiece;
 
 pub(crate) fn is_monopiece_encounter(id: &str) -> bool {
-    monopiece::CAMPAIGN.iter().any(|encounter| encounter.id == id)
+    monopiece::CAMPAIGN.iter().chain(&simulator_monopiece::DEFINITIONS)
+        .any(|encounter| encounter.id == id)
 }
 
 pub const MAHARAJA: usize = 4;
@@ -123,7 +124,6 @@ pub const ENCOUNTERS: &[EncounterDefinition] = &[
     monopiece::CAMPAIGN[14],
     monopiece::CAMPAIGN[15],
     monopiece::CAMPAIGN[16],
-    monopiece::CAMPAIGN[17],
 ];
 
 /// Encounters registered in the released basic dungeons.
@@ -131,8 +131,9 @@ pub fn campaign_definitions() -> impl Iterator<Item = &'static EncounterDefiniti
     crate::content::dungeons::registry().all_encounters()
 }
 
-pub(crate) fn definition(index: usize) -> Option<&'static EncounterDefinition> {
-    ENCOUNTERS.get(index).filter(|definition| definition.index == index)
+/// Looks up a stable encounter index. Retired indices are left vacant.
+pub fn encounter_definition(index: usize) -> Option<&'static EncounterDefinition> {
+    ENCOUNTERS.iter().find(|definition| definition.index == index)
 }
 
 pub(crate) fn extra_simulator_definitions() -> &'static [EncounterDefinition] {
@@ -143,22 +144,18 @@ pub(crate) fn extra_simulator_definitions() -> &'static [EncounterDefinition] {
 pub fn simulator_definition(index: usize) -> Option<&'static EncounterDefinition> {
     crate::content::dungeons::registry()
         .encounter_by_index(index)
-        .or_else(|| {
-            ENCOUNTERS
-                .iter()
-                .find(|definition| definition.index == index)
-        })
+        .or_else(|| encounter_definition(index))
         .or_else(|| simulator_monopiece::definition(index))
 }
 
 /// Build a fresh roster without consuming RNG. The first placement retains enemy ID 100.
 pub fn encounter(index: usize) -> Encounter {
-    ENCOUNTERS[index].encounter()
+    encounter_definition(index).expect("registered encounter").encounter()
 }
 
 /// Royal lottery remains at battle entry and consumes one draw only for lottery encounters.
 pub fn choose_random_royal(index: usize, encounter: &mut Encounter, rng: &mut Rng) {
-    ENCOUNTERS[index].choose_random_royal(encounter, rng);
+    encounter_definition(index).expect("registered encounter").choose_random_royal(encounter, rng);
 }
 
 pub(crate) const FIRST_ENCOUNTER_PIECE_ID: crate::PieceId = 100;
@@ -174,6 +171,7 @@ impl EncounterDefinition {
                     id: FIRST_ENCOUNTER_PIECE_ID + offset as u32,
                     kind: p.kind,
                     position: Position::new(p.file, p.rank),
+                    stats_override: p.stats_override,
                 })
                 .collect(),
             royal_id: self.royal_id,
@@ -214,6 +212,7 @@ fn add_enemy(
         id,
         kind,
         position: at,
+        stats_override: None,
     });
 }
 

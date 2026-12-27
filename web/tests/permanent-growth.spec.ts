@@ -291,6 +291,7 @@ test("원정 종료 시 원정 결과 화면에 백엔드 확정 결과와 영�
   expect(["defeat", "victory"]).toContain(finalPhase);
 
   await page.reload();
+  await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
 
   const outcome = page.locator(".outcome-result");
@@ -569,10 +570,10 @@ test("강화방에서 기물 테크트리를 열고 드래그·클릭으로 최�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  // 1: knight (target), 2: queen (score 9), 3: rook (score 5), 4: bishop (score 3), 5: pawn (score 1)
+  // 1: commando (target), 2: queen (score 9), 3: rook (score 5), 4: bishop (score 3), 5: pawn (score 1)
   const seededProfile = await createSeededProfileJson(
     page,
-    ["knight", "queen", "rook", "bishop", "pawn"],
+    ["commando", "queen", "rook", "bishop", "pawn"],
     0,
     0,
   );
@@ -586,13 +587,13 @@ test("강화방에서 기물 테크트리를 열고 드래그·클릭으로 최�
   await page.locator(".hub-side-menu").getByRole("button", { name: /인벤토리/ }).click();
   await page.getByRole("tab", { name: "강화방" }).click();
 
-  // 대상 기물(나이트 #1) 클릭 -> 나이트 테크트리 오픈
+  // 대상 기물(돌격 특전대원 #1) 클릭 -> 나이트 계열 테크트리 오픈
   await page.locator('.inventory-board-square[data-owned-piece-id="1"]').click();
   const upgradeScreen = page.locator(".permanent-upgrade-screen");
   await expect(upgradeScreen).toBeVisible();
 
-  // 나이트라이더 노드 클릭 -> 강화하기 -> 영구 강화 메뉴 오픈
-  await upgradeScreen.getByRole("button", { name: "나이트라이더 · 강화 가능" }).click();
+  // 가드맨 노드 클릭 -> 강화하기 -> 영구 강화 메뉴 오픈
+  await upgradeScreen.getByRole("button", { name: "가드맨 · 강화 가능" }).click();
   await upgradeScreen.getByRole("button", { name: "강화하기" }).click();
 
   const focusPanel = upgradeScreen.locator(".permanent-focus-panel");
@@ -647,13 +648,13 @@ test("강화방에서 기물 테크트리를 열고 드래그·클릭으로 최�
   const targetAfter = savedAfter.inventory.pieces.find((p: { id: string }) => p.id === "1");
   expect(targetAfter).toBeTruthy();
 
-  if (targetAfter.piece === "knightrider") {
+  if (targetAfter.piece === "guardsman") {
     // 성공 시 랜덤 특성 1종 이상 보유 + 트리 성공 토스트 표시
     expect(targetAfter.random_abilities.length).toBeGreaterThanOrEqual(1);
     await expect(upgradeScreen.locator(".expedition-upgrade-toast.is-success")).toBeVisible();
   } else {
     // 실패 시 대상 기물과 특성 유지 + 실패 안내 표시
-    expect(targetAfter.piece).toBe("knight");
+    expect(targetAfter.piece).toBe("commando");
     expect(targetAfter.random_abilities ?? []).toHaveLength(0);
     await expect(focusPanel.locator(".expedition-focus-result.is-failure")).toBeVisible();
   }

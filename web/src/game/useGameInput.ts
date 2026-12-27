@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from "react";
-import type { Ability, Command, EnemyInspection, ItemTarget, Snapshot } from "../types";
+import type { Ability, Command, EnemyInspection, ItemTarget, MoveView, Snapshot } from "../types";
 import { idleInput, inputPolicy, inputReducer, inputView, type InputGate } from "./inputState";
 
 interface Options {
@@ -13,7 +13,7 @@ interface Options {
 export function useGameInput({ state, gate, send, inspectEnemy, setError }: Options) {
   const [input, dispatch] = useReducer(inputReducer, idleInput);
   const view = inputView(input);
-  const { selected, enemyInspection, activeAbility, abilityTargets } = view;
+  const { selected, enemyInspection, activeAbility, relicActor, abilityTargets } = view;
   const policy = inputPolicy(state, input, gate);
   const boardPieces = state.pieces;
   const activeItem = input.mode === "item" ? state.inventory.find((item) => item.id === input.id) : undefined;
@@ -22,7 +22,7 @@ export function useGameInput({ state, gate, send, inspectEnemy, setError }: Opti
   useEffect(() => { dispatch({ type: "reset" }); }, [state]);
   useEffect(() => {
     const cancel = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || (policy.blocked && !(input.mode === "item" && policy.item))) return;
+      if (event.key !== "Escape" || input.mode === "ambush" || (policy.blocked && !(input.mode === "item" && policy.item))) return;
       dispatch({ type: "reset" });
       setError("");
     };
@@ -55,14 +55,33 @@ export function useGameInput({ state, gate, send, inspectEnemy, setError }: Opti
   function useItemOnTarget(target: ItemTarget) {
     if (activeItem?.targets.includes(target)) execute({ type: "use_item", id: activeItem.id, target });
   }
-  function dropPiece(from: number, to: number) {
-    if (!policy.act || from === to || !state.pieces.some((piece) => piece.owner === 0 && piece.cell === from)) return false;
+  function commitMove(move: MoveView, dragged: boolean) {
+    const { from, to, ambush_target, promotion } = move;
+    return execute(ambush_target != null
+      ? { type: "ambush", from, to, victim: ambush_target }
+      : { type: "move", from, to, promotion: promotion?.kind }, dragged);
+  }
+  function chooseMove(from: number, to: number, dragged: boolean) {
     const moves = state.moves.filter((move) => move.from === from && move.to === to);
     if (!moves.length) return false;
+    if (moves.length > 1 && moves.some((move) => move.ambush_target != null)) {
+      dispatch({ type: "choose-move", from, to, options: moves, dragged });
+      return true;
+    }
     const options = moves.flatMap((move) => move.promotion ? [move.promotion] : []);
-    if (options.length) dispatch({ type: "promote", from, to, options, dragged: true });
-    else return execute({ type: "move", from, to }, true);
+    if (!options.length) return commitMove(moves[0], dragged);
+    dispatch({ type: "promote", from, to, options, dragged });
     return true;
+  }
+  function dropPiece(from: number, to: number) {
+    if (!policy.act || from === to || !state.pieces.some((piece) => piece.owner === 0 && piece.cell === from)) return false;
+    return chooseMove(from, to, true);
+  }
+  function confirmMove(move: MoveView) {
+    if (!policy.blocked && input.mode === "ambush" && input.options.includes(move)) commitMove(move, input.dragged);
+  }
+  function cancelMove() {
+    if (!policy.blocked && input.mode === "ambush") dispatch({ type: "select-piece", cell: input.from });
   }
   function chooseAbility(ability: Ability) {
     if (!policy.act) return;
@@ -76,6 +95,31 @@ export function useGameInput({ state, gate, send, inspectEnemy, setError }: Opti
     dispatch(activeAbility?.id === ability.id && activeAbility.copied_kind === ability.copied_kind && activeAbility.piece_id === ability.piece_id
       ? { type: "cancel-ability" }
       : { type: "select-ability", cell: actor.cell, ability });
+  }
+  function chooseRelic(relicId: string) {
+    if (!policy.act || state.phase !== "combat") return;
+    if (activeAbility?.id === relicId || relicActor?.relicId === relicId) {
+      dispatch({ type: "reset" });
+      return;
+    }
+    const candidates = (state.abilities ?? []).filter((ability) =>
+      ability.id === relicId
+      && ((ability.min_targets === 0 && ability.max_targets === 0) || ability.targets.length >= ability.min_targets));
+    if (candidates.length > 0) {
+      const cells = [...new Set(candidates
+        .map((ability) => state.pieces.find((piece) => piece.id === ability.piece_id)?.cell)
+        .filter((cell): cell is number => cell !== undefined))];
+      if (cells.length === 0) return;
+      dispatch({ type: "select-relic-actor", relicId, name: candidates[0].name, cells, abilities: candidates });
+      return;
+    }
+    if (relicId === "irregular_ambush") {
+      const cells = [...new Set(state.moves
+        .filter((move) => move.ambush_target != null)
+        .map((move) => move.from))];
+      if (cells.length === 0) return;
+      dispatch({ type: "select-relic-actor", relicId, name: "변칙 기습", cells });
+    }
   }
   function clickSquare(cell: number) {
     if (!policy.board) return;
@@ -91,6 +135,24 @@ export function useGameInput({ state, gate, send, inspectEnemy, setError }: Opti
       if (policy.effect && state.effect_choice.targets.includes(targetId)) execute({ type: "resolve_effect", target: targetId });
       return;
     }
+    if (relicActor) {
+      if (!policy.act) return;
+      if (relicActor.cells.includes(cell)) {
+        if (relicActor.abilities) {
+          const actor = state.pieces.find((candidate) => candidate.cell === cell);
+          const ability = actor ? relicActor.abilities.find((entry) => entry.piece_id === actor.id) : undefined;
+          if (ability) {
+            chooseAbility(ability);
+            return;
+          }
+        } else {
+          dispatch({ type: "select-piece", cell });
+          return;
+        }
+      }
+      dispatch({ type: "reset" });
+      return;
+    }
     if (activeAbility) {
       if (!policy.act) return;
       const actor = state.pieces.find((candidate) => candidate.id === activeAbility.piece_id);
@@ -100,14 +162,21 @@ export function useGameInput({ state, gate, send, inspectEnemy, setError }: Opti
         } else execute({ type: "use_ability", from: actor.cell, ability: activeAbility.id, targets: [cell], copied_kind: activeAbility.copied_kind });
         return;
       }
+      if (piece && piece.owner === 0 && piece.id !== activeAbility.piece_id
+          && state.relics.some((relic) => relic.id === activeAbility.id)) {
+        const otherAbility = (state.abilities ?? []).find((entry) =>
+          entry.id === activeAbility.id
+          && entry.piece_id === piece.id
+          && ((entry.min_targets === 0 && entry.max_targets === 0) || entry.targets.length >= entry.min_targets));
+        if (otherAbility) {
+          chooseAbility(otherAbility);
+          return;
+        }
+      }
       dispatch({ type: "cancel-ability" });
-    }
-    if (policy.act && selected !== null && state.moves.some((move) => move.from === selected && move.to === cell)) {
-      const options = state.moves.filter((move) => move.from === selected && move.to === cell).flatMap((move) => move.promotion ? [move.promotion] : []);
-      if (options.length) dispatch({ type: "promote", from: selected, to: cell, options });
-      else execute({ type: "move", from: selected, to: cell });
       return;
     }
+    if (policy.act && selected !== null && chooseMove(selected, cell, false)) return;
     if ((piece?.owner === 1 || piece?.key === "barrier") && policy.inspect) {
       const inspection = enemyInspection?.piece_id === piece.id ? null : inspectEnemy(cell);
       dispatch(inspection ? { type: "inspect-enemy", inspection } : { type: "reset" });
@@ -134,7 +203,7 @@ export function useGameInput({ state, gate, send, inspectEnemy, setError }: Opti
   function hoverAbility(cell: number | null) {
     if (!policy.blocked) dispatch({ type: "hover-ability", cell });
   }
-  return { input, ...view, policy, clickSquare, chooseAbility,
+  return { input, ...view, policy, clickSquare, chooseAbility, chooseRelic, confirmMove, cancelMove,
     activeItem, chooseItem, itemTargetsAt, useItemOnTarget, dropPiece,
     confirmAbility, cancelAbility, confirmPromotion, cancelPromotion, hoverAbility,
     send: execute, reset: () => dispatch({ type: "reset" }) };

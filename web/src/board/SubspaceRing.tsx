@@ -1,5 +1,6 @@
 import type { EnemyInspection, Piece, Snapshot } from "../types";
 import type { GameInput } from "../game/useGameInput";
+import { movePreview } from "../game/inputState";
 import type { BoardDrag } from "../game/useBoardDrag";
 import type { BoardMove } from "../game/useGamePresentation";
 import type { DebugStatusEdit } from "./RunBoard";
@@ -46,11 +47,7 @@ export function SubspaceRing({
         const piece = state.pieces.find((candidate) => candidate.cell === entry.cell);
         const statusEditable = statusEditOn && Boolean(piece && piece.owner <= 1);
         const statusSelected = statusEditable && debugStatusEdit?.selectedPieceId === piece?.id;
-        const move = !input.activeAbility && moveFrom !== null
-          ? state.moves.find((candidate) => candidate.from === moveFrom && candidate.to === entry.cell)
-          : undefined;
-        const legal = Boolean(move);
-        const manaCost = move?.mana_cost ?? null;
+        const { legal, manaCost, ambushLabel } = movePreview(state.moves, input.activeAbility ? null : moveFrom, entry.cell);
         const enemyCapture = !!inspectedEnemy && enemyCaptures.has(entry.cell);
         const enemyMove = !!inspectedEnemy && !piece && enemyMoves.has(entry.cell);
         const itemTarget = input.itemTargetsAt(entry.cell).length > 0;
@@ -68,7 +65,7 @@ export function SubspaceRing({
         const pieceTitle = piece
           ? `${piece.name} · 아공간(상대 공격·효과 불가)`
           : "아공간 외곽 칸";
-        const cellTitle = [manaCost === null ? "" : `행마 마나 ${manaCost}`, pieceTitle].filter(Boolean).join("\n");
+        const cellTitle = [manaCost === null ? "" : `행마 마나 ${manaCost}`, ambushLabel, pieceTitle].filter(Boolean).join("\n");
         return (
           <button
             key={entry.cell}
@@ -83,7 +80,7 @@ export function SubspaceRing({
             data-enemy-move={enemyMove || undefined}
             data-enemy-capture={enemyCapture || undefined}
             data-item-target={itemTarget || undefined}
-            aria-label={label}
+            aria-label={[label, ambushLabel].filter(Boolean).join(" ")}
             aria-pressed={selectedAlly || selectedEnemy || undefined}
             title={cellTitle}
             disabled={statusEditOn ? !statusEditable : (input.activeItem ? !itemTarget : !canInspect)}
@@ -101,6 +98,7 @@ export function SubspaceRing({
           >
             {legal && <span className={piece ? "capture-dot" : "move-dot"} />}
             {manaCost !== null && <span className="move-mana-cost" aria-hidden="true">마나 {manaCost}</span>}
+            {ambushLabel && <span className="move-mana-cost ambush-mark" aria-hidden="true">기습</span>}
             {enemyMove && <span className="enemy-move-dot" />}
             {enemyCapture && <span className="enemy-capture-ring" />}
           </button>

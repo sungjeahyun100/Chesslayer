@@ -28,7 +28,7 @@ const fn monster(
 use EncounterTier::{Boss, Elite, Normal};
 
 pub(super) const CAMPAIGN_BOSS: usize = 62;
-pub(super) const CAMPAIGN: [EncounterDefinition; 18] = [
+pub(crate) const CAMPAIGN: [EncounterDefinition; 17] = [
     monster(
         53,
         "mono-3F-E05",
@@ -69,14 +69,7 @@ pub(super) const CAMPAIGN: [EncounterDefinition; 18] = [
         Elite,
         &[Placement::new(pieces::STEALTH_BISHOP, 4, 0)],
     ),
-    monster(
-        58,
-        "mono-3F-E01",
-        "태풍",
-        "기물의 위치를 뒤섞거나 상대 비로얄 기물을 곁으로 끌어옵니다.",
-        Elite,
-        &[Placement::new(pieces::TYPHOON, 4, 0)],
-    ),
+    // Index 58 belonged to the retired Typhoon encounter.
     monster(
         59,
         "mono-3F-E02",
@@ -144,10 +137,10 @@ pub(super) const CAMPAIGN: [EncounterDefinition; 18] = [
     monster(
         67,
         "mono-3F-N10",
-        "국무총리",
+        "더블 킹",
         "한 행동에 킹처럼 최대 두 칸 이동하며 포획하면 멈춥니다.",
         Normal,
-        &[Placement::new(pieces::PRIME_MINISTER, 4, 0)],
+        &[Placement::new(pieces::DOUBLE_KING, 4, 0).with_stats(1, 1)],
     ),
     monster(
         68,

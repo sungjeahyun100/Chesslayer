@@ -7,8 +7,6 @@ pub(in crate::battle) enum FloorOneAbility {
     PositionShift,
     UnequalExchange,
     Vampirism,
-    Whirlwind,
-    Escort,
     SpaceExpansion,
     TimeStop,
     SpaceErasure,
@@ -22,8 +20,6 @@ impl FloorOneAbility {
             Self::PositionShift => ActiveAbilityId::PositionShift,
             Self::UnequalExchange => ActiveAbilityId::UnequalExchange,
             Self::Vampirism => ActiveAbilityId::Vampirism,
-            Self::Whirlwind => ActiveAbilityId::Whirlwind,
-            Self::Escort => ActiveAbilityId::Escort,
             Self::SpaceExpansion => ActiveAbilityId::SpaceExpansion,
             Self::TimeStop => ActiveAbilityId::TimeStop,
             Self::SpaceErasure => ActiveAbilityId::SpaceErasure,
@@ -37,8 +33,6 @@ impl FloorOneAbility {
             ActiveAbilityId::PositionShift => Self::PositionShift,
             ActiveAbilityId::UnequalExchange => Self::UnequalExchange,
             ActiveAbilityId::Vampirism => Self::Vampirism,
-            ActiveAbilityId::Whirlwind => Self::Whirlwind,
-            ActiveAbilityId::Escort => Self::Escort,
             ActiveAbilityId::SpaceExpansion => Self::SpaceExpansion,
             ActiveAbilityId::TimeStop => Self::TimeStop,
             ActiveAbilityId::SpaceErasure => Self::SpaceErasure,
@@ -53,8 +47,6 @@ impl FloorOneAbility {
             Self::PositionShift => "position_shift",
             Self::UnequalExchange => "unequal_exchange",
             Self::Vampirism => "vampirism",
-            Self::Whirlwind => "whirlwind",
-            Self::Escort => "escort",
             Self::SpaceExpansion => "space_expansion",
             Self::TimeStop => "time_stop",
             Self::SpaceErasure => "space_erasure",
@@ -85,11 +77,9 @@ impl Battle {
                         && self.board.piece_at(at).ok().flatten().is_some_and(|p| p.kind != pieces::BARRIER)
                 })
                 .collect(),
-            Escort => self.exchange_victims(actor),
             targetless => {
                 let available = match targetless {
                     UnequalExchange => !self.corpse_cells().is_empty(),
-                    Whirlwind => self.whirlwind_cells(actor).len() >= 2,
                     SpaceExpansion => self.can_open_subspace(actor),
                     TimeStop => self.can_stop_time(actor),
                     Annihilation => self
@@ -101,7 +91,7 @@ impl Battle {
             }
         };
 
-        if matches!(ability, Escort | SpaceErasure) {
+        if ability == SpaceErasure {
             let destinations = self.adjacent_empty_cells(from);
             return single_targets
                 .into_iter()
@@ -140,14 +130,12 @@ impl Battle {
 
     pub(in crate::battle) fn floor_one_preview(
         &self,
-        actor: Piece,
         action: &AbilityAction,
         ability: FloorOneAbility,
     ) -> Vec<Position> {
         match ability {
             FloorOneAbility::UnequalExchange => self.corpse_cells(),
-            FloorOneAbility::Whirlwind => self.whirlwind_cells(actor),
-            FloorOneAbility::Escort | FloorOneAbility::SpaceErasure => {
+            FloorOneAbility::SpaceErasure => {
                 self.adjacent_empty_cells(action.from)
             }
             FloorOneAbility::Annihilation => self.adjacent_floor_cells(action.from).collect(),
@@ -193,25 +181,7 @@ impl Battle {
                     });
                 }
             }
-            Whirlwind => {
-                let mut cells = self.whirlwind_cells(actor);
-                if self.board.direction(actor.owner)? > 0 {
-                    cells.reverse();
-                }
-                let mut sources = cells.clone();
-                let arity = if cells.len() == 2 { 1 } else { 4 };
-                let mut projected_rng = self.mechanics.floor_one_sample(arity).map(|sample| {
-                    Rng::new(0x65e6_159d ^ (sample as u32).wrapping_mul(0x9e37_79b9))
-                });
-                let rng = projected_rng.as_mut().unwrap_or(&mut self.mechanics.rng);
-                while sources == cells {
-                    rng.shuffle(&mut sources);
-                }
-                let moves: Vec<_> = sources.into_iter().zip(cells.iter().copied()).collect();
-                self.floor_one_relocate(&moves, &mut impact)?;
-                impact.area = cells;
-            }
-            Escort | SpaceErasure => {
+            SpaceErasure => {
                 self.floor_one_relocate(&[(action.targets[0], action.targets[1])], &mut impact)?;
             }
             SpaceExpansion => {
@@ -275,12 +245,6 @@ impl Battle {
     fn exchange_victims(&self, actor: Piece) -> Vec<Position> {
         self.occupied_floor_cells(|piece| {
             piece.owner == 1 - actor.owner && !self.is_royal_piece(piece.id)
-        })
-    }
-
-    fn whirlwind_cells(&self, actor: Piece) -> Vec<Position> {
-        self.occupied_floor_cells(|piece| {
-            piece.id != actor.id && !(piece.owner != actor.owner && self.is_royal_piece(piece.id))
         })
     }
 
@@ -451,7 +415,7 @@ mod tests {
                 position: Some(at),
                 moved: false,
                 upgrades: vec![],
-                persistent: Default::default(),
+                persistent: if index == 0 { [("royal".into(), 1)].into() } else { Default::default() },
                 random_abilities: vec![],
             })
             .collect();
@@ -463,6 +427,7 @@ mod tests {
                         id: 100,
                         kind,
                         position: start,
+                        stats_override: None,
                     }],
                     royal_id: 100,
                     additional_royal_ids: vec![],
@@ -576,42 +541,6 @@ mod tests {
             if hits.iter().map(|hit| (hit.piece_id, hit.hp_before, hit.hp_after)).collect::<Vec<_>>()
                 == [(2, 3, 1), (100, 3, 5)])
         );
-    }
-
-    #[test]
-    fn whirlwind_preserves_the_royals_and_escort_requires_a_complete_ordered_pair() {
-        let pawns = [
-            Position::new(0, 6),
-            Position::new(2, 6),
-            Position::new(4, 6),
-        ];
-        let mut battle = battle(pieces::TYPHOON, ORIGIN, &pawns);
-        let mut replayed = battle.clone();
-        let action = ability(ORIGIN, ActiveAbilityId::Whirlwind, &[]);
-        battle.apply_battle_action(&action).unwrap();
-        replayed.apply_battle_action(&action).unwrap();
-        assert_eq!(battle.board.cells(), replayed.board.cells());
-        assert_eq!(battle.piece_position(100).unwrap().0, ORIGIN);
-        assert_eq!(battle.piece_position(1).unwrap().0, ROYAL);
-        assert!(pawns.iter().enumerate().any(|(i, at)| battle
-            .piece_position(2 + i as PieceId)
-            .unwrap()
-            .0
-            != *at));
-        battle.end_turn().unwrap();
-        let target = battle.piece_position(2).unwrap().0;
-        let to = Position::new(3, 1);
-        let before = battle.board.cells().to_vec();
-        for invalid in [&[to, target][..], &[ROYAL, to][..], &[target][..]] {
-            assert!(battle
-                .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::Escort, invalid))
-                .is_err());
-            assert_eq!(battle.board.cells(), &before);
-        }
-        battle
-            .apply_battle_action(&ability(ORIGIN, ActiveAbilityId::Escort, &[target, to]))
-            .unwrap();
-        assert_eq!(battle.piece_position(2).unwrap().0, to);
     }
 
     #[test]

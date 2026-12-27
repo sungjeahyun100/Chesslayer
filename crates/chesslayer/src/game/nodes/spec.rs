@@ -257,7 +257,15 @@ pub(in crate::game) fn node_content(
         }
         (NodeKind::Rest, None | Some(NodeSpec::Rest))
         | (NodeKind::Event, None | Some(NodeSpec::Event { .. }))
-        | (NodeKind::Shop | NodeKind::Treasure, None) => (None, None),
+        | (NodeKind::Shop, None) => (None, None),
+        (NodeKind::Treasure, None) => (
+            None,
+            rewards::pick_relic_from_pool(
+                game.active_dungeon().map.relic_pool,
+                &game.relics,
+                rng,
+            ),
+        ),
         (NodeKind::Shop, Some(NodeSpec::Shop { offers })) => {
             for offer in offers {
                 offer.resolve(game)?;

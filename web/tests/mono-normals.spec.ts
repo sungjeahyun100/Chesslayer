@@ -8,7 +8,6 @@ test("모노 도감에 새 기물과 방벽의 행마 및 능력이 노출되고
   const codex = page.locator(".codex-shell");
   const list = codex.getByRole("navigation", { name: "기물 선택" });
   for (const [name, ability, destinations] of [
-    ["국무총리", "고유 특수능력 없음", 24],
     ["가드맨", "방벽 설치", 8],
     ["방벽", "불괴", 0],
     ["슬라임", "분열", 16],
@@ -19,15 +18,21 @@ test("모노 도감에 새 기물과 방벽의 행마 및 능력이 노출되고
     await expect(codex.locator(".codex-stage-wrap")).toContainText(ability);
     await expect(codex.locator('.inspection-mini-board [data-move-kind="both"]')).toHaveCount(destinations);
   }
+  await list.locator(".codex-rail-item").filter({ hasText: "슬라임" }).click();
+  await codex.getByTestId("codex-open-tree").click();
+  const tree = page.getByRole("dialog", { name: "슬라임 · 승급 · 진화 경로" });
+  await expect(tree.getByRole("button", { name: / 룩 ·/ })).toBeVisible();
+  await expect(tree.getByRole("button", { name: / 슬라임 ·/ })).toBeVisible();
+  await tree.getByRole("button", { name: "트리 닫기" }).click();
   await expect(codex.locator(".missing-piece")).toHaveCount(0);
   await codex.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: /^몬스터/ }).click();
   await page.getByLabel("던전", { exact: true }).selectOption("mono");
   const tier = page.getByLabel("등급", { exact: true });
   const monsters = page.getByRole("navigation", { name: "몬스터 선택" });
   await tier.selectOption("normal");
-  await expect(monsters.locator("strong")).toHaveText(["구행", "마하라자", "텐쿠", "명사수", "국무총리", "가드맨", "슬라임", "괴물"]);
+  await expect(monsters.locator("strong")).toHaveText(["구행", "마하라자", "텐쿠", "명사수", "더블 킹", "가드맨", "슬라임", "괴물"]);
   await tier.selectOption("elite");
-  await expect(monsters.getByRole("button")).toHaveCount(9);
+  await expect(monsters.getByRole("button")).toHaveCount(8);
   for (const name of ["순간이동자", "킬러 퀸", "유령 임산부", "혈귀", "은신비숍"]) {
     await expect(monsters.getByRole("button", { name: new RegExp(name) })).toContainText("정예");
   }

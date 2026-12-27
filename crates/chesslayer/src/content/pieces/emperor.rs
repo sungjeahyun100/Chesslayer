@@ -18,7 +18,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("킹")
     },
-    monster_only: true,
     passive_abilities: &[super::PassiveAbility::AbsorbCapturedMovement, super::PassiveAbility::Initiative],
     value: 100,
     description:

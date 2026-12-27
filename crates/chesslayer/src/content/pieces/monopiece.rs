@@ -1,4 +1,4 @@
-use super::{centaur, double_king, king, movement, nova_phoenix, typhoon_rook, PieceDefinition};
+use super::{double_king, king, movement, nova_phoenix, royal_knight, PieceDefinition};
 use crate::ai::{intent::WeightedIntent, EnemyIntent, IntentPolicy};
 use crate::content::pieces::{PassivePresentation, PiecePresentation};
 use crate::{ActiveAbilityDefinition, ActiveAbilityId, Battle, BattleAction, Error, Piece, PieceType};
@@ -7,7 +7,6 @@ pub const TELEPORTER: PieceType = 104;
 pub const PREGNANT_GHOST: PieceType = 105;
 pub const VAMPIRE: PieceType = 106;
 pub const STEALTH_BISHOP: PieceType = 107;
-pub const TYPHOON: PieceType = 108;
 pub const DIMENSIONAL_GUERRILLA: PieceType = 109;
 pub const THE_WORLD: PieceType = 110;
 pub const THE_HAND: PieceType = 111;
@@ -64,7 +63,7 @@ pub const VAMPIRE_DEFINITION: PieceDefinition = PieceDefinition {
     starting_stats: Some((3, 1)),
     active_abilities: &[ActiveAbilityDefinition::VAMPIRISM],
     description: "킹과 나이트의 행마 범위에 있는 기물의 체력을 흡수합니다.",
-    ..PieceDefinition::new(VAMPIRE, "vampire", "혈귀", centaur::DEFINITION.movement)
+    ..PieceDefinition::new(VAMPIRE, "vampire", "혈귀", royal_knight::DEFINITION.movement)
 };
 
 pub const STEALTH_BISHOP_DEFINITION: PieceDefinition = PieceDefinition {
@@ -90,20 +89,6 @@ pub const STEALTH_BISHOP_DEFINITION: PieceDefinition = PieceDefinition {
         "은신비숍",
         nova_phoenix::DEFINITION.movement,
     )
-};
-
-pub const TYPHOON_DEFINITION: PieceDefinition = PieceDefinition {
-    presentation: PiecePresentation {
-        quick_special_from_description: true,
-        ..PiecePresentation::new("태풍 룩 (템페스트 룩 + 룩)")
-    },
-    starting_stats: Some((5, 2)),
-    active_abilities: &[
-        ActiveAbilityDefinition::WHIRLWIND,
-        ActiveAbilityDefinition::ESCORT,
-    ],
-    description: "기물의 위치를 뒤섞거나 상대 비로얄 기물을 곁으로 끌어옵니다.",
-    ..PieceDefinition::new(TYPHOON, "typhoon", "태풍", typhoon_rook::movement)
 };
 
 pub const DIMENSIONAL_GUERRILLA_DEFINITION: PieceDefinition = PieceDefinition {
@@ -137,7 +122,7 @@ pub const DIMENSIONAL_GUERRILLA_DEFINITION: PieceDefinition = PieceDefinition {
         DIMENSIONAL_GUERRILLA,
         "dimensional_guerrilla",
         "4차원 게릴라",
-        centaur::DEFINITION.movement,
+        royal_knight::DEFINITION.movement,
     )
 };
 

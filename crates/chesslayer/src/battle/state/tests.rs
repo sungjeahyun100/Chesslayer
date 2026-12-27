@@ -23,7 +23,7 @@ fn time_stop_defers_choices_and_keeps_outer_cells_and_effect_sequences() {
             position: Some(Position::new(7, 7)),
             moved: false,
             upgrades: vec![],
-            persistent: Map::new(),
+            persistent: [("royal".into(), 1)].into(),
             random_abilities: vec![],
         }],
         encounter: Encounter {
@@ -31,6 +31,7 @@ fn time_stop_defers_choices_and_keeps_outer_cells_and_effect_sequences() {
                 id: 100,
                 kind: pieces::KING,
                 position: Position::new(7, 0),
+                stats_override: None,
             }],
             royal_id: 100,
             additional_royal_ids: vec![],

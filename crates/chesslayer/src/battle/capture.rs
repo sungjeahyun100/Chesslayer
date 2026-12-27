@@ -69,6 +69,8 @@ pub(crate) struct CaptureOrigin {
     pub(super) cause: CaptureCause,
     pub(super) id: Option<PieceId>,
     owner: Option<PlayerId>,
+    // A promoting capture has already changed the actor's board kind by record_capture.
+    kind: Option<PieceType>,
 }
 
 impl CaptureOrigin {
@@ -77,6 +79,7 @@ impl CaptureOrigin {
             cause,
             id: None,
             owner: None,
+            kind: None,
         }
     }
 
@@ -85,6 +88,7 @@ impl CaptureOrigin {
             cause,
             id: Some(piece.id),
             owner: Some(piece.owner),
+            kind: Some(piece.kind),
         }
     }
 
@@ -93,6 +97,7 @@ impl CaptureOrigin {
             cause: CaptureCause::Environment,
             id: source.piece_id,
             owner: Some(source.owner),
+            kind: None,
         }
     }
 
@@ -188,13 +193,27 @@ impl Battle {
                 cause: origin.cause,
             });
             self.active_layers.remove(&victim.id);
+            let state = &mut self.mechanics.relic_state;
+            state.ambush_paths.remove(&victim.id);
+            state.frenzy.remove(&victim.id);
+            state.leap_discount.remove(&victim.id);
+            if state.free_rook == Some(victim.id) {
+                state.free_rook = None;
+            }
             if let Some((_, captor)) = origin.id.and_then(|id| self.piece_position(id)) {
                 if captor.owner != victim.owner && origin.owner == Some(captor.owner) {
                     self.resolve_battle_event(BattleEvent::PieceCaptured {
                         captor, victim: victim.id, at,
                     })?;
+                    self.resolve_reinforcement_capture(
+                        Piece { kind: origin.kind.unwrap_or(captor.kind), ..captor },
+                        victim,
+                        at,
+                        origin.cause,
+                    )?;
                 }
             }
+            self.mechanics.relic_state.banner_pawns.remove(&victim.id);
             self.resolve_battle_event(BattleEvent::PieceDefeated {
                 piece: victim, at, layer, source: origin.id,
             })?;

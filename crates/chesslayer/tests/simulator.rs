@@ -117,6 +117,7 @@ fn stealth_scene(allies: &[(u16, usize)], enemy_at: usize) -> Game {
                 id: 100,
                 kind: pieces::STEALTH_BISHOP,
                 position: battle_position(enemy_at).unwrap(),
+                stats_override: None,
             }],
             royal_id: 100,
             additional_royal_ids: vec![],
@@ -231,7 +232,7 @@ fn mono_normals_deploy_alone_and_guardsman_builds_one_barrier() {
         (pieces::AMAZON, 1, 1),
         (pieces::TENGU, 1, 1),
         (pieces::MARKSMAN, 1, 1),
-        (pieces::PRIME_MINISTER, 1, 1),
+        (pieces::DOUBLE_KING, 1, 1),
         (pieces::GUARDSMAN, 2, 1),
         (pieces::SLIME, 8, 1),
         (pieces::MONSTER, 3, 3),
@@ -243,6 +244,16 @@ fn mono_normals_deploy_alone_and_guardsman_builds_one_barrier() {
         let (at, piece) = game.battle.piece_position(entry.royal_id).unwrap();
         let stats = game.battle.stats(piece.id);
         assert_eq!((piece.kind, stats.health, stats.attack), (kind, hp, atk));
+        if kind == pieces::DOUBLE_KING {
+            assert_eq!(entry.id, "mono-3F-N10");
+            assert_eq!(entry.placements[0].stats_override, Some((1, 1)));
+            assert_eq!(pieces::definition(kind).unwrap().starting_stats, None);
+            let mut restored = Game::restore_state(game.export_state()).unwrap();
+            assert_eq!(restored.export_state(), game.export_state());
+            game.dispatch(Command::EndTurn).unwrap();
+            restored.dispatch(Command::EndTurn).unwrap();
+            assert_eq!(restored.export_state(), game.export_state());
+        }
         if kind == pieces::GUARDSMAN {
             game.dispatch(Command::EndTurn).unwrap();
             let request = game.battle_search_request(SearchTicket {

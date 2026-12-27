@@ -48,6 +48,7 @@ impl Battle {
     }
     pub fn abandon_battle(&mut self) {
         self.phase = Phase::Finished;
+        self.dismiss_reinforcements();
         self.mechanics.choices.clear();
         self.mechanics.time_stop_choices.clear();
         self.combat_events.clear();

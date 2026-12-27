@@ -15,7 +15,7 @@ fn battle(king_kind: PieceType, king_at: Position, enemy_at: Position) -> Battle
             position: Some(king_at),
             moved: false,
             upgrades: vec![],
-            persistent: Default::default(),
+            persistent: [("royal".into(), 1)].into(),
             random_abilities: vec![],
         }],
         encounter: Encounter {
@@ -23,6 +23,7 @@ fn battle(king_kind: PieceType, king_at: Position, enemy_at: Position) -> Battle
                 id: 100,
                 kind: KING,
                 position: enemy_at,
+                stats_override: None,
             }],
             royal_id: 100,
             additional_royal_ids: vec![],
@@ -97,7 +98,7 @@ fn gambler_die_selects_each_of_the_six_real_movements() {
                 position: Some(p(4, 4)),
                 moved: false,
                 upgrades: vec![],
-                persistent: Default::default(),
+                persistent: [("royal".into(), 1)].into(),
                 random_abilities: vec![],
             }],
             encounter: Encounter {
@@ -105,6 +106,7 @@ fn gambler_die_selects_each_of_the_six_real_movements() {
                     id: 100,
                     kind: KING,
                     position: p(0, 0),
+                    stats_override: None,
                 }],
                 royal_id: 100,
                 additional_royal_ids: vec![],
@@ -123,7 +125,7 @@ fn gambler_die_selects_each_of_the_six_real_movements() {
             position: Some(p(4, 4)),
             moved: false,
             upgrades: vec![],
-            persistent: Default::default(),
+            persistent: if rolled_kind == KING { [("royal".into(), 1)].into() } else { Default::default() },
             random_abilities: vec![],
         }];
         if rolled_kind != KING {
@@ -134,7 +136,7 @@ fn gambler_die_selects_each_of_the_six_real_movements() {
                 position: Some(p(6, 7)),
                 moved: false,
                 upgrades: vec![],
-                persistent: Default::default(),
+                persistent: [("royal".into(), 1)].into(),
                 random_abilities: vec![],
             });
         }
@@ -145,6 +147,7 @@ fn gambler_die_selects_each_of_the_six_real_movements() {
                     id: 100,
                     kind: KING,
                     position: p(0, 0),
+                    stats_override: None,
                 }],
                 royal_id: 100,
                 additional_royal_ids: vec![],

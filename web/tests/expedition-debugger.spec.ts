@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startAtNode } from "./helpers/uiRuns";
+import { enterMainHub, startAtNode } from "./helpers/uiRuns";
 
 test("원정 디버거에서 퀸의 일반 행마와 포획에 마나가 3씩 든다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -34,7 +34,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
 
   // 전역 기물 팔레트에서 몬스터 기물을 보드에 배치하고 상태이상을 부여한다.
   await page.getByRole("tab", { name: "몬스터" }).click();
-  const paletteItem = page.locator(".ed-palette-item").first();
+  const paletteItem = page.locator(".ed-palette-item").filter({ hasText: "신성 불사조" });
   await expect(paletteItem).toBeVisible();
   await paletteItem.click();
   await page.locator('.ed-editor-board-frame .board [data-square="a4"]').click();
@@ -71,7 +71,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   expect(saves.campaign).toBe("untouched-campaign");
   const openingSave = JSON.parse(JSON.parse(saves.debugger!).run);
   expect(openingSave).toMatchObject({
-    header: { schema_version: 10, ruleset_id: "chesslayer-r17" },
+    header: { schema_version: 11, ruleset_id: "chesslayer-r19" },
     current: { session: { type: "debugger" } },
   });
 
@@ -197,7 +197,7 @@ test("패배 화면은 전투 입력을 닫고 다음 원정 편성실로 돌아
 
 test("메인 허브 설정의 원정 레코드 버튼이 커스텀 원정 디버거로 연결된다", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+  await enterMainHub(page);
   await page.getByRole("button", { name: "설정" }).click();
   await expect(page.getByRole("menuitem", { name: /기물 테스트장/ })).toHaveCount(0);
   const entryButton = page.getByRole("menuitem", { name: /원정 레코드/ });
@@ -211,7 +211,7 @@ test("커스텀 원정 디버거에서 아군 4차원 게릴라가 공간 팽창
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/expedition-debugger.html");
-  await page.getByRole("tab", { name: "몬스터" }).click();
+  await page.getByRole("tab", { name: "일반" }).click();
   await page.locator(".ed-palette-item", { hasText: "4차원 게릴라" }).click();
   await page.locator('.ed-editor-board-frame .board [data-square="a1"]').click();
 
@@ -221,11 +221,13 @@ test("커스텀 원정 디버거에서 아군 4차원 게릴라가 공간 팽창
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
 
   await page.locator('.board .square[data-square="a1"]').click();
-  const abilityButton = page.locator(".selected-piece-info .ability-button", { hasText: "공간 팽창" });
+  const abilityButton = page.locator('.battle-skill-bar .battle-skill-btn[data-ability-id="space_expansion"]');
   await expect(abilityButton).toBeVisible();
-  await expect(abilityButton).toBeEnabled();
-  await expect(abilityButton).toContainText("즉시 발동");
-  await expect(abilityButton).not.toContainText("대상 없음");
+  await expect(abilityButton).toHaveAttribute("data-state", "usable");
+  await expect(abilityButton).toHaveAttribute("aria-label", /공간 팽창.*사용 가능/);
+  await abilityButton.click({ button: "right" });
+  await expect(page.locator(".battle-skill-popover")).toContainText("즉시 발동");
+  await expect(page.locator(".battle-skill-popover")).not.toContainText("대상 없음");
 
   await abilityButton.click();
   await expect(page.getByTestId("subspace-ring")).toBeVisible();

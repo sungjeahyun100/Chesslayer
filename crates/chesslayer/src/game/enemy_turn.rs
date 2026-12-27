@@ -35,12 +35,9 @@ impl EnemySelection {
 }
 
 impl Game {
-    pub(super) fn uses_monopiece_intents(&self, royal_kind: PieceType) -> bool {
+    pub(super) fn uses_monopiece_intents(&self) -> bool {
         if self.enemy_policy == EnemyPolicy::TribalDictator {
             return false;
-        }
-        if pieces::MONOPIECE.iter().any(|piece| piece.kind == royal_kind) {
-            return true;
         }
         self.current_node
             .and_then(|id| self.map.nodes.get(id))

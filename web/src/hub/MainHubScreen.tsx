@@ -5,6 +5,7 @@ import type { StatusCatalogEntry } from "../game/statusCatalog";
 import type { DeveloperFormationAction, Piece, ProfileSnapshot } from "../types";
 import { DeveloperProfilePanel, type DeveloperCurrencyValues } from "./DeveloperProfilePanel";
 import { HubFormationBoard } from "./HubFormationBoard";
+import { HubInventoryDock } from "./HubInventoryDock";
 import { useFormationDrag } from "./useFormationDrag";
 
 interface InspectTarget {
@@ -21,6 +22,7 @@ export function MainHubScreen({
   snapshot,
   notice,
   error,
+  formationWarning,
   compendiumPieces,
   encounterStatuses,
   developerMode,
@@ -47,6 +49,7 @@ export function MainHubScreen({
   snapshot: ProfileSnapshot | null;
   notice: string;
   error: string;
+  formationWarning: string;
   compendiumPieces: CompendiumPiece[];
   encounterStatuses: StatusCatalogEntry[];
   developerMode: boolean;
@@ -69,6 +72,7 @@ export function MainHubScreen({
   const boardRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
 
+  const [entering, setEntering] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [landingCells, setLandingCells] = useState<Set<number>>(() => new Set());
@@ -112,7 +116,7 @@ export function MainHubScreen({
   const drag = useFormationDrag({
     snapshot,
     boardRef,
-    disabled: inspection !== null,
+    disabled: !ready || inspection !== null,
     onUseJoinContract,
     onUsePositionSwap,
     onReturnStartingPiece,
@@ -145,10 +149,20 @@ export function MainHubScreen({
   }, [inspection]);
 
   const inventoryCount = snapshot?.inventory.length ?? 0;
+  const deployedCount = snapshot?.starting_position.length ?? 0;
 
   return (
-    <main className="main-hub-screen" aria-label="메인 허브">
-      {accountControls && <div className="main-hub-controls">{accountControls}</div>}
+    <main className="main-hub-screen" aria-label="메인 허브" data-entering={entering || undefined}>
+      <header className="main-hub-header">
+        <div className="main-hub-hud-bar">
+          <span className="main-hub-eyebrow">CHESSLAYER</span>
+          <div className="main-hub-hud-stats">
+            <span><span>배치</span> <span className="hub-stat-value">{deployedCount}</span></span>
+            <span><span>보유</span> <span className="hub-stat-value">{inventoryCount}</span></span>
+          </div>
+        </div>
+        {accountControls && <div className="main-hub-controls">{accountControls}</div>}
+      </header>
       {saveNotice && (
         <p className="save-notice" role="status">
           {saveNotice}
@@ -173,7 +187,7 @@ export function MainHubScreen({
         </p>
       )}
 
-      {developerMode && (
+      {ready && developerMode && (
         <DeveloperProfilePanel
           snapshot={snapshot}
           compendiumPieces={compendiumPieces}
@@ -183,8 +197,16 @@ export function MainHubScreen({
       )}
 
       <div className="hub-main-stage">
-        <div className="hub-board-column">
+        <div className={`hub-board-column${formationWarning ? " has-formation-error" : ""}`} inert={!ready}>
           <h1 className="hub-board-title">부대 편성</h1>
+          {formationWarning && (
+            <div className="error hub-formation-warning" role="alert">
+              {formationWarning}
+              <button type="button" className="text-button" onClick={onClearError} autoFocus>
+                닫기
+              </button>
+            </div>
+          )}
           <HubFormationBoard
             snapshot={snapshot}
             compendiumPieces={compendiumPieces}
@@ -200,9 +222,17 @@ export function MainHubScreen({
           <p className="hub-board-caption">
             빈 칸을 선택해 합류 · 배치 기물을 선택해 이동, 교체 또는 해제 · 우클릭으로 상세 정보
           </p>
+          <HubInventoryDock pieces={snapshot?.inventory ?? []} drag={drag} />
         </div>
 
-        <nav className="hub-side-menu" aria-label="허브 메뉴">
+        <nav
+          className="hub-side-menu"
+          aria-label="허브 메뉴"
+          onAnimationEnd={(event) => {
+            // Pieces remount on a move. Only stagger them during the initial menu reveal.
+            if (event.target === event.currentTarget) setEntering(false);
+          }}
+        >
           {ready && hasSave && (
             <button
               type="button"
@@ -216,7 +246,7 @@ export function MainHubScreen({
           <button
             type="button"
             className="primary hub-menu-btn is-primary"
-            disabled={!ready}
+            disabled={!ready || drag.busy || !!drag.pendingAction}
             onClick={onOpenDungeons}
           >
             <span>던전</span>
@@ -258,6 +288,7 @@ export function MainHubScreen({
                   role="menuitemcheckbox"
                   aria-checked={developerMode}
                   aria-pressed={developerMode}
+                  disabled={!ready}
                   onClick={onToggleDeveloperMode}
                 >
                   <span>개발자 모드</span>

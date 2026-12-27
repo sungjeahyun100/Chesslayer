@@ -141,6 +141,10 @@
   white-space: nowrap;
   pointer-events: none;
 }
+.move-mana-cost.ambush-mark {
+  inset: 2px 2px auto auto;
+  background: #8e472a;
+}
 .subspace-cell[data-item-target="true"] {
   box-shadow: inset 0 0 0 3px #d1a854;
 }

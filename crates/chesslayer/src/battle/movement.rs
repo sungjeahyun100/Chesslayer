@@ -93,8 +93,27 @@ impl Battle {
         for (to, piece) in arrivals {
             next.set_piece(to, Some(piece))?;
         }
+        if !self.mechanics.relic_state.ambush_paths.is_empty() {
+            for &(from, to) in moves {
+                if from != to {
+                    if let Some(piece) = self.board.piece_at(from)? {
+                        self.mechanics.relic_state.ambush_paths.remove(&piece.id);
+                    }
+                }
+            }
+        }
         self.board = next;
         Ok(())
+    }
+
+    /// Setup and relic placements update the roster without spending first-move rights.
+    pub(super) fn sync_relocation(&mut self, moves: &[(Position, Position)]) {
+        for player in &mut self.players {
+            if let Some(&(_, to)) = moves.iter().find(|(from, _)| player.position == Some(*from)) {
+                player.position = Some(to);
+            }
+        }
+        self.sync_players();
     }
 
     pub(super) fn relocate_pieces_with_cell_effects(
@@ -354,6 +373,7 @@ impl Battle {
                 actions.push(second.clone())
             }
         }
+        self.add_ambush_actions(piece, &mut actions);
         let later_moves = actions.split_off(abilities_index);
         let actions = actions
             .into_iter()
@@ -390,7 +410,9 @@ impl Battle {
                 }
             };
             // A promotion is part of the validated move, including royal captures.
-            if destination.rank == last_rank && !definition.promotions.is_empty() {
+            if destination.rank == last_rank && !definition.promotions.is_empty()
+                && !self.mechanics.relic_state.split_pawns.contains(&piece.id)
+            {
                 for &kind in definition.promotions {
                     let promotion = self.piece_definition(kind).ok_or(Error::InvalidSetup)?;
                     let mut promoted = action.clone();

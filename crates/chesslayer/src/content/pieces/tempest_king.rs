@@ -9,7 +9,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         quick_special: Some("적 기물 2기의 위치 교환"),
         ..PiecePresentation::new("킹")
     },
-    royal: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     active_abilities: &[ActiveAbilityDefinition::reposition(false)],
     value: 10,
     description: "킹의 기본 행마를 사용합니다. 특수 능력으로 적 기물 2기의 위치를 교환합니다.",

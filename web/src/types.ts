@@ -6,6 +6,7 @@ export interface PieceStatus {
   id: string;
   stacks: number;
   label: string;
+  description?: string;
 }
 export interface PassivePresentation {
   id: string;
@@ -159,9 +160,11 @@ export type CombatEvent =
   | { kind: "status_triggered"; piece_id: number; cell: number; status: "death_threshold" | "ward" };
 export type Rarity = "common" | "rare" | "epic" | "legendary";
 export type RelicId = string;
+export type RelicVisualState = "active" | "inactive" | "passive";
 export interface Relic {
   id: RelicId;
   rarity?: Rarity;
+  visual_state?: RelicVisualState;
   name: string;
   description: string;
   status: string | null;
@@ -300,6 +303,15 @@ export interface DungeonCatalog {
   chronicle: ChronicleCatalogEntry;
 }
 
+export interface MoveView {
+  from: number;
+  to: number;
+  promotion: Promotion | null;
+  mana_cost: number | null;
+  ambush_target?: number;
+  ambush_label?: string;
+}
+
 export interface Snapshot {
   ascension: number;
   battle_time_limit_ms: number | null;
@@ -338,7 +350,7 @@ export interface Snapshot {
   initiative_turns_left: number;
   enemy_initiative_turns_left: number;
   pieces: Piece[];
-  moves: { from: number; to: number; promotion: Promotion | null; mana_cost: number | null }[];
+  moves: MoveView[];
   next_battle_pieces: Piece[];
   relics: Relic[];
   log: string[];
@@ -395,6 +407,7 @@ export type Command =
   | { type: "rest_clear_slot"; piece_id: number }
   | { type: "select_node"; id: number }
   | { type: "move"; from: number; to: number; promotion?: number }
+  | { type: "ambush"; from: number; to: number; victim: number }
   | { type: "undo_battle_action" }
   | { type: "retry_battle" }
   | { type: "end_turn" | "enemy_step" | "claim_treasure" | "skip_treasure" | "rest_skip" }

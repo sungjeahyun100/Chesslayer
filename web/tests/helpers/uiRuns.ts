@@ -3,8 +3,16 @@ import { SIMULATOR_SETTINGS_KEY, type SimulatorSettings } from "../../src/simula
 import type { NodeKind } from "../../src/types";
 
 export async function enterMainHub(page: Page) {
-  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
-  await expect(page.locator(".main-hub-screen")).toBeVisible();
+  const guest = page.getByRole("button", { name: "게스트 로그인" });
+  const skip = page.getByRole("button", { name: "안내 건너뛰기" });
+  const hub = page.getByRole("main", { name: "메인 허브" });
+  await expect(guest.or(skip).or(hub)).toBeVisible();
+  if (await guest.isVisible()) {
+    await guest.click();
+    await expect(skip.or(hub)).toBeVisible();
+  }
+  if (await skip.isVisible()) await skip.click();
+  await expect(hub.getByRole("button", { name: /^던전/ })).toBeEnabled();
 }
 
 export async function openDungeonSelect(page: Page) {
@@ -40,6 +48,8 @@ export async function startSimulator(page: Page, settings: Partial<SimulatorSett
 
 export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
   encounter?: number;
+  relics?: string[];
+  firstEnemyMove?: { from: number; to: number };
   rewards?: { id: string; quantity: number }[];
   startPhase?: "reward" | "defeat";
   gold?: number;
@@ -82,6 +92,7 @@ export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
     const config: Record<string, unknown> = {
       seed: options.seed ?? 1,
       floor: 1,
+      relics: options.relics ?? [],
       gold: options.gold ?? 0,
       dead: options.dead ?? [],
       map: {
@@ -102,8 +113,15 @@ export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
       };
     }
     const game = WebGame.start_expedition_debugger(JSON.stringify(config));
-    if (options.startPhase) {
+    if (options.startPhase || options.firstEnemyMove) {
       game.dispatch(JSON.stringify({ type: "select_node", id: 0 }));
+      if (options.firstEnemyMove) {
+        game.dispatch(JSON.stringify({ type: "end_turn" }));
+        const { from, to } = options.firstEnemyMove;
+        const index = JSON.parse(game.inspect_enemy(from)).moves.findIndex((move: { to: number }) => move.to === to);
+        if (index < 0) throw new Error(`테스트의 적 행마가 유효하지 않습니다 (${from} → ${to})`);
+        game.dispatch(JSON.stringify({ type: "enemy_step_selected", from, index }));
+      }
       if (options.startPhase === "reward") {
         game.debug_finish_battle(true);
       } else if (options.startPhase === "defeat") {
@@ -117,7 +135,7 @@ export async function startAtNode(page: Page, nodeKind: NodeKind, options: {
 
   await page.reload();
   await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
-  if (!options.startPhase) {
+  if (!options.startPhase && !options.firstEnemyMove) {
     await page.locator(".map-node-slot.is-available .map-node").first().click();
   }
 }

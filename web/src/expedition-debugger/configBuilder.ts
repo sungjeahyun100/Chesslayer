@@ -80,9 +80,7 @@ export function createDefaultMapNodes(supportedNodes: NodeKind[]): EditorMapNode
 
 export function createDefaultRoster(
   starters: StarterPiece[],
-  pieceCatalog: DebugPieceEntry[],
 ): { roster: EditorRosterPiece[]; kingId: number } {
-  const royalKinds = new Set(pieceCatalog.filter((entry) => entry.royal).map((entry) => entry.kind));
   const roster: EditorRosterPiece[] = starters.map((piece) => ({
     id: piece.id,
     kind: piece.kind,
@@ -90,16 +88,15 @@ export function createDefaultRoster(
     rank: Math.floor(piece.cell / 8),
     alive: true,
   }));
-  const royal = roster.find((piece) => piece.alive && royalKinds.has(piece.kind)) ?? roster[0];
+  const royal = starters.find((piece) => piece.royal);
   return { roster, kingId: royal?.id ?? 0 };
 }
 
 export function createDefaultScenario(
   starters: StarterPiece[],
-  pieceCatalog: DebugPieceEntry[],
   debugCatalog: DebugCatalog,
 ): ScenarioState {
-  const { roster, kingId } = createDefaultRoster(starters, pieceCatalog);
+  const { roster, kingId } = createDefaultRoster(starters);
   return {
     floor: 1,
     seed: 1,

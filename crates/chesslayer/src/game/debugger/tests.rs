@@ -26,7 +26,7 @@ fn monster_only_allies_survive_deployment_and_project_a_single_royal() {
     }))
     .unwrap();
     let catalog = pieces::registry();
-    assert!(catalog.is_monster_only(pieces::KILLER_QUEEN));
+    assert!(!catalog.is_monster_only(pieces::KILLER_QUEEN));
     assert!(catalog.is_monopiece(pieces::NOVA_PHOENIX));
     apply(&mut game, json!({
         "type": "edit_roster", "king_id": 50,

@@ -50,10 +50,6 @@ export const combatTiming = {
   stealthRevealTotal: 360,
   stealthHideImpact: 180,
   stealthHideTotal: 340,
-  whirlwindSwirl: 460,
-  whirlwindTotal: 560,
-  escortPull: 340,
-  escortTotal: 460,
   spaceExpansionOpenImpact: 160,
   spaceExpansionOpenTotal: 420,
   spaceExpansionCloseImpact: 320,
@@ -75,7 +71,7 @@ export type CombatPlan = {
     | "plant_explosive" | "ignite_explosives" | "form_change"
     | "position_shift" | "unequal_exchange" | "vampirism" | "concealed_impact" | "concealed_shift"
     | "stealth_reveal" | "stealth_hide"
-    | "whirlwind" | "escort" | "space_expansion_open" | "space_expansion_close"
+    | "space_expansion_open" | "space_expansion_close"
     | "time_stop_start" | "time_stop_end" | "space_erasure" | "annihilation";
   effectId?: string;
   actor?: Piece;
@@ -350,30 +346,6 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
       duration: result === "ward"
         ? combatTiming.vampirismWard + combatTiming.impactFlash
         : combatTiming.vampirismTotal,
-    };
-  }
-  if (event.effect_id === "whirlwind") {
-    const relocations = mapRelocations(before, next, event.relocations ?? [], subspaceCells);
-    return {
-      ...base,
-      kind: "whirlwind",
-      effectId: event.effect_id,
-      relocations,
-      impact: combatTiming.whirlwindSwirl,
-      duration: combatTiming.whirlwindTotal,
-    };
-  }
-  if (event.effect_id === "escort") {
-    const relocations = mapRelocations(before, next, event.relocations ?? [], subspaceCells);
-    const pulled = relocations[0];
-    return {
-      ...base,
-      kind: "escort",
-      effectId: event.effect_id,
-      target: pulled?.to ?? target,
-      relocations,
-      impact: combatTiming.escortPull,
-      duration: combatTiming.escortTotal,
     };
   }
   if (event.effect_id === "space_erasure") {

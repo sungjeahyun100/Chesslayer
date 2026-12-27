@@ -6,6 +6,7 @@ import { DungeonSelectScreen } from "../hub/DungeonSelectScreen";
 import { InventoryScreen } from "../hub/InventoryScreen";
 import { MainHubScreen } from "../hub/MainHubScreen";
 import { HomeScreen } from "../screens/HomeScreen";
+import { BetaNoticeScreen, LoginActions, shouldShowBetaNotice } from "../screens/LoginGateScreen";
 import { GameScreen } from "../screens/GameScreen";
 import { AppChrome, type AppScreen } from "./AppChrome";
 import { FloorOverlay } from "./FloorOverlay";
@@ -14,17 +15,25 @@ import { AccountControls } from "../auth/AccountControls";
 
 export function App() {
   const auth = useAuthSession();
-  // Identity-specific game and profile state must never survive an account change.
-  const key = auth.status === "loading" || !auth.permissionReady ? "loading" : `${auth.user?.id ?? "guest"}:${auth.canUseDeveloperMode}`;
+  if (auth.status === "loading" || !auth.permissionReady) {
+    return <main className="entry-message"><p role="status">계정 확인 중…</p></main>;
+  }
+  // Changing identity (including sign-out) resets guest entry, game and profile together.
+  const key = `${auth.user?.id ?? "guest"}:${auth.canUseDeveloperMode}`;
   return <GameApp key={key} auth={auth} />;
 }
 
 function GameApp({ auth }: { auth: AuthSession }) {
+  const [guestEntered, setGuestEntered] = useState(false);
+  const waitingForGuest = auth.status === "guest" && !guestEntered;
+  const [showBeta, setShowBeta] = useState(() => shouldShowBetaNotice(auth.status));
+  const skipBeta = useCallback(() => setShowBeta(false), []);
   const [accountBusy, setAccountBusy] = useState(false);
   const switching = useRef(false);
-  const [screen, setScreen] = useState<AppScreen>("title");
+  const [view, setScreen] = useState<AppScreen | { screen: "hub"; formationWarning: string }>("hub");
+  const { screen, formationWarning } = typeof view === "string" ? { screen: view, formationWarning: "" } : view;
   const enterGame = useCallback(() => setScreen("game"), []);
-  const session = useGameSession(screen === "game" && !accountBusy, enterGame, auth.user?.id ?? null, auth.status !== "loading" && auth.permissionReady, auth.canUseDeveloperMode);
+  const session = useGameSession(screen === "game" && !accountBusy, enterGame, auth.user?.id ?? null, !waitingForGuest, auth.canUseDeveloperMode);
   const {
     ready,
     entries,
@@ -43,21 +52,17 @@ function GameApp({ auth }: { auth: AuthSession }) {
   const { developerMode, hasSave, saveNotice } = storage;
   const { displayState, floorTransition, skipFloorTransition } = presentation;
 
-  const handleBrandHome = useCallback(() => {
+  const showFormationError = useCallback((formationWarning: string) => {
     setError("");
-    if (screen === "hub") {
-      setScreen("title");
-    } else if (screen !== "game") {
-      setScreen("hub");
-    }
-  }, [screen, setError]);
+    setScreen({ screen: "hub", formationWarning });
+  }, [setError]);
 
   const changeAccount = async () => {
     if (switching.current) return;
     switching.current = true;
     setAccountBusy(true);
     // Stop gameplay first, then drain this identity's queued writes before changing tokens.
-    setScreen("title");
+    setScreen("hub");
     try {
       await Promise.all([storage.flush(), profileStorage.flush()]);
       if (auth.user) await auth.signOut();
@@ -71,10 +76,43 @@ function GameApp({ auth }: { auth: AuthSession }) {
     ? <AccountControls auth={auth} busy={accountBusy} onSwitch={() => { void changeAccount(); }} />
     : null;
 
+  // Returning to the title keeps the current identity and its loaded saves.
+  if (waitingForGuest || screen === "title") {
+    return (
+      <HomeScreen signedIn={!!auth.user}>
+        {auth.authError && <p className="login-warning" role="alert">{auth.authError}</p>}
+        {auth.user ? (
+          <>
+            {accountControls}
+            {error && <p className="login-warning" role="alert">{error}</p>}
+            {saveNotice && <p className="login-save-note" role="status">{saveNotice}</p>}
+            <button type="button" className="primary login-action-btn" onClick={() => setScreen("hub")}>
+              <span>메인 허브 입장</span>
+              <span aria-hidden="true">→</span>
+            </button>
+            {ready && hasSave && (
+              <button type="button" className="login-action-btn" onClick={session.resume}>
+                <span>저장된 원정 이어하기</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            )}
+          </>
+        ) : (
+          <LoginActions auth={auth} onGuest={() => {
+            setGuestEntered(true);
+            setScreen("hub");
+          }} />
+        )}
+      </HomeScreen>
+    );
+  }
+  if (showBeta) return <BetaNoticeScreen onSkip={skipBeta} />;
+  if (accountBusy) return <main className="entry-message"><p role="status">계정 전환 중…</p></main>;
+
   return (
     <>
       <FloorOverlay floorTransition={floorTransition} skipFloorTransition={skipFloorTransition} />
-      <AppChrome screen={screen} state={displayState} onHome={handleBrandHome} accountControls={accountControls} />
+      <AppChrome screen={screen} accountControls={accountControls} />
       {auth.authError && (
         <div className="error" role="alert">
           {auth.authError}
@@ -97,31 +135,24 @@ function GameApp({ auth }: { auth: AuthSession }) {
           {saveNotice}
         </p>
       )}
-      {screen === "title" && (
-        <HomeScreen
-          ready={ready && !accountBusy}
-          hasSave={hasSave}
-          resume={session.resume}
-          onEnterHub={() => {
-            setError("");
-            setScreen("hub");
-          }}
-        />
-      )}
       {screen === "hub" && (
         <MainHubScreen
           accountControls={accountControls}
-          ready={ready && !accountBusy}
+          ready={ready}
           hasSave={hasSave}
           saveNotice={saveNotice}
           snapshot={profileStorage.profileSnapshot}
           notice={profileStorage.profileNotice}
           error={profileStorage.profileError}
+          formationWarning={formationWarning}
           compendiumPieces={entries}
           encounterStatuses={encounterStatuses}
           developerMode={developerMode}
           canUseDeveloperMode={auth.canUseDeveloperMode}
-          onClearError={() => profileStorage.setProfileError("")}
+          onClearError={() => {
+            profileStorage.setProfileError("");
+            if (formationWarning) setScreen("hub");
+          }}
           onUseJoinContract={profileStorage.useJoinContract}
           onUsePositionSwap={profileStorage.usePositionSwap}
           onReturnStartingPiece={profileStorage.returnStartingPiece}
@@ -131,6 +162,7 @@ function GameApp({ auth }: { auth: AuthSession }) {
           onResume={session.resume}
           onOpenDungeons={() => {
             setError("");
+            profileStorage.setProfileError("");
             setScreen("dungeons");
           }}
           onOpenInventory={() => {
@@ -160,6 +192,8 @@ function GameApp({ auth }: { auth: AuthSession }) {
           dungeonCatalog={dungeonCatalog}
           profile={profileStorage.profileSnapshot}
           developerMode={developerMode}
+          startError={error}
+          onFormationError={showFormationError}
           onBack={() => {
             setError("");
             setScreen("hub");

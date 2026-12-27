@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDungeonFromTitle } from "./helpers/uiRuns";
+import { enterMainHub, startDungeonFromTitle } from "./helpers/uiRuns";
 
 const campaignKey = "chesslayer.run.v1";
 const endlessKey = "chesslayer.endless.run.v1";
@@ -45,6 +45,7 @@ test("스키마 및 규칙 불일치는 각 슬롯에서 안내하고 새 원정
     [endlessKey]: "previous endless run" };
   await writeStorage(page, values);
   await page.reload();
+  await enterMainHub(page);
   const status = page.locator(".save-notice");
   await expect(status).toContainText("저장 형식 버전이 현재 게임과 호환되지 않습니다");
   await expect(page.getByRole("button", { name: /원정 이어하기/ })).toHaveCount(0);
@@ -57,6 +58,7 @@ test("스키마 및 규칙 불일치는 각 슬롯에서 안내하고 새 원정
   await expect(page.locator(".save-notice")).toHaveCount(0);
   await expectStorage(page, values);
   await page.reload();
+  await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await expectStorage(page, values);
@@ -84,6 +86,7 @@ test("메뉴 확인 뒤 손상된 저장도 이어하기에서 다시 검사한�
   await page.goto("/");
   await writeStorage(page, { ...account, [campaignKey]: JSON.stringify(await stateFor(page)) });
   await page.reload();
+  await enterMainHub(page);
   const resume = page.getByRole("button", { name: "저장된 원정 이어하기" });
   await expect(resume).toBeVisible();
   const values = { ...account, [campaignKey]: "{broken" };
@@ -113,16 +116,14 @@ test("영구 프로필 스키마 불일치 및 손상 시 안내를 표시하고
 
   await writeStorage(page, { "chesslayer.profile.v1": mismatchRaw });
   await page.reload();
-  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
-  await expect(page.locator(".main-hub-screen")).toBeVisible();
+  await enterMainHub(page);
   await expect(page.locator(".save-notice")).toContainText("저장 원본은 보존됩니다");
   await expect(page.locator(".save-notice")).toContainText(/버전|호환|999/);
   await expectStorage(page, { "chesslayer.profile.v1": mismatchRaw });
 
   await writeStorage(page, { "chesslayer.profile.v1": "{broken" });
   await page.reload();
-  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
-  await expect(page.locator(".main-hub-screen")).toBeVisible();
+  await enterMainHub(page);
   await expect(page.locator(".save-notice")).toContainText("저장 원본은 보존됩니다");
   await expectStorage(page, { "chesslayer.profile.v1": "{broken" });
 });
@@ -148,8 +149,7 @@ test("기존 스키마 3 영구 프로필은 안내 없이 복원되고 개발�
   });
   await writeStorage(page, { "chesslayer.profile.v1": JSON.stringify(legacyProfile) });
   await page.reload();
-  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
-  await expect(page.locator(".main-hub-screen")).toBeVisible();
+  await enterMainHub(page);
   await expect(page.locator(".save-notice")).toHaveCount(0);
 
   await page.getByRole("button", { name: "설정" }).click();

@@ -195,12 +195,14 @@ mod tests {
     }
 
     #[test]
-    fn monopiece_monsters_remain_unavailable_in_the_sandbox() {
+    fn sandbox_allows_upgradeable_mono_pieces_and_excludes_encounter_only_kinds() {
         let mut sandbox = crate::sandbox::Sandbox::new().unwrap();
         sandbox.place(PAWN, PLAYER, 0).unwrap();
-        for kind in [pieces::KILLER_QUEEN, pieces::NOVA_PHOENIX, pieces::DIVINE_EGG] {
+        sandbox.place(pieces::KILLER_QUEEN, ENEMY, 1).unwrap();
+        sandbox.change_kind(0, pieces::SLIME).unwrap();
+        for kind in [pieces::NOVA_PHOENIX, pieces::BARRIER] {
             assert!(pieces::ALL.iter().all(|p| p.kind != kind));
-            assert!(sandbox.place(kind, ENEMY, 1).is_err());
+            assert!(sandbox.place(kind, ENEMY, 2).is_err());
             assert!(sandbox.change_kind(0, kind).is_err());
         }
     }
@@ -217,7 +219,7 @@ mod tests {
         let rifle = players.iter_mut().find(|p| p.kind == BISHOP).unwrap();
         rifle.kind = RIFLEMAN;
         rifle.position = Some(Position::new(4, 6));
-        rifle.upgrades = vec!["rifleman".into()];
+        rifle.upgrades = vec!["stealth_bishop".into(), "rifleman".into()];
         let mut battle = Battle::new(BattleStart {
             players,
             encounter: Encounter {
@@ -226,11 +228,13 @@ mod tests {
                         id: 100,
                         kind: KING,
                         position: Position::new(7, 0),
+                        stats_override: None,
                     },
                     EnemyPiece {
                         id: 101,
                         kind: PAWN,
                         position: Position::new(4, 4),
+                        stats_override: None,
                     },
                 ],
                 royal_id: 100,

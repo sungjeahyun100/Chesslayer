@@ -9,7 +9,7 @@ pub mod relics;
 pub(crate) mod statuses;
 pub mod upgrades;
 pub use encounters::{encounter, ENCOUNTERS};
-pub use relics::{Rarity, Relic, INITIATIVE_TURNS};
+pub use relics::{Rarity, Relic, RelicVisualState, INITIATIVE_TURNS};
 
 pub const BASE_MANA: u32 = 3;
 pub const HASTE_ACTIONS: u8 = 2;

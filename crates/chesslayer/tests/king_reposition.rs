@@ -14,7 +14,7 @@ fn setup_battle(king_kind: u16) -> Battle {
             position: Some(p(4, 7)),
             moved: false,
             upgrades: vec![],
-            persistent: Default::default(),
+            persistent: [("royal".into(), 1)].into(),
             random_abilities: vec![],
         }],
         encounter: Encounter {
@@ -23,16 +23,19 @@ fn setup_battle(king_kind: u16) -> Battle {
                     id: 100,
                     kind: KING,
                     position: p(4, 0),
+                    stats_override: None,
                 },
                 EnemyPiece {
                     id: 101,
                     kind: ROOK,
                     position: p(0, 0),
+                    stats_override: None,
                 },
                 EnemyPiece {
                     id: 102,
                     kind: BISHOP,
                     position: p(2, 0),
+                    stats_override: None,
                 },
             ],
             royal_id: 100,
@@ -43,10 +46,11 @@ fn setup_battle(king_kind: u16) -> Battle {
 }
 
 #[test]
-fn king_tree_has_requested_branches_and_royal_kinds() {
+fn king_tree_has_requested_branches() {
     let edges = [
         (KING, pieces::RACING_KING),
         (KING, pieces::ROYAL_KNIGHT),
+        (KING, pieces::EMPEROR),
         (pieces::RACING_KING, pieces::GAMBLER),
         (pieces::RACING_KING, pieces::HILL_KING),
         (pieces::GAMBLER, pieces::JOCKEY),
@@ -58,7 +62,6 @@ fn king_tree_has_requested_branches_and_royal_kinds() {
     let tree = chesslayer::content::upgrades::upgrade_tree();
     for (parent, child) in edges {
         assert!(tree.permanent_from(parent).any(|edge| edge.to == child));
-        assert!(pieces::is_royal(child));
     }
 }
 
@@ -247,9 +250,6 @@ fn typhoon_shuffles_only_selected_enemies_and_changes_formation() {
 #[test]
 fn commanders_are_nonroyal_and_eternal_guest_blesses_its_own_side() {
     use pieces::*;
-    assert!(!is_royal(SPECIAL_COMMANDER));
-    assert!(!is_royal(SHADOW_COMMANDER));
-    assert!(is_royal(ETERNAL_GUEST));
     let mut game = chesslayer::game::Game::new(9).unwrap();
     let queen = game
         .battle
@@ -289,11 +289,13 @@ fn commanders_are_nonroyal_and_eternal_guest_blesses_its_own_side() {
                         id: 100,
                         kind: enemy_royal,
                         position: p(4, 0),
+                        stats_override: None,
                     },
                     EnemyPiece {
                         id: 101,
                         kind: PAWN,
                         position: p(2, 1),
+                        stats_override: None,
                     },
                 ],
                 royal_id: 100,

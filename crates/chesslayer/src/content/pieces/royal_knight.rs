@@ -8,7 +8,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         movement_only: true,
         ..PiecePresentation::new("킹 + 나이트")
     },
-    royal: true,
     combat_profile: Some((crate::PieceClass::Minor, 3)),
     value: 10,
     description: "킹의 기본 행마와 나이트 도약을 함께 사용합니다.",

@@ -17,7 +17,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("킹")
     },
-    royal: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     movement_goal: Some(finish_line),
     value: 10,
     description: "킹의 기본 행마를 사용합니다. 상대 진영의 끝 랭크에 도달하면 승리합니다.",

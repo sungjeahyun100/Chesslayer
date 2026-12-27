@@ -100,6 +100,19 @@ impl NodeDefinition for CombatNode {
 
     fn dispatch(&self, game: &mut Game, command: Command) -> Result<NodeTransition, String> {
         match command {
+            Command::Ambush { from, to, victim } => {
+                game.require_player()?;
+                let (from, to, victim) = (battle_pos(from)?, battle_pos(to)?, battle_pos(victim)?);
+                if !game.perform_action(|battle| {
+                    Ok(battle.generated_battle_actions(from)?.into_iter().find(|candidate| {
+                        matches!(candidate.action(), BattleAction::Move(action)
+                            if candidate.action().destination() == to
+                                && battle.ambush_victim(action) == Some(victim))
+                    }))
+                })? {
+                    return Err("합법적인 변칙 기습이 아닙니다.".into());
+                }
+            }
             Command::Move {
                 from,
                 to,
@@ -125,7 +138,8 @@ impl NodeDefinition for CombatNode {
                                 return None;
                             };
                             let last = action.steps().last()?;
-                            (last.move_to == to && last.transition.as_deref() == promotion_key)
+                            (last.move_to == to && last.transition.as_deref() == promotion_key
+                                && battle.ambush_victim(action).is_none())
                                 .then_some((!action.free_move, candidate))
                         })
                         .min_by_key(|(spends_right, _)| *spends_right)
@@ -304,13 +318,13 @@ impl Game {
                 });
                 return Ok(());
             }
+            let gold = self.battle.relic_victory_gold(self.victory_gold());
             self.save_carried_stats();
             self.battle.reset_after_battle().map_err(engine_error)?;
             self.debug_event("roster_reset", None, None, "생존 위치와 전투 상태 정리");
             if winner == PLAYER {
                 self.record_node_clear();
                 self.phase = RunPhase::Reward;
-                let gold = self.victory_gold();
                 self.gold = self.gold.saturating_add(gold);
                 self.reinforcement_used = false;
                 self.hunger_protection_used = false;

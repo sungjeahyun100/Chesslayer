@@ -45,7 +45,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("킹")
     },
-    royal: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     monster_only: true,
     boss: Some(initial_state),
     enemy_policy: Some(crate::ai::EnemyPolicy::TribalDictator),

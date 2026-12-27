@@ -217,49 +217,6 @@ function StealthVisibilityEffect({ plan, elapsed }: { plan: CombatPlan; elapsed:
   </>;
 }
 
-function WhirlwindEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
-  const relocations = plan.relocations ?? [];
-  const t = smooth(clamp(elapsed / Math.max(1, plan.impact)));
-  return <>
-    <span className="combat-whirlwind-vortex" data-effect-id="whirlwind" />
-    {!plan.impactDone && relocations.map((rel, idx) => {
-      const from = cellCenterPoint(rel.from, plan.subspaceCells);
-      const to = cellCenterPoint(rel.to, plan.subspaceCells);
-      const arc = Math.sin(t * Math.PI) * (idx % 2 === 0 ? 0.45 : -0.45);
-      const x = from.x + (to.x - from.x) * t + arc;
-      const y = from.y + (to.y - from.y) * t - Math.sin(t * Math.PI) * 0.25;
-      return <span key={rel.piece.id} className="combat-moving-piece combat-whirlwind-piece"
-        data-piece-id={rel.piece.id} data-from={rel.from} data-to={rel.to}
-        style={{ left: `${(x - 0.5) * 12.5}%`, top: `${(y - 0.5) * 12.5}%` }}>
-        <PieceImage pieceKey={rel.piece.image_key ?? rel.piece.key} owner={rel.piece.owner} />
-        <StatusBadges piece={rel.piece} />
-      </span>;
-    })}
-  </>;
-}
-
-function EscortEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
-  const pulled = plan.relocations?.[0];
-  if (!pulled) return null;
-  const from = cellCenterPoint(pulled.from, plan.subspaceCells);
-  const to = cellCenterPoint(pulled.to, plan.subspaceCells);
-  const t = smooth(clamp(elapsed / Math.max(1, plan.impact)));
-  const x = from.x + (to.x - from.x) * t;
-  const y = from.y + (to.y - from.y) * t;
-  return <>
-    <svg viewBox="0 0 8 8" preserveAspectRatio="none" className="combat-projectiles combat-escort-wind">
-      <path className="combat-wind-stream" d={`M ${from.x} ${from.y} Q ${(from.x + to.x) / 2 + 0.3} ${(from.y + to.y) / 2 - 0.3} ${to.x} ${to.y}`} />
-    </svg>
-    {!plan.impactDone && <span className="combat-moving-piece combat-escort-piece"
-      data-piece-id={pulled.piece.id} data-from={pulled.from} data-to={pulled.to}
-      style={{ left: `${(x - 0.5) * 12.5}%`, top: `${(y - 0.5) * 12.5}%` }}>
-      <span className="combat-wind-collar" />
-      <PieceImage pieceKey={pulled.piece.image_key ?? pulled.piece.key} owner={pulled.piece.owner} />
-      <StatusBadges piece={pulled.piece} />
-    </span>}
-  </>;
-}
-
 function SpaceExpansionEffect({ plan, elapsed }: { plan: CombatPlan; elapsed: number }) {
   const isClose = plan.kind === "space_expansion_close";
   const rel = plan.relocations?.[0];
@@ -357,10 +314,6 @@ export function FloorOneEffects({ plan, elapsed }: { plan: CombatPlan; elapsed: 
     case "stealth_reveal":
     case "stealth_hide":
       return <StealthVisibilityEffect plan={plan} elapsed={elapsed} />;
-    case "whirlwind":
-      return <WhirlwindEffect plan={plan} elapsed={elapsed} />;
-    case "escort":
-      return <EscortEffect plan={plan} elapsed={elapsed} />;
     case "space_expansion_open":
     case "space_expansion_close":
       return <SpaceExpansionEffect plan={plan} elapsed={elapsed} />;

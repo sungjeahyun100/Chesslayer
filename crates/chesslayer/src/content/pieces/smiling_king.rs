@@ -13,7 +13,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("킹")
     },
-    royal: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     passive_abilities: &[super::PassiveAbility::IngredientAura],
     value: 80,
     description: "로얄. 양 진영의 모든 기물에 식재료를 부여합니다.",

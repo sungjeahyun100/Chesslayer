@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import type { EnemyInspection, Piece, Snapshot } from "../types";
 import type { GameInput } from "../game/useGameInput";
+import { movePreview } from "../game/inputState";
 import type { BoardDrag } from "../game/useBoardDrag";
 import type { BoardMove } from "../game/useGamePresentation";
 import type { CombatPlan } from "../game/combatPlan";
 import { PromotionPicker } from "../PromotionPicker";
+import { AmbushPicker } from "./AmbushPicker";
 import { ChessBoard, BoardSquare } from "./ChessBoard";
 import { BoardPiece } from "./BoardPiece";
 import { TargetPreview } from "./TargetPreview";
@@ -34,7 +36,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
   debugStatusEdit?: DebugStatusEdit;
 }) {
   const statusEditOn = Boolean(debugStatusEdit?.active && state.phase === "combat" && !presentationBusy);
-  const { selected, enemyInspection, activeAbility, abilityTargets, hoveredAbilityTarget, promotion } = input;
+  const { selected, enemyInspection, activeAbility, relicActor, abilityTargets, hoveredAbilityTarget, promotion } = input;
   const draggedPiece = drag.drag && !drag.drag.returning ? drag.drag.piece : null;
   const moveFrom = draggedPiece?.cell ?? selected;
   const turn = state.turn === 0;
@@ -60,8 +62,6 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
   const inspectedShift = inspectedEffects.find((effect) => effect.effect_id === "position_shift") ?? null;
   const inspectedExchange = inspectedEffects.find((effect) => effect.effect_id === "unequal_exchange") ?? null;
   const inspectedVampirism = inspectedEffects.find((effect) => effect.effect_id === "vampirism") ?? null;
-  const inspectedWhirlwind = inspectedEffects.find((effect) => effect.effect_id === "whirlwind") ?? null;
-  const inspectedEscort = inspectedEffects.find((effect) => effect.effect_id === "escort") ?? null;
   const inspectedSpaceExpansion = inspectedEffects.find((effect) => effect.effect_id === "space_expansion") ?? null;
   const inspectedSpaceErasure = inspectedEffects.find((effect) => effect.effect_id === "space_erasure") ?? null;
   const inspectedAnnihilation = inspectedEffects.find((effect) => effect.effect_id === "annihilation") ?? null;
@@ -94,9 +94,6 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
   const exchangeCorpses = new Set<number>(inspectedExchange?.area ?? []);
   const exchangeRisks = new Set<number>(inspectedExchange?.possible_hits ?? []);
   const vampirismTargets = new Set<number>(inspectedVampirism?.targets ?? []);
-  const whirlwindArea = new Set<number>(inspectedWhirlwind?.area ?? []);
-  const escortTargets = new Set<number>(inspectedEscort?.targets ?? []);
-  const escortDest = new Set<number>(inspectedEscort?.area ?? []);
   const erasureTargets = new Set<number>(inspectedSpaceErasure?.targets ?? []);
   const erasureDest = new Set<number>(inspectedSpaceErasure?.area ?? []);
   const annihilationArea = new Set<number>(inspectedAnnihilation?.area ?? []);
@@ -190,11 +187,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
             const piece = boardPieces.find((p) => p.cell === i);
             const statusEditable = statusEditOn && Boolean(piece && piece.owner <= 1);
             const statusSelected = statusEditable && debugStatusEdit?.selectedPieceId === piece?.id;
-            const move = !activeAbility && moveFrom !== null
-              ? state.moves.find((candidate) => candidate.from === moveFrom && candidate.to === i)
-              : undefined;
-            const legal = Boolean(move);
-            const manaCost = move?.mana_cost ?? null;
+            const { legal, manaCost, ambushLabel } = movePreview(state.moves, activeAbility ? null : moveFrom, i);
             const enemyCapture = !!inspectedEnemy && enemyCaptures.has(i);
             const enemyMove = !!inspectedEnemy && !piece && enemyMoves.has(i);
             const abilityTarget = activeAbility?.targets.find((target) => target.cell === i);
@@ -205,7 +198,8 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
             const targetId = piece?.id ?? 10000 + i;
             const effectTarget = state.effect_choice?.targets.includes(targetId);
             const itemTarget = input.itemTargetsAt(i).length > 0;
-            const target = !!abilityTarget || effectTarget || itemTarget;
+            const relicActorTarget = !!relicActor && relicActor.cells.includes(i);
+            const target = !!abilityTarget || effectTarget || itemTarget || relicActorTarget;
             const dropCandidate = !!drag.drag && drag.drag.cell === i;
             const dropValid = dropCandidate && !!drag.drag?.valid;
             const staged = abilityTargets.includes(i);
@@ -218,9 +212,6 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
             const previewCorpse = exchangeCorpses.has(i);
             const previewRisk = exchangeRisks.has(i);
             const previewVamp = vampirismTargets.has(i);
-            const previewWhirl = whirlwindArea.has(i);
-            const previewPullTarget = escortTargets.has(i);
-            const previewPullDest = escortDest.has(i);
             const previewErasureTarget = erasureTargets.has(i);
             const previewErasureDest = erasureDest.has(i);
             const previewAnnihilation = annihilationArea.has(i);
@@ -232,9 +223,6 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
               : previewVamp ? "vampirism"
               : previewCorpse ? "corpse"
               : previewRisk ? "risk"
-              : previewWhirl ? "whirlwind"
-              : previewPullTarget ? "pull_target"
-              : previewPullDest ? "pull_dest"
               : previewErasureTarget ? "erasure_target"
               : previewErasureDest ? "erasure_dest"
               : undefined;
@@ -245,6 +233,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
               : "";
             const squareTooltip = abilityTarget
               ? `${activeAbility?.name}${abilityTarget.chance !== null ? ` · 명중률 ${abilityTarget.chance}%` : ""}`
+              : relicActorTarget ? `${relicActor.name} · 사용할 기물 선택`
               : plague ? `역병 · 남은 ${plague.remaining}라운드 · 진입 시 식재료와 페스트 3`
               : fallout ? `방사성 낙진 · 남은 ${fallout.remaining}라운드 · 턴 종료 시 제거`
               : timeStopTooltip ?? (piece ? [
@@ -269,6 +258,8 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
               (previewArea || previewAnnihilation) && "효과 예정 범위",
               state.boss?.hook_target === i && "갈고리 반격 대상",
               legal && "이동 가능", manaCost !== null && `마나 ${manaCost}`, itemTarget && "소모품 대상",
+              ambushLabel, abilityTarget && `${activeAbility?.name} 대상`,
+              relicActorTarget && `${relicActor.name} 시전 기물`,
               barrierTargets.has(i) && "방벽 설치 가능",
               enemyMove && "적 이동 가능", enemyCapture && "적 포획 가능",
               abilityTargets.includes(i) && "능력 선택됨",
@@ -286,8 +277,8 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
                 data-effect-preview={enemyEffectAttr}
                 data-effect-preview-center={previewCenter || undefined}
                 data-last-enemy-move={lastEnemyHighlight || undefined}
-                className={`${lastEnemyHighlight ? "last-enemy-move" : ""} ${selected === i ? "selected" : ""} ${inspectedEnemy?.cell === i ? "enemy-selected" : ""} ${legal ? "legal" : ""} ${target ? "targetable" : ""} ${staged ? "target-staged" : ""} ${dropCandidate ? dropValid ? "drop-valid" : "drop-invalid" : ""} ${fallout ? "fallout-cell" : ""} ${plague ? "plague-cell" : ""} ${preview?.blast.includes(i) ? "blast-preview" : ""} ${previewArea ? "effect-preview-area" : ""} ${previewCenter ? "effect-preview-center" : ""} ${previewPlant ? "effect-preview-plant" : ""} ${previewSwap ? "effect-preview-swap" : ""} ${previewCorpse ? "effect-preview-corpse" : ""} ${previewRisk ? "effect-preview-risk" : ""} ${previewVamp ? "effect-preview-vampirism" : ""} ${previewWhirl ? "effect-preview-whirlwind" : ""} ${previewPullTarget ? "effect-preview-pull-target" : ""} ${previewPullDest ? "effect-preview-pull-dest" : ""} ${previewErasureTarget ? "effect-preview-erasure-target" : ""} ${previewErasureDest ? "effect-preview-erasure-dest" : ""} ${previewAnnihilation ? "effect-preview-annihilation" : ""} ${pathIndex >= 0 ? `pierce-path path-${pathIndex}` : ""} ${state.boss?.hook_target === i ? "boss-hook-target" : ""} ${statusEditable ? "debug-status-pickable" : ""} ${statusSelected ? "debug-status-selected" : ""}`}
-                title={[manaCost === null ? "" : `행마 마나 ${manaCost}`, squareTooltip].filter(Boolean).join("\n") || undefined}
+                className={`${lastEnemyHighlight ? "last-enemy-move" : ""} ${selected === i ? "selected" : ""} ${inspectedEnemy?.cell === i ? "enemy-selected" : ""} ${legal ? "legal" : ""} ${target ? "targetable" : ""} ${staged ? "target-staged" : ""} ${dropCandidate ? dropValid ? "drop-valid" : "drop-invalid" : ""} ${fallout ? "fallout-cell" : ""} ${plague ? "plague-cell" : ""} ${preview?.blast.includes(i) ? "blast-preview" : ""} ${previewArea ? "effect-preview-area" : ""} ${previewCenter ? "effect-preview-center" : ""} ${previewPlant ? "effect-preview-plant" : ""} ${previewSwap ? "effect-preview-swap" : ""} ${previewCorpse ? "effect-preview-corpse" : ""} ${previewRisk ? "effect-preview-risk" : ""} ${previewVamp ? "effect-preview-vampirism" : ""} ${previewErasureTarget ? "effect-preview-erasure-target" : ""} ${previewErasureDest ? "effect-preview-erasure-dest" : ""} ${previewAnnihilation ? "effect-preview-annihilation" : ""} ${pathIndex >= 0 ? `pierce-path path-${pathIndex}` : ""} ${state.boss?.hook_target === i ? "boss-hook-target" : ""} ${statusEditable ? "debug-status-pickable" : ""} ${statusSelected ? "debug-status-selected" : ""}`}
+                title={[manaCost === null ? "" : `행마 마나 ${manaCost}`, ambushLabel, squareTooltip].filter(Boolean).join("\n") || undefined}
                 onMouseEnter={() => {
                   if (abilityTarget) input.hoverAbility(i);
                   if (pieceHasExplosive && !presentationBusy) {
@@ -331,6 +322,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
                   effectPreviewCenter={previewCenter} effectPreviewPlant={previewPlant}
                   selectionNumber={abilityTargets.indexOf(i) + 1} />
                 {manaCost !== null && <span className="move-mana-cost" aria-hidden="true">마나 {manaCost}</span>}
+                {ambushLabel && <span className="move-mana-cost ambush-mark" aria-hidden="true">기습</span>}
               </BoardSquare>
             );
           }}
@@ -398,6 +390,9 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
           onChoose={input.confirmPromotion}
           onCancel={input.cancelPromotion}
         />
+      )}
+      {input.ambush && (
+        <AmbushPicker options={input.ambush.options} onChoose={input.confirmMove} onCancel={input.cancelMove} />
       )}
       <div className="file-labels">
         {"abcdefgh".split("").map((f) => (

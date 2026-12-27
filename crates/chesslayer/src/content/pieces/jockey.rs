@@ -25,7 +25,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("킹 + 주사위 행마")
     },
-    royal: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     rolled_movement: Some(super::RolledMovement {
         additional: Some(super::KING),
         ..super::gambler::MOVEMENT_DIE

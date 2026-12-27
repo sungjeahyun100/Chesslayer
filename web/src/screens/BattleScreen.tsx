@@ -1,17 +1,22 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import type { Snapshot } from "../types";
 import type { GameInput } from "../game/useGameInput";
 import { BattleHeading, TurnPill } from "../components/BattleHeading";
 import { ActionHint } from "../components/ActionHint";
+import { BattleSkillBar } from "../components/BattleSkillBar";
 import { CombatResources } from "../components/CombatResources";
 import { InventoryPanel } from "../components/InventoryPanel";
 import { PieceInspector } from "../components/PieceInspector";
+import { abilityVariantKey } from "../components/pieceInspectionData";
 import { RelicList } from "../components/RelicList";
 import { PieceImage } from "../PieceImage";
 
 export function BattleScreen({ state, input, board, timeRemainingSeconds, battleNotice = null, compendiumPieces = [] }: { state: Snapshot; input: GameInput; board: ReactNode; timeRemainingSeconds: number | null; battleNotice?: string | null; compendiumPieces?: CompendiumPiece[]; }) {
-  const { enemyInspection, selected, activeAbility } = input;
+  const { enemyInspection, selected, activeAbility, relicActor } = input;
+  const [hoveredAbilityCost, setHoveredAbilityCost] = useState<number | null>(null);
+  const armedRelicId = relicActor?.relicId
+    ?? (activeAbility && state.relics.some((relic) => relic.id === activeAbility.id) ? activeAbility.id : null);
   const inspectedEnemy = state.phase === "combat" ? state.pieces.find((piece) => piece.id === enemyInspection?.piece_id && piece.cell === enemyInspection?.cell) : undefined;
   const selectedPiece = inspectedEnemy || state.pieces.find((piece) => piece.cell === selected);
   const selectedAbilities = state.abilities?.filter((ability) => ability.piece_id === selectedPiece?.id) ?? [];
@@ -25,6 +30,21 @@ export function BattleScreen({ state, input, board, timeRemainingSeconds, battle
   const manaRule = (recovery && (recovery.kind === "add"
     ? `내 턴 시작 시 남은 마나에 ${recovery.amount}를 더합니다.`
     : `내 턴 시작 시 마나가 ${recovery.amount}로 회복됩니다.`));
+
+  useEffect(() => {
+    setHoveredAbilityCost(null);
+  }, [selectedPiece?.id, state.turn, state.phase]);
+
+  const activeAbilityCost =
+    state.phase === "combat" && state.turn === 0 && input.policy.act && activeAbility
+      ? (activeAbility.mana_cost
+        ?? selectedPiece?.active_ability_info?.find(
+          (entry) => abilityVariantKey(entry) === abilityVariantKey(activeAbility),
+        )?.mana_cost
+        ?? 0)
+      : 0;
+  const previewManaCost = hoveredAbilityCost !== null ? hoveredAbilityCost : activeAbilityCost;
+
   return <>
     <aside className="battle-hud-left">
       <div className="battle-hud-left-top">
@@ -38,6 +58,7 @@ export function BattleScreen({ state, input, board, timeRemainingSeconds, battle
           </div>
         )}
         {state.relics.some(r => r.id === "omnipotence") && <p className="battle-rule-note">전능: 적 로얄의 1랭크 도착을 막으세요.</p>}
+        <RelicList relics={state.relics} onActivate={input.chooseRelic} armedRelicId={armedRelicId} />
       </div>
       {state.phase === "combat" && manaAmount !== null && (
         <div className="battle-hud-left-resources">
@@ -48,6 +69,7 @@ export function BattleScreen({ state, input, board, timeRemainingSeconds, battle
             turn={state.turn}
             encounter={state.encounter}
             manaRule={manaRule}
+            previewManaCost={previewManaCost}
           />
         </div>
       )}
@@ -56,17 +78,29 @@ export function BattleScreen({ state, input, board, timeRemainingSeconds, battle
       data-frozen-owner={timeStopped ? state.time_stop?.frozen_owner : undefined}>
       {state.phase === "combat" && battleNotice && <p className="battle-inline-notice" role="status" aria-live="polite">{battleNotice}</p>}
       {board}
+      {state.phase === "combat" && selectedPiece && selectedPiece.owner === 0 && !inspectedEnemy && (
+        <BattleSkillBar
+          piece={selectedPiece}
+          liveAbilities={selectedAbilities}
+          relics={state.relics}
+          activeAbility={activeAbility}
+          canAct={state.turn === 0 && input.policy.act}
+          inputBlocked={input.policy.blocked}
+          manaAmount={manaAmount}
+          onActivate={input.chooseAbility}
+          onCancelAbility={input.cancelAbility}
+          onHoverCost={setHoveredAbilityCost}
+        />
+      )}
       <ActionHint state={state} input={input} />
     </section>
     <aside className="battle-hud-right">
       <div className="battle-hud-right-top">
         <TurnPill state={state} />
-        <RelicList relics={state.relics} />
       </div>
       <div className="battle-hud-right-context">
         {state.phase === "combat" && <InventoryPanel state={state} input={input} />}
-        {selectedPiece && <PieceInspector piece={selectedPiece} enemy={!!inspectedEnemy} abilities={selectedAbilities}
-          activeAbility={activeAbility} canUseAbility={state.turn === 0} inputEnabled={input.policy.act} onAbility={input.chooseAbility}
+        {selectedPiece && <PieceInspector piece={selectedPiece} enemy={!!inspectedEnemy}
           usesMoveRights={false} usesManaMovement={!!mana?.pays_for_movement}
           compendiumPieces={compendiumPieces}
           boss={state.boss} initiativeRemaining={initiativeRemaining} enemyEffects={inspectedEnemy ? enemyInspection?.effects : undefined}

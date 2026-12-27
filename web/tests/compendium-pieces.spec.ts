@@ -116,6 +116,20 @@ test("codex developer mode unlocks all entries, ability badges/keywords, lore, a
     await expect(lore).toHaveAttribute("open", "");
   }
 
+  await codex.getByRole("searchbox", { name: "기물 찾기" }).fill("교주");
+  await list.getByRole("button", { name: /교주/ }).click();
+  await expect(codex.locator(".inspection-identity h2")).toHaveText("교주");
+  await expect(codex.locator(".inspection-hero-piece img[data-piece-key='cult_leader']")).toBeVisible();
+  await expect(codex.locator(".codex-unlock-text")).toContainText("바운싱 퀸에서 영구 강화");
+  await codex.getByRole("button", { name: "트리 보기" }).click();
+  const cultTree = page.getByRole("dialog", { name: "교주 · 승급 · 진화 경로" });
+  const cult = await cultTree.getByRole("button", { name: / 교주 ·/ }).getAttribute("data-ut-kind");
+  const bouncing = await cultTree.getByRole("button", { name: / 바운싱 퀸 ·/ }).getAttribute("data-ut-kind");
+  const amazon = await cultTree.getByRole("button", { name: / 아마존 ·/ }).getAttribute("data-ut-kind");
+  await expect(cultTree.locator(`.ut-connection[data-from="${amazon}"][data-to="${bouncing}"]`)).toHaveCount(1);
+  await expect(cultTree.locator(`.ut-connection[data-from="${bouncing}"][data-to="${cult}"]`)).toHaveCount(1);
+  await cultTree.getByRole("button", { name: "트리 닫기" }).click();
+
   // Shooting piece shows shooting board tab inside codex
   await codex.getByRole("searchbox", { name: "기물 찾기" }).fill("소총수");
   const rifleman = list.getByRole("button", { name: /소총수/ });
@@ -194,7 +208,7 @@ test.describe("codex upgrade tree", () => {
     await expect(dialog).toBeVisible();
     await expect(current).toContainText("폰");
     const pawnKind = await current.getAttribute("data-ut-kind");
-    await expect(tree.locator(`.ut-connection[data-from="${pawnKind}"]`)).toHaveCount(4);
+    await expect(tree.locator(`.ut-connection[data-from="${pawnKind}"]`)).toHaveCount(5);
     const locked = tree.getByRole("button", { name: /No\.\d+ \?\?\? · 미발견/ }).first();
     await expect(locked.locator("img")).toHaveCount(0);
     await locked.press("Enter");
@@ -210,18 +224,18 @@ test.describe("codex upgrade tree", () => {
     await openTreeBtn.click();
     await expect(dialog).toBeVisible();
     await expect(current).toHaveAccessibleName(/No\.\d+ 퀸 · 수집 완료/);
-    const tempest = tree.getByRole("button", { name: /템페스트 퀸 · 발견$/ });
-    await tempest.press("Enter");
+    const amazon = tree.getByRole("button", { name: /아마존 · 발견$/ });
+    await amazon.press("Enter");
     await expect(dialog).toHaveCount(0);
-    await expect(heading).toHaveText("템페스트 퀸");
+    await expect(heading).toHaveText("아마존");
     await expect(heading).toBeFocused();
-    await expect(codex.locator(".codex-unlock-text")).toContainText("살아 있는 일반 퀸");
+    await expect(codex.locator(".codex-unlock-text")).toContainText("살아 있는 퀸");
     await expect(codex.getByRole("button", { name: /강화하기|연구|구매/ })).toHaveCount(0);
 
     // Re-open modal for zoom, pan, and dismissal tests
     await openTreeBtn.click();
     await expect(dialog).toBeVisible();
-    await expect(current).toHaveAccessibleName(/템페스트 퀸 · 발견$/);
+    await expect(current).toHaveAccessibleName(/아마존 · 발견$/);
 
     const zoom = dialog.getByRole("group", { name: "도감 트리 카메라 조작" });
     const stage = tree.locator(".ut-stage");
@@ -237,7 +251,7 @@ test.describe("codex upgrade tree", () => {
     await page.mouse.move(box.x + 52, box.y + 42, { steps: 4 });
     await page.mouse.up();
     await expect.poll(() => stage.evaluate((el) => el.style.transform)).not.toBe(beforePan);
-    await expect(heading).toHaveText("템페스트 퀸");
+    await expect(heading).toHaveText("아마존");
     await zoom.getByRole("button", { name: "전체 보기" }).click();
     await expect.poll(() => stage.evaluate((el) => el.style.transform)).toBe(fit);
 
@@ -270,7 +284,7 @@ test.describe("codex upgrade tree", () => {
     await expect.poll(() => dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await zoom.getByRole("button", { name: "현재 기물", exact: true }).tap();
     await current.tap();
-    await expect(heading).toHaveText("템페스트 퀸");
+    await expect(heading).toHaveText("아마존");
     await expect(dialog).toBeVisible();
 
     const predecessor = tree.getByRole("button", { name: /No\.\d+ 퀸 · 수집 완료/ });

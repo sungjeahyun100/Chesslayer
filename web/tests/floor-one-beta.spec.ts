@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { combatPresentationSteps } from "../src/game/combatPlan";
 import { statusVisuals } from "../src/game/statusVisuals";
 import type { CombatEvent, Piece, Snapshot } from "../src/types";
+import { enterMainHub } from "./helpers/uiRuns";
 
 const CAMPAIGN_SAVE_KEY = "chesslayer.run.v2";
 
@@ -95,6 +96,7 @@ test("모노 던전의 15단계 지도와 보스 노드가 저장되고 이어�
 
   await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, monoSave]);
   await page.reload();
+  await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
 
   await expect(page.locator(".map-heading h1")).toHaveText("모노");
@@ -122,6 +124,7 @@ test("모노 던전의 15단계 지도와 보스 노드가 저장되고 이어�
   await expect(page.getByRole("group", { name: "체스 보드" })).toBeVisible();
 
   await page.reload();
+  await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await expect(page.locator(".battle-heading h1")).toHaveText(encounter);
@@ -282,6 +285,7 @@ test("세 기본 던전의 지도와 전투 헤더에 같은 이름을 표시한
       game.free();
     }, [CAMPAIGN_SAVE_KEY, dungeonId] as const);
     await page.reload();
+    await enterMainHub(page);
     await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
     await expect(page.locator(".map-heading h1")).toHaveText(name);
     await page.locator('.map-node[data-row="0"][data-kind="combat"]:enabled').first().click();

@@ -80,8 +80,6 @@ fn classify(catalog: &PieceCatalog, kind: PieceType) -> (PieceClass, i32) {
     let definition = catalog.definition(kind);
     if let Some(profile) = definition.and_then(|piece| piece.combat_profile) {
         profile
-    } else if catalog.is_royal(kind) {
-        (PieceClass::Other, 0)
     } else {
         let score = definition.map_or(1, |piece| (piece.value / 10).max(1));
         (

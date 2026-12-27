@@ -35,6 +35,8 @@ mod expansion_tests;
 #[cfg(test)]
 mod expedition_tests;
 #[cfg(test)]
+mod relic_tests;
+#[cfg(test)]
 mod events_tests;
 pub use debugger::{expedition_debug_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog, DebugPosition, DebugResources, DebugRosterEdit, DebugRosterPiece, DebugStatus, ExpeditionDebugConfig, ExpeditionDebugOp};
 pub use nodes::event::*;
@@ -83,6 +85,11 @@ pub struct RewardOffer {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
+    Ambush {
+        from: usize,
+        to: usize,
+        victim: usize,
+    },
     Move {
         from: usize,
         to: usize,
@@ -516,7 +523,6 @@ impl Game {
     }
 
     pub fn surviving_pieces(&self) -> Vec<ExpeditionSurvivor> {
-        let king_id = self.battle.king_id();
         self.battle
             .outcome()
             .into_iter()
@@ -529,13 +535,11 @@ impl Game {
                 let is_starting = !recruited
                     && piece.id >= FIRST_STARTING_PIECE_ID
                     && piece.id < roster::FIRST_RECRUIT_ID;
-                let royal = piece.id == king_id
-                    || piece.persistent.get("royal").copied().unwrap_or(0) > 0;
                 ExpeditionSurvivor {
                     source_piece_id: piece.id,
                     kind: piece.kind,
+                    royal: piece.is_royal(),
                     random_abilities: piece.random_abilities,
-                    royal,
                     is_starting,
                     from_permanent_inventory: false,
                 }
@@ -628,7 +632,7 @@ impl Game {
         } else {
             self.dungeons
                 .encounter_by_index(index)
-                .or_else(|| encounters::definition(index))
+                .or_else(|| encounters::encounter_definition(index))
         }
     }
 
@@ -730,13 +734,15 @@ impl Game {
         }
         let fog_before = self.battle.fog_of_war();
         let select_node = self.expedition_debugger && matches!(&command, Command::SelectNode { .. });
-        let mana_move = self.battle.uses_mana_movement() && matches!(&command, Command::Move { .. });
+        let mana_move = self.battle.uses_mana_movement()
+            && matches!(&command, Command::Move { .. } | Command::Ambush { .. });
         let was_in_combat = self.phase == RunPhase::Combat;
         let undo_before = (was_in_combat
             && self.battle.has_registered_save_rules()
             && matches!(
                 command,
                 Command::Move { .. }
+                    | Command::Ambush { .. }
                     | Command::UseAbility { .. }
                     | Command::UseItem { .. }
                     | Command::ResolveEffect { .. }
@@ -1423,6 +1429,7 @@ mod enemy_turn_tests {
                         id: 100,
                         kind,
                         position: from,
+                        stats_override: None,
                     }],
                     royal_id: 100,
                     additional_royal_ids: vec![],

@@ -62,7 +62,8 @@ fn upgrade_lineage_matches_only_traversed_branches() {
     }
     let queen = roster.iter_mut().find(|p| p.kind == QUEEN).unwrap();
     queen.kind = MOVEMENT_GOD;
-    queen.upgrades = vec!["bouncing".into(), "movement_god".into()];
+    queen.upgrades = ["amazon", "tempest", "bouncing_tempest_queen", "movement_god"]
+        .map(String::from).to_vec();
     queen.position = Some(Position::new(3, 7));
     let qid = queen.id;
     let battle = Battle::new(BattleStart {
@@ -71,11 +72,10 @@ fn upgrade_lineage_matches_only_traversed_branches() {
     })
     .unwrap();
     let queen = battle.piece_position(qid).unwrap().1;
-    for kind in [QUEEN, BOUNCING_QUEEN, MOVEMENT_GOD] {
+    for kind in [QUEEN, AMAZON, TEMPEST_QUEEN, BOUNCING_TEMPEST_QUEEN, MOVEMENT_GOD] {
         assert!(battle.matches_kind(queen, kind));
     }
-    assert!(!battle.matches_kind(queen, TEMPEST_QUEEN));
-    assert!(!battle.matches_kind(queen, BOUNCING_TEMPEST_QUEEN));
+    assert!(!battle.matches_kind(queen, BOUNCING_QUEEN));
 }
 
 #[test]

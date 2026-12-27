@@ -11,6 +11,7 @@ fn scene(kind: PieceType, side: PlayerId) -> Battle {
         id: 100,
         kind: KING,
         position: Position::new(7, 0),
+        stats_override: None,
     }];
     let at = if side == PLAYER {
         Position::new(5, 4)
@@ -25,6 +26,7 @@ fn scene(kind: PieceType, side: PlayerId) -> Battle {
             id: 101,
             kind,
             position: at,
+            stats_override: None,
         });
     }
     let mut battle = Battle::new(BattleStart {

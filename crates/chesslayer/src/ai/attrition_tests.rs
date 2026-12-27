@@ -16,7 +16,7 @@ fn scene(players: &[(PieceType, Position)], enemies: &[(PieceType, Position)]) -
             position: Some(at),
             moved: false,
             upgrades: vec![],
-            persistent: Default::default(),
+            persistent: if index == 0 { [("royal".into(), 1)].into() } else { Default::default() },
             random_abilities: vec![],
         })
         .collect();
@@ -27,6 +27,7 @@ fn scene(players: &[(PieceType, Position)], enemies: &[(PieceType, Position)]) -
             id: index as u32 + 100,
             kind,
             position,
+            stats_override: None,
         })
         .collect();
     let mut battle = Battle::with_options(

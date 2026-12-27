@@ -18,7 +18,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("나이트 + 대각 2칸 도약")
     },
-    monster_only: true,
     conceals_position: true,
     value: 60,
     description: "나이트 및 대각선 두 칸 도약. 상대 진영의 시야에 들어올 때만 상대에게 위치가 드러납니다.",

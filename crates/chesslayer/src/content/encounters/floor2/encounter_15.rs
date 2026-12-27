@@ -6,11 +6,11 @@ pub const DEFINITION: EncounterDefinition = EncounterDefinition {
     index: 15,
     id: "2F-E03",
     name: "몽골군",
-    description: "e8의 로얄 켄타우로스와 8·7랭크의 나이트 15기.",
+    description: "e8의 로열나이트가 로얄이며 8·7랭크에 나이트 15기가 배치됩니다.",
     floor: 2,
     tier: EncounterTier::Elite,
     placements: &[
-        Placement::new(CENTAUR, 4, 0),
+        Placement::new(ROYAL_KNIGHT, 4, 0),
         Placement::new(KNIGHT, 0, 0),
         Placement::new(KNIGHT, 1, 0),
         Placement::new(KNIGHT, 2, 0),

@@ -19,6 +19,7 @@ fn scene(kind: u16, side: u16) -> Battle {
         id: 100,
         kind: KING,
         position: Position::new(7, 0),
+        stats_override: None,
     }];
     if side == PLAYER {
         players[8].kind = kind;
@@ -28,6 +29,7 @@ fn scene(kind: u16, side: u16) -> Battle {
             id: 101,
             kind,
             position: q(side, 0, 0),
+            stats_override: None,
         });
     }
     let mut b = Battle::new(BattleStart {
@@ -371,12 +373,14 @@ fn pawn_start_rules_and_all_promotions_preserve_instances() {
                     id: 100,
                     kind: KING,
                     position: Position::new(7, 0),
+                    stats_override: None,
                 }];
                 if side == ENEMY {
                     enemies.push(EnemyPiece {
                         id: 101,
                         kind,
                         position: from,
+                        stats_override: None,
                     });
                 }
                 let mut b = Battle::new(BattleStart {
@@ -415,6 +419,7 @@ fn pawn_start_rules_and_all_promotions_preserve_instances() {
                                 id: 100,
                                 kind: KING,
                                 position: Position::new(7, 0),
+                                stats_override: None,
                             }],
                             royal_id: 100,
                             additional_royal_ids: vec![],

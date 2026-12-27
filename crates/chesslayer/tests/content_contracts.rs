@@ -81,6 +81,13 @@ fn registered_upgrade_paths_have_known_pieces_and_acyclic_connected_paths() {
             .iter()
             .filter_map(|(&kind, &count)| (count == 0).then_some(kind))
             .collect();
+        assert_eq!(
+            roots,
+            [pieces::PAWN, pieces::KNIGHT, pieces::BISHOP, pieces::ROOK, pieces::QUEEN, pieces::KING]
+        );
+        for kind in [pieces::TRIBAL_DICTATOR, pieces::NOVA_PHOENIX, pieces::CORPSE, pieces::WAREHOUSE, pieces::BARRIER] {
+            assert!(!incoming.contains_key(&kind));
+        }
         while let Some(kind) = roots.pop() {
             for target in successors.get(&kind).into_iter().flatten() {
                 let count = incoming.get_mut(target).unwrap();

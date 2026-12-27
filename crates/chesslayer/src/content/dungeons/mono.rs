@@ -1,34 +1,21 @@
 //! Mono dungeon: formerly Floor 3 (monopiece monsters).
 use super::{DungeonDefinition, DungeonRewardRules, DungeonSettings, MapGenerationRules};
-use crate::content::encounters::{EncounterDefinition, ENCOUNTERS};
+use crate::content::encounters::{monopiece::CAMPAIGN, EncounterDefinition};
 use crate::game::EventKind;
 
 pub const ID: &str = "mono";
 
 const NORMALS: [EncounterDefinition; 8] = [
-    ENCOUNTERS[63],
-    ENCOUNTERS[64],
-    ENCOUNTERS[65],
-    ENCOUNTERS[66],
-    ENCOUNTERS[67],
-    ENCOUNTERS[68],
-    ENCOUNTERS[69],
-    ENCOUNTERS[70],
+    CAMPAIGN[9], CAMPAIGN[10], CAMPAIGN[11], CAMPAIGN[12],
+    CAMPAIGN[13], CAMPAIGN[14], CAMPAIGN[15], CAMPAIGN[16],
 ];
 
-const ELITES: [EncounterDefinition; 9] = [
-    ENCOUNTERS[53],
-    ENCOUNTERS[54],
-    ENCOUNTERS[55],
-    ENCOUNTERS[56],
-    ENCOUNTERS[57],
-    ENCOUNTERS[58],
-    ENCOUNTERS[59],
-    ENCOUNTERS[60],
-    ENCOUNTERS[61],
+const ELITES: [EncounterDefinition; 8] = [
+    CAMPAIGN[0], CAMPAIGN[1], CAMPAIGN[2], CAMPAIGN[3],
+    CAMPAIGN[4], CAMPAIGN[5], CAMPAIGN[6], CAMPAIGN[7],
 ];
 
-const BOSSES: [EncounterDefinition; 1] = [ENCOUNTERS[62]];
+const BOSSES: [EncounterDefinition; 1] = [CAMPAIGN[8]];
 
 pub const DEFINITION: DungeonDefinition = DungeonDefinition {
     id: ID,

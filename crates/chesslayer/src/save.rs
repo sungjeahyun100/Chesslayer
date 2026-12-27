@@ -16,7 +16,7 @@ pub use crate::battle::mechanics::choices::state::{
     AbilityRef, ChoiceEffectSave, PendingChoiceSave, StatusChangeSave,
 };
 pub use crate::battle::mechanics::state::{
-    AbilityUseSave, MechanicsSave, PieceStatusSave, ShootingSave,
+    AbilityUseSave, MechanicsSave, PieceStatusSave, RelicState, ShootingSave,
 };
 pub use crate::battle::specials::boss::state::BossSave;
 pub use crate::battle::state::{
@@ -81,8 +81,8 @@ use crate::{
 };
 use std::fmt;
 
-pub const SCHEMA_VERSION: u32 = 10;
-pub const RULESET_ID: &str = "chesslayer-r17";
+pub const SCHEMA_VERSION: u32 = 11;
+pub const RULESET_ID: &str = "chesslayer-r19";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {

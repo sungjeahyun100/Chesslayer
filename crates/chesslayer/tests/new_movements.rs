@@ -19,6 +19,7 @@ fn scene(kind: PieceType, side: PlayerId) -> Battle {
         id: 100,
         kind: KING,
         position: Position::new(7, 0),
+        stats_override: None,
     }];
     if side == PLAYER {
         players[8].kind = kind;
@@ -28,6 +29,7 @@ fn scene(kind: PieceType, side: PlayerId) -> Battle {
             id: 101,
             kind,
             position: square(side, 0, 0),
+            stats_override: None,
         });
     }
     let mut battle = Battle::new(BattleStart {
@@ -328,15 +330,106 @@ fn cardinal_reaches_second_reflection_without_cycles_or_wall_capture() {
 
 #[test]
 fn cardinal_all_start_squares_terminate_with_applicable_actions() {
+    assert_reflection_routes_terminate(pieces::CARDINAL);
+}
+
+fn block_other_casts(battle: &mut Battle, side: PlayerId, allowed: (i32, i32)) {
+    for &(x, y) in pieces::movement::ALL_DIRECTIONS {
+        if (x, y) != allowed {
+            put(battle, side, x, y, PAWN, side);
+        }
+    }
+}
+
+#[test]
+fn cult_leader_reflects_orthogonally_at_an_ally_and_the_board_edge() {
+    for side in [PLAYER, ENEMY] {
+        for wall in [pieces::BOUNCING_PAWN, pieces::ELASTIC_BODY] {
+            let mut battle = scene(pieces::CULT_LEADER, side);
+            block_other_casts(&mut battle, side, (0, 1));
+            put(&mut battle, side, -1, 2, PAWN, side);
+            put(&mut battle, side, 0, 3, wall, side);
+            let route: Vec<_> = [
+                (0, 0),
+                (0, 1),
+                (0, 2),
+                (1, 2),
+                (2, 2),
+                (3, 2),
+                (4, 2),
+                (4, 1),
+            ]
+            .map(|(x, y)| square(side, x, y))
+            .into();
+            let actions = battle.legal_actions(route[0]).unwrap();
+            assert!(!actions
+                .iter()
+                .any(|a| a.first.move_to == square(side, 0, 3)));
+            let action = actions
+                .iter()
+                .find(|a| a.route.as_ref() == Some(&route))
+                .expect("two reflections in the same orthogonal route");
+            assert_eq!(action.free_move, wall == pieces::ELASTIC_BODY);
+            execute(&mut battle, route[0], *route.last().unwrap());
+        }
+    }
+}
+
+#[test]
+fn cult_leader_reflects_twice_on_a_diagonal_route() {
+    for side in [PLAYER, ENEMY] {
+        let mut battle = scene(pieces::CULT_LEADER, side);
+        block_other_casts(&mut battle, side, (1, 1));
+        put(&mut battle, side, 2, 0, PAWN, side);
+        put(&mut battle, side, 2, 2, pieces::BOUNCING_PAWN, side);
+        put(&mut battle, side, -1, 3, pieces::BOUNCING_PAWN, side);
+        let route: Vec<_> = [(0, 0), (1, 1), (0, 2), (1, 3)]
+            .map(|(x, y)| square(side, x, y))
+            .into();
+        assert!(battle
+            .legal_actions(route[0])
+            .unwrap()
+            .iter()
+            .any(|a| a.route.as_ref() == Some(&route)));
+        execute(&mut battle, route[0], route[3]);
+    }
+}
+
+#[test]
+fn cult_leader_captures_enemy_reflectors_and_stops_at_any_occupant() {
+    for side in [PLAYER, ENEMY] {
+        let from = square(side, 0, 0);
+        let target = square(side, 0, 2);
+        for kind in [pieces::BOUNCING_PAWN, pieces::ELASTIC_BODY] {
+            let mut battle = scene(pieces::CULT_LEADER, side);
+            block_other_casts(&mut battle, side, (0, 1));
+            put(&mut battle, side, 0, 2, kind, 1 - side);
+            assert_eq!(
+                moves(&battle, from),
+                HashSet::from([square(side, 0, 1), target])
+            );
+            execute(&mut battle, from, target);
+        }
+
+        let mut battle = scene(pieces::CULT_LEADER, side);
+        block_other_casts(&mut battle, side, (0, 1));
+        put(&mut battle, side, 0, 2, PAWN, side);
+        assert_eq!(moves(&battle, from), HashSet::from([square(side, 0, 1)]));
+    }
+}
+
+#[test]
+fn cult_leader_all_start_squares_terminate_with_applicable_actions() {
+    assert_reflection_routes_terminate(pieces::CULT_LEADER);
+}
+
+fn assert_reflection_routes_terminate(kind: PieceType) {
     let mut catalog =
         vec![String::new(); usize::from(pieces::ALL.iter().map(|d| d.kind).max().unwrap()) + 1];
     for definition in pieces::ALL {
         catalog[usize::from(definition.kind)] = definition.key.into();
     }
-    let calculate = pieces::definition(pieces::CARDINAL)
-        .unwrap()
-        .native_movement
-        .unwrap();
+    let calculate = pieces::definition(kind).unwrap().native_movement.unwrap();
     for side in [PLAYER, ENEMY] {
         for rank in 0..8 {
             for file in 0..8 {
@@ -353,7 +446,7 @@ fn cardinal_all_start_squares_terminate_with_applicable_actions() {
                     .set_piece(
                         origin,
                         Some(Piece {
-                            kind: pieces::CARDINAL,
+                            kind,
                             owner: side,
                             id: 1,
                         }),
@@ -361,6 +454,7 @@ fn cardinal_all_start_squares_terminate_with_applicable_actions() {
                     .unwrap();
                 for (position, kind, owner) in [
                     (Position::new(2, 2), pieces::BOUNCING_PAWN, 1 - side),
+                    (Position::new(3, 3), pieces::ELASTIC_BODY, side),
                     (Position::new(5, 5), PAWN, 1 - side),
                     (Position::new(6, 1), PAWN, side),
                 ] {
@@ -378,7 +472,9 @@ fn cardinal_all_start_squares_terminate_with_applicable_actions() {
                     }
                 }
                 let before = board.clone();
-                for action in calculate(&board, origin).unwrap() {
+                let actions = calculate(&board, origin).unwrap();
+                assert!(actions.len() <= 8 * 8 * 8 * 4 * 2);
+                for action in actions {
                     let mut next = board.clone();
                     apply_default_action(&mut next, &action).unwrap();
                 }

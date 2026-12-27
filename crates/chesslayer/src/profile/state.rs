@@ -141,7 +141,36 @@ mod optional_u64_string {
     }
 }
 
+fn migrate_piece_key(piece: &mut PieceKey) -> bool {
+    piece.0 = match piece.0.as_str() {
+        "prime_minister" => "double_king".into(),
+        "centaur" => "royal_knight".into(),
+        "divine_egg" | "typhoon" => return false,
+        _ => return true,
+    };
+    true
+}
+
 impl ProfileSave {
+    fn migrate_legacy_pieces(&mut self) {
+        self.inventory.pieces.retain_mut(|entry| migrate_piece_key(&mut entry.piece));
+        self.starting_position.slots.retain_mut(|slot| {
+            if migrate_piece_key(&mut slot.piece) {
+                return true;
+            }
+            // A retired royal still needs an objective at the same starting cell.
+            if slot.royal {
+                slot.piece = piece_key(pieces::KING);
+                slot.owned_piece_id = None;
+                return true;
+            }
+            false
+        });
+        if let Some(pending) = &mut self.pending_clear_reward {
+            pending.candidates.retain_mut(|candidate| migrate_piece_key(&mut candidate.piece));
+        }
+    }
+
     pub fn from_json(json: &str) -> Result<Self, SaveError> {
         #[derive(Deserialize)]
         struct Envelope {
@@ -239,8 +268,9 @@ impl Profile {
         }
     }
 
-    pub fn restore_state(save: ProfileSave) -> Result<Self, SaveError> {
+    pub fn restore_state(mut save: ProfileSave) -> Result<Self, SaveError> {
         save.header.validate()?;
+        save.migrate_legacy_pieces();
         if save.max_ascension_unlocked > crate::ascension::MAX_ASCENSION {
             return Err(SaveError::InvalidState {
                 path: "profile.max_ascension_unlocked".into(),

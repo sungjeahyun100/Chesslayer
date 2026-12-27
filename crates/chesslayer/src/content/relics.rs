@@ -11,6 +11,14 @@ pub enum Rarity {
     Legendary,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelicVisualState {
+    Active,
+    Inactive,
+    Passive,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Relic {
@@ -47,6 +55,14 @@ pub enum Relic {
     GunMount,
     StrawberryIceCream,
     BlueberryIceCream,
+    AlekhineBattery,
+    FrontlineLeap,
+    IrregularAmbush,
+    DesperationBanner,
+    CellDivision,
+    VanguardFrenzy,
+    PhantomReinforcements,
+    DressCode,
 }
 
 /// Rules queried at expedition and battle boundaries. These are composed once per
@@ -110,6 +126,7 @@ pub(crate) struct RelicAbility {
 
 #[derive(Clone, Copy)]
 pub(crate) enum RelicEffect {
+    Active(&'static crate::ActiveAbilityDefinition),
     Actions(u8),
     EnemyRacingGoal(i32),
     SelfDefense,
@@ -137,6 +154,11 @@ impl Relic {
         use RelicReward::*;
         use RelicTrigger::*;
         match self {
+            Self::AlekhineBattery => &[Active(&crate::ActiveAbilityDefinition::ALEKHINE_BATTERY)],
+            Self::FrontlineLeap => &[Active(&crate::ActiveAbilityDefinition::FRONTLINE_LEAP)],
+            // These use dedicated battle handlers with per-piece state.
+            Self::IrregularAmbush | Self::DesperationBanner | Self::CellDivision
+            | Self::VanguardFrenzy | Self::PhantomReinforcements | Self::DressCode => &[],
             Self::GhostBoots => &[RandomMoveRights(2)],
             Self::FullyArmed => &[AlliedAttack(1)],
             Self::Pride => &[AlliedScore(2)],
@@ -242,7 +264,7 @@ impl RelicOpening {
                 AlliedScore(n) => opening.score += n,
                 RemoveRandomNonroyal => opening.remove_random_nonroyal = true,
                 RecruitRearPawn => opening.recruit_rear_pawn = true,
-                OpeningStatus(..) | Formation(_) | RunRule(_) | ShotAccuracy(..) | Reaction(_) => {}
+                Active(_) | OpeningStatus(..) | Formation(_) | RunRule(_) | ShotAccuracy(..) | Reaction(_) => {}
             }
         }
         opening
@@ -312,6 +334,10 @@ impl Relic {
     pub fn rarity(self) -> Rarity {
         use Rarity::*;
         match self {
+            Self::AlekhineBattery | Self::FrontlineLeap | Self::DesperationBanner
+            | Self::PhantomReinforcements => Rare,
+            Self::CellDivision => Legendary,
+            Self::DressCode => Epic,
             Self::GhostBoots => Rare,
             Self::FullyArmed => Rare,
             Self::Pride => Rare,
@@ -327,8 +353,16 @@ impl Relic {
             _ => Common,
         }
     }
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
+            Self::AlekhineBattery => "알레킨의 포대",
+            Self::FrontlineLeap => "전선 도약",
+            Self::IrregularAmbush => "변칙 기습",
+            Self::DesperationBanner => "결사대의 깃발",
+            Self::CellDivision => "세포 분열",
+            Self::VanguardFrenzy => "선봉의 광기",
+            Self::PhantomReinforcements => "환각의 증원",
+            Self::DressCode => "복장 불량",
             Self::Haste => "민첩성",
             Self::GhostBoots => "유체화 신발",
             Self::FullyArmed => "완전무장",
@@ -364,8 +398,16 @@ impl Relic {
             Self::BlueberryIceCream => "블루베리 아이스크림",
         }
     }
-    pub fn description(self) -> &'static str {
+    pub const fn description(self) -> &'static str {
         match self {
+            Self::AlekhineBattery => "턴당 한 번, 같은 가로줄이나 세로줄에서 사이가 빈 아군 룩 계열과 퀸 계열의 위치를 교환합니다. 마나와 턴을 소모하지 않으며, 로얄이 포함되면 마나 +1. 교환 후 아군 로얄이 공격받는 수는 금지됩니다.",
+            Self::FrontlineLeap => "전투당 두 번, 상하 또는 좌우로 아군 폰 계열 두 기 사이에 있는 아군을 같은 조건의 빈칸으로 옮깁니다. 마나와 턴을 소모하지 않으며, 비로얄은 이번 턴 이동 마나 -1(최소 0). 도약 후 아군 로얄이 공격받는 수는 금지됩니다.",
+            Self::IrregularAmbush => "직전 적 턴에 가로나 세로로 두 칸 이상 직선 이동해 아군의 상하좌우에 멈춘 적을, 폰 계열을 제외한 아군이 통과 칸으로 이동하며 포획할 수 있습니다. 포획 성공 시 쓴 마나의 절반을 올림해 돌려받습니다. 아군 로얄이 공격받는 수는 금지됩니다.",
+            Self::DesperationBanner => "전투 시작 시 아군 폰 계열은 앞이 비면 한 칸 전진하고, 모두 자폭을 얻습니다. 포획한 적이 로얄이나 보스가 아니면 함께 제거하고 마나 +1. 적 턴에 얻은 마나는 다음 아군 턴 회복 후 받습니다. 자폭으로 제거한 적은 영입할 수 없습니다.",
+            Self::CellDivision => "아군 폰 계열이 적을 포획하면 포획 칸의 앞, 왼쪽, 오른쪽, 뒤 순으로 첫 빈칸에 이동 마나가 0인 임시 폰을 소환합니다. 전투당 최대 네 기. 승진과 강화가 불가능하며 전투가 끝나면 사라집니다.",
+            Self::VanguardFrenzy => "전투 시작 시 무작위 아군 폰 계열 최대 세 기에 광란을 부여합니다. 첫 이동부터 연속으로 포획할 때마다 이번 턴에 한해 다음 이동이 무료입니다(최대 두 번). 한 연쇄에서 두 기 이상 처치할 때마다 승리 보상 금화 +5.",
+            Self::PhantomReinforcements => "아군 턴 시작에 a1이 빈 횟수가 다섯 번 쌓이면 임시 룩을 소환합니다. 전투 시작부터 비었다면 처음에는 세 번만 필요합니다. 소환 턴의 첫 이동은 무료이며, 전투가 끝나면 사라집니다.",
+            Self::DressCode => "일반 전투 시작 시 적 비로얄 나이트·비숍 계열을 무작위로 최대 두 기 추방합니다. 추방한 기물은 영입·추출할 수 없으며, 한 기당 승리 보상 금화 -3(최소 0). 엘리트·보스 전투에서는 발동하지 않습니다.",
             Self::Haste => "아군이 한 턴에 최대 두 번 움직일 수 있습니다.",
             Self::GhostBoots => "전투 시작 시 무작위 아군 하나에 행마권 2.",
             Self::FullyArmed => "모든 아군의 공격력 +1.",
@@ -413,23 +455,31 @@ impl Relic {
     }
 }
 
-pub const CATALOG_RELICS: &[Relic] = &[
-    Relic::Omnipotence,
-    Relic::SelfDefense,
-    Relic::KingsIndian,
-    Relic::QueensIndian,
-    Relic::Hedgehog,
+pub const DUNGEON_RELICS: &[Relic] = &[
+    // Existing 11
+    Relic::Sugar,
+    Relic::DevilSugar,
     Relic::IceCream,
     Relic::FullyArmed,
     Relic::Pride,
-    Relic::AlekhineMuzzle,
-    Relic::PalaceFamily,
-    Relic::DevilSugar,
-    Relic::Sugar,
-    Relic::Initiative,
     Relic::StrawberryIceCream,
     Relic::BlueberryIceCream,
+    Relic::Reinforcement,
+    Relic::SelfDefense,
+    Relic::RecruitmentOffice,
+    Relic::Initiative,
+    // New 8
+    Relic::AlekhineBattery,
+    Relic::FrontlineLeap,
+    Relic::IrregularAmbush,
+    Relic::DesperationBanner,
+    Relic::CellDivision,
+    Relic::VanguardFrenzy,
+    Relic::PhantomReinforcements,
+    Relic::DressCode,
 ];
+
+pub const CATALOG_RELICS: &[Relic] = DUNGEON_RELICS;
 
 pub const PALACE_FAMILY: [(i32, i32); 16] = [
     (3, 7),

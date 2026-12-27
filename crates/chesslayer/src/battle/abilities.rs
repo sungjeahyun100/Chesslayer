@@ -174,10 +174,10 @@ mod tests {
             position: Some(origin),
             moved: false,
             upgrades: vec![],
-            persistent: BTreeMap::new(),
+            persistent: if id == 2 { [("royal".into(), 1)].into() } else { Default::default() },
             random_abilities: vec![],
         };
-        let enemy = |id, kind, position| EnemyPiece { id, kind, position };
+        let enemy = |id, kind, position| EnemyPiece { id, kind, position, stats_override: None };
         let mut battle = Battle::with_rules(
             BattleStart {
                 players: vec![

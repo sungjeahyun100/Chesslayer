@@ -23,6 +23,7 @@ fn catalog_entries_are_unique_and_connected() {
             id: 100,
             kind: definition.kind,
             position: Position::new(4, 0),
+            stats_override: None,
         }];
         // A corpse is neutral and cannot itself satisfy a living royal objective.
         let royal_id = if definition.kind == pieces::CORPSE {
@@ -30,6 +31,7 @@ fn catalog_entries_are_unique_and_connected() {
                 id: 101,
                 kind: KING,
                 position: Position::new(0, 0),
+                stats_override: None,
             });
             101
         } else {
@@ -100,11 +102,10 @@ fn compendium_reads_the_registered_piece_catalog_and_upgrades() {
         }
     }
     let phoenix = pieces::definition(pieces::NOVA_PHOENIX).unwrap();
-    let standalone_egg = pieces::definition(pieces::DIVINE_EGG).unwrap();
-    assert_eq!(
-        phoenix.presentation_view(pieces::NOVA_PHOENIX_EGG_LAYER),
-        standalone_egg.presentation_view(standalone_egg.initial_layer)
-    );
+    for key in ["prime_minister", "divine_egg", "typhoon", "centaur"] {
+        assert!(catalog.definition_for_key(key).is_none(), "{key}");
+    }
+    assert_eq!(phoenix.image_key(pieces::NOVA_PHOENIX_EGG_LAYER), "divine_egg");
 }
 
 #[test]

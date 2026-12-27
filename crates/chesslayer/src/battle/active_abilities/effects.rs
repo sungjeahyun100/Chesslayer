@@ -14,6 +14,9 @@ impl Battle {
         let at = action.targets.first().copied().unwrap_or(from);
         let mut impact = ActionImpact::new(ActionResult::None);
         match effect {
+            ActiveAbilityEffect::RelicPlacement => {
+                impact.relocations = self.place_by_relic(actor, from, at, action.id)?;
+            }
             ActiveAbilityEffect::FloorOne(ability) => {
                 return self.resolve_floor_one_ability(actor, action, ability);
             }

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Snapshot } from "../src/types";
-import { startDungeonFromTitle } from "./helpers/uiRuns";
+import { enterMainHub, startDungeonFromTitle } from "./helpers/uiRuns";
 
 test("선택 없이 시작하고 원정 현황과 마나 전투를 표시한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -90,6 +90,7 @@ test("선택 없이 시작하고 원정 현황과 마나 전투를 표시한다"
   await expect(f1).not.toHaveAttribute("data-mana-cost", "3");
 
   await page.reload();
+  await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.locator('.board .piece.owner-0[data-cell="51"]')).toBeVisible();
   await expect(mana).toHaveText("1");
@@ -258,8 +259,8 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
     const catalog = JSON.parse(expedition_debug_piece_catalog()) as Array<{ kind: number; key: string }>;
     const kindOf = (key: string) => catalog.find((p) => p.key === key)!.kind;
     const pawnKind = kindOf("pawn");
+    const lobsterKind = kindOf("lobster");
     const tempestKind = kindOf("tempest_pawn");
-    const typhoonKind = kindOf("typhoon_pawn");
     const axeKind = kindOf("axe_infantry");
 
     // 불완전한 진화석 1개(50%)가 1회차에 확실히 실패하는 시드를 결정론적으로 탐색
@@ -274,7 +275,7 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
       }));
       probe.dispatch(JSON.stringify({ type: "select_node", id: 0 }));
       const after = JSON.parse(probe.dispatch(JSON.stringify({
-        type: "evolve", piece_id: 200, target: tempestKind, stone: "imperfect", count: 1,
+        type: "evolve", piece_id: 200, target: lobsterKind, stone: "imperfect", count: 1,
       }))) as Snapshot;
       const p = after.rest_options.find((item) => item.id === 200);
       probe.free();
@@ -308,7 +309,7 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
     const game = WebGame.start_expedition_debugger(JSON.stringify(config));
     localStorage.setItem("chesslayer.expedition-debugger.run.v2", game.export_state());
     game.free();
-    return { pawnKind, tempestKind, typhoonKind, axeKind };
+    return { pawnKind, lobsterKind, tempestKind, axeKind };
   });
 
   await page.reload();
@@ -323,10 +324,10 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
   const screen = page.getByRole("region", { name: "폰 강화 트리", exact: true });
   await expect(screen).toBeVisible();
 
-  // 노드 상태 확인: 현재 기물(폰), 즉시 강화 가능(템페스트 폰), 선행 조건 미충족 잠금(태풍 폰)
+  // 노드 상태 확인: 현재 기물(폰), 즉시 강화 가능(랍스타), 선행 조건 미충족 잠금(템페스트 폰)
   await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.pawnKind}"]`)).toHaveAttribute("data-ut-status", "current");
-  await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`)).toHaveAttribute("data-ut-status", "available");
-  await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.typhoonKind}"]`)).toHaveAttribute("data-ut-status", "locked");
+  await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.lobsterKind}"]`)).toHaveAttribute("data-ut-status", "available");
+  await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`)).toHaveAttribute("data-ut-status", "locked");
 
   // 기물 종류별 상세정보 비용 확인: 폰(1) vs 도끼 보병(2)
   await screen.locator(`.ut-node[data-ut-kind="${kinds.pawnKind}"]`).click();
@@ -348,24 +349,24 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
   await axeRollout.getByRole("button", { name: "선택 패널 닫기" }).click();
 
   // 잠긴 노드 클릭 -> 롤아웃 패널 표시 + 강화하기 버튼 비활성화 + 사유 표시
-  await screen.locator(`.ut-node[data-ut-kind="${kinds.typhoonKind}"]`).click();
-  const rolloutLocked = screen.getByRole("dialog", { name: "태풍 폰 강화 정보" });
+  await screen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`).click();
+  const rolloutLocked = screen.getByRole("dialog", { name: "템페스트 폰 강화 정보" });
   await expect(rolloutLocked).toBeVisible();
   await expect(rolloutLocked.getByRole("button", { name: "강화하기" })).toBeDisabled();
   await expect(rolloutLocked).toContainText("이전 강화 단계");
 
-  // 다른 노드(템페스트 폰) 선택 -> 기존 패널 접히고 새 노드 옆에 롤아웃
-  await screen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`).click();
+  // 다른 노드(랍스타) 선택 -> 기존 패널 접히고 새 노드 옆에 롤아웃
+  await screen.locator(`.ut-node[data-ut-kind="${kinds.lobsterKind}"]`).click();
   await expect(rolloutLocked).toHaveCount(0);
-  const rollout = screen.getByRole("dialog", { name: "템페스트 폰 강화 정보" });
+  const rollout = screen.getByRole("dialog", { name: "랍스타 강화 정보" });
   await expect(rollout).toBeVisible();
   await rollout.getByRole("button", { name: "강화하기" }).click();
 
   // 강화 집중 화면 진입 및 강화석 슬롯·확률 상호작용
-  const focus = screen.getByRole("complementary", { name: "템페스트 폰 강화 집중 화면" });
+  const focus = screen.getByRole("complementary", { name: "랍스타 강화 집중 화면" });
   await expect(focus).toBeVisible();
   await expect(focus).toContainText("폰");
-  await expect(focus).toContainText("템페스트 폰");
+  await expect(focus).toContainText("랍스타");
 
   const imperfectSlot0 = focus.locator('[data-stone-slot="0"]');
   const imperfectSlot1 = focus.locator('[data-stone-slot="1"]');
@@ -404,37 +405,37 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
   await expect(screen.locator('[data-item-id="imperfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("4");
   await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.pawnKind}"]`)).toHaveAttribute("data-ut-status", "current");
 
-  // 2) 강화 성공 사례 (100% 확정): 완전 진화석 투입 후 실행 -> 트리 복귀 + 태풍 폰 활성화 + 분기(도끼 보병) 비활성
+  // 2) 강화 성공 사례 (100% 확정): 완전 진화석 투입 후 실행 -> 트리 복귀 + 템페스트 폰 활성화 + 분기(도끼 보병) 비활성
   await perfectSlot.click();
   await focus.getByRole("button", { name: /강화 실행.*100% 확정/ }).click();
   await expect(focus).toHaveCount(0);
-  const upgradedScreen = page.getByRole("region", { name: "템페스트 폰 강화 트리", exact: true });
+  const upgradedScreen = page.getByRole("region", { name: "랍스타 강화 트리", exact: true });
   await expect(upgradedScreen).toBeVisible();
-  await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`)).toHaveAttribute("data-ut-status", "current");
+  await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.lobsterKind}"]`)).toHaveAttribute("data-ut-status", "current");
   await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.pawnKind}"]`)).toHaveAttribute("data-ut-status", "passed");
-  await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.typhoonKind}"]`)).toHaveAttribute("data-ut-status", "available");
+  await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`)).toHaveAttribute("data-ut-status", "available");
   await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.axeKind}"]`)).toHaveAttribute("data-ut-status", "inactive_branch");
 
-  // 3) 상단 소모품 바에서 현자의 돌 변환 (불완전 4 + 현자의 돌 1 -> 완전 1) 및 연속 2차 강화 (태풍 폰)
+  // 3) 상단 소모품 바에서 현자의 돌 변환 (불완전 4 + 현자의 돌 1 -> 완전 1) 및 연속 2차 강화 (템페스트 폰)
   await upgradedScreen.locator('[data-item-id="philosophers_stone"]').click();
   await upgradedScreen.getByRole("button", { name: /완전한 진화석 1개로 변환/ }).click();
   await expect(upgradedScreen.locator('[data-item-id="imperfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("0");
   await expect(upgradedScreen.locator('[data-item-id="perfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("1");
 
-  await upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.typhoonKind}"]`).click();
-  await upgradedScreen.getByRole("dialog", { name: "태풍 폰 강화 정보" }).getByRole("button", { name: "강화하기" }).click();
+  await upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`).click();
+  await upgradedScreen.getByRole("dialog", { name: "템페스트 폰 강화 정보" }).getByRole("button", { name: "강화하기" }).click();
   await upgradedScreen.locator('[data-perfect-slot="true"]').click();
   await upgradedScreen.getByRole("button", { name: /강화 실행.*100% 확정/ }).click();
 
-  const typhoonScreen = page.getByRole("region", { name: "태풍 폰 강화 트리", exact: true });
-  await expect(typhoonScreen).toBeVisible();
+  const tempestScreen = page.getByRole("region", { name: "템페스트 폰 강화 트리", exact: true });
+  await expect(tempestScreen).toBeVisible();
 
-  // 허브로 복귀 시 a2 시작 좌표에 태풍 폰이 반영되고 경험 추출석으로 초기화 가능
-  await typhoonScreen.getByRole("button", { name: "허브로 돌아가기" }).click();
-  await expect(board.locator('.expedition-board-square[data-square="a2"]')).toHaveAttribute("aria-label", /태풍 폰/);
+  // 허브로 복귀 시 a2 시작 좌표에 템페스트 폰이 반영되고 경험 추출석으로 초기화 가능
+  await tempestScreen.getByRole("button", { name: "허브로 돌아가기" }).click();
+  await expect(board.locator('.expedition-board-square[data-square="a2"]')).toHaveAttribute("aria-label", /템페스트 폰/);
 
   await hub.locator('[data-item-id="extraction_stone"]').click();
-  await hub.getByRole("button", { name: /태풍 폰 경험 추출/ }).click();
+  await hub.getByRole("button", { name: /템페스트 폰 경험 추출/ }).click();
   await expect(board.locator('.expedition-board-square[data-square="a2"]')).toHaveAttribute("aria-label", /a2 폰$/);
   await expect(hub.locator('[data-item-id="perfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("2");
 

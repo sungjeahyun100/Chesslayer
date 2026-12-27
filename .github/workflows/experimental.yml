@@ -1,0 +1,75 @@
+name: Deploy Chesslayer experiment
+
+on:
+  push:
+    branches:
+      - 'version/v*'
+      - 'hotfix/**'
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'crates/*/Cargo.toml'
+      - 'crates/*/build.rs'
+      - 'crates/*/src/**'
+      - '!crates/*/src/**/*_tests.rs'
+      - '.github/actions/prepare-web/**'
+      - 'web/**'
+      - '!web/tests/**'
+      - '!web/playwright.config.*'
+      - '.github/workflows/experimental.yml'
+      - '!**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/heads/version/v') || startsWith(github.ref, 'refs/heads/hotfix/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - uses: ./.github/actions/prepare-web
+
+      - name: Build frontend
+        run: npm run build --prefix web
+        env:
+          VITE_BUILD_BRANCH: ${{ github.ref_name }}
+          VITE_BUILD_SHA: ${{ github.sha }}
+
+      - name: Save experimental build
+        uses: actions/upload-artifact@v4
+        with:
+          name: chesslayer-experiment-${{ github.run_id }}
+          path: web/dist
+          retention-days: 7
+
+      - name: Set Pages production branch
+        if: github.ref_name == (vars.CHESSLAYER_TEST_PRODUCTION_BRANCH || 'version/v1.0.0')
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          response=$(curl --fail-with-body --silent --show-error \
+            --request PATCH \
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects/chesslayer-test" \
+            --header "Authorization: Bearer ${CF_API_TOKEN}" \
+            --header 'Content-Type: application/json' \
+            --data "$(jq -n --arg branch "$GITHUB_REF_NAME" '{production_branch: $branch}')")
+          printf '%s' "$response" | jq -e --arg branch "$GITHUB_REF_NAME" \
+            '.success == true and .result.production_branch == $branch'
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy web/dist --project-name=chesslayer-test

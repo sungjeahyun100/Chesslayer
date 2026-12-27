@@ -99,7 +99,7 @@ export function GameScreen({ snapshot, lastDispatch, displayState: state, send: 
   });
   const clock = useBattleClock(
     snapshot,
-    snapshot.phase === "combat" && snapshot.turn === 0 && !input.policy.blocked && !input.promotion,
+    snapshot.phase === "combat" && snapshot.turn === 0 && input.policy.board,
     dispatchCommand,
   );
   const drag = useBoardDrag(snapshot, input, boardRef);

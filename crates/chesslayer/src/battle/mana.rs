@@ -136,10 +136,21 @@ impl Battle {
             PlayerMovement::Mana(cost) => cost(self, piece),
             movement => movement.mana_cost_for_kind(piece.kind)?,
         };
-        Some(base.saturating_add_signed(self.piece_move_mana_delta(piece.id)))
+        let relics = &self.mechanics.relic_state;
+        if relics.split_pawns.contains(&piece.id)
+            || relics.free_rook == Some(piece.id)
+            || relics.frenzy.get(&piece.id).is_some_and(|&moves| moves > 0)
+        {
+            return Some(0);
+        }
+        let cost = base.saturating_add_signed(self.piece_move_mana_delta(piece.id));
+        Some(cost.saturating_sub(u32::from(relics.leap_discount.contains(&piece.id))))
     }
 
     pub fn ability_mana_cost(&self, piece: Piece, ability: ActiveAbilityId) -> Option<u32> {
+        if matches!(ability, ActiveAbilityId::AlekhineBattery | ActiveAbilityId::FrontlineLeap) {
+            return None;
+        }
         self.rules
             .ability_mana_cost
             .filter(|_| piece.owner == PLAYER)
@@ -190,11 +201,13 @@ mod tests {
                         id: 100,
                         kind: KING,
                         position: Position::new(7, 0),
+                        stats_override: None,
                     },
                     EnemyPiece {
                         id: 101,
                         kind: ROOK,
                         position: Position::new(0, 3),
+                        stats_override: None,
                     },
                 ],
                 royal_id: 100,

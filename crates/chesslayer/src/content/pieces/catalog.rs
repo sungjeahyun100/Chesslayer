@@ -115,10 +115,6 @@ impl PieceCatalog {
             .find_map(crate::ActiveAbilityDefinition::shot_profile)
     }
 
-    pub fn is_royal(&self, kind: PieceType) -> bool {
-        self.definition(kind).is_some_and(|piece| piece.royal)
-    }
-
     pub fn is_pawn(&self, kind: PieceType) -> bool {
         self.definition(kind).is_some_and(|piece| piece.pawn)
     }

@@ -46,11 +46,13 @@ mod smoke {
                         id: 101,
                         kind: PAWN,
                         position: Position::new(3, 3),
+                        stats_override: None,
                     },
                     EnemyPiece {
                         id: 100,
                         kind: KING,
                         position: Position::new(7, 0),
+                        stats_override: None,
                     },
                 ],
                 royal_id: 100,
@@ -729,7 +731,7 @@ mod smoke {
                     position: Some(Position::new(4, 7)),
                     moved: false,
                     upgrades: vec![],
-                    persistent: BTreeMap::new(),
+                    persistent: [("royal".into(), 1)].into(),
                     random_abilities: vec![],
                 },
             ],
@@ -739,16 +741,19 @@ mod smoke {
                         id: 100,
                         kind: KING,
                         position: Position::new(7, 0),
+                        stats_override: None,
                     },
                     EnemyPiece {
                         id: 101,
                         kind: PAWN,
                         position: Position::new(2, 3),
+                        stats_override: None,
                     },
                     EnemyPiece {
                         id: 102,
                         kind: PAWN,
                         position: Position::new(5, 3),
+                        stats_override: None,
                     },
                 ],
                 royal_id: 100,
@@ -832,7 +837,7 @@ mod smoke {
                     position: Some(Position::new(4, 7)),
                     moved: false,
                     upgrades: vec![],
-                    persistent: BTreeMap::new(),
+                    persistent: [("royal".into(), 1)].into(),
                     random_abilities: vec![],
                 },
                 PlayerPiece {
@@ -852,11 +857,13 @@ mod smoke {
                         id: 100,
                         kind: KING,
                         position: Position::new(7, 0),
+                        stats_override: None,
                     },
                     EnemyPiece {
                         id: 101,
                         kind: pieces::MORTAR,
                         position: Position::new(3, 1),
+                        stats_override: None,
                     },
                 ],
                 royal_id: 100,
@@ -905,8 +912,8 @@ mod smoke {
             .iter_mut()
             .find(|p| p.id == 1)
             .unwrap()
-            .upgrades = vec!["rifleman".into(), "sniper".into()];
-        battle.mechanics.statuses.entry(1).or_default().weakness = 2;
+            .upgrades = vec!["stealth_bishop".into(), "rifleman".into(), "sniper".into()];
+        battle.mechanics.statuses.entry(1).or_default().weakness = 3;
         battle.start_mechanics_turn().unwrap();
         assert_eq!(battle.piece_position(1).unwrap().1.kind, BISHOP);
         let owned = battle.players.iter().find(|p| p.id == 1).unwrap();
@@ -937,6 +944,7 @@ mod smoke {
                             KING
                         },
                         position: Position::new(4, 0),
+                        stats_override: None,
                     }],
                     royal_id: 100,
                     additional_royal_ids: vec![],
@@ -1027,6 +1035,7 @@ mod smoke {
                     id: 100,
                     kind: KING,
                     position: Position::new(7, 0),
+                    stats_override: None,
                 }],
                 royal_id: 100,
                 additional_royal_ids: vec![],
@@ -1103,6 +1112,7 @@ mod ordnance_tests {
                     id: 100,
                     kind: KING,
                     position: p(3, 3),
+                    stats_override: None,
                 }],
                 royal_id: 100,
                 additional_royal_ids: vec![],

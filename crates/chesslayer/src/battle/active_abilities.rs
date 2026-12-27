@@ -2,6 +2,7 @@
 use super::specials::monopiece::FloorOneAbility;
 use super::*;
 use crate::{ActionStep, Effect};
+use crate::content::Relic;
 
 mod effects;
 mod execution;
@@ -40,13 +41,13 @@ pub enum ActiveAbilityId {
     PositionShift,
     UnequalExchange,
     Vampirism,
-    Whirlwind,
-    Escort,
     SpaceExpansion,
     TimeStop,
     SpaceErasure,
     Annihilation,
     BuildBarrier,
+    AlekhineBattery,
+    FrontlineLeap,
     #[serde(untagged)]
     Custom(CustomActiveAbilityId),
 }
@@ -140,6 +141,8 @@ impl BattleAction {
             Self::Ability(action) => {
                 let effect = match action.id {
                     ActiveAbilityId::KingReposition
+                    | ActiveAbilityId::AlekhineBattery
+                    | ActiveAbilityId::FrontlineLeap
                     | ActiveAbilityId::PlantExplosive
                     | ActiveAbilityId::IgniteExplosives
                     | ActiveAbilityId::Custom(_) => return None,
@@ -169,6 +172,7 @@ impl AbilityAction {
         matches!(
             self.id,
             ActiveAbilityId::TyphoonShift | ActiveAbilityId::PositionShift
+                | ActiveAbilityId::AlekhineBattery | ActiveAbilityId::FrontlineLeap
         )
     }
 
@@ -178,11 +182,12 @@ impl AbilityAction {
         (!matches!(
             self.id,
             ActiveAbilityId::TyphoonShift
+                | ActiveAbilityId::AlekhineBattery
+                | ActiveAbilityId::FrontlineLeap
                 | ActiveAbilityId::KingReposition
                 | ActiveAbilityId::PlantExplosive
                 | ActiveAbilityId::IgniteExplosives
                 | ActiveAbilityId::PositionShift
-                | ActiveAbilityId::Escort
                 | ActiveAbilityId::SpaceErasure
                 | ActiveAbilityId::BuildBarrier
         ))
@@ -272,6 +277,7 @@ enum Condition {
 
 #[derive(Debug, Clone, Copy)]
 enum Targeting {
+    RelicPlacement,
     Origin,
     AdjacentUnmarked,
     Ignition,
@@ -294,6 +300,7 @@ enum Cost {
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ActiveAbilityEffect {
+    RelicPlacement,
     PlantExplosive,
     IgniteExplosives,
     Shoot(ShotProfile),
@@ -315,6 +322,7 @@ pub(super) enum ActiveAbilityEffect {
 impl ActiveAbilityEffect {
     const fn id(self) -> &'static str {
         match self {
+            Self::RelicPlacement => "reposition",
             Self::PlantExplosive => "plant_explosive",
             Self::IgniteExplosives => "ignite_explosives",
             Self::Shoot(profile) => match profile.impact {
@@ -389,6 +397,33 @@ pub struct ActiveAbilityDefinition {
 }
 
 impl ActiveAbilityDefinition {
+    pub(crate) const ALEKHINE_BATTERY: Self = Self::relic_placement(
+        ActiveAbilityId::AlekhineBattery, Relic::AlekhineBattery, "⇄", "턴당 1회 · 턴 유지",
+    );
+    pub(crate) const FRONTLINE_LEAP: Self = Self::relic_placement(
+        ActiveAbilityId::FrontlineLeap, Relic::FrontlineLeap, "⇥", "전투당 2회 · 턴 유지",
+    );
+
+    const fn relic_placement(
+        id: ActiveAbilityId, relic: Relic, icon: &'static str, condition: &'static str,
+    ) -> Self {
+        Self {
+            id,
+            name: relic.name(),
+            description: relic.description(),
+            icon,
+            presentation_condition: Some(condition),
+            condition: Condition::Available,
+            targeting: Targeting::RelicPlacement,
+            cost: Cost::None,
+            mana_cost: 0,
+            cooldown: 0,
+            effect: ActiveAbilityEffect::RelicPlacement,
+            action_cost: ActionCost::Nonmovement,
+            turn_rule: TurnRule::ActionBudget,
+        }
+    }
+
     pub const fn custom(ability: CustomActiveAbility) -> Self {
         Self {
             id: ActiveAbilityId::Custom(ability.id),
@@ -429,16 +464,6 @@ impl ActiveAbilityDefinition {
         "흡혈",
         "행마 범위의 기물에 피해 2를 주고 자신의 체력을 2 높입니다.",
     );
-    pub(crate) const WHIRLWIND: Self = Self::floor_one(
-        FloorOneAbility::Whirlwind,
-        "소용돌이",
-        "자신과 상대 로얄을 제외한 기물의 위치를 뒤섞습니다.",
-    );
-    pub(crate) const ESCORT: Self = Self::floor_one(
-        FloorOneAbility::Escort,
-        "연행",
-        "상대 비로얄 기물 하나를 인접한 빈 칸으로 끌어옵니다.",
-    );
     pub(crate) const SPACE_EXPANSION: Self = Self::floor_one(
         FloorOneAbility::SpaceExpansion,
         "공간 팽창",
@@ -476,8 +501,6 @@ impl ActiveAbilityDefinition {
             PositionShift => ("⇄", "턴 종료"),
             UnequalExchange => ("⚖", "시체 전량 소모 · 턴 종료"),
             Vampirism => ("❖", "행마 범위 · 턴 종료"),
-            Whirlwind => ("◎", "턴 종료"),
-            Escort => ("↦", "턴 종료"),
             SpaceExpansion => ("⬚", "2수 지속 · 턴 종료"),
             TimeStop => ("◷", "3턴 지속 · 턴 종료"),
             SpaceErasure => ("⇥", "턴 종료"),
@@ -547,7 +570,7 @@ impl ActiveAbilityDefinition {
             targeting: Targeting::Shot,
             cost: Cost::None,
             mana_cost: 0,
-            cooldown: 0,
+            cooldown: 1,
             effect: ActiveAbilityEffect::Shoot(profile),
             action_cost: ActionCost::Standard,
             turn_rule: TurnRule::EndAfterShot,

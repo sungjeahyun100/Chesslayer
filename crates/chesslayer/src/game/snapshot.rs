@@ -201,7 +201,14 @@ impl Game {
                                 }) => Some(action),
                             _ => None,
                         })
-                        .map(move |a| MoveView {
+                        .map(move |a| {
+                            let victim = self.battle.ambush_victim(&a);
+                            MoveView {
+                            ambush_target: victim.map(battle_cell),
+                            ambush_label: victim.and_then(|at| {
+                                let enemy = self.battle.board.piece_at(at).ok()??;
+                                Some(format!("변칙 기습 · {} {} 포획", square(at), self.battle.active_piece_name(enemy)))
+                            }),
                             from: p.cell,
                             to: battle_cell(a.steps().last().unwrap().move_to),
                             mana_cost: p.move_mana_cost,
@@ -217,7 +224,7 @@ impl Game {
                                     })
                                 },
                             ),
-                        })
+                        }})
                 })
                 .collect()
         } else {
@@ -394,6 +401,15 @@ impl Game {
         } else {
             vec![]
         };
+        let relic_availability = crate::battle::RelicActionAvailability {
+            alekhine_battery: abilities
+                .iter()
+                .any(|a| a.id == ActiveAbilityId::AlekhineBattery && !a.targets.is_empty()),
+            frontline_leap: abilities
+                .iter()
+                .any(|a| a.id == ActiveAbilityId::FrontlineLeap && !a.targets.is_empty()),
+            irregular_ambush: moves.iter().any(|m| m.ambush_target.is_some()),
+        };
         let active_dungeon = self.active_dungeon();
         let expedition = ExpeditionView {
             kind: self.route.kind,
@@ -495,6 +511,17 @@ impl Game {
                 .map(|r| RelicView {
                     id: *r,
                     rarity: r.rarity(),
+                    visual_state: if r.formation().is_some() {
+                        if Some(*r) == self.latest_formation() {
+                            crate::content::RelicVisualState::Passive
+                        } else {
+                            crate::content::RelicVisualState::Inactive
+                        }
+                    } else if self.phase == RunPhase::Combat {
+                        self.battle.relic_visual_state(*r, relic_availability)
+                    } else {
+                        crate::content::RelicVisualState::Passive
+                    },
                     status: if *r == Relic::Initiative {
                         Some(if self.phase != RunPhase::Combat {
                             "다음 전투 시작 시 보호가 활성화됩니다.".into()
@@ -1318,6 +1345,7 @@ impl RewardView {
             Reward::Relic(relic) => Self::Relic { definition: RelicView {
                 id: relic,
                 rarity: relic.rarity(),
+                visual_state: crate::content::RelicVisualState::Passive,
                 status: None,
                 name: relic.name(),
                 description: relic.description(),
@@ -1444,6 +1472,10 @@ pub struct ConcealedEnemyView {
 }
 #[derive(Serialize)]
 pub struct MoveView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ambush_target: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ambush_label: Option<String>,
     pub from: usize,
     pub to: usize,
     pub mana_cost: Option<u32>,
@@ -1470,6 +1502,7 @@ pub struct PromotionView {
 pub struct RelicView {
     pub id: Relic,
     pub rarity: Rarity,
+    pub visual_state: crate::content::RelicVisualState,
     pub name: &'static str,
     pub description: &'static str,
     pub status: Option<String>,

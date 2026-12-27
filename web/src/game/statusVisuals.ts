@@ -3,7 +3,8 @@ import type { Piece, Snapshot } from "../types";
 export type StatusKind = "ingredient" | "blessing" | "hunger" | "madness" | "guilt" | "weakness"
   | "incapacitated" | "dining" | "death_threshold" | "bell" | "temporary" | "aimed" | "propellant"
   | "entrenched_pending" | "entrenched_ready" | "suppressed" | "reckless" | "ward" | "pest" | "corpse_bags" | "spirit_bomb"
-  | "excited" | "movement_god" | "explosive" | "arbiter";
+  | "excited" | "movement_god" | "explosive" | "arbiter"
+  | "desperation" | "frenzy" | "leap_discount" | "free_move";
 export type StatusVisual = { kind: StatusKind; name: string; icon: string; description: string; count: number; label: string };
 export type StatusChange = { id: number; pieceId: number; cell: number; kind: StatusKind; event: "apply" | "stack" | "remove" | "trigger" };
 
@@ -30,6 +31,10 @@ export const statusDefinitions: Record<StatusKind, { name: string; icon: string;
   death_threshold: { name: "죽음의 문턱", icon: "☠", description: "다음 전투 시작 시 살아 있다면 즉시 사망합니다." },
   bell: { name: "다음 수 만찬의 종소리", icon: "♬", description: "만찬의 종소리 대상으로 지정되었습니다. 다음 종소리가 울릴 때 허기가 한 단계 심해집니다." },
   temporary: { name: "임시 기물", icon: "◌", description: "이번 전투에서만 함께하며, 정규 아군의 손실로 계산되지 않습니다." },
+  desperation: { name: "자폭", icon: "✷", description: "" },
+  frenzy: { name: "광란", icon: "ϟ", description: "" },
+  leap_discount: { name: "전선 도약", icon: "⇡", description: "" },
+  free_move: { name: "무료 이동", icon: "➜", description: "" },
   aimed: { name: "다음 사격 명중률", icon: "⌖", description: "다음 사격의 명중률 보정입니다." },
   propellant: { name: "다음 관통", icon: "⇥", description: "다음 관통 공격의 보정입니다." },
   entrenched_pending: { name: "진지 유지 중", icon: "▣", description: "진지를 유지하고 있습니다." },
@@ -50,7 +55,9 @@ export function statusVisuals(piece: Pick<Piece, "statuses" | "ward">): StatusVi
     const status = byId.get(kind);
     if (!status) return [];
     const stage = kind === "hunger" ? hungerStages[status.stacks - 1] : undefined;
-    return [{ kind, ...statusDefinitions[kind], ...stage, count: status.stacks, label: status.label }];
+    const definition = stage ?? statusDefinitions[kind];
+    return [{ kind, icon: statusDefinitions[kind].icon, name: definition.name,
+      description: status.description ?? definition.description, count: status.stacks, label: status.label }];
   });
 }
 

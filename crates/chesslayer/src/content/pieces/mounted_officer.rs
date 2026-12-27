@@ -9,7 +9,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         movement_only: true,
         ..PiecePresentation::new("킹 + 나이트")
     },
-    monster_only: true,
     value: 65,
     description: "킹과 나이트 행마를 모두 사용하며 나이트 이동은 기물을 뛰어넘습니다.",
     ..PieceDefinition::new(

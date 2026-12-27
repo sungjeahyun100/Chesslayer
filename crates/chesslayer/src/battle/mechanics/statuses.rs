@@ -46,7 +46,7 @@ impl Battle {
     pub(in crate::battle) fn initialize_statuses(&mut self) {
         self.mechanics.statuses.clear();
         self.mechanics.player_artillery = self.players.iter().any(|p| {
-            p.kind == pieces::WAREHOUSE && p.persistent.get("royal") != Some(&0)
+            p.kind == pieces::WAREHOUSE && self.is_royal_piece(p.id)
         });
         for p in &self.players {
             let mut runtime = PieceStatus::default();

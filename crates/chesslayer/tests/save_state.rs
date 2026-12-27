@@ -192,7 +192,7 @@ fn independent_battle_restores_with_programs_and_live_rng() {
             position: Some(chesslayer::Position::new(4, 6)),
             moved: false,
             upgrades: vec![],
-            persistent: Default::default(),
+            persistent: [("royal".into(), 1)].into(),
             random_abilities: vec![],
         }],
         encounter: chesslayer::Encounter {
@@ -202,6 +202,7 @@ fn independent_battle_restores_with_programs_and_live_rng() {
                 id: 100,
                 kind: pieces::KING,
                 position: chesslayer::Position::new(4, 0),
+                stats_override: None,
             }],
         },
     })
@@ -493,10 +494,10 @@ fn queued_piece_reactions_restore_the_source_and_apply_in_order() {
         position: Some(position),
         moved: false,
         upgrades: vec![],
-        persistent: Default::default(),
+        persistent: if id == 1 { [("royal".into(), 1)].into() } else { Default::default() },
         random_abilities: vec![],
     };
-    let enemy = |id, kind, position| EnemyPiece { id, kind, position };
+    let enemy = |id, kind, position| EnemyPiece { id, kind, position, stats_override: None };
     let mut battle = Battle::with_options(
         BattleStart {
             players: vec![
@@ -737,7 +738,7 @@ fn event_service_revision_and_random_growth_survive_resume() {
     let evolve = |revision| Command::EventAction {
         instance_id, revision,
         action: chesslayer::game::EventAction::Evolve {
-            piece_id: 4, target: pieces::TEMPEST_QUEEN,
+            piece_id: 4, target: pieces::AMAZON,
             stone: chesslayer::game::EvolutionStoneKind::Imperfect, count: 1,
         },
     };
@@ -758,7 +759,9 @@ fn event_service_revision_and_random_growth_survive_resume() {
 fn treasure_round_trips() {
     let mut game = Game::new(41).unwrap();
     game.debug_enter_node(NodeKind::Treasure, None).unwrap();
+    assert!(game.snapshot().node_reward.is_some());
     next(&mut game, Command::ClaimTreasure);
+    assert_eq!(game.relics.len(), 1);
 
     round_trip(&game);
 }

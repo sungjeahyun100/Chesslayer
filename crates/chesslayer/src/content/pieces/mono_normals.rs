@@ -1,5 +1,5 @@
 use super::{
-    centaur, corpse, king, vanguard_commander, PassivePresentation, PieceDefinition, PieceLayer,
+    corpse, king, royal_knight, PassivePresentation, PieceDefinition, PieceLayer,
     PiecePresentation,
 };
 use crate::ai::{intent::WeightedIntent, EnemyIntent, IntentPolicy};
@@ -9,26 +9,10 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
-pub const PRIME_MINISTER: PieceType = 112;
 pub const GUARDSMAN: PieceType = 113;
 pub const BARRIER: PieceType = 114;
 pub const SLIME: PieceType = 115;
 pub const MONSTER: PieceType = 116;
-
-pub const PRIME_MINISTER_DEFINITION: PieceDefinition = PieceDefinition {
-    presentation: PiecePresentation {
-        public_codex: true,
-        movement_only: true,
-        movement_archetype: vanguard_commander::DEFINITION.presentation.movement_archetype,
-        quick_movement: vanguard_commander::DEFINITION.presentation.quick_movement,
-        ..PiecePresentation::EMPTY
-    },
-    starting_stats: Some((1, 1)),
-    description: "한 행동에 킹처럼 최대 두 칸 이동합니다. 두 번째 걸음은 직진하거나 좌우 45도로 꺾으며 포획하면 멈춥니다.",
-    ..PieceDefinition::new(
-        PRIME_MINISTER, "prime_minister", "국무총리", vanguard_commander::DEFINITION.movement,
-    )
-};
 
 pub const GUARDSMAN_DEFINITION: PieceDefinition = PieceDefinition {
     presentation: PiecePresentation {
@@ -138,7 +122,7 @@ pub const SLIME_DEFINITION: PieceDefinition = PieceDefinition {
         ..PieceLayer::new(PENDING_SPLIT)
     }],
     description: SPLIT,
-    ..PieceDefinition::new(SLIME, "slime", "슬라임", centaur::DEFINITION.movement)
+    ..PieceDefinition::new(SLIME, "slime", "슬라임", royal_knight::DEFINITION.movement)
 };
 
 const SHOCK: &str =
@@ -177,5 +161,5 @@ pub const MONSTER_DEFINITION: PieceDefinition = PieceDefinition {
         },
     ],
     description: SHOCK,
-    ..PieceDefinition::new(MONSTER, "monster", "괴물", centaur::DEFINITION.movement)
+    ..PieceDefinition::new(MONSTER, "monster", "괴물", royal_knight::DEFINITION.movement)
 };

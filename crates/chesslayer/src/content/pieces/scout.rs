@@ -18,7 +18,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("나이트")
     },
-    monster_only: true,
     starting_bonuses: crate::battle::KindPassive { ward: true },
     value: 40,
     description: "나이트 도약. 매 전투 시작 시 가호를 얻습니다.",

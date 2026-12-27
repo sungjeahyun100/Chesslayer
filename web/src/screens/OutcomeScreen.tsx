@@ -153,6 +153,9 @@ export function OutcomeScreen({
             )}
           </h3>
           <p>{state.node_reward?.description}</p>
+          {state.node_reward?.status && (
+            <p className="relic-status" role="status">{state.node_reward.status}</p>
+          )}
           <div className="treasure-actions">
             <button className="primary large" onClick={() => send({ type: "claim_treasure" })}>
               보물 받고 맵으로 →

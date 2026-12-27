@@ -114,30 +114,30 @@ test("강화의 방(enhancement)에서 진화석 획득 연출 후 공용 강화
   await expect(scene.locator(".expedition-event-ceremony-card.is-stone-gain")).toHaveCount(0, { timeout: 4000 });
   await expect(scene.locator('[data-item-id="perfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("1");
 
-  // 보드의 강조된 퀸(d1) 클릭 -> 전체 화면 강화 트리 오픈 -> 템페스트 퀸으로 확정 진화
+  // 보드의 강조된 퀸(d1) 클릭 -> 전체 화면 강화 트리 오픈 -> 아마존으로 확정 진화
   const d1 = scene.locator('.expedition-board-square[data-square="d1"]');
   await expect(d1).toHaveAttribute("data-target", "true");
   await d1.click();
 
   const tree = page.getByRole("region", { name: "퀸 강화 트리", exact: true });
   await expect(tree).toBeVisible();
-  await tree.getByRole("button", { name: /^템페스트 퀸 ·/ }).click();
+  await tree.getByRole("button", { name: /^아마존 ·/ }).click();
   await tree.getByRole("button", { name: "강화하기" }).click();
   await tree.locator('[data-perfect-slot="true"]').click();
   await tree.getByRole("button", { name: /강화 실행.*100%/ }).click();
 
-  const upgradedTree = page.getByRole("region", { name: "템페스트 퀸 강화 트리", exact: true });
+  const upgradedTree = page.getByRole("region", { name: "아마존 강화 트리", exact: true });
   await expect(upgradedTree).toBeVisible({ timeout: 5000 });
   await upgradedTree.getByRole("button", { name: /방으로 돌아가기/ }).click();
 
   // 방으로 복귀 시 진화된 기물과 소비된 진화석 수량이 반영되고, 새로고침해도 재지급되지 않는다.
-  await expect(scene.locator('.expedition-board-square[data-square="d1"]')).toHaveAttribute("aria-label", /템페스트 퀸/);
+  await expect(scene.locator('.expedition-board-square[data-square="d1"]')).toHaveAttribute("aria-label", /아마존/);
   await expect(scene.locator('[data-item-id="perfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("0");
 
   await page.reload();
   await page.getByRole("button", { name: "진행 중 원정 이어하기" }).click();
   await expect(game.locator('[data-item-id="perfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("0");
-  await expect(game.locator('.expedition-board-square[data-square="d1"]')).toHaveAttribute("aria-label", /템페스트 퀸/);
+  await expect(game.locator('.expedition-board-square[data-square="d1"]')).toHaveAttribute("aria-label", /아마존/);
 
   await game.getByRole("button", { name: /원정 경로로 돌아가기/ }).click();
   await expect(page.locator(".act-map-screen")).toBeVisible();

@@ -4,7 +4,6 @@ export interface DebugPieceEntry {
   kind: number;
   key: string;
   name: string;
-  royal: boolean;
   description: string;
   monster_only: boolean;
   monopiece: boolean;
@@ -53,6 +52,7 @@ export interface StarterPiece {
   key: string;
   name: string;
   cell: number;
+  royal: boolean;
 }
 
 export interface EditorRosterPiece {

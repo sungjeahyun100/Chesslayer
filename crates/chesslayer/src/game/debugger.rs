@@ -345,13 +345,6 @@ impl Game {
                 roster
                     .iter()
                     .find(|piece| piece.id == self.battle.king_id && piece.position.is_some())
-                    .or_else(|| {
-                        roster.iter().find(|piece| {
-                            piece.position.is_some()
-                                && (pieces::registry().is_royal(piece.kind)
-                                    || piece.kind == pieces::WAREHOUSE)
-                        })
-                    })
                     .map(|piece| piece.id)
             })
             .ok_or("생존한 로얄 기물을 지정하세요.")?;

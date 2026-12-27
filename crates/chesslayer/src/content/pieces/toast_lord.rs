@@ -19,7 +19,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("킹")
     },
-    royal: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     passive_abilities: &[super::PassiveAbility::IngredientAura],
     follower_jump: Some(FOLLOWER_JUMP),
     value: 90,

@@ -4,6 +4,7 @@ mod combat;
 pub(in crate::battle) use choices::state::ChoicePrompt;
 mod piece_rules;
 mod relics;
+pub(crate) use relics::RelicActionAvailability;
 use std::collections::BTreeSet;
 use relics::RelicEvent;
 mod shooting;
@@ -71,6 +72,7 @@ pub(super) struct Mechanics {
     pub statuses: HashMap<PieceId, PieceStatus>,
     pub(super) rng: Rng,
     relics: Vec<Relic>,
+    pub(super) relic_state: state::RelicState,
     pub(super) used: BTreeSet<AbilityUse>,
     pub(super) turn_used: BTreeSet<AbilityUse>,
     pub(super) ability_cooldowns: BTreeMap<(PieceId, ActiveAbilityId), u8>,
@@ -156,6 +158,7 @@ impl Mechanics {
 
             "pending_choices": self.choices.iter().map(|choice| &choice.view).collect::<Vec<_>>(),
             "temporary_pieces": ids(&self.temporary_pieces),
+            "relic_state": self.relic_state,
 
             "shot_counts": self.shot_counts, "shot_hits_this_turn": self.shot_hits_this_turn,
             "turn_moved": ids(&self.turn_moved),
@@ -174,6 +177,7 @@ impl Mechanics {
         self.corpse_eaten.hash(h);
         self.pending_mana.hash(h);
         self.relics.hash(h);
+        self.relic_state.hash(h);
         self.shot_hits_this_turn.hash(h);
         for choice in &self.time_stop_choices {
             choice.view.name.hash(h);
@@ -241,6 +245,7 @@ impl Mechanics {
             statuses: HashMap::new(),
             rng,
             relics: vec![],
+            relic_state: Default::default(),
             used: BTreeSet::new(),
             turn_used: BTreeSet::new(),
             ability_cooldowns: BTreeMap::new(),
@@ -317,23 +322,7 @@ impl Battle {
         std::mem::take(&mut self.mechanics.pending_mana)
     }
     pub fn is_royal_piece(&self, id: PieceId) -> bool {
-        if self.sandbox {
-            return self.piece_position(id).is_some_and(|(_, piece)| {
-                self.piece_catalog.is_royal(piece.kind) || piece.kind == pieces::WAREHOUSE
-            });
-        }
-        (id == self.king_id && !self.capture_duel)
-            || self.is_enemy_royal(id)
-            || self.piece_position(id).is_some_and(|(_, p)| {
-                if p.owner == PLAYER {
-                    (p.kind == pieces::WAREHOUSE || self.piece_catalog.is_royal(p.kind))
-                        && self.players.iter().all(|roster_piece| {
-                            roster_piece.id != id || roster_piece.persistent.get("royal") != Some(&0)
-                        })
-                } else {
-                    p.kind == pieces::WAREHOUSE
-                }
-            })
+        !self.sandbox && ((id == self.king_id && !self.capture_duel) || self.is_enemy_royal(id))
     }
     pub fn piece_position(&self, id: PieceId) -> Option<(Position, Piece)> {
         self.board.cells().iter().enumerate().find_map(|(i, p)| {

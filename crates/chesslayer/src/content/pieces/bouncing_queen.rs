@@ -1,6 +1,5 @@
-use super::BOUNCING_WALLS;
+use super::{movement as directions, PieceDefinition, BOUNCING_WALLS};
 use crate::content::pieces::PiecePresentation;
-use super::PieceDefinition;
 use crate::PieceType;
 
 pub const BOUNCING_QUEEN: PieceType = 16;
@@ -18,15 +17,9 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
 
 pub(super) fn movement() -> String {
     let mut chains = Vec::new();
-    for directions in [super::movement::ORTHOGONAL, super::movement::DIAGONAL] {
-        for &(x, y) in directions {
-            let (a, b) = if x == 0 {
-                ((1, 0), (-1, 0))
-            } else if y == 0 {
-                ((0, 1), (0, -1))
-            } else {
-                ((-x, y), (x, -y))
-            };
+    for group in [directions::ORTHOGONAL, directions::DIAGONAL] {
+        for &(x, y) in group {
+            let [a, b] = directions::reflection_directions(x, y);
             chains.push(format!("{BOUNCING_WALLS} do take-move({x},{y}) while enemy(0,0) not barrier({x},{y}) {{ take-move({},{}) repeat(1) }} {{ take-move({},{}) repeat(1) }}", a.0, a.1, b.0, b.1));
         }
     }

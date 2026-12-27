@@ -471,6 +471,7 @@ impl Battle {
             Phase::Finished
         };
         if self.phase == Phase::Finished {
+            self.dismiss_reinforcements();
             self.finish_persistent_statuses();
             self.self_defense_target = None;
             self.initiative_turns_left = 0;

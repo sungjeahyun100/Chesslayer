@@ -204,6 +204,7 @@ mod tests {
                     id: 100,
                     kind: KING,
                     position: Position::new(4, 0),
+                    stats_override: None,
                 }],
                 royal_id: 100,
                 additional_royal_ids: vec![],

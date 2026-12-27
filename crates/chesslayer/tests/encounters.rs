@@ -12,8 +12,12 @@ fn p(square: &str) -> Position {
 #[test]
 fn registered_encounters_have_unique_ids_and_valid_royal_objectives() {
     let mut ids = HashSet::new();
-    for (index, definition) in ENCOUNTERS.iter().enumerate() {
-        assert_eq!(definition.index, index, "{}", definition.id);
+    let mut indices = HashSet::new();
+    assert!(chesslayer::content::encounters::encounter_definition(58).is_none());
+    assert!(simulator_definition(1006).is_none());
+    for definition in ENCOUNTERS {
+        let index = definition.index;
+        assert!(indices.insert(index), "duplicate index {index}");
         assert!(
             ids.insert(definition.id),
             "duplicate encounter {}",
@@ -44,7 +48,8 @@ fn registered_encounters_have_unique_ids_and_valid_royal_objectives() {
 
 #[test]
 fn only_a_random_royal_consumes_a_draw() {
-    for (index, definition) in ENCOUNTERS.iter().enumerate() {
+    for definition in ENCOUNTERS {
+        let index = definition.index;
         let mut rng = Rng::new(1234);
         let mut expected = rng.clone();
         let mut roster = encounter(index);

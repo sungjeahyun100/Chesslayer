@@ -6,14 +6,14 @@
 
 모든 기물은 소유 진영을 바꾸어도 같은 정의와 전투 능력을 사용한다. 행마와 상대 좌표는 보드의 방향을 따르고, 표적·행동 제한·발동 시점·지속시간은 시전자와 대상의 소유자에 상대적으로 정한다. UI 설명에도 자신·아군·상대·소유 진영을 사용한다.
 
-플레이어와 AI는 공용 전투 엔진의 후보에서 행동을 선택한다. 대상 선택 UI, AI 우선순위, 마나, 조우 목표와 원정 보상은 각 담당 모듈에서 결정한다. 종류의 로얄 특성과 편성에서 지정한 전투 목표를 각각 확인한다.
+플레이어와 AI는 공용 전투 엔진의 후보에서 행동을 선택한다. 대상 선택 UI, AI 우선순위, 마나, 조우 목표와 원정 보상은 각 담당 모듈에서 결정한다. 로얄은 아군 로스터의 지정과 적 편성의 목표 ID로 결정한다. 도감의 종류 정보와 전투의 로얄 표시는 각각 등록된 기물과 실제 배치를 읽는다.
 
 신규 기물의 양쪽 배치와 180도 회전은 전역 레지스트리를 순회하는 [진영 독립성 테스트](../../crates/chesslayer/src/battle/faction_tests.rs)가 확인한다. 후보를 여는 상태와 대상이 필요한 능력은 그 조건을 테스트에 마련한다. 반응형 효과, 종료 시점이나 고유 상태가 있으면 두 진영에서 실제 행동과 결과를 검증하고 저장 직후와 다음 명령 이후를 비교한다.
 
 ## 최소 수정 체크리스트
 
 - [ ] **기물 정의 작성**: `crates/chesslayer/src/content/pieces/<piece>.rs`에 고유 `kind`·`key`·`movement`·`abilities`/`active_abilities`·`presentation`을 작성한다. 프론트엔드 카탈로그 파일(`pieceAbilityCatalog.ts`는 삭제됨)을 따로 수정할 필요가 없다.
-- [ ] **전역 레지스트리 등록**: `crates/chesslayer/src/content/pieces/mod.rs`에 모듈 선언, `pub use`, 정의를 추가한다. 일반·강화 기물은 `ALL`, 모노피스 조우의 기물은 `MONOPIECE`에 등록한다. 양쪽 진영의 전투 정의 조회는 두 배열을 모두 사용한다.
+- [ ] **전역 레지스트리 등록**: `crates/chesslayer/src/content/pieces/mod.rs`에 모듈 선언, `pub use`, 정의를 추가한다. 일반·강화 기물은 `ALL`, 모노 조우 전용 기물과 방벽은 `MONOPIECE`에 등록한다. 모노 조우에 나오는 강화 기물도 `ALL`에 등록한다. 양쪽 진영의 전투 정의 조회는 두 배열을 모두 사용한다.
 - [ ] **행마 비용 등록**. 몬스터 전용 기물을 포함한 모든 기물의 비용을 등록한다. [행마 비용표](../../crates/chesslayer/src/battle/movement_costs.rs)
 - [ ] **SVG 에셋 추가**: `web/src/assets/pieces/<image_key>-white.svg`와 `<image_key>-black.svg`를 추가하고(레이어가 별도 `image_key`를 쓰면 함께 추가) `web/src/assets/pieces/provenance.json`에 출처를 기록한다.
 - [ ] **강화 경로 연결**. 강화형이면 `content/upgrades.rs`에 `UpgradeEdge`를 추가한다. 이미 등록된 기물끼리 연결할 때도 같은 테이블을 사용한다.
@@ -64,12 +64,12 @@ fn movement() -> String {
 | `value: i32` | `10` | AI 기물 가치 산정의 기본값 |
 | `family: PieceFamily` | `Other` | 나이트·비숍 계열에 해당하면 정의에 분류를 지정한다. |
 | `enemy_policy: Option<EnemyPolicy>` | `None` | 주 로얄로 배치됐을 때 사용할 AI 정책. 기본 탐색 예산은 전투 노드 등급을 따른다. |
-| `enemy_intents: Option<IntentPolicy>` | `None` | 모노피스 조우 또는 `MONOPIECE` 등록 기물이 주 로얄인 전투에서 사용할 내부 의도 정책. 비어 있으면 해당 전투의 기본 추첨을 적용한다. |
+| `enemy_intents: Option<IntentPolicy>` | `None` | 모노피스 조우에서 사용할 내부 의도 정책. 비어 있으면 해당 전투의 기본 추첨을 적용한다. |
 | `description: &'static str` | `""` | 실제 능력 설명. 등록 시 반드시 작성하며 UI가 그대로 표시 |
 | `presentation: PiecePresentation` | `PiecePresentation::EMPTY` | 도감·검사 화면·전투 사이드바에서 공유하는 행마 유형·보조 안내·지속 특성 표시 메타데이터([`presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs) SSOT) |
 | `promotions: &'static [PieceType]` | `&[]` | 최종 랭크 승격 대상. 휴식 강화와 독립적인 목록 |
 | `initial_double_step: bool` | `false` | 기존 폰 첫 두 칸 규칙 재사용. 일반 행마는 별도로 정의 |
-| `royal`, `pawn`, `infantry`, `monster_only` | `false` | 전투 분류와 도감의 기본 역할. 도감은 `monster_only`로 플레이어블·몬스터 전용 기물을 구분한다. |
+| `pawn`, `infantry`, `monster_only` | `false` | 전투 분류와 도감의 기본 역할. 도감은 `monster_only`로 플레이어블·몬스터 전용 기물을 구분한다. |
 | `can_act: bool` | `true` | 자체 이동·능력을 실행할 수 있는지 지정 |
 | `capture_condition: CaptureCondition` | `Default` | 포획 판정을 기본 규칙 또는 읽기 전용 함수로 정의 |
 | `layers`, `initial_layer` | `&[]`, `0` | 형태별 재정의 목록과 배치 시 초기 레이어 ID |
@@ -146,7 +146,7 @@ fn movement() -> String {
 Placement::new(DANCER, 2, 1),
 ```
 
-적 인스턴스 ID는 배치 목록 순서에 따라 100부터 할당한다. 고정 로얄은 `royal_id`와 `additional_royal_ids`에 배치 ID로 지정한다. 새 편성은 `floor`와 `tier`를 지정한 정의를 `encounters::ENCOUNTERS` 끝에 추가한다. [조우 등록](encounters.md)
+적 인스턴스 ID는 배치 목록 순서에 따라 100부터 할당한다. 고정 로얄은 `royal_id`와 `additional_royal_ids`에 배치 ID로 지정한다. 개별 배치의 시작 체력과 공격력을 바꾸려면 `Placement::with_stats(health, attack)`를 사용한다. 새 편성은 `floor`와 `tier`를 지정한 정의를 `encounters::ENCOUNTERS` 끝에 추가한다. [조우 등록](encounters.md)
 
 ### 아군 시작 진형 — 필요할 때만
 
@@ -167,7 +167,7 @@ UpgradeEdge {
 },
 ```
 
-`key`는 기물별 저장 강화 이력에서 사용한다. 복합 강화의 `required_owned`에는 필요한 기물 종류를 나열한다. 쉼터, 보상, 도감은 같은 강화 연결을 읽는다. 최종 랭크 승격은 기물의 `promotions`에 등록한다. [강화 연결](../../crates/chesslayer/src/content/upgrades.rs)
+`key`는 기물별 저장 강화 이력에서 사용한다. 복합 강화의 `required_owned`에는 필요한 기물 종류를 나열한다. 쉼터, 영구 강화방, 보상, 도감은 같은 [기본 기물 테크트리](#기본-기물-테크트리)를 읽는다. 최종 랭크 승격은 기물의 `promotions`에 등록한다. [강화 연결](../../crates/chesslayer/src/content/upgrades.rs)
 
 ## 5. 특수 능력의 경계
 
@@ -177,19 +177,163 @@ UpgradeEdge {
 - 반응형 능력은 기물 정의의 `abilities`에 등록한다. [`AbilityDefinition`](../../crates/chesslayer/src/battle/abilities.rs)에 `AbilityId`, `AbilityTrigger`(`AfterPieceAction`, `AfterCorpseCapture`, `AfterAlliedCorpseCapture`, `OnMove`, `OnCapture`, `OnDamaged`, `OnTurnStart`, `OnTurnEnd`, `OnDefeat`), `AbilityCondition`, `AbilityTargeting`(`Actor`, `Other`, `RandomAlly`, `Ally`, `EnemyNonroyal`), `AbilityLimit`과 `AbilityEffect`(`GrantMoveRights`, `RemovePiece`, `GrantStatus`, `ReduceStatus`, `PlayerResources`, `CurrentPlayerResource`, `Damage`, `Heal`, `Summon`, `ApplyCellEffect`, `TransitionLayer`, `Resources`) 목록을 조합한다. 같은 효과를 물려받는 강화형은 동일한 `AbilityId`와 정의를 참조할 수 있다.
 - 직접 선택하는 능력은 `active_abilities`에서 후보 생성과 실행 동작을 연결한다. 사격 프로필을 쓰는 기물은 같은 정의에서 프로필을 선택한다. 쿨타임을 적용할 능동 능력은 `.with_cooldown(턴_수)`로 정의하며, 기물 인스턴스별·능력 ID별로 독립 추적되어 소유자 턴 시작마다 1씩 감소한다. 살아 있는 기물이 제공하는 진영 규칙은 `passive_abilities`에 연결한다. 정찰병의 시작 보너스, 기수의 행마 주사위, 언덕의 왕의 승리 칸, 창고의 폭발에는 각각 `starting_bonuses`, `rolled_movement`, `movement_goal`, `on_defeat`가 있다. [전투 능력과 효과](../architecture/BATTLE_ENGINE.md)
 - 기물 전용 능동 능력은 같은 파일에서 `ActiveAbilityDefinition::custom(CustomActiveAbility { ... })`로 등록할 수 있다. 검사 화면·사이드바·도감의 표시 정보는 Rust의 [`content/pieces/presentation.rs`](../../crates/chesslayer/src/content/pieces/presentation.rs)가 단일 진실 원천(SSOT)이므로 `PieceDefinition.presentation` 또는 `PieceLayer.presentation`에 둔다. 반응 효과의 설명은 `AbilityDefinition::with_presentation`으로 등록하고, 도감에 별도 설명을 표시하려면 `PassivePresentation::in_compendium()`을 사용한다.
-- `transition(name)`은 등록된 `key`로 전투 보드의 종류를 변환한다. 최종 랭크 승격은 Battle이 `promotions`를 확인해 같은 효과를 붙인다. 로얄은 전투 중 인스턴스 ID로 추적한다. 다음 전투의 아군 로얄은 영구 `royal` 지정과 로얄 종류 정의로 확인한다.
+- `transition(name)`은 등록된 `key`로 전투 보드의 종류를 변환한다. 최종 랭크 승격은 Battle이 `promotions`를 확인해 같은 효과를 붙인다. 로얄은 전투 중 인스턴스 ID로 추적한다. 다음 전투의 아군 로얄은 로스터의 `royal` 지정을 따른다.
 - 로얄 포획과 승패는 전투 엔진에서 판정한다.
 
 ### 레이어와 포획조건
 
 형태가 바뀌는 기물은 `PieceDefinition.layers`에 필요한 재정의만 추가한다. `PieceLayer::new(id)`에서 생략한 `image_key`, `name`, `description`, `presentation`, `movement`, `can_act`, `capture_condition`, `active_abilities`, `abilities`, `passive_abilities`는 기물 정의의 값을 상속한다. 능력 슬라이스를 `Some(&[])`로 지정하면 해당 형태에서 기본 정의의 능력을 비운다. `initial_layer`는 기물을 배치할 때 사용하며 기본 레이어 0도 필요에 따라 명시적으로 정의할 수 있다. 행마 재정의는 `LayerMovement::Program(행마_함수)` 또는 `LayerMovement::Native(후보_함수)`를 사용한다. `on_turn_end`는 아군과 적군 양 진영의 턴 종료에 모두 실행된다.
 
-기물 정의나 레이어의 `CaptureCondition::Custom(fn(&CaptureContext<'_>) -> bool)`에서 피격자·활성 레이어·최종 체력·원인과 관련 상태를 읽어 판정한다. `Default`는 유효 체력이 0 이하이거나 시체화될 때 포획으로 본다. 효과에서 형태를 바꿀 때는 `Battle::transition_piece_layer(at, layer)`를 호출한다. 전환 시 `PieceLayer.starting_stats`를 만나면 체력과 공격력을 적용하며 최초 배치에는 기물 정의의 `starting_stats`를 우선한다.
+기물 정의나 레이어의 `CaptureCondition::Custom(fn(&CaptureContext<'_>) -> bool)`에서 피격자·활성 레이어·최종 체력·원인과 관련 상태를 읽어 판정한다. `Default`는 유효 체력이 0 이하이거나 시체화될 때 포획으로 본다. 효과에서 형태를 바꿀 때는 `Battle::transition_piece_layer(at, layer)`를 호출한다. 전환 시 `PieceLayer.starting_stats`를 만나면 체력과 공격력을 적용한다. 최초 적 배치에서는 편성 스탯을 우선한다.
 
-신성 불사조의 레이어 0은 기존 행마와 이미지를 상속하고, 체력이 소진되면 `on_defeat`에서 레이어 1로 전환한다. 레이어 1은 `divine_egg` 이미지, 이동 불가 행마, 기본 포획조건과 적 턴 종료 반응을 등록한다. 부화할 때는 같은 API로 레이어 0에 복귀한다. 두 형태가 같은 인스턴스 ID와 종류를 사용한다. 기존 `divine_egg` 종류는 이전 편성과 도감에서 읽을 수 있다. [신성 불사조 정의](../../crates/chesslayer/src/content/pieces/nova_phoenix.rs) · [레이어와 포획 처리](../architecture/BATTLE_ENGINE.md#기물-레이어와-확정-포획)
+신성 불사조의 레이어 0은 기존 행마와 이미지를 상속하고, 체력이 소진되면 `on_defeat`에서 레이어 1로 전환한다. 레이어 1은 `divine_egg` 이미지, 이동 불가 행마, 기본 포획조건과 자기 진영 턴 종료 반응을 등록한다. 부화할 때는 같은 API로 레이어 0에 복귀한다. 두 형태가 같은 인스턴스 ID와 종류를 사용한다. 신성의 알은 도감에서 불사조의 형태로 볼 수 있다. [신성 불사조 정의](../../crates/chesslayer/src/content/pieces/nova_phoenix.rs) · [레이어와 포획 처리](../architecture/BATTLE_ENGINE.md#기물-레이어와-확정-포획)
 
 ## 6. 확인하기
 
 전역 기물 ID·키와 이미지, 시작 로스터와 강화 경로는 `cargo test -p chesslayer --test content_contracts`로 확인한다. DSL 파싱과 도감 연결은 `cargo test -p chesslayer --test content`로 확인한다. 행마를 변경했다면 `new_movements`, `variants`, `composite_pieces` 중 해당 통합 테스트를 실행한다. Chesssembly 변경은 `cargo test -p chessembly`로도 확인한다.
 
 새 행마는 시뮬레이터 또는 기물 테스트장에서 양쪽 진영의 경계·차단·포획을 확인한다. 이미지 변경은 해당 화면에서 확인하고, 자산 등록 방식을 수정했으면 `npm run test:e2e --prefix web -- tests/content-art.spec.ts`로 양측 키의 실제 자산 연결을 검사한다. [작업별 검증과 WASM 준비](../development/TESTING.md)
+
+## 기본 기물 테크트리
+
+기본 기물 여섯 종에서 시작하는 영구 강화 경로다. 바운싱 템페스트 룩·비숍·퀸은 각각 같은 계열의 바운싱 기물도 보유해야 한다. 행마의 신은 구행과 텐쿠를 보유한 상태에서 바운싱 템페스트 퀸을 강화해 얻는다. 부족의 독재자, 신성 불사조, 시체, 창고, 방벽은 강화 대상에서 제외된다. [테크트리 정의](../../crates/chesslayer/src/content/upgrades.rs)
+
+교주는 바운싱 퀸의 강화형이다. 보드 경계와 아군 바운싱 폰·완전탄성체에서 직선과 대각선 행마를 연속으로 반사한다. 완전탄성체에 한 번이라도 반사한 경로는 행마권을 소모하지 않는다. 교주의 백·흑 SVG는 45×45 프레임에 직접 작성한 벡터다. [교주 정의](../../crates/chesslayer/src/content/pieces/cult_leader.rs)
+
+### 폰
+
+```mermaid
+flowchart LR
+    pawn["폰"] --> lobster["랍스타"]
+    pawn --> vanguard_officer["선봉 부대장"]
+    pawn --> bouncing_pawn["바운싱 폰"]
+    pawn --> axe_infantry["도끼로 무장된 보병"]
+    pawn --> procession_follower["행렬의 신도"]
+    lobster --> tempest_pawn["템페스트 폰"]
+    tempest_pawn --> typhoon_pawn["태풍 폰"]
+    vanguard_officer --> mounted_officer["말을 탄 선봉 부대장"]
+    bouncing_pawn --> elastic_body["완전탄성체"]
+    axe_infantry --> spear_infantry["장창으로 무장된 보병"]
+    spear_infantry --> sword_infantry["검으로 무장한 보병"]
+    sword_infantry --> halberd_infantry["장창과 도끼로 무장된 보병"]
+    halberd_infantry --> pistol_infantry["권총과 냉병기로 무장된 보병"]
+    pistol_infantry --> mortar["박격포병"]
+    procession_follower --> hungry_follower["굶주린 신도"]
+    hungry_follower --> glutton_follower["탐식의 신도"]
+    hungry_follower --> inviting_follower["초대의 신도"]
+```
+
+### 나이트
+
+```mermaid
+flowchart LR
+    knight["나이트"] --> tempest_knight["템페스트 나이트"]
+    knight --> knightrider["나이트라이더"]
+    knight --> drone["수류탄 드론"]
+    knight --> frenzied_dancer["광란의 무희"]
+    knight --> scout["정찰병"]
+    tempest_knight --> typhoon_knight["태풍 나이트"]
+    typhoon_knight --> the_hand["더 핸드"]
+    knightrider --> unicorn["유니콘"]
+    knightrider --> bouncing_knightrider["바운싱 나이트라이더"]
+    unicorn --> dimensional_guerrilla["4차원 게릴라"]
+    drone --> c4_drone["C4 드론"]
+    drone --> machine_gun_drone["기관총 드론"]
+    c4_drone --> tactical_nuke_drone["전술핵 드론"]
+    machine_gun_drone --> grenade_launcher_drone["유탄발사기 드론"]
+    frenzied_dancer --> masked_dancer["가면의 무희"]
+    masked_dancer --> ecstatic_dancer["환희의 무희"]
+    masked_dancer --> tempting_dancer["유혹의 무희"]
+    scout --> phantom_scout["유령 정찰병"]
+    phantom_scout --> vanguard_commander["선봉대장"]
+    vanguard_commander --> mounted_commander["말을 탄 선봉대장"]
+    mounted_commander --> commando["돌격 특전대원"]
+    commando --> guardsman["가드맨"]
+    commando --> elite_commando["정예 특전대원"]
+```
+
+### 비숍
+
+```mermaid
+flowchart LR
+    bishop["비숍"] --> tempest_bishop["템페스트 비숍"]
+    bishop --> bouncing_bishop["바운싱 비숍"]
+    bishop --> stealth_bishop["은신비숍"]
+    bishop --> intoxicated_priest["도취의 사제"]
+    tempest_bishop --> bouncing_tempest_bishop["바운싱 템페스트 비숍"]
+    tempest_bishop --> typhoon_bishop["태풍 비숍"]
+    bouncing_bishop --> tengu["텐쿠(天狗)"]
+    bouncing_bishop --> teleporter["순간이동자"]
+    bouncing_bishop --> cardinal["추기경"]
+    stealth_bishop --> rifleman["소총수"]
+    rifleman --> sniper["저격수"]
+    sniper --> marksman["명사수"]
+    intoxicated_priest --> feast_priest["향연의 사제"]
+    feast_priest --> locust_high_priest["황충의 대사제"]
+    feast_priest --> hunger_priest["허기의 사제"]
+```
+
+### 룩
+
+```mermaid
+flowchart LR
+    rook["룩"] --> tempest_rook["템페스트 룩"]
+    rook --> slime["슬라임"]
+    rook --> tank["전차"]
+    rook --> butcher_cart["도살 수레"]
+    tempest_rook --> bouncing_tempest_rook["바운싱 템페스트 룩"]
+    tempest_rook --> typhoon_rook["태풍 룩"]
+    slime --> bouncing_rook["바운싱 룩"]
+    bouncing_rook --> hook["구행"]
+    tank --> he_tank["고폭탄 전차"]
+    tank --> ap_tank["열화우라늄날개안정분리철갑탄 전차"]
+    he_tank --> double_barrel["쌍열포"]
+    ap_tank --> fragment_tank["파편 첨가물"]
+    butcher_cart --> funeral_cart["운구 수레"]
+    funeral_cart --> slaughter_cart["살육의 수레"]
+    funeral_cart --> feast_cart["연회의 수레"]
+    slaughter_cart --> monster["괴물"]
+```
+
+### 퀸
+
+```mermaid
+flowchart LR
+    queen["퀸"] --> amazon["아마존"]
+    queen --> masked_lady["가면의 귀부인"]
+    queen --> special_commander["특수부대 지휘관"]
+    amazon --> tempest_queen["템페스트 퀸"]
+    amazon --> bouncing_queen["바운싱 퀸"]
+    bouncing_queen --> cult_leader["교주"]
+    tempest_queen --> bouncing_tempest_queen["바운싱 템페스트 퀸"]
+    tempest_queen --> typhoon_queen["태풍 퀸"]
+    bouncing_tempest_queen --> movement_god["행마의 신"]
+    masked_lady --> red_lady["붉은 귀부인"]
+    red_lady --> vampire["혈귀"]
+    red_lady --> pregnant_ghost["유령 임산부"]
+    red_lady --> banquet_lady["만찬의 귀부인"]
+    red_lady --> inviting_lady["초대의 귀부인"]
+    banquet_lady --> killer_queen["킬러 퀸"]
+    inviting_lady --> the_world["더 월드"]
+    special_commander --> shadow_commander["그림자 지휘관"]
+```
+
+### 킹
+
+```mermaid
+flowchart LR
+    king["킹"] --> racing_king["레이싱 킹"]
+    king --> royal_knight["로열나이트"]
+    king --> smiling_king["웃는 왕"]
+    king --> emperor["제왕"]
+    racing_king --> gambler["도박꾼"]
+    racing_king --> hill_king["언덕의 왕"]
+    gambler --> jockey["기수가 된 경마사"]
+    royal_knight --> tempest_king["템페스트 킹"]
+    royal_knight --> double_king["더블 킹"]
+    tempest_king --> typhoon_king["태풍 킹"]
+    double_king --> triple_king["트리플 킹"]
+    smiling_king --> toast_lord["축배의 군주"]
+    toast_lord --> ecstatic_lord["환희의 군주"]
+    ecstatic_lord --> eternal_guest["영원한 주빈"]
+```

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openDungeonSelect } from "./helpers/uiRuns";
+import { enterMainHub, openDungeonSelect } from "./helpers/uiRuns";
 
 async function seedProfile(page: Page, pieces: string[], developer = true) {
   await page.goto("/");
@@ -56,10 +56,14 @@ test("승천 2단계는 7기 편성으로 크로니클만 막고 기본 던전�
   await card.getByRole("radio", { name: "승천 2단계" }).check();
   await expect(card.getByRole("list", { name: "적용되는 승천 제약" }).getByRole("listitem")).toHaveCount(2);
   await expect(card.getByText("시작 기물은 로얄 포함 최대 6기입니다. 현재 7기입니다.")).toBeVisible();
-  await expect(chronicleEntrance(page)).toBeDisabled();
   for (const button of await basicEntrances(page)) await expect(button).toBeEnabled();
+  await chronicleEntrance(page).click();
+  await expect(page.getByRole("alert")).toContainText("현재 7기입니다.");
+  expect(await page.evaluate(() => localStorage.getItem("chesslayer.run.v2"))).toBeNull();
 
   // 기본 던전은 승천 2단계 선택 상태에서도 제한 없이 입장되고 타이머가 없다.
+  await openDungeonSelect(page);
+  await card.getByRole("radio", { name: "승천 2단계" }).check();
   await page.getByRole("button", { name: /오프닝 입장/ }).click();
   await page.locator('.map-node[data-kind="combat"]:enabled').first().click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
@@ -77,9 +81,14 @@ test("승천 3단계는 강화 기물 이름을 표시하고 크로니클 입장
   await card.getByRole("radio", { name: "승천 3단계" }).check();
   await expect(card.getByRole("list", { name: "적용되는 승천 제약" }).getByRole("listitem")).toHaveCount(3);
   await expect(card.getByText(/강화된 시작 기물을 편성에서 빼세요/)).toContainText("템페스트 폰");
-  await expect(chronicleEntrance(page)).toBeDisabled();
   for (const button of await basicEntrances(page)) await expect(button).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await chronicleEntrance(page).click();
+  await expect(page.getByRole("alert")).toContainText("템페스트 폰");
+  await expect(page.getByRole("alert")).toBeInViewport();
+  await expect(page.locator(".hub-board-frame .board")).toBeInViewport();
+  await expect(page.locator(".hub-board-frame .board")).toHaveCSS("outline-style", "solid");
+  expect(await page.evaluate(() => localStorage.getItem("chesslayer.run.v2"))).toBeNull();
 });
 
 test("승천 전투 시간은 크로니클에서 동작하고 모달 정지·새로고침 유지·만료 패배를 처리한다", async ({ page }) => {
@@ -105,6 +114,7 @@ test("승천 전투 시간은 크로니클에서 동작하고 모달 정지·새
   await expect(clock).toHaveText(/02:5[34]/);
 
   await page.reload();
+  await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(clock).toHaveText(/02:5[234]/);
   await page.clock.fastForward(150_000);
@@ -131,6 +141,7 @@ test("승리한 크로니클을 이어하면 승천 해금을 정산하고 저�
     }
   });
   await page.reload();
+  await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.getByText("승천 1단계 해금!")).toBeVisible();
   await page.reload();

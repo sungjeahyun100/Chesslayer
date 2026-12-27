@@ -1,5 +1,5 @@
 import type { CompendiumPiece } from "../Compendium";
-import type { Ability, BossState, EnemyInspection, Piece, Snapshot } from "../types";
+import type { BossState, EnemyInspection, Piece, Snapshot } from "../types";
 import { isSubspaceCell } from "../board/boardCoords";
 import { PieceImage } from "../PieceImage";
 import { PieceStatuses } from "../PieceStatuses";
@@ -23,10 +23,6 @@ function enemyEffectNote(effect: NonNullable<EnemyInspection["effects"]>[number]
     }
     case "vampirism":
       return `흡혈 가능 · 사거리 내 대상 ${effect.targets.length}기 (대상 체력 -2, 자신 체력 +2)`;
-    case "whirlwind":
-      return `소용돌이 가능 · 재배치 대상 ${effect.area.length}기 (태풍·상대 로얄 고정)`;
-    case "escort":
-      return `연행 가능 · 대상 ${effect.targets.length}기 → 인접 빈 칸 ${effect.area.length}칸`;
     case "space_expansion":
       return `공간 팽창 가능 · 시전 후 게릴라의 두 번째 턴이 끝날 때까지 외곽 ${effect.area.length}칸 개방`;
     case "time_stop":
@@ -45,11 +41,6 @@ function enemyEffectNote(effect: NonNullable<EnemyInspection["effects"]>[number]
 export function PieceInspector({
   piece: selectedPiece,
   enemy: inspectedEnemy,
-  abilities,
-  activeAbility,
-  canUseAbility,
-  inputEnabled,
-  onAbility,
   usesMoveRights,
   usesManaMovement = false,
   compendiumPieces = [],
@@ -62,11 +53,6 @@ export function PieceInspector({
 }: {
   piece: Piece;
   enemy: boolean;
-  abilities: Ability[];
-  activeAbility: Ability | null;
-  canUseAbility: boolean;
-  inputEnabled: boolean;
-  onAbility: (ability: Ability) => void;
   usesMoveRights: boolean;
   usesManaMovement?: boolean;
   compendiumPieces?: CompendiumPiece[];
@@ -82,8 +68,6 @@ export function PieceInspector({
   const inSubspace = isSubspaceCell(selectedPiece.cell);
   const moveManaCost = resolvePieceMoveManaCost(selectedPiece, compendiumPieces, usesManaMovement);
   const abilityInfoByKey = new Map((selectedPiece.active_ability_info ?? []).map((entry) => [abilityVariantKey(entry), entry]));
-  const showAbilityButtons = canUseAbility && !inspectedEnemy;
-  const abilityButtonKeys = new Set(abilities.map(abilityVariantKey));
   return (
     <section className={`selected-piece-info ${inspectedEnemy ? "enemy-piece-info" : ""}`} aria-label={`${selectedPiece.owner === 2 ? "중립" : inspectedEnemy ? "적" : "아군"} 기물 정보`}>
       <PieceImage
@@ -118,82 +102,17 @@ export function PieceInspector({
         </small>}
         {boss?.learned.length ? <small className="effect-note">습득 행마: {boss.learned.join(", ")}</small> : null}
         {boss?.learned_abilities.map((ability) => <small className="effect-note" key={ability.name}><b>제왕학 · {ability.name}</b> — {ability.description}</small>)}
-        {showAbilityButtons && abilities.map((ability) => {
-          const targetless = ability.min_targets === 0 && ability.max_targets === 0;
-          const usable = targetless || ability.targets.length >= ability.min_targets;
-          const key = abilityVariantKey(ability);
-          const info = abilityInfoByKey.get(key);
-          const manaCost = ability.mana_cost ?? info?.mana_cost ?? 0;
-          const cooldownTurns = ability.cooldown ?? info?.cooldown ?? 0;
-          const condition = ability.condition ?? info?.condition;
+        {inspectedEnemy && (selectedPiece.ability_cooldowns ?? []).map((cd) => {
+          const key = abilityVariantKey(cd);
+          const manaCost = abilityInfoByKey.get(key)?.mana_cost ?? 0;
+          const baseCooldown = cd.cooldown > 0 ? `${cd.cooldown}턴` : "없음";
           return (
-            <button
-              key={key}
-              className={`ability-button ${activeAbility?.id === ability.id && activeAbility.copied_kind === ability.copied_kind ? "selected" : ""}`}
-              title={ability.description}
-              onClick={() => onAbility(ability)}
-              disabled={!inputEnabled || !usable}
-            >
-              <span className="ability-btn-head">
-                <strong>{ability.name}</strong>
-                <span className="ability-btn-action">{targetless ? "즉시 발동" : usable ? "대상 선택 →" : "대상 없음"}</span>
-              </span>
-              <span className="ability-btn-meta" aria-label="능력 소비 및 쿨타임">
-                <span className="ability-meta-chip mana">
-                  <ManaIcon className="ability-btn-mana-icon" />
-                  능력 마나 {manaCost}
-                </span>
-                <span className="ability-meta-chip cooldown">
-                  쿨타임 {cooldownTurns > 0 ? `${cooldownTurns}턴` : "없음"}
-                </span>
-                {condition && <span className="ability-meta-chip">{condition}</span>}
-              </span>
-            </button>
+            <small className="effect-note" key={`cd-note:${key}`} data-cooldown-id={cd.id}>
+              {cd.name} · 능력 마나 {manaCost} · 기본 쿨타임 {baseCooldown}
+              {cd.remaining > 0 ? ` · 남은 쿨타임 ${cd.remaining}턴` : ""}
+            </small>
           );
         })}
-        {showAbilityButtons && (selectedPiece.ability_cooldowns ?? [])
-          .filter((cd) => cd.remaining > 0 && !abilityButtonKeys.has(abilityVariantKey(cd)))
-          .map((cd) => {
-            const key = abilityVariantKey(cd);
-            const info = abilityInfoByKey.get(key);
-            const manaCost = info?.mana_cost ?? 0;
-            const baseCooldown = cd.cooldown > 0 ? `${cd.cooldown}턴` : "없음";
-            return (
-              <button
-                key={`cooldown:${key}`}
-                type="button"
-                className="ability-button on-cooldown"
-                disabled
-                title={`${cd.name} · 능력 마나 ${manaCost} · 기본 쿨타임 ${baseCooldown} · 남은 쿨타임 ${cd.remaining}턴`}
-              >
-                <span className="ability-btn-head">
-                  <strong>{cd.name}</strong>
-                  <span className="ability-btn-action">{cd.remaining}턴 남음</span>
-                </span>
-                <span className="ability-btn-meta">
-                  <span className="ability-meta-chip mana">
-                    <ManaIcon className="ability-btn-mana-icon" />
-                    능력 마나 {manaCost}
-                  </span>
-                  <span className="ability-meta-chip cooldown">쿨타임 {baseCooldown}</span>
-                  <span className="ability-meta-chip cooldown-remaining">남은 {cd.remaining}턴</span>
-                </span>
-              </button>
-            );
-          })}
-        {(selectedPiece.ability_cooldowns ?? [])
-          .filter((cd) => !showAbilityButtons || (cd.remaining === 0 && !abilityButtonKeys.has(abilityVariantKey(cd))))
-          .map((cd) => {
-            const key = abilityVariantKey(cd);
-            const manaCost = abilityInfoByKey.get(key)?.mana_cost ?? 0;
-            const baseCooldown = cd.cooldown > 0 ? `${cd.cooldown}턴` : "없음";
-            return (
-              <small className="effect-note" key={`cd-note:${key}`} data-cooldown-id={cd.id}>
-                {cd.name} · 능력 마나 {manaCost} · 기본 쿨타임 {baseCooldown}
-                {cd.remaining > 0 ? ` · 남은 쿨타임 ${cd.remaining}턴` : ""}
-              </small>
-            );
-          })}
         <PieceStatuses statuses={selectedPiece.statuses} compact details />
         {typeof selectedPiece.hatch_turns_remaining === "number" && (
           <small className="effect-note hatch-note">

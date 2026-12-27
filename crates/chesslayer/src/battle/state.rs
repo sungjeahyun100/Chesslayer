@@ -388,6 +388,7 @@ impl Battle {
                 .invalid("invalid duel objectives"));
         }
         let mechanics = Mechanics::restore_state(mechanics, len, &ctx.field("mechanics"))?;
+        mechanics.validate_relic_state(&board, &roster_ids, &ctx.field("mechanics.relic_state"))?;
         if mechanics.enemy_bonus_moves != 0 && (turn.turn != ENEMY || bosses.contains_key(&boss_id)) {
             return Err(ctx
                 .field("mechanics.enemy_bonus_moves")

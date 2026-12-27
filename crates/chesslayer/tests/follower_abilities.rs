@@ -26,14 +26,14 @@ fn battle(
                     position: Some(position),
                     moved: false,
                     upgrades: vec![],
-                    persistent: Default::default(),
+                    persistent: if id == 1 { [("royal".into(), 1)].into() } else { Default::default() },
                     random_abilities: vec![],
                 })
                 .collect(),
             encounter: Encounter {
                 enemies: enemies
                     .iter()
-                    .map(|&(id, kind, position)| EnemyPiece { id, kind, position })
+                    .map(|&(id, kind, position)| EnemyPiece { id, kind, position, stats_override: None })
                     .collect(),
                 royal_id: 100,
                 additional_royal_ids: vec![],

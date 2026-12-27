@@ -48,6 +48,7 @@ pub(super) fn start(
                 .cell
                 .and_then(battle_position)
                 .ok_or("앰부쉬 적 위치가 올바르지 않습니다.")?,
+            stats_override: None,
         },
         instance_id,
     )

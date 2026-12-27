@@ -214,7 +214,8 @@ fn evolved_queen_uses_its_own_movement_cost() {
     let mut game = expedition(41);
     let queen = piece(&game, QUEEN);
     game.debug_enter_node(NodeKind::Rest, None).unwrap();
-    game.grant_item(PERFECT_EVOLUTION, 1).unwrap();
+    game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
+    game.dispatch(evolve(queen.id, AMAZON, "perfect", 1)).unwrap();
     game.dispatch(evolve(queen.id, TEMPEST_QUEEN, "perfect", 1))
         .unwrap();
     let rest = game.snapshot();
@@ -278,6 +279,7 @@ fn confirmed_capture_creates_one_hire_at_the_selected_home_without_changing_the_
                         id: 100,
                         kind,
                         position: Position::new(3, 6),
+                        stats_override: None,
                     }],
                     royal_id: 100,
                     additional_royal_ids: vec![],
@@ -553,13 +555,13 @@ fn evolution_chances_consume_stones_and_perfect_evolution_needs_no_roll() {
             game.debug_enter_node(NodeKind::Rest, None).unwrap();
             game.grant_item(IMPERFECT_EVOLUTION, count + 1).unwrap();
             game.rng = rng_for_roll(roll);
-            game.dispatch(evolve(pawn.id, TEMPEST_PAWN, "imperfect", count))
+            game.dispatch(evolve(pawn.id, LOBSTER, "imperfect", count))
                 .unwrap();
             assert_eq!(game.inventory().quantity(IMPERFECT_EVOLUTION), 1);
             if succeeds {
-                let upgraded = piece(&game, TEMPEST_PAWN);
+                let upgraded = piece(&game, LOBSTER);
                 assert_eq!(upgraded.id, pawn.id);
-                assert_eq!(upgraded.upgrades, ["tempest"]);
+                assert_eq!(upgraded.upgrades, ["lobster"]);
             } else {
                 assert_eq!(piece(&game, PAWN), pawn);
                 assert!(game.log.last().unwrap().contains("실패"));
@@ -572,9 +574,9 @@ fn evolution_chances_consume_stones_and_perfect_evolution_needs_no_roll() {
     game.debug_enter_node(NodeKind::Rest, None).unwrap();
     game.grant_item(PERFECT_EVOLUTION, 1).unwrap();
     game.rng = rng_for_roll(99);
-    game.dispatch(evolve(pawn.id, TEMPEST_PAWN, "perfect", 1))
+    game.dispatch(evolve(pawn.id, LOBSTER, "perfect", 1))
         .unwrap();
-    assert_eq!(piece(&game, TEMPEST_PAWN).id, pawn.id);
+    assert_eq!(piece(&game, LOBSTER).id, pawn.id);
     assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 0);
     assert_eq!(game.rng.index(100), 99);
 }
@@ -588,12 +590,12 @@ fn invalid_evolutions_preserve_the_roster_items_and_rng() {
     game.grant_item(IMPERFECT_EVOLUTION, 2).unwrap();
     game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
     for command in [
-        evolve(pawn.id, TEMPEST_PAWN, "imperfect", 3),
-        evolve(pawn.id, TEMPEST_PAWN, "imperfect", 0),
-        evolve(pawn.id, TEMPEST_PAWN, "imperfect", 4),
-        evolve(pawn.id, TEMPEST_PAWN, "perfect", 2),
+        evolve(pawn.id, LOBSTER, "imperfect", 3),
+        evolve(pawn.id, LOBSTER, "imperfect", 0),
+        evolve(pawn.id, LOBSTER, "imperfect", 4),
+        evolve(pawn.id, LOBSTER, "perfect", 2),
         evolve(pawn.id, TYPHOON_PAWN, "imperfect", 1),
-        evolve(0, TEMPEST_PAWN, "imperfect", 1),
+        evolve(0, LOBSTER, "imperfect", 1),
     ] {
         assert_rejected(&mut game, command);
     }
@@ -609,13 +611,13 @@ fn invalid_evolutions_preserve_the_roster_items_and_rng() {
         .unwrap();
 
     let id = game
-        .recruit_piece(AMAZON, pawn.origin, Some(pawn.id))
+        .recruit_piece(SHADOW_COMMANDER, pawn.origin, Some(pawn.id))
         .unwrap();
     assert!(crate::content::upgrades::upgrade_tree()
-        .permanent_from(AMAZON)
+        .permanent_from(SHADOW_COMMANDER)
         .next()
         .is_none());
-    assert_rejected(&mut game, evolve(id, TEMPEST_PAWN, "imperfect", 1));
+    assert_rejected(&mut game, evolve(id, LOBSTER, "imperfect", 1));
 }
 
 #[test]
@@ -641,16 +643,18 @@ fn conversion_checks_both_inputs_and_rolls_back_on_grant_error() {
 #[test]
 fn extraction_refunds_recorded_nodes_and_restores_the_recorded_root() {
     for (extractor, refund, expected) in [
-        (IMPERFECT_EXTRACTION, IMPERFECT_EVOLUTION, 6),
-        (EXTRACTION, PERFECT_EVOLUTION, 2),
+        (IMPERFECT_EXTRACTION, IMPERFECT_EVOLUTION, 9),
+        (EXTRACTION, PERFECT_EVOLUTION, 3),
     ] {
         let mut game = expedition(5);
         let bishop = hire(&mut game, BISHOP, 0);
         let target = ItemTarget::Piece { id: bishop.id };
         game.debug_enter_node(NodeKind::Rest, None).unwrap();
         game.grant_item(extractor, 1).unwrap();
-        game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
+        game.grant_item(PERFECT_EVOLUTION, 3).unwrap();
         assert_rejected(&mut game, use_item(extractor, target));
+        game.dispatch(evolve(bishop.id, STEALTH_BISHOP, "perfect", 1))
+            .unwrap();
         game.dispatch(evolve(bishop.id, RIFLEMAN, "perfect", 1))
             .unwrap();
         game.dispatch(evolve(bishop.id, SNIPER, "perfect", 1))
@@ -659,10 +663,10 @@ fn extraction_refunds_recorded_nodes_and_restores_the_recorded_root() {
         let preview = serde_json::to_value(game.snapshot().growth.unwrap()).unwrap();
         assert_eq!(
             preview["extractions"][0]["acquired"],
-            json!([RIFLEMAN, SNIPER])
+            json!([STEALTH_BISHOP, RIFLEMAN, SNIPER])
         );
-        assert_eq!(preview["extractions"][0]["imperfect"], 6);
-        assert_eq!(preview["extractions"][0]["perfect"], 2);
+        assert_eq!(preview["extractions"][0]["imperfect"], 9);
+        assert_eq!(preview["extractions"][0]["perfect"], 3);
         game.dispatch(use_item(extractor, target)).unwrap();
         assert_eq!(piece(&game, BISHOP), bishop);
         assert_eq!(game.inventory().quantity(extractor), 0);
@@ -695,11 +699,11 @@ fn growth_is_available_only_at_rest() {
     game.grant_item(PHILOSOPHERS, 1).unwrap();
     game.grant_item(EXTRACTION, 1).unwrap();
     game.grant_item(IMPERFECT_EXTRACTION, 1).unwrap();
-    game.dispatch(evolve(bishop.id, RIFLEMAN, "perfect", 1))
+    game.dispatch(evolve(bishop.id, STEALTH_BISHOP, "perfect", 1))
         .unwrap();
     let target = ItemTarget::Piece { id: bishop.id };
     let commands = [
-        evolve(pawn.id, TEMPEST_PAWN, "perfect", 1),
+        evolve(pawn.id, LOBSTER, "perfect", 1),
         use_item(PHILOSOPHERS, ItemTarget::None),
         use_item(EXTRACTION, target),
         use_item(IMPERFECT_EXTRACTION, target),
@@ -800,9 +804,9 @@ fn capture_claims_and_growth_commands_persist() {
         recruit,
         Command::ContinueReward,
         Command::SelectNode { id: rest_node },
-        evolve(pawn.id, TEMPEST_PAWN, "imperfect", 1),
+        evolve(pawn.id, LOBSTER, "imperfect", 1),
         use_item(PHILOSOPHERS, ItemTarget::None),
-        evolve(pawn.id, TEMPEST_PAWN, "perfect", 1),
+        evolve(pawn.id, LOBSTER, "perfect", 1),
         use_item(EXTRACTION, ItemTarget::Piece { id: pawn.id }),
         Command::RestSkip,
     ];
@@ -908,7 +912,7 @@ fn rest_hub_stays_open_across_actions_and_exits_only_on_rest_skip() {
     game.dispatch(Command::RestRevive { id: dead_pawn.id }).unwrap();
     assert_eq!(game.phase, RunPhase::Rest);
 
-    game.dispatch(evolve(dead_pawn.id, TEMPEST_PAWN, "perfect", 1))
+    game.dispatch(evolve(dead_pawn.id, LOBSTER, "perfect", 1))
         .unwrap();
     assert_eq!(game.phase, RunPhase::Rest);
 
@@ -1014,7 +1018,7 @@ fn dead_pieces_cannot_be_enhanced_or_extracted_at_rest() {
     game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
     game.grant_item(EXTRACTION, 1).unwrap();
     game.debug_enter_node(NodeKind::Rest, None).unwrap();
-    game.dispatch(evolve(pawn.id, TEMPEST_PAWN, "perfect", 1))
+    game.dispatch(evolve(pawn.id, LOBSTER, "perfect", 1))
         .unwrap();
     kill_roster_piece(&mut game, pawn.id);
 
@@ -1060,7 +1064,7 @@ fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_restored() {
         rest_recruit(0, 50, None),
         Command::RestRevive { id: dead_pawn.id },
         rest_clear_slot(dead_bishop.id),
-        evolve(dead_pawn.id, TEMPEST_PAWN, "perfect", 1),
+        evolve(dead_pawn.id, LOBSTER, "perfect", 1),
     ];
     for cmd in step_commands {
         game.dispatch(cmd).unwrap();
@@ -1078,7 +1082,7 @@ fn rest_hub_recruited_and_revived_pieces_can_be_enhanced_and_restored() {
 
     assert_eq!(game.phase, RunPhase::Map);
     assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 1);
-    assert_eq!(piece(&game, TEMPEST_PAWN).id, dead_pawn.id);
+    assert_eq!(piece(&game, LOBSTER).id, dead_pawn.id);
     assert_eq!(
         game.battle
             .outcome()

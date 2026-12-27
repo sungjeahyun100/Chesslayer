@@ -466,7 +466,7 @@ export function HubFormationBoard({
                 }}
                 onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
                   if (drag.consumeSuppressedClick()) return;
-                  if (developerMode && onDeveloperFormationAction && slot) {
+                  if (developerMode && onDeveloperFormationAction && slot && drag.selectedJoinId === null) {
                     setJoinPickerCell(null);
                     if (event.shiftKey) {
                       void runDeveloperAction({ type: "return_piece", cell });
@@ -515,6 +515,7 @@ export function HubFormationBoard({
                     className={[
                       "expedition-board-piece-wrap",
                       isHovered ? "is-hovered" : "",
+                      drag.selectedSwapCell === slot.cell ? "is-selected" : "",
                       isOriginDragged ? "is-drag-source-fade" : "",
                       replacedPreview ? "is-replaced-fade" : "",
                       landingCells.has(slot.cell) ? "is-landing" : "",
@@ -597,7 +598,7 @@ export function HubFormationBoard({
           style={{ left: joinPickerStyle.left, top: joinPickerStyle.top }}
         >
           <p className="expedition-board-pop-question">
-            {cellSquareName(joinPickerCell).toUpperCase()} 칸에 {pickerOccupant ? "교체할" : "합류시킬"} 기물을 선택하세요
+            <span>{cellSquareName(joinPickerCell).toUpperCase()}</span> 칸에 {pickerOccupant ? "교체할" : "합류시킬"} 기물을 선택하세요
           </p>
           <div className="hub-join-picker-list">
             {availableInventoryPieces.map((owned) => (
@@ -658,7 +659,7 @@ export function HubFormationBoard({
             <div>
               <strong>{pendingAction.piece.name}</strong>
               <span className="hub-confirm-detail">
-                배치 위치: {cellSquareName(pendingAction.targetCell).toUpperCase()}
+                배치 위치: <span>{cellSquareName(pendingAction.targetCell).toUpperCase()}</span>
               </span>
             </div>
           </div>
@@ -709,7 +710,7 @@ export function HubFormationBoard({
                   name={pendingAction.fromSlot.name}
                 />
                 <span>
-                  {pendingAction.fromSlot.name} ({cellSquareName(pendingAction.fromSlot.cell).toUpperCase()})
+                  {pendingAction.fromSlot.name} (<span>{cellSquareName(pendingAction.fromSlot.cell).toUpperCase()}</span>)
                 </span>
               </div>
               <span className="expedition-recruit-compare-arrow" aria-hidden="true">
@@ -722,7 +723,7 @@ export function HubFormationBoard({
                   name={pendingAction.targetSlot.name}
                 />
                 <span>
-                  {pendingAction.targetSlot.name} ({cellSquareName(pendingAction.toCell).toUpperCase()})
+                  {pendingAction.targetSlot.name} (<span>{cellSquareName(pendingAction.toCell).toUpperCase()}</span>)
                 </span>
               </div>
             </div>
@@ -736,7 +737,7 @@ export function HubFormationBoard({
               <div>
                 <strong>{pendingAction.fromSlot.name}</strong>
                 <span className="hub-confirm-detail">
-                  {cellSquareName(pendingAction.fromSlot.cell).toUpperCase()} → {cellSquareName(pendingAction.toCell).toUpperCase()} 이동
+                  <span>{cellSquareName(pendingAction.fromSlot.cell).toUpperCase()} → {cellSquareName(pendingAction.toCell).toUpperCase()}</span> 이동
                 </span>
               </div>
             </div>

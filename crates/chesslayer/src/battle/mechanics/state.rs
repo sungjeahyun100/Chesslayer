@@ -1,6 +1,34 @@
 use crate::save::*;
 use serde::{Deserialize, Serialize};
 
+/// Battle-owned counters and piece identities, separate from the run's relic inventory.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelicState {
+    pub battery_used: bool,
+    pub leaps_used: u8,
+    #[serde(with = "crate::save::set")]
+    pub leap_discount: Set<PieceId>,
+    #[serde(with = "crate::save::map")]
+    pub ambush_paths: Map<PieceId, Vec<Cell>>,
+    #[serde(with = "crate::save::set")]
+    pub banner_pawns: Set<PieceId>,
+    pub banner_mana: u32,
+    #[serde(with = "crate::save::set")]
+    pub split_pawns: Set<PieceId>,
+    #[serde(with = "crate::save::map")]
+    pub frenzy: Map<PieceId, u8>,
+    #[serde(with = "crate::save::set")]
+    pub frenzy_awarded: Set<PieceId>,
+    #[serde(with = "crate::save::set")]
+    pub phantom_rooks: Set<PieceId>,
+    #[serde(deserialize_with = "crate::save::required")]
+    pub free_rook: Option<PieceId>,
+    pub reinforcement_turns: u8,
+    pub early_reinforcement: bool,
+    pub exiled: u8,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MechanicsSave {
@@ -8,6 +36,7 @@ pub struct MechanicsSave {
     pub statuses: Map<PieceId, PieceStatusSave>,
     pub rng: RngSave,
     pub relics: Vec<RelicKey>,
+    pub relic_state: RelicState,
     #[serde(with = "crate::save::set")]
     pub used: Set<AbilityUseSave>,
     #[serde(with = "crate::save::set")]
@@ -188,6 +217,67 @@ impl AbilityUse {
 }
 
 impl Mechanics {
+    pub(in crate::battle) fn validate_relic_state(
+        &self,
+        board: &crate::Board,
+        roster: &Set<PieceId>,
+        ctx: &RestoreContext,
+    ) -> Result<(), SaveError> {
+        use crate::content::Relic::*;
+        let s = &self.relic_state;
+        if s.leaps_used > 2 || s.leap_discount.len() > usize::from(s.leaps_used)
+            || s.split_pawns.len() > 4 || s.exiled > 2
+            || s.reinforcement_turns >= if s.early_reinforcement { 3 } else { 5 }
+            || s.early_reinforcement && !s.phantom_rooks.is_empty()
+            || s.banner_mana > 64
+            || s.frenzy.values().any(|&moves| moves > 2)
+            || s.frenzy.keys().chain(&s.frenzy_awarded).collect::<Set<_>>().len() > 3
+        {
+            return Err(ctx.invalid("invalid relic counter"));
+        }
+        for (relic, active) in [
+            (AlekhineBattery, s.battery_used),
+            (FrontlineLeap, s.leaps_used != 0),
+            (IrregularAmbush, !s.ambush_paths.is_empty()),
+            (DesperationBanner, !s.banner_pawns.is_empty() || s.banner_mana != 0),
+            (CellDivision, !s.split_pawns.is_empty()),
+            (VanguardFrenzy, !s.frenzy.is_empty() || !s.frenzy_awarded.is_empty()),
+            (PhantomReinforcements, s.early_reinforcement || s.reinforcement_turns != 0 || !s.phantom_rooks.is_empty()),
+            (DressCode, s.exiled != 0),
+        ] {
+            if active && !self.relics.contains(&relic) {
+                return Err(ctx.invalid("state requires an equipped relic"));
+            }
+        }
+        if !s.split_pawns.is_disjoint(&s.phantom_rooks)
+            || s.split_pawns.iter().chain(&s.phantom_rooks)
+                .any(|id| !self.temporary_pieces.contains(id) || roster.contains(id))
+            || s.free_rook.is_some_and(|id| !s.phantom_rooks.contains(&id))
+        {
+            return Err(ctx.invalid("invalid temporary relic piece"));
+        }
+        for (&id, path) in &s.ambush_paths {
+            let ctx = ctx.field("ambush_paths").index(id);
+            let mut previous = board.cells().iter().position(|cell| {
+                cell.is_some_and(|p| p.id == id && p.owner == crate::ENEMY)
+            }).and_then(crate::battle_position).ok_or_else(|| ctx.reference(id))?;
+            let mut direction = None;
+            for &cell in path.iter().rev() {
+                let at = ctx.position(cell, board.cells().len())?;
+                let step = (at.file - previous.file, at.rank - previous.rank);
+                if step.0.abs() + step.1.abs() != 1 || direction.is_some_and(|d| d != step) {
+                    return Err(ctx.invalid("invalid ambush path"));
+                }
+                direction = Some(step);
+                previous = at;
+            }
+            if direction.is_none() {
+                return Err(ctx.invalid("empty ambush path"));
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::battle) fn export_state(&self) -> MechanicsSave {
         MechanicsSave {
             statuses: self
@@ -196,6 +286,7 @@ impl Mechanics {
                 .map(|(&id, status)| (id, status.export_state()))
                 .collect(),
             rng: self.rng.export_state(),
+            relic_state: self.relic_state.clone(),
             relics: self
                 .relics
                 .iter()
@@ -346,6 +437,7 @@ impl Mechanics {
                 .map(|(id, status)| (id, PieceStatus::restore_state(status)))
                 .collect(),
             rng: Rng::restore_state(state.rng),
+            relic_state: state.relic_state,
             relics: state
                 .relics
                 .iter()

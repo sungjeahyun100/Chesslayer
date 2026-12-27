@@ -30,7 +30,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("주사위 행마")
     },
-    royal: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     rolled_movement: Some(MOVEMENT_DIE),
     value: 10,
     description: "매 전투 시작과 자신의 턴 시작에 주사위를 굴립니다. 1 폰, 2 나이트, 3 비숍, 4 룩, 5 퀸, 6 킹 행마를 그 턴에 사용합니다.",

@@ -1,8 +1,5 @@
-use super::PieceDefinition;
-use crate::content::pieces::{PassivePresentation, PiecePresentation};
-use crate::{Battle, PieceType};
+use super::{PassivePresentation, PiecePresentation};
 
-pub const DIVINE_EGG: PieceType = 103;
 pub(crate) const KEY: &str = "divine_egg";
 pub(crate) const NAME: &str = "신성의 알";
 pub(crate) const DESCRIPTION: &str =
@@ -24,18 +21,6 @@ pub(super) const PRESENTATION: PiecePresentation = PiecePresentation {
         ),
     ],
     ..PiecePresentation::new("이동 불가")
-};
-
-/// The legacy kind stays registered for explicit placements and the compendium.
-pub const DEFINITION: PieceDefinition = PieceDefinition {
-    presentation: PRESENTATION,
-    can_act: false,
-    starting_stats: Some(STATS),
-    locks_royal_objective: true,
-    resolves_zero_health_immediately: true,
-    on_turn_end: Some(Battle::hatch_divine_egg),
-    description: DESCRIPTION,
-    ..PieceDefinition::new(DIVINE_EGG, KEY, NAME, movement)
 };
 
 pub(crate) fn movement() -> String {

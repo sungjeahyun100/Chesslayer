@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { PieceImage } from "../PieceImage";
 import type { DebugPieceEntry } from "./types";
 
-type PieceFilter = "all" | "ally" | "monster" | "royal" | "mono";
+type PieceFilter = "all" | "ally" | "monster" | "mono";
 
 export function PiecePalette({
   pieces,
@@ -21,7 +21,6 @@ export function PiecePalette({
     return pieces.filter((piece) => {
       if (filter === "ally" && piece.monster_only) return false;
       if (filter === "monster" && !piece.monster_only) return false;
-      if (filter === "royal" && !piece.royal) return false;
       if (filter === "mono" && !piece.monopiece) return false;
       if (query && !piece.name.toLowerCase().includes(query) && !piece.description.toLowerCase().includes(query)) {
         return false;
@@ -57,7 +56,6 @@ export function PiecePalette({
         <button type="button" role="tab" aria-selected={filter === "all"} className={filter === "all" ? "is-active" : ""} onClick={() => setFilter("all")}>전체 ({pieces.length})</button>
         <button type="button" role="tab" aria-selected={filter === "ally"} className={filter === "ally" ? "is-active" : ""} onClick={() => setFilter("ally")}>일반</button>
         <button type="button" role="tab" aria-selected={filter === "monster"} className={filter === "monster" ? "is-active" : ""} onClick={() => setFilter("monster")}>몬스터</button>
-        <button type="button" role="tab" aria-selected={filter === "royal"} className={filter === "royal" ? "is-active" : ""} onClick={() => setFilter("royal")}>로얄</button>
         <button type="button" role="tab" aria-selected={filter === "mono"} className={filter === "mono" ? "is-active" : ""} onClick={() => setFilter("mono")}>단일</button>
       </div>
 
@@ -82,7 +80,6 @@ export function PiecePalette({
               <PieceImage pieceKey={piece.key} owner={0} name={piece.name} />
               <span className="ed-palette-name">{piece.name}</span>
               <span className="ed-palette-badges">
-                {piece.royal && <i className="ed-badge-royal" title="로얄 후보">★</i>}
                 {piece.monster_only && <i className="ed-badge-monster">몬스터</i>}
                 {piece.monopiece && <i className="ed-badge-mono">단일</i>}
               </span>

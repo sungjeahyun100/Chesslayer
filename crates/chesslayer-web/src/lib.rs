@@ -795,6 +795,7 @@ pub fn simulator_catalog() -> String {
             serde_json::json!({
                 "id": piece.id, "kind": piece.kind, "key": definition.key,
                 "name": definition.name, "cell": piece.origin.rank * 8 + piece.origin.file,
+                "royal": piece.is_royal(),
             })
         })
         .collect();
@@ -994,19 +995,19 @@ mod save_tests {
 
     #[test]
     fn campaign_compendium_exports_plain_and_monopiece_formations() {
-        use chesslayer::content::encounters::ENCOUNTERS;
+        use chesslayer::content::encounters::encounter_definition;
         use serde_json::{json, Value};
 
         let entries: Vec<Value> = serde_json::from_str(&encounter_catalog()).unwrap();
-        assert_eq!(entries.len(), 8 + 16 + 18);
+        assert_eq!(entries.len(), 8 + 16 + 17);
         for (floor, prefix, expected_tiers) in [
             (2, "plain-2F-", [5, 10, 1]),
-            (3, "mono-3F-", [8, 9, 1]),
+            (3, "mono-3F-", [8, 8, 1]),
         ] {
             let mut tiers = [0; 3];
             for entry in entries.iter().filter(|entry| entry["floor"] == floor) {
                 let index = entry["index"].as_u64().unwrap() as usize;
-                let definition = &ENCOUNTERS[index];
+                let definition = encounter_definition(index).unwrap();
                 assert!(entry["id"].as_str().unwrap().starts_with(prefix));
                 assert_eq!(entry["id"], definition.id);
                 assert_eq!(entry["description"], definition.description);
@@ -1041,16 +1042,17 @@ mod save_tests {
         let catalog: Value = serde_json::from_str(&simulator_catalog()).unwrap();
         let entries = catalog["encounters"].as_array().unwrap();
         assert_eq!(entries.len(), ENCOUNTERS.len());
-        for (offset, (suffix, campaign_index)) in [
-            ("N02", 54), ("B01", 62), ("N01", 53), ("N03", 55), ("N04", 56),
-            ("N05", 57), ("E01", 58), ("E02", 59), ("E03", 60), ("E04", 61),
-        ].into_iter().enumerate() {
-            let index = 1_000 + offset;
+        assert!(simulator_definition(1006).is_none());
+        for (index, suffix, campaign_index) in [
+            (1000, "N02", 54), (1001, "B01", 62), (1002, "N01", 53),
+            (1003, "N03", 55), (1004, "N04", 56), (1005, "N05", 57),
+            (1007, "E02", 59), (1008, "E03", 60), (1009, "E04", 61),
+        ] {
             let definition = simulator_definition(index).unwrap();
             assert_eq!((definition.index, definition.floor), (index, 1));
             assert_eq!(definition.id, format!("beta-1F-{suffix}"));
-            assert_eq!(definition.placements, ENCOUNTERS[campaign_index].placements);
-            assert_eq!(definition.royal_id, ENCOUNTERS[campaign_index].royal_id);
+            assert_eq!(definition.placements, chesslayer::content::encounters::encounter_definition(campaign_index).unwrap().placements);
+            assert_eq!(definition.royal_id, chesslayer::content::encounters::encounter_definition(campaign_index).unwrap().royal_id);
             let config = json!({
                 "seed": 19, "encounter": index,
                 "relics": [], "upgrades": []

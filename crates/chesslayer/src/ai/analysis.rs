@@ -99,14 +99,11 @@ fn impact_hint(battle: &Battle, action: &BattleAction) -> ActionHint {
     for (at, chance) in battle.action_target_chances(action) {
         add_target(at, chance);
     }
-    match action {
-        BattleAction::Ability(ability) if ability.id != ActiveAbilityId::Whirlwind => {
-            let (chance, area, paths) = battle.ability_preview(ability);
-            for at in area.into_iter().chain(paths.into_iter().flatten()) {
-                add_target(at, chance);
-            }
+    if let BattleAction::Ability(ability) = action {
+        let (chance, area, paths) = battle.ability_preview(ability);
+        for at in area.into_iter().chain(paths.into_iter().flatten()) {
+            add_target(at, chance);
         }
-        _ => {}
     }
     let destination = action.destination();
     let reaches_goal = destination != from

@@ -442,7 +442,7 @@ mod tests {
             position: Some(at),
             moved: false,
             upgrades: vec![],
-            persistent: BTreeMap::new(),
+            persistent: if id == 1 { [("royal".into(), 1)].into() } else { Default::default() },
             random_abilities: vec![],
         }
     }
@@ -453,6 +453,7 @@ mod tests {
             id: 100,
             kind: pieces::TRIBAL_DICTATOR,
             position: p(4, 4),
+            stats_override: None,
         }];
         enemies.extend(extra_enemies);
         Battle::new(BattleStart {
@@ -736,6 +737,7 @@ mod tests {
                 id: 101,
                 kind: pieces::ROOK,
                 position: p(0, 0),
+                stats_override: None,
             }],
         );
         for remaining in (1..=4).rev() {
@@ -916,6 +918,7 @@ mod tests {
                 id: 101,
                 kind: pieces::CORPSE,
                 position: p(5, 3),
+                stats_override: None,
             }],
         );
         battle.end_turn().unwrap();
@@ -952,6 +955,7 @@ mod tests {
                 id: 101,
                 kind: pieces::WAREHOUSE,
                 position: p(3, 3),
+                stats_override: None,
             }],
         );
         battle.end_turn().unwrap();
@@ -987,6 +991,7 @@ mod tests {
                 id: 101,
                 kind: pieces::KNIGHT,
                 position: p(5, 3),
+                stats_override: None,
             }],
         );
         battle.end_turn().unwrap();
@@ -1012,6 +1017,7 @@ mod tests {
                 id: 101,
                 kind: pieces::C4_DRONE,
                 position: p(3, 4),
+                stats_override: None,
             }],
         );
         battle.kill_at(p(3, 4), false).unwrap();

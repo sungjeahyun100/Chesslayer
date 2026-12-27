@@ -82,8 +82,8 @@ impl Game {
             .map(|source| {
                 let ctx = ctx.field("enemy_intent_policy.opening_royal_kind");
                 let piece = ctx.definition(&source.opening_royal_kind)?;
-                if self.phase == RunPhase::Combat && !self.uses_monopiece_intents(piece.kind) {
-                    return Err(ctx.invalid("intent policies require a monopiece encounter or royal"));
+                if self.phase == RunPhase::Combat && !self.uses_monopiece_intents() {
+                    return Err(ctx.invalid("intent policies require a monopiece encounter"));
                 }
                 let policy = piece.enemy_intents.unwrap_or(IntentPolicy::Uniform);
                 Ok((piece.kind, policy))

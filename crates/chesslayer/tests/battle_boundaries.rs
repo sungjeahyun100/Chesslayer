@@ -20,6 +20,7 @@ fn death_threshold_reports_its_trigger_at_battle_start() {
                 id: 100,
                 kind: KING,
                 position: at(4, 0),
+                stats_override: None,
             }],
             royal_id: 100,
             additional_royal_ids: vec![],
@@ -51,12 +52,14 @@ fn protected_scene(kind: PieceType, royal: bool, king: bool) -> Battle {
         id: 100,
         kind,
         position: at(4, 4),
+        stats_override: None,
     }];
     if !royal {
         enemies.push(EnemyPiece {
             id: 101,
             kind: KING,
             position: at(0, 0),
+            stats_override: None,
         });
     }
     let start = BattleStart {

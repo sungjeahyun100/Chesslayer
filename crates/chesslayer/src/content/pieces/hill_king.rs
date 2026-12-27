@@ -17,7 +17,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("킹")
     },
-    royal: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     movement_goal: Some(|_, at| {
         ((3..=4).contains(&at.file) && (3..=4).contains(&at.rank))
             .then_some(crate::ResultReason::HillGoal)

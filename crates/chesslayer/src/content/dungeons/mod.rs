@@ -100,7 +100,7 @@ impl MapGenerationRules {
             },
         ],
         weights: NodeWeights::STANDARD,
-        relic_pool: &[],
+        relic_pool: crate::content::relics::DUNGEON_RELICS,
     };
 
     pub fn fixed_kind_for_row(&self, row: usize) -> Option<NodeKind> {

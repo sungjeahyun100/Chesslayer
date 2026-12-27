@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDungeonFromTitle } from "./helpers/uiRuns";
+import { enterMainHub, startDungeonFromTitle } from "./helpers/uiRuns";
 
 const endpoint = "https://chesslayer-auth-test.supabase.co";
 const authKey = "sb-chesslayer-auth-test-auth-token";
@@ -21,6 +21,18 @@ async function mockRemote(page: Page, remote: Remote) {
     const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "content-type": "application/json" };
     const json = (value: unknown, status = 200) => route.fulfill({ status, headers, body: JSON.stringify(value) });
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (path === "/auth/v1/authorize") {
+      const params = new URL(request.url()).searchParams;
+      expect(params.get("provider")).toBe("google");
+      const callback = new URL(params.get("redirect_to")!);
+      expect(callback.hostname).toBe("127.0.0.1");
+      callback.searchParams.set("code", "test-code");
+      return route.fulfill({ status: 302, headers: { location: callback.href } });
+    }
+    if (path === "/auth/v1/token" && method === "POST") {
+      expect(request.postDataJSON().auth_code).toBe("test-code");
+      return json(mockSession());
+    }
     if (path === "/auth/v1/user") return json(user);
     if (path === "/auth/v1/logout") return route.fulfill({ status: 204, headers });
     if (path === "/rest/v1/developer_permissions") return json(remote.developerAllowed ? { user_id: userId } : null);
@@ -58,34 +70,99 @@ async function mockRemote(page: Page, remote: Remote) {
   });
 }
 
-async function loginAsMockUser(page: Page) {
+function mockSession() {
   const exp = Math.floor(Date.now() / 1000) + 3600;
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const access_token = encode({ alg: "HS256", typ: "JWT" }) + "." + encode({ sub: userId, aud: "authenticated", exp, role: "authenticated" }) + ".fake";
-  const session = { access_token, refresh_token: "test-refresh", expires_at: exp, expires_in: 3600, token_type: "bearer", user };
-  await page.evaluate(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)), { key: authKey, session });
-  await page.reload();
+  return { access_token, refresh_token: "test-refresh", expires_at: exp, expires_in: 3600, token_type: "bearer", user };
 }
 
-test("게스트를 빈 원격 계정에 1회 이관하고 캠페인만 원격 저장, 로그아웃은 타이틀", async ({ page }) => {
+async function loginAsMockUser(page: Page) {
+  await page.evaluate(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)), { key: authKey, session: mockSession() });
+  await page.reload();
+  await expectDirectHubEntry(page);
+}
+
+async function expectDirectHubEntry(page: Page) {
+  const firstScreen = page.getByRole("main", { name: /^(로그인|베타 안내|메인 허브|타이틀 화면)$/ });
+  expect(await firstScreen.getAttribute("aria-label")).toBe("메인 허브");
+}
+
+async function returnToSignedInTitle(page: Page) {
+  await page.getByRole("button", { name: "설정" }).click();
+  await page.getByRole("menuitem", { name: /타이틀 화면으로 돌아가기/ }).click();
+  const title = page.getByRole("main", { name: "타이틀 화면" });
+  await expect(title).toHaveClass(/\blogin-gate\b/);
+  return title;
+}
+
+test("Google 로그인 한 번으로 진입하고 로그인 직후에만 베타 안내를 표시한다", async ({ page }) => {
+  await mockRemote(page, { profile: null, run: null, imports: 0, writes: 0 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Google 로그인" }).click();
+  const notice = page.getByRole("main", { name: "베타 안내" });
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "안내 건너뛰기" }).click();
+  await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "던전" })).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const title = await returnToSignedInTitle(page);
+  await expect(page.locator(".home, .topbar")).toHaveCount(0);
+  await expect(title.getByRole("heading", { name: "CHESSLAYER", exact: true })).toBeVisible();
+  await expect(title.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
+  await expect(title.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
+  await expect(title.getByText(user.email)).toBeVisible();
+  await expect(title.getByRole("button", { name: "로그아웃" })).toBeEnabled();
+  await expect(title.getByRole("button", { name: /게스트 로그인|Google 로그인|저장된 원정 이어하기/ })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await title.getByRole("button", { name: "메인 허브 입장" }).click();
+  await expectDirectHubEntry(page);
+  await page.reload();
+  await expectDirectHubEntry(page);
+  await expect(notice).toHaveCount(0);
+  const restoredTitle = await returnToSignedInTitle(page);
+  await restoredTitle.getByRole("button", { name: "로그아웃" }).click();
+  await expect(page.getByRole("main", { name: "로그인" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Google 로그인" })).toBeEnabled();
+});
+
+test("Google 로그인 오류를 표시하고 게스트로 진입하면 오류가 사라진다", async ({ page }) => {
+  await mockRemote(page, { profile: null, run: null, imports: 0, writes: 0 });
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const { supabase } = await import("/src/auth/supabaseClient.ts");
+    supabase.auth.signInWithOAuth = async () => { throw new Error("테스트 인증 오류"); };
+  });
+  await page.getByRole("button", { name: "Google 로그인" }).click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("테스트 인증 오류");
+  await expect(page.getByRole("button", { name: "Google 로그인" })).toBeEnabled();
+  await enterMainHub(page);
+  await expect(alert).toHaveCount(0);
+});
+
+test("게스트 편성과 원정을 빈 원격 계정에 1회 이관하고 로그아웃하면 로그인 게이트로 돌아간다", async ({ page }) => {
   const remote: Remote = { profile: null, run: null, imports: 0, writes: 0 };
   await mockRemote(page, remote);
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Google 로그인" })).toBeVisible();
+  await enterMainHub(page);
+  await page.locator('.hub-board-square[data-square="d1"]').click();
+  await page.locator('.hub-board-square[data-square="d2"]').click();
+  await page.getByRole("button", { name: "이동 확정" }).click();
+  await expect(page.locator('.hub-board-square[data-square="d2"]')).toHaveAttribute("aria-label", /퀸/);
   await startDungeonFromTitle(page);
   await expect.poll(async () => page.evaluate(key => localStorage.getItem(key), runKey)).not.toBeNull();
-  const originals = await page.evaluate(async ({ profileKey, runKey, debuggerKey }) => {
-    const { default: init, WebProfile } = await import("/src/wasm/chesslayer_web.js");
-    await init();
-    const p = new WebProfile();
-    const profile = p.export_state(); p.free();
-    localStorage.setItem(profileKey, profile);
+  const originals = await page.evaluate(({ profileKey, runKey, debuggerKey }) => {
+    const profile = localStorage.getItem(profileKey);
     localStorage.setItem(debuggerKey, "debugger-local-only");
     return { profile, run: localStorage.getItem(runKey)!, debugger: localStorage.getItem(debuggerKey) };
   }, { profileKey, runKey, debuggerKey });
-  await loginAsMockUser(page);
+  expect(originals.profile).not.toBeNull();
+  await page.getByRole("button", { name: "Google 로그인" }).click();
   await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible();
   await expect(page.getByRole("button", { name: /저장된 원정 이어하기/ })).toBeVisible();
+  await expect(page.locator('.hub-board-square[data-square="d2"]')).toHaveAttribute("aria-label", /퀸/);
   expect(remote.imports).toBe(1);
   expect(remote.profile).toBe(originals.profile);
   expect(remote.run?.state_json).toBe(JSON.parse(originals.run).run);
@@ -104,14 +181,16 @@ test("게스트를 빈 원격 계정에 1회 이관하고 캠페인만 원격 �
   await page.reload();
   await expect(page.getByRole("button", { name: /저장된 원정 이어하기/ })).toBeVisible();
   expect(remote.imports).toBe(1);
-  await page.getByRole("button", { name: /저장된 원정 이어하기/ }).click();
+  const title = await returnToSignedInTitle(page);
+  await title.getByRole("button", { name: /저장된 원정 이어하기/ }).click();
   await expect(page.locator(".act-map-screen")).toBeVisible();
   await page.locator('.map-node:enabled[data-kind="combat"]').first().click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await expect.poll(() => remote.writes).toBeGreaterThan(0);
   await page.getByRole("button", { name: "로그아웃" }).click();
-  await expect(page.getByRole("main", { name: "타이틀 화면" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Google 로그인" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "로그인" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "게스트 로그인" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Google 로그인" })).toBeEnabled();
   expect(await page.evaluate(({ profileKey, runKey, debuggerKey }) => ({
     profile: localStorage.getItem(profileKey), run: localStorage.getItem(runKey), debugger: localStorage.getItem(debuggerKey),
   }), { profileKey, runKey, debuggerKey })).toEqual(originals);
@@ -121,21 +200,22 @@ test("원격 프로필이 비어 있어도 기존 캠페인을 덮어쓰지 않�
   const remote: Remote = { profile: null, run: { state_json: "remote-original", developer_run: false }, imports: 0, writes: 0 };
   await mockRemote(page, remote);
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /메인 허브 입장/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "게스트 로그인" })).toBeEnabled();
   await page.evaluate(key => localStorage.setItem(key, "guest-original"), profileKey);
   await loginAsMockUser(page);
-  await expect(page.getByRole("button", { name: /메인 허브 입장/ })).toBeEnabled();
+  const dungeon = page.getByRole("button", { name: "던전" });
+  await expect(dungeon).toBeEnabled();
   expect(remote.imports).toBe(0);
   expect(remote.run?.state_json).toBe("remote-original");
   expect(remote.writes).toBe(0);
   remote.failReads = true;
   await page.reload();
   await expect(page.getByRole("button", { name: "저장 다시 불러오기" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /엔진 불러오는 중/ })).toBeDisabled();
+  await expect(dungeon).toBeDisabled();
   expect(remote.writes).toBe(0);
   remote.failReads = false;
   await page.getByRole("button", { name: "저장 다시 불러오기" }).click();
-  await expect(page.getByRole("button", { name: /메인 허브 입장/ })).toBeEnabled();
+  await expect(dungeon).toBeEnabled();
   expect(remote.run?.state_json).toBe("remote-original");
 });
 
@@ -146,7 +226,7 @@ test("개발자 권한은 서버 허가 계정에만, 디버거는 공개", asyn
   await page.evaluate(() => localStorage.setItem("chesslayer.developer_mode.v1", "true"));
   await page.reload();
   const checkGuestOrPlayer = async () => {
-    await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+    await enterMainHub(page);
     await page.getByRole("button", { name: "설정" }).click();
     await expect(page.getByRole("menuitemcheckbox", { name: /개발자 모드/ })).toHaveCount(0);
     await expect(page.getByRole("region", { name: "개발자 모드 수량 조절" })).toHaveCount(0);
@@ -160,7 +240,7 @@ test("개발자 권한은 서버 허가 계정에만, 디버거는 공개", asyn
   expect(remote.writes).toBe(0);
   remote.developerAllowed = true;
   await page.goto("/");
-  await page.getByRole("button", { name: /메인 허브 입장/ }).click();
+  await expect(page.getByRole("button", { name: "던전" })).toBeEnabled();
   await page.getByRole("button", { name: "설정" }).click();
   await expect(page.getByRole("menuitemcheckbox", { name: /개발자 모드/ })).toBeVisible();
   await expect(page.getByRole("region", { name: "개발자 모드 수량 조절" })).toBeVisible();

@@ -49,6 +49,7 @@ fn piece_defined_active_action_uses_the_normal_cost_target_and_projection_paths(
                     id: 100,
                     kind: KING,
                     position: Position::new(4, 0),
+                    stats_override: None,
                 }],
                 royal_id: 100,
                 additional_royal_ids: vec![],
@@ -102,4 +103,140 @@ fn piece_defined_active_action_uses_the_normal_cost_target_and_projection_paths(
     assert_eq!(battle.turn, ENEMY);
     assert_eq!(battle.stats(battle.king_id).health, 2);
     assert_eq!(battle.search_hash(), projected.search_hash());
+}
+
+#[test]
+fn marksman_shot_enters_cooldown_blocks_same_turn_reuse_and_updates_snapshot() {
+    let from = Position::new(4, 6);
+    let target = Position::new(4, 5);
+    let backup_target = Position::new(4, 3);
+    let from_cell = (from.rank * 8 + from.file) as usize;
+    let target_cell = (target.rank * 8 + target.file) as usize;
+    let backup_cell = (backup_target.rank * 8 + backup_target.file) as usize;
+
+    let mut players = Battle::standard_roster();
+    players.retain(|piece| piece.kind == KING || piece.kind == QUEEN);
+    let marksman = players.iter_mut().find(|piece| piece.kind == QUEEN).unwrap();
+    marksman.kind = pieces::MARKSMAN;
+    marksman.position = Some(from);
+    let marksman_id = marksman.id;
+
+    let mut game = crate::game::Game::new_chronicle(13).unwrap();
+    let battle = Battle::with_rules(
+        BattleStart {
+            players,
+            encounter: Encounter {
+                enemies: vec![
+                    EnemyPiece {
+                        id: 100,
+                        kind: KING,
+                        position: Position::new(7, 0),
+                        stats_override: None,
+                    },
+                    EnemyPiece {
+                        id: 101,
+                        kind: PAWN,
+                        position: target,
+                        stats_override: None,
+                    },
+                    EnemyPiece {
+                        id: 102,
+                        kind: PAWN,
+                        position: backup_target,
+                        stats_override: None,
+                    },
+                ],
+                royal_id: 100,
+                additional_royal_ids: vec![],
+            },
+        },
+        BattleOptions::default(),
+        &mut Rng::new(7),
+        pieces::registry(),
+        crate::content::upgrades::upgrade_tree(),
+        crate::battle::movement_costs::expedition_rules(),
+    )
+    .unwrap();
+    game.battle = battle;
+    game.phase = crate::game::RunPhase::Combat;
+
+    // Before shooting: cooldown is 1 on metadata, remaining is 0, candidate is live.
+    assert_eq!(game.battle.ability_cooldown(marksman_id, ActiveAbilityId::Shoot), 0);
+    let before = game.snapshot();
+    let before_piece = before.pieces.iter().find(|p| p.id == marksman_id).unwrap();
+    let before_info = before_piece
+        .active_ability_info
+        .iter()
+        .find(|ab| ab.id == ActiveAbilityId::Shoot)
+        .unwrap();
+    assert_eq!(before_info.cooldown, 1);
+    assert!(before_piece.ability_cooldowns.iter().all(|cd| cd.remaining == 0));
+    assert!(before
+        .abilities
+        .iter()
+        .any(|ab| ab.piece_id == marksman_id && ab.id == ActiveAbilityId::Shoot));
+
+    // Shoot at distance 1 (100% hit chance) in mana movement mode (turn stays PLAYER).
+    game.dispatch(crate::game::Command::UseAbility {
+        from: from_cell,
+        ability: ActiveAbilityId::Shoot,
+        targets: vec![target_cell],
+        copied_kind: None,
+    })
+    .unwrap();
+
+    assert_eq!(game.battle.turn, PLAYER);
+    assert_eq!(game.battle.ability_cooldown(marksman_id, ActiveAbilityId::Shoot), 1);
+    assert!(game
+        .battle
+        .ability_candidates(from)
+        .unwrap()
+        .iter()
+        .all(|c| c.id != ActiveAbilityId::Shoot));
+
+    // Direct reuse on the same turn must be rejected even though backup_target is in range.
+    let retry_action = BattleAction::Ability(AbilityAction {
+        from,
+        id: ActiveAbilityId::Shoot,
+        targets: vec![backup_target],
+        copied_kind: None,
+    });
+    assert_eq!(game.battle.apply_battle_action(&retry_action), Err(Error::IllegalAction));
+    assert!(game
+        .dispatch(crate::game::Command::UseAbility {
+            from: from_cell,
+            ability: ActiveAbilityId::Shoot,
+            targets: vec![backup_cell],
+            copied_kind: None,
+        })
+        .is_err());
+
+    // Snapshot reflects unavailable live ability and remaining cooldown of 1.
+    let after = game.snapshot();
+    let after_piece = after.pieces.iter().find(|p| p.id == marksman_id).unwrap();
+    assert!(after
+        .abilities
+        .iter()
+        .all(|ab| !(ab.piece_id == marksman_id && ab.id == ActiveAbilityId::Shoot)));
+    let cd = after_piece
+        .ability_cooldowns
+        .iter()
+        .find(|cd| cd.id == ActiveAbilityId::Shoot)
+        .unwrap();
+    assert_eq!(cd.cooldown, 1);
+    assert_eq!(cd.remaining, 1);
+
+    // Next player turn decrements cooldown 1 -> 0 and restores the Shoot candidate.
+    game.battle.end_turn().unwrap();
+    assert_eq!(game.battle.turn, ENEMY);
+    assert_eq!(game.battle.ability_cooldown(marksman_id, ActiveAbilityId::Shoot), 1);
+    game.battle.end_turn().unwrap();
+    assert_eq!(game.battle.turn, PLAYER);
+    assert_eq!(game.battle.ability_cooldown(marksman_id, ActiveAbilityId::Shoot), 0);
+    assert!(game
+        .battle
+        .ability_candidates(from)
+        .unwrap()
+        .iter()
+        .any(|c| c.id == ActiveAbilityId::Shoot));
 }

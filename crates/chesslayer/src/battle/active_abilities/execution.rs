@@ -42,7 +42,7 @@ impl Battle {
             ActionImpact::new(ActionResult::Ward)
         } else {
             let impact = self.apply_active_ability_effect(actor, action, definition)?;
-            if !matches!(definition.effect, ActiveAbilityEffect::Reposition { .. }) {
+            if !matches!(definition.effect, ActiveAbilityEffect::Reposition { .. } | ActiveAbilityEffect::RelicPlacement) {
                 self.resolve_piece_action(actor, from, swapped.map(|piece| (piece, at)))?;
             }
             impact
@@ -74,6 +74,9 @@ impl Battle {
                 corpse_changes: impact.corpse_changes,
                 removals: impact.removals,
             });
+        }
+        if matches!(definition.effect, ActiveAbilityEffect::RelicPlacement) {
+            return Ok(());
         }
         if boss_actor {
             self.spend_boss_slot(actor.id, action.moves_on_board());
@@ -136,7 +139,7 @@ impl Battle {
         action: &AbilityAction,
         definition: &ActiveAbilityDefinition,
     ) -> Result<ActionImpact, Error> {
-        if matches!(definition.effect, ActiveAbilityEffect::Reposition { .. }) {
+        if matches!(definition.effect, ActiveAbilityEffect::Reposition { .. } | ActiveAbilityEffect::RelicPlacement) {
             // Reposition uses the target order for its own cell checkpoint.
             self.execute_active_effect(actor, action, definition)
         } else {

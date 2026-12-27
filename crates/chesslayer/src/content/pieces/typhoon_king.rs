@@ -8,7 +8,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         quick_special: Some("적 기물 2~6기의 위치 뒤섞기"),
         ..PiecePresentation::new("킹")
     },
-    royal: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     active_abilities: &[ActiveAbilityDefinition::reposition(true)],
     value: 10,
     description:

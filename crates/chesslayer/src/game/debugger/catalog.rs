@@ -10,7 +10,6 @@ pub fn expedition_debug_piece_catalog() -> serde_json::Value {
                     "kind": piece.kind,
                     "key": piece.key,
                     "name": piece.name,
-                    "royal": catalog.is_royal(piece.kind) || piece.kind == pieces::WAREHOUSE,
                     "description": piece.description,
                     "monster_only": catalog.is_monster_only(piece.kind),
                     "monopiece": catalog.is_monopiece(piece.kind),

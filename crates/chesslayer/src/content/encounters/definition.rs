@@ -26,10 +26,16 @@ pub struct Placement {
     pub kind: PieceType,
     pub file: i32,
     pub rank: i32,
+    pub stats_override: Option<(i32, i32)>,
 }
 impl Placement {
     pub const fn new(kind: PieceType, file: i32, rank: i32) -> Self {
-        Self { kind, file, rank }
+        Self { kind, file, rank, stats_override: None }
+    }
+
+    pub const fn with_stats(mut self, health: i32, attack: i32) -> Self {
+        self.stats_override = Some((health, attack));
+        self
     }
 }
 #[derive(Clone, Copy, Debug)]

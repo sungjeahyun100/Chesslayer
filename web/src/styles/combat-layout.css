@@ -119,7 +119,7 @@ body:has(.game-layout[data-phase="combat"]):not(:has(.sim-app, .ed-app)) .expedi
   --stage-h: calc(100dvh - var(--combat-top-offset));
   --pile-w: clamp(74px, 6.8vw, 102px);
   --pile-h: calc(var(--pile-w) * 1.44);
-  --board-size: clamp(290px, min(calc(var(--stage-h) - 34px), calc(100vw - 380px)), 780px);
+  --board-size: clamp(290px, min(calc(var(--stage-h) - 106px), calc(100vw - 380px)), 780px);
   --wing-w: max(164px, calc((100vw - var(--board-size)) / 2 - 22px));
   position: relative;
   display: block;
@@ -564,6 +564,37 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
   transform: rotate(-24deg);
 }
 
+.mana-gem.available.preview-spend {
+  border-color: #ffb347;
+  background:
+    radial-gradient(circle at 34% 30%, #fff0cc 0%, #ffb648 26%, #e66e14 64%, #7a2c04 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 240, 200, 0.7),
+    inset 0 -3px 6px rgba(84, 28, 4, 0.78),
+    0 0 14px rgba(255, 146, 43, 0.85),
+    0 3px 8px rgba(0, 0, 0, 0.5);
+  animation: mana-preview-pulse 1.15s ease-in-out infinite;
+}
+
+@keyframes mana-preview-pulse {
+  0%, 100% {
+    filter: brightness(1);
+    box-shadow:
+      inset 0 2px 5px rgba(255, 240, 200, 0.7),
+      inset 0 -3px 6px rgba(84, 28, 4, 0.78),
+      0 0 12px rgba(255, 146, 43, 0.72),
+      0 3px 8px rgba(0, 0, 0, 0.5);
+  }
+  50% {
+    filter: brightness(1.16);
+    box-shadow:
+      inset 0 2px 6px rgba(255, 248, 224, 0.82),
+      inset 0 -3px 6px rgba(84, 28, 4, 0.72),
+      0 0 20px rgba(255, 168, 56, 0.98),
+      0 3px 8px rgba(0, 0, 0, 0.5);
+  }
+}
+
 .mana-gem.spent {
   border: 2px solid #595b5d;
   background: radial-gradient(circle at 35% 32%, #3a3f47 0%, #23262c 68%, #16181c 100%);
@@ -618,89 +649,523 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
   color: #d7f0dc;
 }
 
-.game-layout[data-phase="combat"] .relic-panel {
-  width: 100%;
+/* Left HUD circular relic buttons & right-click detail popover */
+.battle-relic-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 4px;
+  margin-top: 8px;
+}
+
+.battle-relic-btn {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.14s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.battle-relic-btn::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 14%;
+  width: 72%;
+  height: 36%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.battle-relic-btn::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.battle-relic-btn[data-visual-state="active"] {
+  border: 2.5px solid #f4a243;
+  color: #ffe3b8;
+  background: radial-gradient(circle at 38% 30%, #f0b05e 0%, #c06920 42%, #73340c 78%, #3c1905 100%);
+  box-shadow:
+    inset 0 2px 6px rgba(255, 224, 178, 0.55),
+    inset 0 -4px 8px rgba(42, 16, 4, 0.72),
+    0 0 12px rgba(244, 148, 48, 0.62),
+    0 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+.battle-relic-btn[data-visual-state="inactive"] {
+  border: 2.5px solid #5c6066;
+  color: #b4bac2;
+  background: radial-gradient(circle at 38% 30%, #52565c 0%, #34373c 48%, #1e2024 82%, #131417 100%);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.14),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.78),
+    0 4px 10px rgba(0, 0, 0, 0.52);
+}
+
+.battle-relic-btn[data-visual-state="passive"] {
+  border: 2.5px solid #63b5f6;
+  color: #dcf2ff;
+  background: radial-gradient(circle at 38% 30%, #98d7ff 0%, #3b86c4 44%, #184e80 78%, #0c2a4a 100%);
+  box-shadow:
+    inset 0 2px 6px rgba(220, 244, 255, 0.58),
+    inset 0 -4px 8px rgba(6, 26, 52, 0.75),
+    0 0 12px rgba(82, 178, 255, 0.58),
+    0 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+.battle-relic-btn:hover {
+  transform: translateY(-1px) scale(1.04);
+}
+
+.battle-relic-btn:focus-visible,
+.battle-relic-btn[data-open="true"] {
+  outline: 2px solid #f7e3a8;
+  outline-offset: 2px;
+}
+
+.battle-relic-btn[data-armed="true"] {
+  outline: 2.5px solid #fff0b8;
+  outline-offset: 2px;
+  transform: scale(1.06);
+}
+
+.battle-relic-btn .battle-relic-icon {
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+  object-fit: contain;
+}
+
+.battle-relic-btn img.battle-relic-icon {
+  border-radius: 50%;
+}
+
+.battle-relic-btn[data-visual-state="active"] img.battle-relic-icon {
+  filter: drop-shadow(0 1px 2px rgba(48, 18, 2, 0.85));
+}
+
+.battle-relic-btn[data-visual-state="inactive"] img.battle-relic-icon {
+  filter: grayscale(0.88) brightness(0.86) contrast(0.95) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+}
+
+.battle-relic-btn[data-visual-state="passive"] img.battle-relic-icon {
+  filter: drop-shadow(0 1px 2px rgba(8, 28, 56, 0.85));
+}
+
+.battle-relic-btn svg.battle-relic-icon circle {
+  fill: transparent;
+  stroke: none;
+}
+
+.battle-relic-btn svg.battle-relic-icon path {
+  stroke: currentColor;
+  stroke-width: 3.4;
+}
+
+.battle-relic-popover {
+  position: fixed;
+  z-index: 130;
+  width: min(300px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(22, 24, 28, 0.96);
+  color: #e6eae2;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+
+.battle-relic-popover[data-visual-state="active"] {
+  border-color: rgba(244, 162, 67, 0.65);
+}
+
+.battle-relic-popover[data-visual-state="inactive"] {
+  border-color: rgba(120, 126, 134, 0.55);
+}
+
+.battle-relic-popover[data-visual-state="passive"] {
+  border-color: rgba(99, 181, 246, 0.62);
+}
+
+.battle-relic-popover-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.battle-relic-popover-title {
+  font-size: 13px;
+  color: #f4f6f0;
+}
+
+.battle-relic-popover-rarity {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--rarity-color);
+  color: var(--rarity-glow);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.battle-relic-popover-state {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+.battle-relic-popover-state[data-visual-state="active"] {
+  color: #ffb866;
+  background: rgba(244, 162, 67, 0.14);
+}
+
+.battle-relic-popover-state[data-visual-state="inactive"] {
+  color: #b4bac2;
+  background: rgba(110, 116, 124, 0.18);
+}
+
+.battle-relic-popover-state[data-visual-state="passive"] {
+  color: #7cc4fa;
+  background: rgba(99, 181, 246, 0.15);
+}
+
+.battle-relic-popover-status {
+  display: block;
+  margin-top: 7px;
+  font-size: 11px;
+  color: #8fd2ae;
+  line-height: 1.4;
+}
+
+.battle-relic-popover-desc {
+  margin: 7px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #c8cfc4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .battle-relic-btn,
+  .battle-skill-btn {
+    transition: none;
+  }
+  .mana-gem.available.preview-spend {
+    animation: none;
+  }
+}
+
+/* Bottom center circular piece ability skill bar & right-click detail popover */
+.battle-skill-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 4px 0;
+  max-width: 100%;
+  z-index: 12;
+}
+
+.battle-skill-btn {
+  position: relative;
+  width: 52px;
+  height: 52px;
   padding: 0;
   border: 0;
-  color: #dde2d9;
+  background: transparent;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.18s ease;
 }
 
-.game-layout[data-phase="combat"] .relic-panel > summary {
+.battle-skill-orb {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.battle-skill-orb::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 14%;
+  width: 72%;
+  height: 36%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.battle-skill-orb::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.battle-skill-btn[data-state="usable"] .battle-skill-orb {
+  border: 2.5px solid #f4a243;
+  color: #ffe9c4;
+  background: radial-gradient(circle at 38% 30%, #f0b05e 0%, #c06920 42%, #73340c 78%, #3c1905 100%);
+  box-shadow:
+    inset 0 2px 6px rgba(255, 224, 178, 0.55),
+    inset 0 -4px 8px rgba(42, 16, 4, 0.72),
+    0 0 12px rgba(244, 148, 48, 0.62),
+    0 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+.battle-skill-btn[data-state="unusable"] {
+  cursor: default;
+}
+
+.battle-skill-btn[data-state="unusable"] .battle-skill-orb {
+  border: 2.5px solid #3a3e44;
+  color: #7c828c;
+  background: radial-gradient(circle at 38% 30%, #3b3e44 0%, #26292e 48%, #16181c 82%, #0e0f12 100%);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.08),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.85),
+    0 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+.battle-skill-btn[data-state="unusable"] .battle-skill-orb::after {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.battle-skill-btn[data-state="selected"] {
+  transform: scale(1.1);
+}
+
+.battle-skill-btn[data-state="selected"] .battle-skill-orb {
+  border: 2.5px solid #ffd27d;
+  color: #fff6dc;
+  background: radial-gradient(circle at 38% 30%, #ffd07a 0%, #df7d24 44%, #8a3c0c 78%, #471c04 100%);
+  box-shadow:
+    inset 0 2px 7px rgba(255, 240, 200, 0.75),
+    inset 0 -4px 8px rgba(56, 20, 4, 0.72),
+    0 0 18px rgba(255, 166, 56, 0.92),
+    0 0 0 2.5px rgba(255, 226, 154, 0.85),
+    0 6px 14px rgba(0, 0, 0, 0.55);
+}
+
+.battle-skill-btn[data-state="usable"]:hover {
+  transform: translateY(-1px) scale(1.05);
+}
+
+.battle-skill-btn:focus-visible,
+.battle-skill-btn[data-open="true"] {
+  outline: 2px solid #f7e3a8;
+  outline-offset: 2px;
+}
+
+.battle-skill-hotkey {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  z-index: 4;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(18, 20, 24, 0.94);
+  color: #f3f5f0;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.battle-skill-btn[data-state="unusable"] .battle-skill-hotkey {
+  color: #8c929b;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.battle-skill-btn[data-state="selected"] .battle-skill-hotkey {
+  background: #d97e20;
+  border-color: #ffe2a4;
+  color: #fffaf0;
+}
+
+.battle-skill-icon {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+  object-fit: contain;
+}
+
+.battle-skill-btn img.battle-skill-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.battle-skill-btn[data-state="usable"] img.battle-skill-icon,
+.battle-skill-btn[data-state="selected"] img.battle-skill-icon {
+  filter: drop-shadow(0 1px 2px rgba(48, 18, 2, 0.85));
+}
+
+.battle-skill-btn[data-state="unusable"] img.battle-skill-icon {
+  filter: grayscale(0.95) brightness(0.68) contrast(0.95) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+}
+
+.battle-skill-btn svg.relic-icon.battle-skill-icon circle {
+  fill: transparent;
+  stroke: none;
+}
+
+.battle-skill-btn svg.relic-icon.battle-skill-icon path {
+  stroke: currentColor;
+  stroke-width: 3.4;
+}
+
+.battle-skill-popover {
+  position: fixed;
+  z-index: 130;
+  width: min(300px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(22, 24, 28, 0.96);
+  color: #e6eae2;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+
+.battle-skill-popover[data-state="usable"],
+.battle-skill-popover[data-state="selected"] {
+  border-color: rgba(244, 162, 67, 0.7);
+}
+
+.battle-skill-popover[data-state="unusable"] {
+  border-color: rgba(110, 116, 124, 0.55);
+}
+
+.battle-skill-popover-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 9px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: rgba(24, 25, 28, 0.72);
-  font-size: 11px;
-  color: #dfe4db;
+  gap: 6px;
 }
 
-.game-layout[data-phase="combat"] .relic-summary-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
+.battle-skill-popover-title {
+  font-size: 13px;
+  color: #f4f6f0;
 }
 
-.game-layout[data-phase="combat"] .relic-summary-title > span {
-  color: #cfb06b;
-  font-weight: 700;
-}
-
-.relic-summary-icons {
+.battle-skill-popover-mana {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(107, 211, 255, 0.45);
+  color: #bfe9ff;
+  background: rgba(34, 108, 168, 0.28);
+}
+
+.battle-skill-popover-mana-icon {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+
+.battle-skill-popover-cooldown {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(180, 188, 198, 0.42);
+  color: #d6dce3;
+  background: rgba(96, 104, 114, 0.24);
+}
+
+.battle-skill-popover-state {
   margin-left: auto;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
 }
 
-.relic-summary-icons .relic-icon {
-  width: 18px;
-  height: 18px;
+.battle-skill-popover-state[data-state="usable"],
+.battle-skill-popover-state[data-state="selected"] {
+  color: #ffb866;
+  background: rgba(244, 162, 67, 0.14);
 }
 
-.relic-summary-icons small {
-  font-size: 9px;
-  color: #b7beb3;
+.battle-skill-popover-state[data-state="unusable"] {
+  color: #b4bac2;
+  background: rgba(110, 116, 124, 0.18);
 }
 
-.game-layout[data-phase="combat"] .relic-panel > summary::after {
-  margin-left: 4px;
-  color: #9da699;
-}
-
-.game-layout[data-phase="combat"] .relic-list-body {
-  margin-top: 6px;
-  padding: 8px;
-  max-height: min(36dvh, 280px);
-  overflow-y: auto;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(24, 25, 28, 0.92);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-}
-
-.game-layout[data-phase="combat"] .relic {
-  margin-top: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border-color: var(--rarity-color);
-  color: #e3e7df;
-}
-
-.game-layout[data-phase="combat"] .relic:first-child {
-  margin-top: 0;
-}
-
-.game-layout[data-phase="combat"] .relic p {
-  color: #b5bdb2;
-  line-height: 1.5;
-}
-
-.game-layout[data-phase="combat"] .relic-status {
+.battle-skill-popover-status {
+  display: block;
+  margin-top: 7px;
+  font-size: 11px;
   color: #8fd2ae;
+  line-height: 1.4;
+}
+
+.battle-skill-popover[data-state="unusable"] .battle-skill-popover-status {
+  color: #f0b09e;
+}
+
+.battle-skill-popover-condition {
+  display: block;
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: #c8cfd4;
+  line-height: 1.4;
+}
+
+.battle-skill-popover-desc {
+  margin: 7px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #c8cfc4;
 }
 
 .game-layout[data-phase="combat"] .selected-piece-info {
@@ -827,7 +1292,7 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
 @media (max-width: 1080px) {
   .game-layout[data-phase="combat"] {
     --pile-w: clamp(66px, 7.5vw, 84px);
-    --board-size: clamp(280px, min(calc(var(--stage-h) - 34px), calc(100vw - 420px)), 660px);
+    --board-size: clamp(280px, min(calc(var(--stage-h) - 106px), calc(100vw - 420px)), 660px);
     --wing-w: max(140px, calc((100vw - var(--board-size)) / 2 - 14px));
   }
   .battle-hud-left { left: 10px; }
@@ -907,9 +1372,6 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
     justify-content: space-between;
     align-items: center;
   }
-  .battle-hud-right-top .relic-panel {
-    flex: 1 1 180px;
-  }
   .battle-hud-right-actions {
     align-items: stretch;
   }
@@ -919,6 +1381,10 @@ body:has(.sim-app) .game-layout[data-phase="combat"] .node-navigation {
     max-width: 100%;
     width: 100%;
     margin-top: 8px;
+  }
+  .battle-skill-btn {
+    width: 48px;
+    height: 48px;
   }
 }
 

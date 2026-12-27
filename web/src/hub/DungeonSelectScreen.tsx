@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { DungeonCatalog, ProfileSnapshot } from "../types";
 
 export function DungeonSelectScreen({
@@ -7,6 +7,8 @@ export function DungeonSelectScreen({
   dungeonCatalog,
   profile,
   developerMode,
+  startError,
+  onFormationError,
   onBack,
   onResume,
   onStartDungeon,
@@ -17,19 +19,42 @@ export function DungeonSelectScreen({
   dungeonCatalog: DungeonCatalog | null;
   profile: ProfileSnapshot | null;
   developerMode: boolean;
+  startError: string;
+  onFormationError: (message: string) => void;
   onBack: () => void;
   onResume: () => void;
   onStartDungeon: (dungeonId: string) => void;
   onStartChronicle: (ascension: number) => void;
 }) {
   const [ascension, setAscension] = useState(0);
+  const [starting, setStarting] = useState(false);
   const maxUnlocked = profile?.max_ascension_unlocked ?? 0;
   const entries = profile?.ascension_entries ?? [];
   const rules = entries.find((entry) => entry.level === ascension);
-  const chronicleBlocked = !ready || !!rules?.formation_error || (!developerMode && ascension > maxUnlocked);
+  const chronicleLocked = !developerMode && ascension > maxUnlocked;
   const dungeons = dungeonCatalog?.dungeons ?? [];
   const chronicle = dungeonCatalog?.chronicle;
   const dungeonById = new Map(dungeons.map((entry) => [entry.id, entry]));
+
+  // WebGame performs the final validation. A failed resume is unrelated to the formation.
+  useEffect(() => {
+    if (starting && startError) onFormationError(startError);
+  }, [starting, startError, onFormationError]);
+
+  function depart(level: number, start: () => void) {
+    if (!ready || starting) return;
+    if (!profile?.starting_position.length) {
+      onFormationError("시작 진형이 비어 있습니다. 기물을 배치한 뒤 다시 출발해 주세요.");
+      return;
+    }
+    const problem = entries.find((entry) => entry.level === level)?.formation_error;
+    if (problem) {
+      onFormationError(problem);
+      return;
+    }
+    setStarting(true);
+    start();
+  }
 
   return (
     <main className="dungeon-select-screen" aria-label="던전 선택">
@@ -57,7 +82,7 @@ export function DungeonSelectScreen({
       <section className="dungeon-section" aria-label="기본 던전">
         <div className="dungeon-section-head">
           <h2>기본 던전</h2>
-          <p>현재 시작 포지션({profile?.starting_position.length ?? 2}기)으로 도전하며, 선택한 던전의 보스를 처치하면 원정이 완료됩니다.</p>
+          <p>현재 시작 포지션({profile?.starting_position.length ?? 0}기)으로 도전하며, 선택한 던전의 보스를 처치하면 원정이 완료됩니다.</p>
         </div>
         <div className="dungeon-card-grid">
           {dungeons.map((dungeon) => (
@@ -111,8 +136,8 @@ export function DungeonSelectScreen({
               <button
                 type="button"
                 className="primary large dungeon-enter-btn"
-                disabled={!ready}
-                onClick={() => onStartDungeon(dungeon.id)}
+                disabled={!ready || starting}
+                onClick={() => depart(0, () => onStartDungeon(dungeon.id))}
               >
                 {dungeon.name} 입장 <span>↗</span>
               </button>
@@ -210,8 +235,8 @@ export function DungeonSelectScreen({
             <button
               type="button"
               className="primary large dungeon-enter-btn"
-              disabled={chronicleBlocked}
-              onClick={() => onStartChronicle(ascension)}
+              disabled={!ready || starting || chronicleLocked}
+              onClick={() => depart(ascension, () => onStartChronicle(ascension))}
             >
               {chronicle.name} 입장 <span>↗</span>
             </button>

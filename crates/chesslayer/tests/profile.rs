@@ -661,6 +661,82 @@ fn previous_profile_schema_v3_migrates_without_losing_state_and_replays_next_act
 }
 
 #[test]
+fn profile_restores_account_progress_from_profiles_with_legacy_pieces() {
+    use chesslayer::content::pieces::{DOUBLE_KING, ROYAL_KNIGHT};
+    use chesslayer::save::{ClearRewardCandidateSave, PendingClearRewardSave, PieceKey};
+
+    let mut profile = Profile::new();
+    let ids = profile
+        .apply_reward_grant(grant(
+            "legacy-pieces",
+            vec![(KNIGHT, None), (ROOK, None), (QUEEN, None), (BISHOP, None)],
+            1,
+            1,
+        ))
+        .unwrap()
+        .registered_piece_ids;
+    profile
+        .use_join_contract(ids[0], Position::new(1, 7), &FormationPolicy::default(), None)
+        .unwrap();
+
+    let mut legacy = profile.export_state();
+    legacy.max_ascension_unlocked = 2;
+    for (entry, key) in legacy.inventory.pieces.iter_mut().zip([
+        "prime_minister", "centaur", "typhoon", "divine_egg",
+    ]) {
+        entry.piece = PieceKey(key.into());
+    }
+    legacy.pending_clear_reward = Some(PendingClearRewardSave {
+        ascension_unlocked: None,
+        expedition_id: "legacy-expedition".into(),
+        dungeon_id: "mono".into(),
+        claimed: false,
+        candidates: vec![
+            ClearRewardCandidateSave {
+                source_piece_id: 200,
+                piece: PieceKey("centaur".into()),
+                random_abilities: vec![],
+            },
+            ClearRewardCandidateSave {
+                source_piece_id: 201,
+                piece: PieceKey("typhoon".into()),
+                random_abilities: vec![],
+            },
+        ],
+    });
+    for slot in &mut legacy.starting_position.slots {
+        if slot.owned_piece_id == Some(ids[0]) {
+            slot.piece = PieceKey("prime_minister".into());
+        } else if slot.royal {
+            slot.piece = PieceKey("typhoon".into());
+            slot.owned_piece_id = Some(ids[2]);
+        }
+    }
+
+    let mut restored = Profile::restore_state(legacy.clone()).unwrap();
+    assert_eq!(restored.inventory().get(ids[0]).unwrap().kind, DOUBLE_KING);
+    assert_eq!(restored.inventory().get(ids[1]).unwrap().kind, ROYAL_KNIGHT);
+    assert!(restored.inventory().get(ids[2]).is_none());
+    assert!(restored.inventory().get(ids[3]).is_none());
+    let royal_slot = restored.starting_position().slots().iter().find(|slot| slot.royal).unwrap();
+    assert_eq!(royal_slot.kind, KING);
+    assert_eq!(royal_slot.owned_piece_id, None);
+
+    let migrated = restored.export_state();
+    assert_eq!(migrated.currencies, legacy.currencies);
+    assert_eq!(migrated.applied_transactions, legacy.applied_transactions);
+    assert_eq!(migrated.max_ascension_unlocked, 2);
+    assert_eq!(migrated.inventory.next_piece_id, legacy.inventory.next_piece_id);
+    let mut reloaded = Profile::restore_state(migrated.clone()).unwrap();
+    assert_eq!(reloaded.export_state(), migrated);
+    for profile in [&mut restored, &mut reloaded] {
+        let claimed = profile.claim_clear_reward("legacy-expedition", 200).unwrap();
+        assert_eq!(profile.inventory().get(claimed).unwrap().kind, ROYAL_KNIGHT);
+    }
+    assert_eq!(reloaded.export_state(), restored.export_state());
+}
+
+#[test]
 fn profile_save_rejects_corrupted_references_and_invalid_formations() {
     let mut profile = Profile::new();
     let id = profile.register_owned_piece(KNIGHT, None).unwrap();
@@ -2281,6 +2357,41 @@ fn enhance_piece_succeeds_upgrades_kind_grants_random_ability_and_roundtrips() {
         Err(ProfileError::DuplicateTransaction(_))
     ));
     let _ = BOUNCING_ROOK;
+}
+
+#[test]
+fn permanent_enhancement_accepts_the_mono_upgrade_targets() {
+    use chesslayer::content::{pieces::*, Rng};
+
+    let seed = (0..100).find(|&seed| Rng::new(seed).index(100) < 18).unwrap();
+    for (from, to) in [
+        (COMMANDO, GUARDSMAN),
+        (BANQUET_LADY, KILLER_QUEEN),
+        (INVITING_LADY, THE_WORLD),
+        (RED_LADY, VAMPIRE),
+        (RED_LADY, PREGNANT_GHOST),
+        (TYPHOON_KNIGHT, THE_HAND),
+        (UNICORN, DIMENSIONAL_GUERRILLA),
+        (SLAUGHTER_CART, MONSTER),
+        (ROOK, SLIME),
+        (BISHOP, STEALTH_BISHOP),
+        (BOUNCING_BISHOP, TELEPORTER),
+    ] {
+        let mut profile = Profile::new();
+        profile.apply_reward_grant(PermanentRewardGrant {
+            grant_id: "mono-enhancement".into(),
+            pieces: vec![PieceGrant::new(from, None), PieceGrant::new(QUEEN, None)],
+            join_shards: 0,
+            position_shards: 0,
+            join_contracts: 0,
+            position_swaps: 0,
+        }).unwrap();
+        assert!(profile.enhance_piece(1, to, &[2], seed, None).unwrap().succeeded);
+        let saved = profile.export_state();
+        let restored = Profile::restore_state(saved.clone()).unwrap();
+        assert_eq!(restored.export_state(), saved);
+        assert_eq!(restored.inventory().get(1).unwrap().kind, to);
+    }
 }
 
 #[test]

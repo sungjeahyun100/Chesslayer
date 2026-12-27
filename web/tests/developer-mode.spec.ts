@@ -21,6 +21,7 @@ test("developer upgrade tree changes a piece and restores its original branch", 
   await tree.getByRole("button", { name: /붉은 귀부인 · 즉시 변경/ }).click();
   await expect(page.getByRole("button", { name: /아군 붉은 귀부인$/ })).toBeVisible();
   await page.reload();
+  await enterMainHub(page);
   await page.getByRole("button", { name: /저장된 원정 이어하기/ }).click();
   await page.getByRole("button", { name: "원정 현황", exact: true }).click();
   await page.getByRole("button", { name: /아군 붉은 귀부인$/ }).click();
@@ -118,7 +119,7 @@ test("기본 던전 보스 클리어 시 결과 화면으로 이동하고 크로
   await expect(page.locator(".chronicle-progress-step.is-current")).toContainText("폴리");
 });
 
-test("타이틀, 메인 허브, 던전 선택 화면이 데스크톱과 모바일 뷰포트에서 가로 넘침 없이 렌더링된다", async ({ page }) => {
+test("로그인, 메인 허브, 던전 선택 화면이 데스크톱과 모바일 뷰포트에서 가로 넘침 없이 렌더링된다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const viewport of [
     { width: 1440, height: 900 },
@@ -126,7 +127,7 @@ test("타이틀, 메인 허브, 던전 선택 화면이 데스크톱과 모바�
   ]) {
     await page.setViewportSize(viewport);
     await page.goto("/");
-    await expect(page.locator(".home")).toBeVisible();
+    await expect(page.getByRole("main", { name: "로그인" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await enterMainHub(page);

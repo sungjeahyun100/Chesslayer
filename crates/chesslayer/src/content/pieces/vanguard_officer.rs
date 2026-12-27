@@ -9,7 +9,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         movement_only: true,
         ..PiecePresentation::new("킹")
     },
-    monster_only: true,
     value: 40,
     description: "모든 방향 한 칸 이동·포획합니다.",
     ..PieceDefinition::new(

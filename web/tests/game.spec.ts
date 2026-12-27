@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startDungeonFromTitle, startSimulator } from "./helpers/uiRuns";
+import { enterMainHub, startDungeonFromTitle, startSimulator } from "./helpers/uiRuns";
 
 test("새 원정에서 전투에 진입하고 저장된 전투를 이어한다", { tag: "@smoke" }, async ({ page }) => {
   await page.goto("/");
@@ -13,6 +13,7 @@ test("새 원정에서 전투에 진입하고 저장된 전투를 이어한다",
   await page.locator('.board [data-square="d2"].square').click();
   await expect(mana).toHaveText("1/4");
   await page.reload();
+  await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await expect(mana).toHaveText("1/4");

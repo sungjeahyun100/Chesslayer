@@ -12,8 +12,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ],
         ..PiecePresentation::new("2칸 이내 도약")
     },
-    royal: true,
-    monster_only: true,
+    combat_profile: Some((crate::PieceClass::Other, 0)),
     passive_abilities: &[super::PassiveAbility::SecondSideAction],
     value: 100,
     description: "로얄. 두 칸 이내 모든 칸으로 도약해 이동·포획합니다.",

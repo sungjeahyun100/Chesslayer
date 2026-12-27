@@ -54,7 +54,7 @@ fn setup(
                 random_abilities: vec![],
             });
         } else {
-            enemies.push(EnemyPiece { id, kind, position });
+            enemies.push(EnemyPiece { id, kind, position, stats_override: None });
         }
     }
     let mut battle = Battle::new(BattleStart {
@@ -680,10 +680,10 @@ fn dictator_executes_a_learned_ability_after_its_own_hook_turn() {
 }
 
 #[test]
-fn prime_minister_uses_vanguard_steps_without_an_extra_action() {
+fn double_king_uses_vanguard_steps_without_an_extra_action() {
     for owner in [PLAYER, ENEMY] {
         let from = at(3, 2);
-        let mut battle = setup(owner, pieces::PRIME_MINISTER, from, &[]);
+        let mut battle = setup(owner, pieces::DOUBLE_KING, from, &[]);
         let mut commander = setup(owner, pieces::VANGUARD_COMMANDER, from, &[]);
         assert_eq!(normalized_moves(&battle, owner, from), normalized_moves(&commander, owner, from));
         for current in [&mut battle, &mut commander] {

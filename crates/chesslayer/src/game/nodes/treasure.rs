@@ -21,6 +21,7 @@ impl NodeDefinition for TreasureNode {
         view.node_reward = relic.map(|relic| RelicView {
             id: relic,
             rarity: relic.rarity(),
+            visual_state: crate::content::relics::RelicVisualState::Passive,
             status: game
                 .relics
                 .contains(&relic)
@@ -33,8 +34,26 @@ impl NodeDefinition for TreasureNode {
     fn on_enter(
         &self,
         game: &mut Game,
-        _spec: Option<&NodeSpec>,
+        spec: Option<&NodeSpec>,
     ) -> Result<NodeTransition, String> {
+        let pinned = matches!(spec, Some(NodeSpec::Treasure { .. }));
+        if let Some(id) = game.current_node {
+            if game.map.nodes[id].kind == NodeKind::Treasure && !pinned {
+                let current = game.map.nodes[id].relic;
+                let needs_roll = current.map_or(true, |relic| game.relics.contains(&relic));
+                if needs_roll {
+                    let pool = game.active_dungeon().map.relic_pool;
+                    let has_unowned = pool.iter().any(|relic| !game.relics.contains(relic));
+                    if current.is_none() || has_unowned {
+                        if let Some(rolled) =
+                            rewards::pick_relic_from_pool(pool, &game.relics, &mut game.rng)
+                        {
+                            game.map.nodes[id].relic = Some(rolled);
+                        }
+                    }
+                }
+            }
+        }
         game.phase = RunPhase::Treasure;
         game.log("남겨진 보물 · 새로운 힘을 발견했습니다.");
         Ok(NodeTransition::Stay)

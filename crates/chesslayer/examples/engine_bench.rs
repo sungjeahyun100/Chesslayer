@@ -38,11 +38,13 @@ fn setup(complex: bool) -> Battle {
             id: 100 + file,
             kind: back[file as usize],
             position: p(file as i32, if complex { 3 } else { 0 }),
+            stats_override: None,
         });
         enemies.push(EnemyPiece {
             id: 108 + file,
             kind: PAWN,
             position: p(file as i32, 1),
+            stats_override: None,
         });
     }
     Battle::new(BattleStart {

@@ -15,7 +15,7 @@ pub mod pawn;
 pub mod queen;
 pub mod rook;
 
-mod amazon;
+pub(super) mod amazon;
 pub(crate) mod bouncing_bishop;
 pub(crate) mod bouncing_knightrider;
 mod bouncing_pawn;
@@ -25,20 +25,20 @@ pub(crate) mod bouncing_tempest_bishop;
 pub(crate) mod bouncing_tempest_queen;
 pub(crate) mod bouncing_tempest_rook;
 pub(crate) mod cardinal;
-mod centaur;
+pub(super) mod cult_leader;
 pub(crate) mod divine_egg;
 pub(crate) mod double_king;
 pub(crate) mod elastic_body;
-mod emperor;
+pub(super) mod emperor;
 pub(crate) mod gambler;
 pub(crate) mod hill_king;
 pub(crate) mod hook;
 pub(crate) mod jockey;
 pub(crate) mod killer_queen;
 pub(crate) mod knightrider;
-mod lobster;
-mod mono_normals;
-mod monopiece;
+pub(super) mod lobster;
+pub(super) mod mono_normals;
+pub(super) mod monopiece;
 pub(crate) mod movement_god;
 pub(crate) mod nova_phoenix;
 pub(crate) mod racing_king;
@@ -69,13 +69,13 @@ mod halberd_infantry;
 pub use halberd_infantry::HALBERD_INFANTRY;
 mod pistol_infantry;
 pub use pistol_infantry::PISTOL_INFANTRY;
-mod vanguard_officer;
+pub(super) mod vanguard_officer;
 pub use vanguard_officer::VANGUARD_OFFICER;
-mod mounted_officer;
+pub(super) mod mounted_officer;
 pub use mounted_officer::MOUNTED_OFFICER;
-mod vanguard_commander;
+pub(super) mod vanguard_commander;
 pub use vanguard_commander::VANGUARD_COMMANDER;
-mod mounted_commander;
+pub(super) mod mounted_commander;
 pub use mounted_commander::MOUNTED_COMMANDER;
 pub(crate) mod smiling_king;
 pub use smiling_king::SMILING_KING;
@@ -141,9 +141,9 @@ pub(crate) mod commando;
 pub use commando::COMMANDO;
 mod elite_commando;
 pub use elite_commando::ELITE_COMMANDO;
-mod scout;
+pub(super) mod scout;
 pub use scout::SCOUT;
-mod phantom_scout;
+pub(super) mod phantom_scout;
 pub use phantom_scout::PHANTOM_SCOUT;
 pub(crate) mod sniper;
 pub use sniper::SNIPER;
@@ -171,8 +171,7 @@ pub use bouncing_tempest_bishop::BOUNCING_TEMPEST_BISHOP;
 pub use bouncing_tempest_queen::BOUNCING_TEMPEST_QUEEN;
 pub use bouncing_tempest_rook::BOUNCING_TEMPEST_ROOK;
 pub use cardinal::CARDINAL;
-pub use centaur::CENTAUR;
-pub use divine_egg::DIVINE_EGG;
+pub use cult_leader::CULT_LEADER;
 pub use double_king::DOUBLE_KING;
 pub use elastic_body::ELASTIC_BODY;
 pub use emperor::EMPEROR;
@@ -185,10 +184,10 @@ pub use king::KING;
 pub use knight::KNIGHT;
 pub use knightrider::KNIGHTRIDER;
 pub use lobster::LOBSTER;
-pub use mono_normals::{BARRIER, GUARDSMAN, MONSTER, PRIME_MINISTER, SLIME};
+pub use mono_normals::{BARRIER, GUARDSMAN, MONSTER, SLIME};
 pub use monopiece::{
     DIMENSIONAL_GUERRILLA, PREGNANT_GHOST, STEALTH_BISHOP, TELEPORTER, THE_HAND, THE_WORLD,
-    TYPHOON, VAMPIRE,
+    VAMPIRE,
 };
 pub use movement_god::MOVEMENT_GOD;
 pub use nova_phoenix::{NOVA_PHOENIX, NOVA_PHOENIX_BODY_LAYER, NOVA_PHOENIX_EGG_LAYER};
@@ -238,6 +237,7 @@ pub const ALL: &[PieceDefinition] = &[
     bouncing_rook::DEFINITION,
     bouncing_bishop::DEFINITION,
     bouncing_queen::DEFINITION,
+    cult_leader::DEFINITION,
     hook::DEFINITION,
     knightrider::DEFINITION,
     unicorn::DEFINITION,
@@ -253,7 +253,6 @@ pub const ALL: &[PieceDefinition] = &[
     typhoon_bishop::DEFINITION,
     typhoon_knight::DEFINITION,
     emperor::DEFINITION,
-    centaur::DEFINITION,
     lobster::DEFINITION,
     tempest_king::DEFINITION,
     axe_infantry::DEFINITION,
@@ -314,26 +313,23 @@ pub const ALL: &[PieceDefinition] = &[
     tribal_dictator::DEFINITION,
     typhoon_pawn::DEFINITION,
     elastic_body::DEFINITION,
-];
-
-// Monopiece kinds share the battle catalog and have no authored roster upgrade edges.
-pub const MONOPIECE: &[PieceDefinition] = &[
     killer_queen::DEFINITION,
-    nova_phoenix::DEFINITION,
-    divine_egg::DEFINITION,
     monopiece::TELEPORTER_DEFINITION,
     monopiece::PREGNANT_GHOST_DEFINITION,
     monopiece::VAMPIRE_DEFINITION,
     monopiece::STEALTH_BISHOP_DEFINITION,
-    monopiece::TYPHOON_DEFINITION,
     monopiece::DIMENSIONAL_GUERRILLA_DEFINITION,
     monopiece::THE_WORLD_DEFINITION,
     monopiece::THE_HAND_DEFINITION,
-    mono_normals::PRIME_MINISTER_DEFINITION,
     mono_normals::GUARDSMAN_DEFINITION,
-    mono_normals::BARRIER_DEFINITION,
     mono_normals::SLIME_DEFINITION,
     mono_normals::MONSTER_DEFINITION,
+];
+
+// These encounter-only kinds are outside the roster upgrade tree and sandbox.
+pub const MONOPIECE: &[PieceDefinition] = &[
+    nova_phoenix::DEFINITION,
+    mono_normals::BARRIER_DEFINITION,
 ];
 
 pub(crate) static CATALOG: LazyLock<PieceCatalog> =
@@ -353,10 +349,6 @@ pub fn piece_name(kind: PieceType) -> &'static str {
 
 pub fn has_passive(kind: PieceType, ability: PassiveAbility) -> bool {
     registry().has_passive(kind, ability)
-}
-
-pub fn is_royal(kind: PieceType) -> bool {
-    registry().is_royal(kind)
 }
 
 pub fn is_pawn(kind: PieceType) -> bool {
@@ -466,7 +458,6 @@ pub struct RolledMovement {
 
 pub struct PieceDefinition {
     /// Role flags are specific to the definition selected for this battle.
-    pub royal: bool,
     pub pawn: bool,
     pub infantry: bool,
     pub monster_only: bool,
@@ -522,7 +513,6 @@ impl PieceDefinition {
         movement: fn() -> String,
     ) -> Self {
         Self {
-            royal: false,
             pawn: false,
             infantry: false,
             monster_only: false,

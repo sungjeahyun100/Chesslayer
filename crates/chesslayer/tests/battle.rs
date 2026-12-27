@@ -11,7 +11,7 @@ fn player(id: u32, kind: u16, pos: Position) -> PlayerPiece {
         position: Some(pos),
         moved: false,
         upgrades: vec!["veteran".into()],
-        persistent: Default::default(),
+        persistent: if id == 1 { [("royal".into(), 1)].into() } else { Default::default() },
         random_abilities: vec![],
     }
 }
@@ -20,6 +20,7 @@ fn enemy(id: u32, kind: u16, pos: Position) -> EnemyPiece {
         id,
         kind,
         position: pos,
+        stats_override: None,
     }
 }
 fn battle(players: Vec<PlayerPiece>, enemies: Vec<EnemyPiece>, royal: u32) -> Battle {
@@ -40,6 +41,44 @@ fn action(b: &Battle, from: Position, to: Position) -> DefaultAction {
         .find(|a| a.first.move_to == to)
         .unwrap()
 }
+#[test]
+fn royal_status_follows_designated_instances_across_a_save() {
+    let mut ordinary_king = player(2, KING, p(6, 7));
+    let mut royal_pawn = player(1, PAWN, p(0, 7));
+    ordinary_king.upgrades.clear();
+    royal_pawn.upgrades.clear();
+    let mut live = Battle::new(BattleStart {
+        players: vec![ordinary_king, royal_pawn],
+        encounter: Encounter {
+            enemies: vec![
+                enemy(100, ROOK, p(0, 0)),
+                enemy(101, ROOK, p(2, 0)),
+                enemy(102, KING, p(4, 0)),
+            ],
+            royal_id: 100,
+            additional_royal_ids: vec![101],
+        },
+    })
+    .unwrap();
+    let mut restored = Battle::restore_state(live.export_state()).unwrap();
+    assert_eq!(restored.export_state(), live.export_state());
+
+    for battle in [&mut live, &mut restored] {
+        assert_eq!(battle.king_id(), 1);
+        for id in [1, 100, 101] {
+            assert!(battle.is_royal_piece(id));
+        }
+        for id in [2, 102] {
+            assert!(!battle.is_royal_piece(id));
+        }
+        battle.force_remove(&[2, 100, 102]).unwrap();
+        assert_eq!(battle.result(), GameResult::Ongoing);
+        battle.force_remove(&[101]).unwrap();
+        assert!(matches!(battle.result(), GameResult::Win { winner: PLAYER, .. }));
+    }
+    assert_eq!(restored.export_state(), live.export_state());
+}
+
 #[test]
 fn stale_public_action_is_rejected_without_changing_battle() {
     let mut b = battle(

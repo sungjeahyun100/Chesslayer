@@ -229,20 +229,12 @@
   background-image: radial-gradient(circle, rgba(201, 36, 59, 0.26) 0%, transparent 72%);
 }
 
-.square.effect-preview-whirlwind {
-  outline: 2px dashed #2d9e90;
-  outline-offset: -4px;
-  background-image: radial-gradient(circle, rgba(67, 184, 168, 0.2) 0%, transparent 72%);
-}
-
-.square.effect-preview-pull-target,
 .square.effect-preview-erasure-target {
   outline: 2.5px dashed #3e7bd4;
   outline-offset: -4px;
 }
 
-.square[data-effect-preview="build_barrier"],
-.square.effect-preview-pull-dest {
+.square[data-effect-preview="build_barrier"] {
   outline: 2px dotted #41b5a5;
   outline-offset: -4px;
   background-image: radial-gradient(circle, rgba(65, 181, 165, 0.2) 0%, transparent 72%);
@@ -478,44 +470,6 @@
 
 .combat-stealth-ring.hide {
   animation: combat-stealth-hide-ring 0.34s ease-in both;
-}
-
-/* 태풍 — 소용돌이 & 연행 */
-.combat-whirlwind-vortex {
-  position: absolute;
-  inset: -4%;
-  border-radius: 50%;
-  border: 3px dashed #76ead788;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg 45deg,
-    rgba(95, 214, 198, 0.2) 70deg 115deg,
-    transparent 140deg 225deg,
-    rgba(95, 214, 198, 0.2) 250deg 295deg,
-    transparent 320deg 360deg
-  );
-  animation: combat-whirlwind-spin 0.56s linear both;
-}
-
-.combat-whirlwind-piece > .piece-image,
-.combat-escort-piece > .piece-image {
-  filter: drop-shadow(0 0 6px #48c7b5);
-}
-
-.combat-wind-stream {
-  fill: none;
-  stroke: #68e0cf;
-  stroke-width: 0.09;
-  stroke-dasharray: 0.22 0.1;
-  filter: drop-shadow(0 0 5px #2ba392);
-}
-
-.combat-wind-collar {
-  position: absolute;
-  inset: 10%;
-  border-radius: 50%;
-  border: 2.5px dashed #89f5e6;
-  animation: combat-whirlwind-spin 0.42s linear infinite;
 }
 
 /* 4차원 게릴라 — 공간 팽창 & 포탈 */
@@ -798,12 +752,6 @@
 @keyframes combat-stealth-hide-ring {
   from { opacity: 0.9; transform: scale(1.1); }
   to { opacity: 0; transform: scale(0.3); }
-}
-
-@keyframes combat-whirlwind-spin {
-  from { transform: rotate(0deg) scale(0.88); opacity: 0.2; }
-  35% { opacity: 0.95; }
-  to { transform: rotate(360deg) scale(1.06); opacity: 0; }
 }
 
 @keyframes combat-timestop-invert {
