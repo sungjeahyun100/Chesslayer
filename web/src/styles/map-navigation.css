@@ -10,9 +10,8 @@
   color: #7d8c71;
 }
 .act-map-screen {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 32px 30px;
+  --map-gutter: max(30px, (100% - 1220px) / 2);
+  padding-bottom: 32px;
 }
 .act-map-screen.map-overlay { position: fixed; inset: 0; z-index: 70; overflow-y: auto; max-width: none; width: 100%; padding-top: 88px; background: #f5f3ec; }
 .act-map-screen.map-overlay[data-floor="2"] { background: #f5f3ec; }

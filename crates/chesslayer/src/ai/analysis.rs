@@ -20,6 +20,7 @@ pub(super) struct PositionAnalysis {
     pub(super) mobility: i32,
     pub(super) space: i32,
     pub(super) risk: i32,
+    pub(super) boss_exposed: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -184,12 +185,16 @@ impl PositionAnalysis {
             player.attack
         };
         let passes_to_loss = matches!(passed.result, GameResult::Win { winner: PLAYER, .. });
+        let boss_exposed = battle
+            .piece_position(battle.royal_id)
+            .is_some_and(|(at, _)| player.targets & bit(battle, at) != 0);
         Ok(Self {
             tactical,
             access: enemy.access,
             mobility: (enemy.movements.count_ones() as i32).min(12) * SCALE / 12,
             space: (32 - player_space.min(32)) * SCALE / 32,
             risk: exposure.max(if passes_to_loss { SCALE } else { 0 }),
+            boss_exposed,
         })
     }
 }

@@ -1,18 +1,14 @@
-//! Serialization and validation for the account-wide persistent `Profile`.
+//! Serialization and validation for the account-wide profile.
 use super::{
-    AcquisitionSource, ClearRewardCandidate, OwnedPiece, OwnedPieceId, PendingClearReward,
-    PermanentEnhancement, PermanentInventory, Profile, ProfileCurrencies, StartingPosition,
-    StartingSlot,
+    craft_terms, ExpeditionSettlement, LobbyPiece, Profile, StartingPosition, StartingSlot,
+    QUEEN_HOME,
 };
-use crate::battle::timed_effects::battle_cell;
-use crate::content::pieces;
-use crate::save::{piece_key, Cell, PieceKey, SaveError, Set};
-use crate::{PieceId, RandomAbilityId};
+use crate::content::{pieces, random_abilities::MAX_RANDOM_ABILITIES_PER_PIECE};
+use crate::save::{piece_key, Cell, PieceKey, SaveError};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROFILE_SCHEMA_VERSION: u32 = 5;
-const PROFILE_SCHEMA_WITHOUT_DEVELOPER_FORMATION: u32 = 3;
+pub const PROFILE_SCHEMA_VERSION: u32 = 9;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,96 +17,49 @@ pub struct ProfileSaveHeader {
     pub game_version: String,
 }
 
-impl ProfileSaveHeader {
-    pub fn new() -> Self {
+impl Default for ProfileSaveHeader {
+    fn default() -> Self {
         Self {
             schema_version: PROFILE_SCHEMA_VERSION,
             game_version: env!("CARGO_PKG_VERSION").into(),
         }
-    }
-
-    pub fn validate(&self) -> Result<(), SaveError> {
-        if self.schema_version != PROFILE_SCHEMA_VERSION {
-            return Err(SaveError::UnsupportedSchema {
-                found: self.schema_version,
-                expected: PROFILE_SCHEMA_VERSION,
-            });
-        }
-        Ok(())
-    }
-}
-
-impl Default for ProfileSaveHeader {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileSave {
-    #[serde(default)]
-    pub max_ascension_unlocked: u8,
     pub header: ProfileSaveHeader,
+    pub max_ascension_unlocked: u8,
     #[serde(with = "crate::save::u64_string")]
     pub revision: u64,
-    pub currencies: ProfileCurrencies,
-    pub inventory: PermanentInventorySave,
+    pub meta_currency: u32,
+    pub discovery_counts: BTreeMap<PieceKey, u32>,
+    pub lobby_inventory: Vec<LobbyPieceSave>,
+    pub next_lobby_id: u32,
     pub starting_position: StartingPositionSave,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pending_clear_reward: Option<PendingClearRewardSave>,
+    pub draw_count: u32,
     #[serde(with = "crate::save::set")]
-    pub applied_transactions: Set<String>,
+    pub applied_transactions: BTreeSet<String>,
+    pub settlements: BTreeMap<String, ExpeditionSettlement>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ClearRewardCandidateSave {
-    pub source_piece_id: PieceId,
+pub struct LobbyPieceSave {
+    pub id: u32,
     pub piece: PieceKey,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub random_abilities: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PendingClearRewardSave {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ascension_unlocked: Option<u8>,
-    pub expedition_id: String,
-    pub dungeon_id: String,
-    pub candidates: Vec<ClearRewardCandidateSave>,
-    pub claimed: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PermanentInventorySave {
-    #[serde(with = "crate::save::u64_string")]
-    pub next_piece_id: OwnedPieceId,
-    pub pieces: Vec<OwnedPieceSave>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OwnedPieceSave {
-    #[serde(with = "crate::save::u64_string")]
-    pub id: OwnedPieceId,
-    pub piece: PieceKey,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub random_abilities: Vec<String>,
     #[serde(default)]
-    pub permanent_enhancement: PermanentEnhancement,
-    #[serde(deserialize_with = "crate::save::required")]
-    pub source: Option<AcquisitionSource>,
+    pub royal: bool,
+    #[serde(default)]
+    pub bound: bool,
+    pub random_abilities: Vec<crate::RandomAbilityId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StartingPositionSave {
     pub slots: Vec<StartingSlotSave>,
-    #[serde(default)]
-    pub developer_modified: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,412 +67,384 @@ pub struct StartingPositionSave {
 pub struct StartingSlotSave {
     pub cell: Cell,
     pub piece: PieceKey,
-    #[serde(with = "optional_u64_string")]
-    pub owned_piece_id: Option<OwnedPieceId>,
     pub royal: bool,
-}
-
-mod optional_u64_string {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    #[derive(serde::Serialize, serde::Deserialize)]
-    #[serde(transparent)]
-    struct Wrapped(#[serde(with = "crate::save::u64_string")] u64);
-
-    pub fn serialize<S: Serializer>(value: &Option<u64>, serializer: S) -> Result<S::Ok, S::Error> {
-        value.map(Wrapped).serialize(serializer)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<u64>, D::Error> {
-        Ok(Option::<Wrapped>::deserialize(deserializer)?.map(|w| w.0))
-    }
-}
-
-fn migrate_piece_key(piece: &mut PieceKey) -> bool {
-    piece.0 = match piece.0.as_str() {
-        "prime_minister" => "double_king".into(),
-        "centaur" => "royal_knight".into(),
-        "divine_egg" | "typhoon" => return false,
-        _ => return true,
-    };
-    true
+    pub lobby_id: Option<u32>,
 }
 
 impl ProfileSave {
-    fn migrate_legacy_pieces(&mut self) {
-        self.inventory.pieces.retain_mut(|entry| migrate_piece_key(&mut entry.piece));
-        self.starting_position.slots.retain_mut(|slot| {
-            if migrate_piece_key(&mut slot.piece) {
-                return true;
-            }
-            // A retired royal still needs an objective at the same starting cell.
-            if slot.royal {
-                slot.piece = piece_key(pieces::KING);
-                slot.owned_piece_id = None;
-                return true;
-            }
-            false
-        });
-        if let Some(pending) = &mut self.pending_clear_reward {
-            pending.candidates.retain_mut(|candidate| migrate_piece_key(&mut candidate.piece));
-        }
-    }
-
     pub fn from_json(json: &str) -> Result<Self, SaveError> {
         #[derive(Deserialize)]
         struct Envelope {
-            header: HeaderVersion,
+            header: ProfileSaveHeader,
         }
-        #[derive(Deserialize)]
-        struct HeaderVersion {
-            schema_version: u32,
+        let envelope: Envelope = decode(json)?;
+        match envelope.header.schema_version {
+            PROFILE_SCHEMA_VERSION => decode(json),
+            8 => migrate_v8_to_v9(decode(json)?),
+            7 => {
+                let mut fields: serde_json::Map<_, _> = decode(json)?;
+                fields.insert("starter_king".into(), "king".into());
+                fields.insert("starter_queen".into(), "queen".into());
+                migrate_v8_to_v9(fields)
+            }
+            6 => {
+                let mut fields: serde_json::Map<_, _> = decode(json)?;
+                fields.insert("lobby_inventory".into(), serde_json::json!([]));
+                fields.insert("next_lobby_id".into(), 1.into());
+                fields.insert("starter_king".into(), "king".into());
+                fields.insert("starter_queen".into(), "queen".into());
+                let mut next_lobby_id = fields
+                    .get("next_lobby_id")
+                    .and_then(|v| v.as_u64())
+                    .ok_or_else(|| invalid("next_lobby_id", "missing next_lobby_id"))?
+                    as u32;
+                let mut added_inventory = Vec::new();
+                if let Some(slots) = fields
+                    .get_mut("starting_position")
+                    .and_then(|sp| sp.get_mut("slots"))
+                    .and_then(|s| s.as_array_mut())
+                {
+                    // In v6 the board itself was the only record of purchased pieces.
+                    for slot in slots.iter_mut() {
+                        let piece_str = slot
+                            .get("piece")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| invalid("starting_position", "missing slot piece"))?
+                            .to_owned();
+                        let royal = slot.get("royal").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let cell = slot
+                            .get("cell")
+                            .and_then(|v| v.as_u64())
+                            .ok_or_else(|| invalid("starting_position", "missing slot cell"))?;
+                        let kind = resolve_piece(&PieceKey::from(piece_str.as_str()), "starting_position")?;
+                        if royal
+                            || (usize::try_from(cell).ok() == Some(crate::battle_cell(QUEEN_HOME))
+                                && kind == pieces::QUEEN)
+                        {
+                            continue;
+                        }
+                        if craft_terms(kind).is_none() {
+                            return Err(invalid("starting_position", "invalid v6 prepared piece"));
+                        }
+                        let id = next_lobby_id;
+                        next_lobby_id = next_lobby_id
+                            .checked_add(1)
+                            .ok_or_else(|| invalid("next_lobby_id", "overflow during migration"))?;
+                        slot.as_object_mut()
+                            .ok_or_else(|| invalid("starting_position", "invalid slot object"))?
+                            .insert("lobby_id".into(), id.into());
+                        added_inventory.push(serde_json::json!({
+                            "id": id,
+                            "piece": piece_str,
+                            "royal": false,
+                            "bound": false,
+                            "random_abilities": [],
+                        }));
+                    }
+                }
+                fields.insert("lobby_inventory".into(), serde_json::Value::Array(added_inventory));
+                fields.insert("next_lobby_id".into(), next_lobby_id.into());
+                migrate_v8_to_v9(fields)
+            }
+            3..=5 => LegacyProfile::migrate(json),
+            found => Err(unsupported_schema(found)),
         }
-        let envelope: Envelope = serde_json::from_str(json).map_err(|err| SaveError::Decode {
-            path: "profile.header".into(),
-            reason: err.to_string(),
-        })?;
-        let found = envelope.header.schema_version;
-        if !(PROFILE_SCHEMA_WITHOUT_DEVELOPER_FORMATION..=PROFILE_SCHEMA_VERSION).contains(&found) {
-            return Err(SaveError::UnsupportedSchema {
-                found,
-                expected: PROFILE_SCHEMA_VERSION,
-            });
+    }
+}
+
+fn migrate_v8_to_v9(mut fields: serde_json::Map<String, serde_json::Value>) -> Result<ProfileSave, SaveError> {
+    let starter_king = fields
+        .remove("starter_king")
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "king".into());
+    let starter_queen = fields
+        .remove("starter_queen")
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "queen".into());
+    let mut save: ProfileSave = serde_json::from_value(fields.into()).map_err(decode_error)?;
+    let king_id = save.next_lobby_id;
+    let queen_id = king_id
+        .checked_add(1)
+        .ok_or_else(|| invalid("next_lobby_id", "overflow during v8->v9 migration"))?;
+    save.next_lobby_id = queen_id
+        .checked_add(1)
+        .ok_or_else(|| invalid("next_lobby_id", "overflow during v8->v9 migration"))?;
+
+    save.lobby_inventory.push(LobbyPieceSave {
+        id: king_id,
+        piece: PieceKey(starter_king),
+        royal: true,
+        bound: true,
+        random_abilities: vec![],
+    });
+    save.lobby_inventory.push(LobbyPieceSave {
+        id: queen_id,
+        piece: PieceKey(starter_queen),
+        royal: false,
+        bound: true,
+        random_abilities: vec![],
+    });
+    for slot in &mut save.starting_position.slots {
+        if slot.lobby_id.is_none() {
+            slot.lobby_id = Some(if slot.royal { king_id } else { queen_id });
         }
-        let mut save: ProfileSave = serde_json::from_str(json).map_err(|err| SaveError::Decode {
-            path: "profile".into(),
-            reason: err.to_string(),
-        })?;
-        if found == PROFILE_SCHEMA_WITHOUT_DEVELOPER_FORMATION {
-            save.starting_position.developer_modified = false;
+    }
+    save.header = ProfileSaveHeader::default();
+    Ok(save)
+}
+
+#[derive(Deserialize)]
+struct LegacyProfile {
+    #[serde(default)]
+    max_ascension_unlocked: u8,
+    #[serde(default, with = "crate::save::u64_string")]
+    revision: u64,
+    inventory: LegacyInventory,
+    #[serde(default, with = "crate::save::set")]
+    applied_transactions: BTreeSet<String>,
+}
+
+#[derive(Deserialize)]
+struct LegacyInventory {
+    pieces: Vec<LegacyPiece>,
+}
+
+#[derive(Deserialize)]
+struct LegacyPiece {
+    #[serde(with = "crate::save::u64_string")]
+    id: u64,
+    piece: PieceKey,
+}
+
+impl LegacyProfile {
+    fn migrate(json: &str) -> Result<ProfileSave, SaveError> {
+        let legacy: Self = decode(json)?;
+        // Each valid previously owned instance supplies one recorded discovery.
+        let mut profile = Profile::new();
+        profile.max_ascension_unlocked = legacy.max_ascension_unlocked;
+        profile.revision = legacy.revision;
+        profile.applied_transactions = legacy.applied_transactions;
+        let mut instance_ids = BTreeSet::new();
+        for entry in legacy.inventory.pieces {
+            if !instance_ids.insert(entry.id) || entry.id == 0 {
+                return Err(invalid(
+                    "inventory.pieces",
+                    "invalid or duplicate legacy piece ID",
+                ));
+            }
+            let key = match entry.piece.0.as_str() {
+                "prime_minister" => "double_king",
+                "centaur" => "royal_knight",
+                "divine_egg" | "typhoon" => continue,
+                key => key,
+            };
+            let kind = resolve_piece(&PieceKey::from(key), "inventory.pieces")?;
+            profile.add_discovery(piece_key(kind), 1);
         }
-        save.header.schema_version = PROFILE_SCHEMA_VERSION;
-        Ok(save)
+        Ok(profile.export_state())
     }
 }
 
 impl Profile {
     pub fn export_state(&self) -> ProfileSave {
         ProfileSave {
-            header: ProfileSaveHeader::new(),
+            header: ProfileSaveHeader::default(),
             max_ascension_unlocked: self.max_ascension_unlocked,
             revision: self.revision,
-            currencies: self.currencies,
-            inventory: PermanentInventorySave {
-                next_piece_id: self.inventory.next_piece_id,
-                pieces: self
-                    .inventory
-                    .pieces
-                    .values()
-                    .map(|piece| OwnedPieceSave {
-                        id: piece.id,
-                        piece: piece_key(piece.kind),
-                        random_abilities: piece
-                            .random_abilities
-                            .iter()
-                            .map(|id| id.key().to_string())
-                            .collect(),
-                        permanent_enhancement: piece.permanent_enhancement.clone(),
-                        source: piece.source.clone(),
-                    })
-                    .collect(),
-            },
+            meta_currency: self.meta_currency,
+            discovery_counts: self.discovery_counts.clone(),
+            lobby_inventory: self
+                .lobby_inventory
+                .iter()
+                .map(|piece| LobbyPieceSave {
+                    id: piece.id,
+                    piece: piece_key(piece.kind),
+                    royal: piece.royal,
+                    bound: piece.bound,
+                    random_abilities: piece.random_abilities.clone(),
+                })
+                .collect(),
+            next_lobby_id: self.next_lobby_id,
             starting_position: StartingPositionSave {
-                developer_modified: super::validate_slots(&self.starting_position.slots).is_err(),
                 slots: self
                     .starting_position
-                    .slots
+                    .slots()
                     .iter()
                     .map(|slot| StartingSlotSave {
-                        cell: battle_cell(slot.position) as u8,
+                        cell: crate::battle_cell(slot.position) as Cell,
                         piece: piece_key(slot.kind),
-                        owned_piece_id: slot.owned_piece_id,
                         royal: slot.royal,
+                        lobby_id: slot.lobby_id,
                     })
                     .collect(),
             },
-            pending_clear_reward: self.pending_clear_reward.as_ref().map(|pending| {
-                PendingClearRewardSave {
-                    ascension_unlocked: pending.ascension_unlocked,
-                    expedition_id: pending.expedition_id.clone(),
-                    dungeon_id: pending.dungeon_id.clone(),
-                    candidates: pending
-                        .candidates
-                        .iter()
-                        .map(|candidate| ClearRewardCandidateSave {
-                            source_piece_id: candidate.source_piece_id,
-                            piece: piece_key(candidate.kind),
-                            random_abilities: candidate
-                                .random_abilities
-                                .iter()
-                                .map(|id| id.key().to_string())
-                                .collect(),
-                        })
-                        .collect(),
-                    claimed: pending.claimed,
-                }
-            }),
+            draw_count: self.draw_count,
             applied_transactions: self.applied_transactions.clone(),
+            settlements: self.settlements.clone(),
         }
     }
 
-    pub fn restore_state(mut save: ProfileSave) -> Result<Self, SaveError> {
-        save.header.validate()?;
-        save.migrate_legacy_pieces();
+    pub fn restore_state(save: ProfileSave) -> Result<Self, SaveError> {
+        if save.header.schema_version != PROFILE_SCHEMA_VERSION {
+            return Err(unsupported_schema(save.header.schema_version));
+        }
         if save.max_ascension_unlocked > crate::ascension::MAX_ASCENSION {
-            return Err(SaveError::InvalidState {
-                path: "profile.max_ascension_unlocked".into(),
-                reason: "invalid ascension level".into(),
+            return Err(invalid("max_ascension_unlocked", "invalid ascension level"));
+        }
+        for (key, &count) in &save.discovery_counts {
+            resolve_piece(key, "discovery_counts")?;
+            if count == 0 {
+                return Err(invalid(
+                    "discovery_counts",
+                    "discovery counts must be positive",
+                ));
+            }
+        }
+        if save
+            .applied_transactions
+            .iter()
+            .any(|id| id.is_empty() || id.trim() != id)
+        {
+            return Err(invalid("applied_transactions", "invalid transaction ID"));
+        }
+        if save.next_lobby_id == 0 {
+            return Err(invalid("next_lobby_id", "invalid next piece ID"));
+        }
+        let mut available = BTreeMap::new();
+        let mut lobby_inventory = Vec::with_capacity(save.lobby_inventory.len());
+        for item in save.lobby_inventory {
+            let kind = resolve_piece(&item.piece, "lobby_inventory")?;
+            if item.id == 0
+                || item.id >= save.next_lobby_id
+                || available.insert(item.id, (kind, item.royal)).is_some()
+                || pieces::registry().is_monster_only(kind)
+                || item.random_abilities.len() > MAX_RANDOM_ABILITIES_PER_PIECE
+                || item.random_abilities.iter().collect::<BTreeSet<_>>().len()
+                    != item.random_abilities.len()
+            {
+                return Err(invalid(
+                    "lobby_inventory",
+                    "invalid lobby piece or duplicate ID",
+                ));
+            }
+            lobby_inventory.push(LobbyPiece {
+                id: item.id,
+                kind,
+                royal: item.royal,
+                bound: item.bound,
+                random_abilities: item.random_abilities,
             });
         }
-        let registry = pieces::registry();
-
-        if save.inventory.next_piece_id < 1 {
-            return Err(SaveError::InvalidState {
-                path: "profile.inventory.next_piece_id".into(),
-                reason: "next_piece_id must be at least 1".into(),
-            });
+        if lobby_inventory.iter().filter(|piece| piece.royal).count() != 1 {
+            return Err(invalid(
+                "lobby_inventory",
+                "profile must contain exactly one royal piece",
+            ));
         }
-        let mut pieces = BTreeMap::new();
-        for (index, entry) in save.inventory.pieces.into_iter().enumerate() {
-            let path = format!("profile.inventory.pieces[{index}]");
-            if entry.id == 0 || entry.id >= save.inventory.next_piece_id {
-                return Err(SaveError::InvalidState {
-                    path: format!("{path}.id"),
-                    reason: format!("piece id {} is out of range", entry.id),
-                });
-            }
-            if pieces.contains_key(&entry.id) {
-                return Err(SaveError::DuplicateId {
-                    path: format!("{path}.id"),
-                    id: entry.id.to_string(),
-                });
-            }
-            let def = registry
-                .definition_for_key(&entry.piece.0)
-                .filter(|def| def.kind != pieces::CORPSE)
-                .ok_or_else(|| SaveError::MissingDefinition {
-                    path: format!("{path}.piece"),
-                    registry: "pieces".into(),
-                    id: entry.piece.0.clone(),
-                })?;
-            match &entry.source {
-                Some(super::AcquisitionSource::ExpeditionRecruit { expedition_id, .. }) => {
-                    if expedition_id.trim().is_empty() {
-                        return Err(SaveError::InvalidState {
-                            path: format!("{path}.source.expedition_id"),
-                            reason: "expedition_id cannot be empty".into(),
-                        });
-                    }
+        let slots: Vec<_> = save
+            .starting_position
+            .slots
+            .into_iter()
+            .map(|slot| {
+                let position = crate::battle_position(usize::from(slot.cell))
+                    .filter(|position| matches!(position.rank, 6 | 7))
+                    .ok_or_else(|| invalid("starting_position", "position outside ranks 1–2"))?;
+                let kind = resolve_piece(&slot.piece, "starting_position")?;
+                let valid = slot
+                    .lobby_id
+                    .is_some_and(|id| available.remove(&id) == Some((kind, slot.royal)));
+                if !valid {
+                    return Err(invalid(
+                        "starting_position",
+                        "invalid prepared piece or royal",
+                    ));
                 }
-                Some(super::AcquisitionSource::DungeonClear {
-                    expedition_id,
-                    dungeon_id,
-                }) => {
-                    if expedition_id.trim().is_empty() {
-                        return Err(SaveError::InvalidState {
-                            path: format!("{path}.source.expedition_id"),
-                            reason: "expedition_id cannot be empty".into(),
-                        });
-                    }
-                    if dungeon_id.trim().is_empty() {
-                        return Err(SaveError::InvalidState {
-                            path: format!("{path}.source.dungeon_id"),
-                            reason: "dungeon_id cannot be empty".into(),
-                        });
-                    }
-                }
-                Some(super::AcquisitionSource::Grant { .. }) | None => {}
-            }
-            let random_abilities = parse_random_abilities(
-                entry.random_abilities,
-                &format!("{path}.random_abilities"),
-            )?;
-            pieces.insert(
-                entry.id,
-                OwnedPiece {
-                    id: entry.id,
-                    kind: def.kind,
-                    random_abilities,
-                    permanent_enhancement: entry.permanent_enhancement,
-                    source: entry.source,
-                },
-            );
-        }
-
-        let developer_modified = save.starting_position.developer_modified;
-        if save.starting_position.slots.is_empty() && !developer_modified {
-            return Err(SaveError::InvalidState {
-                path: "profile.starting_position.slots".into(),
-                reason: "starting position cannot be empty".into(),
-            });
-        }
-        let mut occupied_cells = BTreeSet::new();
-        let mut deployed_owned_ids = BTreeSet::new();
-        let mut royal_count = 0usize;
-        let mut slots = Vec::with_capacity(save.starting_position.slots.len());
-
-        for (index, slot) in save.starting_position.slots.into_iter().enumerate() {
-            let path = format!("profile.starting_position.slots[{index}]");
-            let position = crate::battle_position(usize::from(slot.cell))
-                .filter(|_| usize::from(slot.cell) < 64)
-                .ok_or_else(|| SaveError::InvalidReference {
-                    path: format!("{path}.cell"),
-                    id: slot.cell.to_string(),
-                })?;
-            if !occupied_cells.insert(slot.cell) {
-                return Err(SaveError::DuplicateId {
-                    path: format!("{path}.cell"),
-                    id: slot.cell.to_string(),
-                });
-            }
-            let def = registry
-                .definition_for_key(&slot.piece.0)
-                .filter(|def| def.kind != pieces::CORPSE)
-                .ok_or_else(|| SaveError::MissingDefinition {
-                    path: format!("{path}.piece"),
-                    registry: "pieces".into(),
-                    id: slot.piece.0.clone(),
-                })?;
-            if let Some(owned_id) = slot.owned_piece_id {
-                let owned = pieces.get(&owned_id).ok_or_else(|| SaveError::InvalidReference {
-                    path: format!("{path}.owned_piece_id"),
-                    id: owned_id.to_string(),
-                })?;
-                if owned.kind != def.kind {
-                    return Err(SaveError::InvalidState {
-                        path: format!("{path}.piece"),
-                        reason: format!(
-                            "slot piece {} does not match owned piece {} kind",
-                            slot.piece.0, owned_id
-                        ),
-                    });
-                }
-                if !deployed_owned_ids.insert(owned_id) {
-                    return Err(SaveError::DuplicateId {
-                        path: format!("{path}.owned_piece_id"),
-                        id: owned_id.to_string(),
-                    });
-                }
-            }
-            if slot.royal {
-                royal_count += 1;
-            }
-            slots.push(StartingSlot {
-                position,
-                kind: def.kind,
-                owned_piece_id: slot.owned_piece_id,
-                royal: slot.royal,
-            });
-        }
-        if royal_count != 1 && !developer_modified {
-            return Err(SaveError::InvalidState {
-                path: "profile.starting_position.slots".into(),
-                reason: format!("expected exactly 1 royal slot, found {royal_count}"),
-            });
-        }
-        if save.applied_transactions.iter().any(|id| id.trim().is_empty()) {
-            return Err(SaveError::InvalidState {
-                path: "profile.applied_transactions".into(),
-                reason: "transaction id cannot be empty".into(),
-            });
-        }
-
-        let pending_clear_reward = if let Some(pending) = save.pending_clear_reward {
-            if pending.expedition_id.trim().is_empty() {
-                return Err(SaveError::InvalidState {
-                    path: "profile.pending_clear_reward.expedition_id".into(),
-                    reason: "expedition_id cannot be empty".into(),
-                });
-            }
-            if pending.dungeon_id.trim().is_empty() {
-                return Err(SaveError::InvalidState {
-                    path: "profile.pending_clear_reward.dungeon_id".into(),
-                    reason: "dungeon_id cannot be empty".into(),
-                });
-            }
-            let mut seen_candidate_ids = BTreeSet::new();
-            let mut candidates = Vec::with_capacity(pending.candidates.len());
-            for (index, candidate) in pending.candidates.into_iter().enumerate() {
-                let path = format!("profile.pending_clear_reward.candidates[{index}]");
-                if !seen_candidate_ids.insert(candidate.source_piece_id) {
-                    return Err(SaveError::DuplicateId {
-                        path: format!("{path}.source_piece_id"),
-                        id: candidate.source_piece_id.to_string(),
-                    });
-                }
-                let def = registry
-                    .definition_for_key(&candidate.piece.0)
-                    .filter(|def| def.kind != pieces::CORPSE)
-                    .ok_or_else(|| SaveError::MissingDefinition {
-                        path: format!("{path}.piece"),
-                        registry: "pieces".into(),
-                        id: candidate.piece.0.clone(),
-                    })?;
-                let random_abilities = parse_random_abilities(
-                    candidate.random_abilities,
-                    &format!("{path}.random_abilities"),
-                )?;
-                candidates.push(ClearRewardCandidate {
-                    source_piece_id: candidate.source_piece_id,
-                    kind: def.kind,
-                    random_abilities,
-                });
-            }
-            if pending.ascension_unlocked.is_some_and(|level| {
-                !(1..=save.max_ascension_unlocked).contains(&level) || pending.dungeon_id != "chronicle"
-            }) {
-                return Err(SaveError::InvalidState {
-                    path: "profile.pending_clear_reward.ascension_unlocked".into(),
-                    reason: "invalid ascension unlock receipt".into(),
-                });
-            }
-            Some(PendingClearReward {
-                ascension_unlocked: pending.ascension_unlocked,
-                expedition_id: pending.expedition_id,
-                dungeon_id: pending.dungeon_id,
-                candidates,
-                claimed: pending.claimed,
+                Ok(StartingSlot {
+                    position,
+                    kind,
+                    royal: slot.royal,
+                    lobby_id: slot.lobby_id,
+                })
             })
-        } else {
-            None
-        };
-
+            .collect::<Result<_, SaveError>>()?;
+        let starting_position = StartingPosition::from_prepared_slots(slots)
+            .map_err(|error| invalid("starting_position", error.to_string()))?;
+        for (id, receipt) in &save.settlements {
+            if !save.applied_transactions.contains(id)
+                || id.strip_prefix("expedition:").is_none_or(str::is_empty)
+                || !(1..=crate::map::EXPEDITION_FLOORS).contains(&receipt.reward.reached_floor)
+                || receipt
+                    .ascension_unlocked
+                    .is_some_and(|level| level > save.max_ascension_unlocked)
+            {
+                return Err(invalid("settlements", "invalid expedition receipt"));
+            }
+            for progress in &receipt.discoveries {
+                resolve_piece(&progress.key, "settlements.discoveries")?;
+                let current = save
+                    .discovery_counts
+                    .get(&progress.key)
+                    .copied()
+                    .unwrap_or(0);
+                if progress.gained == 0
+                    || progress.count > current
+                    || progress.gained > progress.count
+                {
+                    return Err(invalid(
+                        "settlements.discoveries",
+                        "invalid discovery progress",
+                    ));
+                }
+            }
+        }
         Ok(Self {
-            revision: save.revision,
             max_ascension_unlocked: save.max_ascension_unlocked,
-            currencies: save.currencies,
-            inventory: PermanentInventory {
-                next_piece_id: save.inventory.next_piece_id,
-                pieces,
-            },
-            starting_position: StartingPosition { slots },
-            pending_clear_reward,
+            revision: save.revision,
+            meta_currency: save.meta_currency,
+            discovery_counts: save.discovery_counts,
+            lobby_inventory,
+            next_lobby_id: save.next_lobby_id,
+            starting_position,
+            draw_count: save.draw_count,
             applied_transactions: save.applied_transactions,
+            settlements: save.settlements,
         })
     }
 }
 
-fn parse_random_abilities(
-    keys: Vec<String>,
-    base_path: &str,
-) -> Result<Vec<RandomAbilityId>, SaveError> {
-    keys.into_iter()
-        .enumerate()
-        .map(|(index, key)| {
-            let path = format!("{base_path}[{index}]");
-            if key.trim().is_empty() {
-                return Err(SaveError::InvalidState {
-                    path,
-                    reason: "random ability key cannot be empty".into(),
-                });
-            }
-            RandomAbilityId::from_key(&key).ok_or_else(|| SaveError::MissingDefinition {
-                path,
-                registry: "random_abilities".into(),
-                id: key,
-            })
+fn resolve_piece(key: &PieceKey, field: &str) -> Result<crate::PieceType, SaveError> {
+    pieces::registry()
+        .definition_for_key(&key.0)
+        .filter(|piece| piece.kind != pieces::CORPSE)
+        .map(|piece| piece.kind)
+        .ok_or_else(|| SaveError::MissingDefinition {
+            path: format!("profile.{field}"),
+            registry: "pieces".into(),
+            id: key.0.clone(),
         })
-        .collect()
+}
+
+fn decode<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, SaveError> {
+    serde_json::from_str(json).map_err(decode_error)
+}
+
+fn decode_error(error: serde_json::Error) -> SaveError {
+    SaveError::Decode {
+        path: "profile".into(),
+        reason: error.to_string(),
+    }
+}
+
+fn unsupported_schema(found: u32) -> SaveError {
+    SaveError::UnsupportedSchema {
+        found,
+        expected: PROFILE_SCHEMA_VERSION,
+    }
+}
+
+fn invalid(field: &str, reason: impl Into<String>) -> SaveError {
+    SaveError::InvalidState {
+        path: format!("profile.{field}"),
+        reason: reason.into(),
+    }
 }

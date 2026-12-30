@@ -136,7 +136,7 @@ export function UnitDetailViewer({
           )}
         </div>
 
-        <div className="inspection-pedestal" aria-hidden="true">
+        <div key={isCodex ? `piece-${viewModel.id}` : undefined} className="inspection-pedestal" aria-hidden="true">
           <div className="inspection-spotlight" />
           <div className="inspection-reticle" />
           <div className="inspection-floor-shadow" />
@@ -152,7 +152,11 @@ export function UnitDetailViewer({
           </div>
         </div>
 
-        <div className="inspection-identity" onClick={(event) => event.stopPropagation()}>
+        <div
+          key={isCodex ? `identity-${viewModel.id}` : undefined}
+          className="inspection-identity"
+          onClick={(event) => event.stopPropagation()}
+        >
           {isLocked ? (
             <>
               <p className="inspection-eyebrow">미발견 개체 · {viewModel.codexNo}</p>
@@ -255,6 +259,7 @@ export function UnitDetailViewer({
 
       {/* Right 60% — Tactical Intel */}
       <section
+        key={isCodex ? viewModel.id : undefined}
         className="inspection-intel"
         aria-label="전술 상세 분석"
         onClick={(event) => event.stopPropagation()}
@@ -271,7 +276,7 @@ export function UnitDetailViewer({
               </span>
               <div className="codex-locked-copy">
                 <strong>해금 및 조우 조건</strong>
-                <p>{viewModel.codexMeta?.unlockCondition ?? "던전 탐험 또는 기물 강화를 통해 발견할 수 있습니다."}</p>
+                <p>{viewModel.codexMeta?.unlockCondition ?? "원정 또는 기물 강화를 통해 발견할 수 있습니다."}</p>
                 <span className="codex-locked-sub">
                   기물을 발견하면 행마법과 특수능력이 도감에 기록됩니다.
                 </span>

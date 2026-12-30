@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { enterMainHub, startDungeonFromTitle, startSimulator } from "./helpers/uiRuns";
+import { enterMainHub, startExpeditionFromHub, startSimulator } from "./helpers/uiRuns";
 
 test("새 원정에서 전투에 진입하고 저장된 전투를 이어한다", { tag: "@smoke" }, async ({ page }) => {
   await page.goto("/");
-  await startDungeonFromTitle(page, "오프닝");
-  await page.getByRole("button", { name: "층 전환 연출 건너뛰기" }).click();
+  await startExpeditionFromHub(page);
+  await expect(page.locator(".floor-transition")).toHaveCount(0);
   await page.locator('.map-node:enabled[data-kind="combat"]').first().click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   const mana = page.getByTestId("mana-readout");
@@ -14,6 +14,9 @@ test("새 원정에서 전투에 진입하고 저장된 전투를 이어한다",
   await expect(mana).toHaveText("1/4");
   await page.reload();
   await enterMainHub(page);
+  await page.getByRole("button", { name: "1층 출정 시작" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "새 원정 시작" })).toHaveCount(0);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await expect(mana).toHaveText("1/4");
@@ -31,7 +34,8 @@ test("적 로얄 조회와 상세 정보는 이동을 실행하지 않는다", a
   await expect(page.locator(".enemy-move-dot").first()).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".enemy-piece-info")).toHaveCount(0);
-  await square.click({ button: "right" });
+  await square.hover();
+  await page.keyboard.press("i");
   const details = page.getByRole("dialog", { name: /상세정보/ });
   await expect(details.getByRole("heading", { name: "행마법" })).toBeVisible();
   await page.keyboard.press("Escape");

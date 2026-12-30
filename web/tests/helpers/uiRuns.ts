@@ -12,28 +12,19 @@ export async function enterMainHub(page: Page) {
     await expect(skip.or(hub)).toBeVisible();
   }
   if (await skip.isVisible()) await skip.click();
-  await expect(hub.getByRole("button", { name: /^던전/ })).toBeEnabled();
+  await expect(hub.locator('[data-room-id="main"]')).toBeVisible();
 }
 
-export async function openDungeonSelect(page: Page) {
+export async function startExpeditionFromHub(page: Page) {
   await enterMainHub(page);
-  await page.getByRole("button", { name: /^던전/ }).click();
-  await expect(page.locator(".dungeon-select-screen")).toBeVisible();
-}
-
-export async function startDungeonFromTitle(page: Page, dungeonName = "오프닝") {
-  await openDungeonSelect(page);
-  await page
-    .locator(".dungeon-card")
-    .filter({ hasText: dungeonName })
-    .getByRole("button", { name: new RegExp(`${dungeonName} 입장`) })
-    .click();
-  await expect(page.locator(".act-map-screen")).toBeVisible();
-}
-
-export async function startChronicleFromTitle(page: Page) {
-  await openDungeonSelect(page);
-  await page.getByRole("button", { name: /크로니클 입장/ }).click();
+  const hub = page.getByRole("main", { name: "메인 허브" });
+  // Walk King north from f6 (5,5) -> f11 (5,0) north door into 8x7 expedition room
+  for (const sq of ["f7", "f8", "f9", "f10", "f11"]) {
+    await hub.locator(`[data-lobby-square="${sq}"]`).click();
+  }
+  await expect(hub).toHaveAttribute("data-room-id", "expedition");
+  // King lands directly inside 8x2 zone (4,5) -> '원정 시작' is immediately enabled (no E6 rule)
+  await page.getByRole("button", { name: "원정 시작", exact: true }).click();
   await expect(page.locator(".act-map-screen")).toBeVisible();
 }
 

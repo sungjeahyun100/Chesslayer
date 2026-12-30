@@ -1,38 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { WebProfile, type WebGame } from "../wasm/chesslayer_web";
-import type {
-  DeveloperFormationAction,
-  DeveloperInventoryAction,
-  EnhancePieceResult,
-  ProfileSnapshot,
-  RerollAbilityResult,
-} from "../types";
+import { WebProfile } from "../wasm/chesslayer_web";
+import type { DrawResult, ExpeditionSettlementResult, ProfileSnapshot } from "../types";
 import { localProfileSaves, type ProfileSaveAdapter } from "./profileSaveAdapter";
 
 const unavailable = "브라우저 저장소를 사용할 수 없어 영구 프로필이 저장되지 않습니다.";
 
-function nextRequestId(prefix: string, counter: { current: number }): string {
-  counter.current += 1;
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `${prefix}:${crypto.randomUUID()}`;
-  }
-  return `${prefix}:${Date.now()}-${counter.current}`;
-}
-
-function randomProfileSeed(): number {
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
-    return crypto.getRandomValues(new Uint32Array(1))[0];
-  }
-  return Math.floor(Math.random() * 0xffffffff) >>> 0;
-}
-
 export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSaves, developerMode = false) {
   const profileRef = useRef<WebProfile | null>(null);
   const [profileSnapshot, setProfileSnapshot] = useState<ProfileSnapshot | null>(null);
+  const [highestFloor, setHighestFloor] = useState(0);
   const [profileNotice, setProfileNotice] = useState("");
   const [profileError, setProfileError] = useState("");
   const pendingWrite = useRef<Promise<unknown>>(Promise.resolve());
-  const requestCounter = useRef(0);
   const corruptedRef = useRef(false);
   const mounted = useRef(false);
   const loadRequest = useRef(0);
@@ -42,6 +21,9 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     profileRef.current?.free();
     profileRef.current = next;
     setProfileSnapshot(JSON.parse(next.snapshot()));
+    // Only the validated profile export contains the history of settled runs.
+    const { settlements }: { settlements: Record<string, ExpeditionSettlementResult> } = JSON.parse(next.export_state());
+    setHighestFloor(Object.values(settlements).reduce((best, { reward }) => Math.max(best, reward.reached_floor), 0));
   }, []);
 
   useEffect(() => {
@@ -97,7 +79,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
   }, [adapter, installProfile]);
 
   const runMutation = useCallback(
-    <T>(mutate: (profile: WebProfile) => T): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
+    <T>(mutate: (profile: WebProfile) => T, allowReadOnly = false): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
       const job = pendingWrite.current.then(async () => {
         const current = profileRef.current;
         if (!mounted.current || !current) {
@@ -105,7 +87,7 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
           setProfileError(message);
           return { ok: false as const, error: message };
         }
-        if (corruptedRef.current) {
+        if (corruptedRef.current && !allowReadOnly) {
           const message = "기존 영구 프로필 저장 원본을 보호하기 위해 변경을 저장하지 않았습니다.";
           setProfileError(message);
           return { ok: false as const, error: message };
@@ -121,10 +103,13 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
         }
         const nextState = current.export_state();
         try {
-          await adapter.save(nextState);
+          if (nextState !== previousState) {
+            if (corruptedRef.current) throw new Error("기존 프로필 저장이 보호되어 있습니다.");
+            await adapter.save(nextState);
+          }
           if (!mounted.current || profileRef.current !== current) return { ok: false as const, error: "계정이 변경되었습니다." };
+          if (nextState !== previousState) setProfileNotice("");
           setProfileSnapshot(JSON.parse(current.snapshot()));
-          setProfileNotice("");
           setProfileError("");
           return { ok: true as const, value };
         } catch {
@@ -146,213 +131,87 @@ export function useProfileStorage(adapter: ProfileSaveAdapter = localProfileSave
     [adapter, installProfile],
   );
 
-  const useJoinContract = useCallback(
-    async (ownedPieceId: number, cell: number): Promise<boolean> => {
-      const requestId = nextRequestId("join", requestCounter);
-      const result = await runMutation((profile) =>
-        profile.use_join_contract(BigInt(ownedPieceId), cell, requestId),
-      );
-      return result.ok;
-    },
-    [runMutation],
-  );
+  const craft = useCallback(async (key: string) => {
+    const result = await runMutation((profile) => profile.craft(key));
+    return result.ok ? result.value : null;
+  }, [runMutation]);
 
-  const usePositionSwap = useCallback(
-    async (fromCell: number, toCell: number): Promise<boolean> => {
-      const requestId = nextRequestId("swap", requestCounter);
-      const result = await runMutation((profile) =>
-        profile.use_position_swap(fromCell, toCell, requestId),
-      );
-      return result.ok;
-    },
-    [runMutation],
-  );
+  const placePiece = useCallback(async (id: number, cell: number) =>
+    (await runMutation((profile) => profile.place_piece(id, cell))).ok, [runMutation]);
 
-  const returnStartingPiece = useCallback(
-    async (cell: number): Promise<boolean> => {
-      const requestId = nextRequestId("return", requestCounter);
-      const result = await runMutation((profile) => profile.return_starting_piece(cell, requestId));
-      return result.ok;
-    },
-    [runMutation],
-  );
+  const sacrifice = useCallback(async (ids: number[]) =>
+    (await runMutation((profile) => profile.sacrifice(Uint32Array.from(ids)))).ok, [runMutation]);
 
-  const applyRewardGrant = useCallback(
-    async (grantJson: string): Promise<string | null> => {
-      const result = await runMutation((profile) => profile.apply_reward_grant(grantJson));
-      return result.ok ? result.value : null;
-    },
-    [runMutation],
-  );
+  const enhance = useCallback(async (id: number, target: string, offerings: number[]) =>
+    (await runMutation((profile) => profile.enhance(id, target, Uint32Array.from(offerings)))).ok, [runMutation]);
 
-  const prepareClearReward = useCallback(
-    async (game: WebGame): Promise<boolean> => {
-      const result = await runMutation((profile) => profile.prepare_clear_reward(game));
-      return result.ok;
-    },
-    [runMutation],
-  );
+  const transferRoyal = useCallback(async (targetId: number) =>
+    (await runMutation((profile) => profile.transfer_royal(targetId))).ok, [runMutation]);
 
-  const claimClearReward = useCallback(
-    async (
-      expeditionId: string,
-      sourcePieceId: number,
-    ): Promise<{ ownedPieceId: number; snapshot: ProfileSnapshot } | null> => {
-      const result = await runMutation((profile) => {
-        const raw = profile.claim_clear_reward(expeditionId, sourcePieceId);
-        const parsed: { owned_piece_id: number; snapshot: ProfileSnapshot } = JSON.parse(raw);
-        return { ownedPieceId: parsed.owned_piece_id, snapshot: parsed.snapshot };
-      });
-      return result.ok ? result.value : null;
-    },
-    [runMutation],
-  );
+  const draw = useCallback(async () => {
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    const result = await runMutation((profile) => JSON.parse(profile.draw(seed)) as DrawResult);
+    return result.ok ? result.value : null;
+  }, [runMutation]);
 
-  const rerollRandomAbilities = useCallback(
-    async (
-      targetPieceId: number,
-      sacrificePieceIds: number[],
-      seed?: number,
-    ): Promise<RerollAbilityResult | null> => {
-      const requestId = nextRequestId("reroll", requestCounter);
-      const resolvedSeed = seed ?? randomProfileSeed();
-      const result = await runMutation((profile) => {
-        const raw = profile.reroll_random_abilities(
-          BigInt(targetPieceId),
-          JSON.stringify(sacrificePieceIds),
-          resolvedSeed,
-          requestId,
-        );
-        const parsed: { result: RerollAbilityResult } = JSON.parse(raw);
-        return parsed.result;
-      });
-      return result.ok ? result.value : null;
-    },
-    [runMutation],
-  );
+  const removePreparedPiece = useCallback(async (cell: number) =>
+    (await runMutation((profile) => profile.remove_prepared_piece(cell))).ok, [runMutation]);
 
-  const enhancePiece = useCallback(
-    async (
-      targetPieceId: number,
-      targetKind: number,
-      materialPieceIds: number[],
-    ): Promise<EnhancePieceResult | null> => {
-      const requestId = nextRequestId("enhance", requestCounter);
-      const seed = randomProfileSeed();
-      const result = await runMutation((profile) => {
-        const raw = profile.enhance_piece(
-          BigInt(targetPieceId),
-          targetKind,
-          JSON.stringify(materialPieceIds),
-          seed,
-          requestId,
-        );
-        const parsed: { result: EnhancePieceResult } = JSON.parse(raw);
-        return parsed.result;
-      });
-      return result.ok ? result.value : null;
-    },
-    [runMutation],
-  );
+  const settleExpedition = useCallback(async (run: string) => {
+    const result = await runMutation((profile) => JSON.parse(profile.settle_expedition(run)) as ExpeditionSettlementResult);
+    if (!result.ok) return null;
+    setHighestFloor((best) => Math.max(best, result.value.reward.reached_floor));
+    return result.value;
+  }, [runMutation]);
 
-  const developerSetCurrencies = useCallback(
-    async (currencies: {
-      join_contracts: number;
-      position_swaps: number;
-      join_shards: number;
-      position_shards: number;
-    }): Promise<boolean> => {
-      if (!developerMode) return false;
-      const clamp = (value: number) => Math.max(0, Math.min(999999, Math.floor(Number.isFinite(value) ? value : 0)));
-      const result = await runMutation((profile) =>
-        profile.developer_set_currencies(
-          clamp(currencies.join_contracts),
-          clamp(currencies.position_swaps),
-          clamp(currencies.join_shards),
-          clamp(currencies.position_shards),
-        ),
-      );
-      return result.ok;
-    },
-    [runMutation, developerMode],
-  );
+  const developerSetMetaCurrency = useCallback(async (amount: number) =>
+    developerMode && (await runMutation((profile) => profile.developer_set_meta_currency(amount))).ok,
+  [developerMode, runMutation]);
 
-  const developerAddOwnedPieces = useCallback(
-    async (pieceKey: string, count: number): Promise<boolean> => {
-      if (!developerMode) return false;
-      const clampedCount = Math.max(1, Math.min(64, Math.floor(Number.isFinite(count) ? count : 1)));
-      const result = await runMutation((profile) =>
-        profile.developer_add_owned_pieces(pieceKey, clampedCount),
-      );
-      return result.ok;
-    },
-    [runMutation, developerMode],
-  );
+  const developerAddDiscoveries = useCallback(async (key: string, count: number) =>
+    developerMode && (await runMutation((profile) => profile.developer_add_discoveries(key, count))).ok,
+  [developerMode, runMutation]);
 
-  const developerFormationAction = useCallback(
-    async (action: DeveloperFormationAction): Promise<boolean> => {
-      if (!developerMode) return false;
-      const result = await runMutation((profile) => {
-        switch (action.type) {
-          case "return_piece":
-            profile.developer_return_starting_piece(action.cell);
-            break;
-          case "remove_piece":
-            profile.developer_remove_starting_piece(action.cell);
-            break;
-          case "clear":
-            profile.developer_clear_starting_position();
-            break;
-          case "delete_all":
-            profile.developer_delete_starting_pieces();
-            break;
-          case "reset":
-            profile.developer_reset_starting_position();
-            break;
+  const developerAddLobbyPiece = useCallback(async (key: string) => {
+    if (!developerMode) return null;
+    const result = await runMutation((profile) => profile.developer_add_lobby_piece(key));
+    return result.ok ? result.value : null;
+  }, [developerMode, runMutation]);
+
+  const developerRemoveLobbyPieces = useCallback(async (ids: number[]) =>
+    developerMode && (await runMutation((profile) => profile.developer_remove_lobby_pieces(Uint32Array.from(ids)))).ok,
+  [developerMode, runMutation]);
+
+  const factoryReset = useCallback(async (): Promise<boolean> => {
+    const job = pendingWrite.current.then(async () => {
+      if (!mounted.current) return false;
+      const fresh = new WebProfile();
+      let installed = false;
+      try {
+        corruptedRef.current = false;
+        if (adapter.clear) await adapter.clear();
+        else await adapter.save(fresh.export_state());
+        if (!mounted.current) return false;
+        installProfile(fresh);
+        installed = true;
+        setProfileNotice("");
+        setProfileError("");
+        return true;
+      } catch {
+        if (mounted.current) {
+          setProfileError("프로필을 초기화하지 못했습니다.");
         }
-      });
-      return result.ok;
-    },
-    [runMutation, developerMode],
-  );
-
-  const developerInventoryAction = useCallback(
-    async (action: DeveloperInventoryAction): Promise<boolean> => {
-      if (!developerMode) return false;
-      const result = await runMutation((profile) => {
-        switch (action.type) {
-          case "remove_piece":
-            profile.developer_remove_owned_piece(BigInt(action.pieceId));
-            break;
-          case "clear":
-            profile.developer_clear_inventory();
-            break;
-        }
-      });
-      return result.ok;
-    },
-    [runMutation, developerMode],
-  );
+        return false;
+      } finally {
+        if (!installed) fresh.free();
+      }
+    });
+    pendingWrite.current = job.then(() => undefined, () => undefined);
+    return job;
+  }, [adapter, installProfile]);
 
   return {
-    profileRef,
-    profileSnapshot,
-    profileNotice,
-    profileError,
-    setProfileError,
-    load,
-    flush,
-    useJoinContract,
-    usePositionSwap,
-    returnStartingPiece,
-    applyRewardGrant,
-    prepareClearReward,
-    claimClearReward,
-    rerollRandomAbilities,
-    enhancePiece,
-    developerSetCurrencies,
-    developerAddOwnedPieces,
-    developerFormationAction,
-    developerInventoryAction,
+    load, flush, runMutation, factoryReset, profileSnapshot, highestFloor, profileNotice, profileError, setProfileError,
+    craft, draw, placePiece, sacrifice, enhance, transferRoyal, removePreparedPiece, settleExpedition, developerSetMetaCurrency, developerAddDiscoveries, developerAddLobbyPiece, developerRemoveLobbyPieces,
   };
 }

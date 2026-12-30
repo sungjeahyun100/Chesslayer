@@ -8,6 +8,7 @@ pub struct ShopSave {
     pub bought: Vec<u32>,
     #[serde(deserialize_with = "crate::save::required")]
     pub rerolls: Option<u32>,
+    pub piece_bought: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -86,6 +87,7 @@ impl ShopState {
             offers: self.offers.iter().map(ShopOffer::export_state).collect(),
             bought: self.bought.iter().map(|&index| index as u32).collect(),
             rerolls: self.rerolls,
+            piece_bought: self.piece_bought,
         }
     }
 
@@ -117,10 +119,25 @@ impl ShopState {
                 Ok(slot as usize)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let bought_pieces = bought
+            .iter()
+            .filter(|&&index| matches!(offers[index].product, ShopProduct::Piece { .. }))
+            .count();
+        if bought_pieces > 1 {
+            return Err(ctx
+                .field("bought")
+                .invalid("at most one piece offer may be bought"));
+        }
+        if bought_pieces == 1 && !state.piece_bought {
+            return Err(ctx
+                .field("piece_bought")
+                .invalid("bought piece offer requires piece_bought"));
+        }
         Ok(Self {
             offers,
             bought,
             rerolls: state.rerolls,
+            piece_bought: state.piece_bought,
         })
     }
 }

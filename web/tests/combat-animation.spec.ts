@@ -165,13 +165,12 @@ test("박격포병 검사에 기본 쿨타임과 발사 후 남은 쿨타임이 
   const outOfRange = page.locator('.board [data-square="h1"]');
   const shooter = page.locator('.board [data-square="a2"]');
   const target = page.locator('.board [data-square="a7"]');
-  const inspector = page.getByRole("region", { name: "아군 기물 정보" });
+  const fire = page.getByRole("button", { name: /박격포 곡사/ });
 
   await outOfRange.click();
-  await expect(inspector).toContainText("기본 쿨타임 3턴");
+  await expect(fire).toHaveAttribute("data-cooldown", "3");
   await shooter.click();
-  const fire = inspector.getByRole("button", { name: /박격포 곡사/ });
-  await expect(fire.locator(".ability-meta-chip.mana")).toHaveText("능력 마나 0");
+  await expect(fire).toHaveAttribute("data-mana-cost", "0");
   await fire.click();
   await expect(target.locator(".aim-target")).toHaveText("80%");
   await page.keyboard.press("Escape");
@@ -180,7 +179,8 @@ test("박격포병 검사에 기본 쿨타임과 발사 후 남은 쿨타임이 
   await shooter.click();
   await fire.click();
   await target.click();
-  await shooter.click({ button: "right" });
+  await shooter.hover();
+  await page.keyboard.press("i");
   const detail = page.getByRole("dialog", { name: "박격포병 상세정보" });
   await expect(detail.locator(".ability-cost-pill.cooldown strong")).toHaveText("3턴");
   await expect(detail.locator(".ability-cost-pill.cooldown-remaining strong")).toHaveText("3턴");

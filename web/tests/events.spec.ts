@@ -128,9 +128,16 @@ test("강화의 방(enhancement)에서 진화석 획득 연출 후 공용 강화
 
   const upgradedTree = page.getByRole("region", { name: "아마존 강화 트리", exact: true });
   await expect(upgradedTree).toBeVisible({ timeout: 5000 });
+  await expect(upgradedTree).toContainText("강화 완료 (0/1)");
+  await expect(upgradedTree).not.toContainText("강화 가능");
+  await upgradedTree.getByRole("button", { name: /^템페스트 퀸 · 잠김/ }).click();
+  await expect(upgradedTree.getByRole("button", { name: "강화하기" })).toBeDisabled();
+  await expect(upgradedTree.getByRole("dialog")).toContainText("이번 방문의 강화 기회를 모두 사용했습니다.");
   await upgradedTree.getByRole("button", { name: /방으로 돌아가기/ }).click();
 
   // 방으로 복귀 시 진화된 기물과 소비된 진화석 수량이 반영되고, 새로고침해도 재지급되지 않는다.
+  await expect(scene).toContainText("이번 방문의 강화 기회를 모두 사용했습니다.");
+  await expect(scene.locator('.expedition-board-square[data-target="true"]')).toHaveCount(0);
   await expect(scene.locator('.expedition-board-square[data-square="d1"]')).toHaveAttribute("aria-label", /아마존/);
   await expect(scene.locator('[data-item-id="perfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("0");
 

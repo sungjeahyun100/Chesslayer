@@ -2,9 +2,8 @@ import { useCallback, useRef, useState } from "react";
 import { useGameSession } from "../game/useGameSession";
 import { Compendium } from "../Compendium";
 import { PieceSandbox } from "../PieceSandbox";
-import { DungeonSelectScreen } from "../hub/DungeonSelectScreen";
-import { InventoryScreen } from "../hub/InventoryScreen";
 import { MainHubScreen } from "../hub/MainHubScreen";
+import { resetLobbyWorld } from "../hub/lobbyWorldStore";
 import { HomeScreen } from "../screens/HomeScreen";
 import { BetaNoticeScreen, LoginActions, shouldShowBetaNotice } from "../screens/LoginGateScreen";
 import { GameScreen } from "../screens/GameScreen";
@@ -12,6 +11,7 @@ import { AppChrome, type AppScreen } from "./AppChrome";
 import { FloorOverlay } from "./FloorOverlay";
 import { useAuthSession, type AuthSession } from "../auth/useAuthSession";
 import { AccountControls } from "../auth/AccountControls";
+import { FactoryResetConfirmDialog } from "../components/FactoryResetConfirmDialog";
 
 export function App() {
   const auth = useAuthSession();
@@ -29,16 +29,16 @@ function GameApp({ auth }: { auth: AuthSession }) {
   const [showBeta, setShowBeta] = useState(() => shouldShowBetaNotice(auth.status));
   const skipBeta = useCallback(() => setShowBeta(false), []);
   const [accountBusy, setAccountBusy] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const switching = useRef(false);
-  const [view, setScreen] = useState<AppScreen | { screen: "hub"; formationWarning: string }>("hub");
-  const { screen, formationWarning } = typeof view === "string" ? { screen: view, formationWarning: "" } : view;
+  const [screen, setScreen] = useState<AppScreen>("hub");
   const enterGame = useCallback(() => setScreen("game"), []);
-  const session = useGameSession(screen === "game" && !accountBusy, enterGame, auth.user?.id ?? null, !waitingForGuest, auth.canUseDeveloperMode);
+  const session = useGameSession(screen === "game" && !accountBusy && !resetting, enterGame, auth.user?.id ?? null, !waitingForGuest, auth.canUseDeveloperMode);
   const {
     ready,
     entries,
     encounters,
-    dungeonCatalog,
     encounterStatuses,
     snapshot,
     expeditionSummary,
@@ -52,11 +52,6 @@ function GameApp({ auth }: { auth: AuthSession }) {
   const { developerMode, hasSave, saveNotice } = storage;
   const { displayState, floorTransition, skipFloorTransition } = presentation;
 
-  const showFormationError = useCallback((formationWarning: string) => {
-    setError("");
-    setScreen({ screen: "hub", formationWarning });
-  }, [setError]);
-
   const changeAccount = async () => {
     if (switching.current) return;
     switching.current = true;
@@ -64,7 +59,8 @@ function GameApp({ auth }: { auth: AuthSession }) {
     // Stop gameplay first, then drain this identity's queued writes before changing tokens.
     setScreen("hub");
     try {
-      await Promise.all([storage.flush(), profileStorage.flush()]);
+      await profileStorage.flush();
+      await storage.flush();
       if (auth.user) await auth.signOut();
       else await auth.signInWithGoogle();
     } finally {
@@ -72,6 +68,25 @@ function GameApp({ auth }: { auth: AuthSession }) {
       setAccountBusy(false);
     }
   };
+  const confirmFactoryReset = async () => {
+    if (resetting) return;
+    setResetting(true);
+    try {
+      const ok = await session.factoryReset();
+      if (ok) {
+        resetLobbyWorld(auth.user?.id ?? "guest");
+        setResetConfirmOpen(false);
+        setGuestEntered(false);
+        setShowBeta(shouldShowBetaNotice(auth.status));
+        setScreen("title");
+        setError("");
+      }
+    } finally {
+      setResetting(false);
+    }
+  };
+  const openFactoryReset = developerMode ? () => setResetConfirmOpen(true) : undefined;
+
   const accountControls = auth.isConfigured
     ? <AccountControls auth={auth} busy={accountBusy} onSwitch={() => { void changeAccount(); }} />
     : null;
@@ -111,6 +126,13 @@ function GameApp({ auth }: { auth: AuthSession }) {
 
   return (
     <>
+      {resetConfirmOpen && (
+        <FactoryResetConfirmDialog
+          busy={resetting}
+          onCancel={() => { if (!resetting) setResetConfirmOpen(false); }}
+          onConfirm={() => { void confirmFactoryReset(); }}
+        />
+      )}
       <FloorOverlay floorTransition={floorTransition} skipFloorTransition={skipFloorTransition} />
       <AppChrome screen={screen} accountControls={accountControls} />
       {auth.authError && (
@@ -137,39 +159,31 @@ function GameApp({ auth }: { auth: AuthSession }) {
       )}
       {screen === "hub" && (
         <MainHubScreen
+          identityKey={auth.user?.id ?? "guest"}
           accountControls={accountControls}
-          ready={ready}
+          ready={ready && !floorTransition}
+          highestFloor={profileStorage.highestFloor}
           hasSave={hasSave}
           saveNotice={saveNotice}
           snapshot={profileStorage.profileSnapshot}
           notice={profileStorage.profileNotice}
           error={profileStorage.profileError}
-          formationWarning={formationWarning}
           compendiumPieces={entries}
-          encounterStatuses={encounterStatuses}
           developerMode={developerMode}
           canUseDeveloperMode={auth.canUseDeveloperMode}
-          onClearError={() => {
-            profileStorage.setProfileError("");
-            if (formationWarning) setScreen("hub");
-          }}
-          onUseJoinContract={profileStorage.useJoinContract}
-          onUsePositionSwap={profileStorage.usePositionSwap}
-          onReturnStartingPiece={profileStorage.returnStartingPiece}
-          onDeveloperSetCurrencies={profileStorage.developerSetCurrencies}
-          onDeveloperAddPieces={profileStorage.developerAddOwnedPieces}
-          onDeveloperFormationAction={profileStorage.developerFormationAction}
+          onCraft={profileStorage.craft}
+          onDraw={profileStorage.draw}
+          onPlace={profileStorage.placePiece}
+          onSacrifice={profileStorage.sacrifice}
+          onEnhance={profileStorage.enhance}
+          onTransferRoyal={profileStorage.transferRoyal}
+          onRemove={profileStorage.removePreparedPiece}
+          onDeveloperSetMetaCurrency={profileStorage.developerSetMetaCurrency}
+          onDeveloperAddDiscoveries={profileStorage.developerAddDiscoveries}
+          onDeveloperAddLobbyPiece={profileStorage.developerAddLobbyPiece}
+          onDeveloperRemoveLobbyPieces={profileStorage.developerRemoveLobbyPieces}
           onResume={session.resume}
-          onOpenDungeons={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("dungeons");
-          }}
-          onOpenInventory={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("inventory");
-          }}
+          onStartExpedition={session.startExpedition}
           onOpenCompendium={() => {
             setError("");
             setScreen("compendium");
@@ -183,48 +197,7 @@ function GameApp({ auth }: { auth: AuthSession }) {
             setScreen("title");
           }}
           onToggleDeveloperMode={storage.toggleDeveloperMode}
-        />
-      )}
-      {screen === "dungeons" && (
-        <DungeonSelectScreen
-          ready={ready}
-          hasSave={hasSave}
-          dungeonCatalog={dungeonCatalog}
-          profile={profileStorage.profileSnapshot}
-          developerMode={developerMode}
-          startError={error}
-          onFormationError={showFormationError}
-          onBack={() => {
-            setError("");
-            setScreen("hub");
-          }}
-          onResume={session.resume}
-          onStartDungeon={session.startDungeon}
-          onStartChronicle={session.startChronicle}
-        />
-      )}
-      {screen === "inventory" && (
-        <InventoryScreen
-          snapshot={profileStorage.profileSnapshot}
-          error={profileStorage.profileError}
-          compendiumPieces={entries}
-          encounterStatuses={encounterStatuses}
-          developerMode={developerMode}
-          onClearError={() => profileStorage.setProfileError("")}
-          onUseJoinContract={profileStorage.useJoinContract}
-          onUsePositionSwap={profileStorage.usePositionSwap}
-          onReturnStartingPiece={profileStorage.returnStartingPiece}
-          onRerollRandomAbilities={profileStorage.rerollRandomAbilities}
-          onEnhancePiece={profileStorage.enhancePiece}
-          onDeveloperSetCurrencies={profileStorage.developerSetCurrencies}
-          onDeveloperAddPieces={profileStorage.developerAddOwnedPieces}
-          onDeveloperFormationAction={profileStorage.developerFormationAction}
-          onDeveloperInventoryAction={profileStorage.developerInventoryAction}
-          onBack={() => {
-            setError("");
-            profileStorage.setProfileError("");
-            setScreen("hub");
-          }}
+          onRequestFactoryReset={openFactoryReset}
         />
       )}
       {screen === "compendium" && (
@@ -245,13 +218,12 @@ function GameApp({ auth }: { auth: AuthSession }) {
           displayState={displayState}
           expeditionSummary={expeditionSummary}
           settlement={settlement}
-          profileSnapshot={profileStorage.profileSnapshot}
           profileError={profileStorage.profileError}
-          onClaimClearReward={session.claimClearReward}
-          onClearProfileError={() => profileStorage.setProfileError("")}
+          onRetrySettlement={session.retrySettlement}
           lastDispatch={session.lastDispatch}
           send={session.send}
           onDeveloperSetResources={session.developerSetResources}
+          onRequestFactoryReset={openFactoryReset}
           inspectEnemy={session.inspectEnemy}
           setError={setError}
           developerMode={developerMode}
@@ -267,11 +239,12 @@ function GameApp({ auth }: { auth: AuthSession }) {
           encounterStatuses={encounterStatuses}
           onRestart={() => {
             setError("");
+            if (settlement || expeditionSummary?.earns_meta_rewards === false) void storage.clearRun();
             setScreen("hub");
           }}
         />
       )}
-      {screen !== "hub" && screen !== "inventory" && screen !== "compendium" && (
+      {screen !== "hub" && screen !== "compendium" && (
         <footer>
           CHESSLAYER <span>{auth.user ? "Google 계정에 자동 저장됩니다." : "게스트 모드 · 원정 진행은 이 브라우저에 저장됩니다."}</span>
         </footer>

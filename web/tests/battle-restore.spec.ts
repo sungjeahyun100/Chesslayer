@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startDungeonFromTitle, startSimulator } from "./helpers/uiRuns";
+import { startExpeditionFromHub, startSimulator } from "./helpers/uiRuns";
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test(`무르기는 연출과 적 턴이 끝난 뒤 직전 입력을 복원한다 (${viewport.width}px)`, async ({ page }, testInfo) => {
@@ -44,7 +44,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   });
 }
 
-test("원정 패배 후 다시하기가 첫 턴 상태를 캠페인 슬롯에 저장한다", async ({ page }) => {
+test("일반 원정에서 로얄을 잃으면 패배를 확정하고 메타 재화를 지급한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
     const randomValues = crypto.getRandomValues.bind(crypto);
@@ -57,10 +57,10 @@ test("원정 패배 후 다시하기가 첫 턴 상태를 캠페인 슬롯에 �
     };
   });
   await page.goto("/");
-  await startDungeonFromTitle(page);
+  await startExpeditionFromHub(page);
   await page.locator('.map-node[data-row="0"]:not(:disabled)').first().click();
   const combat = page.locator('main[data-phase="combat"]');
-  const retry = page.getByRole("button", { name: "이 전투 다시하기" });
+  const defeat = page.locator('main[data-phase="defeat"]');
   const endTurn = page.getByRole("button", { name: "턴 종료", exact: true });
   const savedRun = () => page.evaluate(() => {
     const record = localStorage.getItem("chesslayer.run.v2");
@@ -74,15 +74,11 @@ test("원정 패배 후 다시하기가 첫 턴 상태를 캠페인 슬롯에 �
   for (let round = 0; round < 8; round++) {
     await endTurn.click();
     await expect(page.getByTestId("turn")).toContainText("적의 턴");
-    await expect(endTurn.or(retry).and(page.locator("button:enabled"))).toBeVisible();
-    if (await retry.isVisible()) break;
+    await expect(endTurn.and(page.locator("button:enabled")).or(defeat)).toBeVisible();
+    if (await defeat.isVisible()) break;
   }
-  await expect(page.locator('main[data-phase="defeat"]')).toBeVisible();
-  await expect(retry).toBeEnabled();
+  await expect(defeat).toBeVisible();
+  await expect(page.getByRole("button", { name: "이 전투 다시하기" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: /원정 정산/ })).toContainText("+20 C");
   expect(JSON.parse(await savedRun()).current.phase.type).toBe("defeat");
-  await retry.click();
-  await expect(combat).toBeVisible();
-  await expect(page.getByTestId("turn")).toContainText("나의 턴");
-  await expect(page.getByRole("button", { name: "무르기", exact: true })).toBeDisabled();
-  await expect.poll(savedRun).toBe(opening);
 });

@@ -9,6 +9,8 @@ pub struct RestSave {
     pub recruit_skipped: bool,
     #[serde(deserialize_with = "crate::save::required")]
     pub recruited_kind: Option<PieceKey>,
+    pub revive_done: bool,
+    pub evolve_done: bool,
 }
 
 use super::RestVisitState;
@@ -20,6 +22,8 @@ impl RestVisitState {
             recruit_done: self.recruit_done,
             recruit_skipped: self.recruit_skipped,
             recruited_kind: self.recruited_kind.map(piece_key),
+            revive_done: self.revive_done,
+            evolve_done: self.evolve_done,
         }
     }
 
@@ -46,6 +50,8 @@ impl RestVisitState {
             recruit_done: state.recruit_done,
             recruit_skipped: state.recruit_skipped,
             recruited_kind,
+            revive_done: state.revive_done,
+            evolve_done: state.evolve_done,
         })
     }
 }

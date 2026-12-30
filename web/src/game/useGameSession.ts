@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import init, { WebGame, compendium, dungeon_catalog, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
+import init, { WebGame, compendium, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
 import type {
   Command,
-  DungeonCatalog,
   EnemyInspection,
   ExpeditionSettlementResult,
   ExpeditionSummary,
@@ -18,6 +17,7 @@ import { useEnemyTurn } from "./useEnemyTurn";
 
 import { localProfileSaves } from "./profileSaveAdapter";
 import { localRunSaves } from "./runSaveAdapter";
+import { clearChesslayerBrowserStorage } from "./factoryReset";
 import { createSupabaseProfileSaves, createSupabaseRunSaves } from "./supabaseSaveAdapters";
 import { migrateGuestSavesIfRemoteEmpty } from "../auth/migrateGuestSaves";
 
@@ -31,6 +31,9 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
   const engine = useRef<WebGame | null>(null);
   const developerRun = useRef(false);
   const runRequest = useRef(0);
+  const starting = useRef(false);
+  const settling = useRef(false);
+  const resetting = useRef(false);
   const [ready, setReady] = useState(false);
   const [wasmReady, setWasmReady] = useState(false);
   const [storageLoadFailed, setStorageLoadFailed] = useState(false);
@@ -38,7 +41,6 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
   const retryStorage = useCallback(() => setLoadAttempt((n) => n + 1), []);
   const [entries, setEntries] = useState<CompendiumPiece[]>([]);
   const [encounters, setEncounters] = useState<EncounterEntry[]>([]);
-  const [dungeonCatalog, setDungeonCatalog] = useState<DungeonCatalog | null>(null);
   const [encounterStatuses, setEncounterStatuses] = useState<StatusCatalogEntry[]>([]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [expeditionSummary, setExpeditionSummary] = useState<ExpeditionSummary | null>(null);
@@ -51,11 +53,10 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
   const runAdapter = useMemo(() => userId ? createSupabaseRunSaves(userId) : localRunSaves, [userId]);
   const storage = useRunStorage(runAdapter, canUseDeveloperMode);
   const profileStorage = useProfileStorage(remoteProfile ?? localProfileSaves, storage.developerMode);
-  const { load, persist, clearRun } = storage;
-  const { load: loadProfile, prepareClearReward, claimClearReward: claimProfileClearReward, profileRef } = profileStorage;
-  const preparedClearExpeditionRef = useRef<string | null>(null);
+  const { load, persist, factoryReset: factoryResetRun } = storage;
+  const { load: loadProfile, settleExpedition, runMutation, factoryReset: factoryResetProfile } = profileStorage;
   const presentation = useGamePresentation(onEnterGame);
-  const { present } = presentation;
+  const { present, reset: resetPresentation } = presentation;
 
   useEffect(() => {
     let mounted = true;
@@ -63,7 +64,6 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
       if (!mounted) return;
       setEntries(JSON.parse(compendium()));
       setEncounters(JSON.parse(encounter_catalog()));
-      setDungeonCatalog(JSON.parse(dungeon_catalog()));
       setEncounterStatuses(JSON.parse(encounter_status_catalog()));
       setWasmReady(true);
     }).catch((cause) => { if (mounted) setError(`게임 엔진을 불러오지 못했습니다. ${String(cause)}`); });
@@ -98,50 +98,29 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
     engine.current = null;
   }, []);
 
+  const retrySettlement = useCallback(async () => {
+    const game = engine.current;
+    if (!game || settling.current) return;
+    const summary: ExpeditionSummary = JSON.parse(game.expedition_summary());
+    if (!summary.outcome || !summary.earns_meta_rewards) return;
+    settling.current = true;
+    try {
+      const result = await settleExpedition(game.export_state());
+      if (engine.current === game) setSettlement(result);
+    } finally {
+      settling.current = false;
+    }
+  }, [settleExpedition]);
+
   const syncOutcomeSummary = useCallback((game: WebGame, nextSnapshot: Snapshot) => {
     if (nextSnapshot.phase === "victory" || nextSnapshot.phase === "defeat") {
-      let summary: ExpeditionSummary | null = null;
-      try {
-        summary = JSON.parse(game.expedition_summary());
-        setExpeditionSummary(summary);
-      } catch {
-        setExpeditionSummary(null);
-      }
-      if (
-        nextSnapshot.phase === "victory" &&
-        summary?.is_product_run &&
-        profileRef.current
-      ) {
-        if (preparedClearExpeditionRef.current !== summary.expedition_id) {
-          preparedClearExpeditionRef.current = summary.expedition_id;
-          void prepareClearReward(game).then((ok) => {
-            if (!ok && preparedClearExpeditionRef.current === summary?.expedition_id) {
-              preparedClearExpeditionRef.current = null;
-            }
-          });
-        }
-      }
-      const existingClaimed = summary
-        ? profileStorage.profileSnapshot?.inventory
-            .filter(
-              (piece) =>
-                piece.source?.type === "dungeon_clear" &&
-                piece.source.expedition_id === summary.expedition_id,
-            )
-            .map((piece) => ({ id: piece.id, key: piece.key, name: piece.name })) ?? []
-        : [];
-      setSettlement((prev) => ({
-        confirmed: existingClaimed.length > 0 || Boolean(prev?.confirmed),
-        permanentPieces: existingClaimed.length > 0 ? existingClaimed : (prev?.permanentPieces ?? []),
-        joinContractsAdded: prev?.joinContractsAdded ?? 0,
-        positionSwapsAdded: prev?.positionSwapsAdded ?? 0,
-      }));
+      setExpeditionSummary(JSON.parse(game.expedition_summary()));
+      void retrySettlement();
     } else {
-      preparedClearExpeditionRef.current = null;
       setExpeditionSummary(null);
       setSettlement(null);
     }
-  }, [prepareClearReward, profileRef, profileStorage.profileSnapshot]);
+  }, [retrySettlement]);
 
   // A new run frees the previous engine. Do not free live state during Vite HMR;
   // the browser releases this WASM instance when the document closes.
@@ -160,15 +139,11 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
       setSnapshot(next);
       syncOutcomeSummary(engine.current, next);
       present(next, before, command, directDrag);
-      if (command.type === "abandon_expedition") {
-        void clearRun();
-      } else {
-        persist(engine.current.export_state(), developerRun.current);
-      }
+      persist(engine.current.export_state(), developerRun.current);
       setError("");
       return true;
     } catch (cause) { setError(String(cause)); return false; }
-  }, [clearRun, persist, present, syncOutcomeSummary, userId, storage.developerMode]);
+  }, [persist, present, syncOutcomeSummary, userId, storage.developerMode]);
   useEnemyTurn(active && !presentation.presentationBusy, snapshot, engine, send, setError);
 
   useEffect(() => {
@@ -207,6 +182,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
     developerRun.current = isDeveloperRun;
     const next: Snapshot = JSON.parse(game.snapshot());
     setSnapshot(next);
+    setSettlement(null);
     syncOutcomeSummary(game, next);
     setLastDispatch(null);
     setRunId((id) => id + 1);
@@ -214,44 +190,40 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
     if (source === "start") persist(game.export_state(), isDeveloperRun);
     setError("");
   }
-  function startDungeon(dungeonId = "opening") {
-    if (!ready) return;
-    runRequest.current++;
+  async function startExpedition(ascension: number) {
+    if (!ready || starting.current || presentation.presentationBusy) return;
+    starting.current = true;
+    const request = ++runRequest.current;
+    const isDeveloperRun = storage.developerMode;
+    let created: WebGame | undefined;
     try {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      const profile = profileStorage.profileRef.current;
       const expeditionId = typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `run-${Date.now()}-${seed}`;
-      const game = profile
-        ? WebGame.start_dungeon_with_profile(seed, dungeonId, profile, expeditionId)
-        : WebGame.start_dungeon(seed, dungeonId);
-      install(game, storage.developerMode, "start");
-    } catch (cause) { setError(String(cause)); }
+      const result = await runMutation((profile) => {
+        created = WebGame.start_expedition(seed, profile, expeditionId, ascension, isDeveloperRun);
+        return created;
+      }, true);
+      if (!result.ok || runRequest.current !== request) return;
+      install(result.value, isDeveloperRun, "start");
+      created = undefined;
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      created?.free();
+      starting.current = false;
+    }
   }
-  function startChronicle(ascension = 0) {
-    if (!ready) return;
-    runRequest.current++;
-    try {
-      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      const profile = profileStorage.profileRef.current;
-      const expeditionId = typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `run-${Date.now()}-${seed}`;
-      const game = profile
-        ? WebGame.start_chronicle_with_profile(seed, profile, expeditionId, ascension, storage.developerMode)
-        : WebGame.start_chronicle(seed);
-      install(game, storage.developerMode, "start");
-    } catch (cause) { setError(String(cause)); }
-  }
+
   async function resume() {
-    if (!ready) return;
+    if (!ready || starting.current) return;
     const request = ++runRequest.current;
     try {
       const run = await storage.readRun();
       if (runRequest.current !== request) return;
       if (run?.developerRun && !canUseDeveloperMode) {
-        storage.rejectRun("개발자 원정은 허가된 계정에서만 이어할 수 있습니다.");
+        storage.rejectRun("개발자 원정은 허가된 계정에서만 이어할 수 있습니다.", run);
         return;
       }
       if (!run) {
@@ -262,9 +234,10 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
       try {
         game = WebGame.restore_slot(run.state, "campaign");
       } catch (cause) {
-        storage.rejectRun(String(cause));
+        storage.rejectRun(String(cause), run);
         return;
       }
+      storage.rememberOriginal(run);
       install(game, run.developerRun, "resume");
     } catch (cause) {
       if (runRequest.current === request) setError(`저장된 원정을 불러오지 못했습니다. ${String(cause)}`);
@@ -278,31 +251,35 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
       return inspection;
     } catch (cause) { setError(String(cause)); return null; }
   }
-  const claimClearReward = useCallback(
-    async (expeditionId: string, sourcePieceId: number): Promise<boolean> => {
-      const result = await claimProfileClearReward(expeditionId, sourcePieceId);
-      if (!result) return false;
-      const registered = result.snapshot.inventory.find(
-        (piece) => piece.id === result.ownedPieceId,
-      );
-      if (registered) {
-        setSettlement((prev) => ({
-          confirmed: true,
-          permanentPieces: [
-            ...(prev?.permanentPieces.filter((p) => p.id !== registered.id) ?? []),
-            { id: registered.id, key: registered.key, name: registered.name },
-          ],
-          joinContractsAdded: prev?.joinContractsAdded ?? 0,
-          positionSwapsAdded: prev?.positionSwapsAdded ?? 0,
-        }));
+  const factoryReset = useCallback(async (): Promise<boolean> => {
+    if (!storage.developerMode || resetting.current) return false;
+    resetting.current = true;
+    try {
+      // Dispose the live engine synchronously so timers/AI cannot enqueue new writes during reset.
+      runRequest.current++;
+      engine.current?.free();
+      engine.current = null;
+      developerRun.current = false;
+      setSnapshot(null);
+      setExpeditionSummary(null);
+      setSettlement(null);
+      setLastDispatch(null);
+      setError("");
+      resetPresentation();
+      const [profileOk, runOk] = await Promise.all([factoryResetProfile(), factoryResetRun()]);
+      clearChesslayerBrowserStorage();
+      if (!profileOk || !runOk) {
+        setError("공장 초기화에 실패했습니다. 잠시 후 다시 시도해 주세요.");
+        return false;
       }
       return true;
-    },
-    [claimProfileClearReward],
-  );
+    } finally {
+      resetting.current = false;
+    }
+  }, [storage.developerMode, resetPresentation, factoryResetProfile, factoryResetRun]);
 
   return {
-    ready, storageLoadFailed, retryStorage, entries, encounters, dungeonCatalog, encounterStatuses, snapshot, expeditionSummary, settlement, lastDispatch, runId, error, setError,
-    send, developerSetResources, startDungeon, startChronicle, resume, inspectEnemy, claimClearReward, storage, profileStorage, presentation,
+    ready, storageLoadFailed, retryStorage, entries, encounters, encounterStatuses, snapshot, expeditionSummary, settlement, lastDispatch, runId, error, setError,
+    send, developerSetResources, startExpedition, resume, inspectEnemy, retrySettlement, factoryReset, storage, profileStorage, presentation,
   };
 }

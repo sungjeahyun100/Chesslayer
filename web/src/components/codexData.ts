@@ -2,6 +2,7 @@ import type { CompendiumPiece } from "../Compendium";
 import { encounterTierNames, type EncounterEntry } from "../encounters";
 import type { StatusCatalogEntry } from "../game/statusCatalog";
 import type { ProfileSnapshot } from "../types";
+import { floorLabel } from "../progress";
 import { buildCodexUpgradeTree } from "./codexUpgradeGraph";
 import type {
   AbilityDisplayMeta,
@@ -140,17 +141,15 @@ export function buildCodexIndex({
     }
   }
 
-  const ownedKinds = new Set<number>();
-  for (const owned of profileSnapshot?.inventory ?? []) {
-    ownedKinds.add(owned.kind);
-  }
+  const discoveredKeys = new Set(profileSnapshot?.workshop.filter((entry) => entry.count > 0).map((entry) => entry.key));
   for (const slot of profileSnapshot?.starting_position ?? []) {
-    ownedKinds.add(slot.kind);
+    discoveredKeys.add(slot.key);
   }
+  const discoveredKinds = new Set(pieces.filter((piece) => discoveredKeys.has(piece.key)).map((piece) => piece.kind));
 
   const startingKinds = new Set(pieces.filter((p) => p.starting).map((p) => p.kind));
 
-  // First pass: base unlocked set (starting, corpse, owned, or base non-monster piece)
+  // First pass: base unlocked set
   const unlockedKinds = new Set<number>();
   for (const piece of pieces) {
     const hasIncoming = (incomingByKind.get(piece.kind)?.length ?? 0) > 0;
@@ -159,17 +158,17 @@ export function buildCodexIndex({
       piece.presentation?.public_codex ||
       piece.starting ||
       piece.key === "corpse" ||
-      ownedKinds.has(piece.kind) ||
+      discoveredKinds.has(piece.kind) ||
       (!piece.monster_only && !hasIncoming)
     ) {
       unlockedKinds.add(piece.kind);
     }
   }
 
-  // Second pass: direct 1st-step upgrades of starting/owned pieces without extra piece requirements
+  // Second pass: direct 1st-step upgrades of starting/discovered pieces without extra piece requirements
   // are unlocked so base↔upgraded toggling is immediately verifiable on core starting pieces.
   for (const piece of pieces) {
-    if (!startingKinds.has(piece.kind) && !ownedKinds.has(piece.kind)) continue;
+    if (!startingKinds.has(piece.kind) && !discoveredKinds.has(piece.kind)) continue;
     for (const edge of piece.upgrades) {
       if (edge.required_pieces.length === 0) {
         unlockedKinds.add(edge.to);
@@ -179,7 +178,7 @@ export function buildCodexIndex({
 
   const encounterSourcesByKind = new Map<number, string[]>();
   for (const enc of encounters) {
-    const floorTag = enc.dungeon_name ?? `${enc.floor}층`;
+    const floorTag = floorLabel(enc.floor, enc.final);
     const tierTag = encounterTierNames[enc.tier];
     const sourceText = `'${enc.name}' (${floorTag} · ${tierTag})`;
     for (const formation of enc.formations) {
@@ -224,7 +223,7 @@ export function buildCodexIndex({
       faction,
       tier,
       unlocked: unlockedKinds.has(piece.kind),
-      collected: ownedKinds.has(piece.kind),
+      collected: discoveredKinds.has(piece.kind),
       pairedKind,
       availableTiers,
       incomingEdges,
@@ -270,7 +269,7 @@ function resolveUnlockCondition(
   if (!piece.monster_only) {
     return "원정 휴식지 영입 또는 기본 병종으로 사용 가능";
   }
-  return "던전 전투에서 조우 시 도감에 등록됩니다.";
+  return "원정 전투에서 조우 시 도감에 등록됩니다.";
 }
 
 export function buildCodexUnitDetail({

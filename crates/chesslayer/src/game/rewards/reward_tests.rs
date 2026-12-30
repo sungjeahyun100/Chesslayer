@@ -43,8 +43,6 @@ fn captures_are_recorded_and_converted_into_recruit_rewards_after_victory() {
 fn reward_offer_claim_rolls_back_on_error_and_reopens_from_map() {
     let config = ExpeditionDebugConfig {
         seed: 7,
-        dungeon: None,
-        chronicle: false,
         floor: 1,
         gold: 0,
         relics: vec![],
@@ -131,4 +129,95 @@ fn reward_offer_claim_rolls_back_on_error_and_reopens_from_map() {
         .player_pieces()
         .iter()
         .any(|p| p.kind == KING && game.battle.is_royal_piece(p.id)));
+}
+
+#[test]
+fn reward_allows_at_most_one_captured_recruit_per_battle() {
+    let mut game = Game::new(7).unwrap();
+    game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+    let king = game.battle.king_id;
+    let first_target = Position::new(4, 3);
+    let second_target = Position::new(4, 2);
+    game.battle
+        .board
+        .set_piece(
+            first_target,
+            Some(Piece {
+                id: 901,
+                kind: PAWN,
+                owner: ENEMY,
+            }),
+        )
+        .unwrap();
+    let from = game.battle.piece_position(king).unwrap().0;
+    let step1 = crate::ActionStep::new(from, first_target, first_target, crate::Effect::TakeMove);
+    game.battle
+        .apply_resolved_effect(&crate::DefaultAction::one(step1))
+        .unwrap();
+    game.battle
+        .board
+        .set_piece(
+            second_target,
+            Some(Piece {
+                id: 902,
+                kind: content::pieces::KNIGHT,
+                owner: ENEMY,
+            }),
+        )
+        .unwrap();
+    let step2 =
+        crate::ActionStep::new(first_target, second_target, second_target, crate::Effect::TakeMove);
+    game.battle
+        .apply_resolved_effect(&crate::DefaultAction::one(step2))
+        .unwrap();
+    let royal = game.battle.royal_id;
+    game.battle.force_remove(&[royal]).unwrap();
+    game.check_finish().unwrap();
+    assert_eq!(game.phase, RunPhase::Reward);
+
+    let snap = game.snapshot();
+    assert!(!snap.reward_recruit_claimed);
+    let recruits: Vec<_> = snap
+        .reward_offers
+        .iter()
+        .filter(|offer| matches!(offer.reward, RewardView::Recruit { .. }))
+        .collect();
+    assert!(recruits.len() >= 2);
+    assert!(recruits.iter().all(|offer| offer.can_claim));
+    let first_offer = recruits[0].id;
+    let second_offer = recruits[1].id;
+    let item_offer = snap
+        .reward_offers
+        .iter()
+        .find(|offer| matches!(offer.reward, RewardView::Item { .. }))
+        .unwrap()
+        .id;
+
+    game.dispatch(Command::Recruit {
+        offer_id: first_offer,
+        cell: 48,
+        replace_id: None,
+    })
+    .unwrap();
+    let snap = game.snapshot();
+    assert!(snap.reward_recruit_claimed);
+    let second_view = snap
+        .reward_offers
+        .iter()
+        .find(|offer| offer.id == second_offer)
+        .unwrap();
+    assert!(!second_view.claimed);
+    assert!(!second_view.can_claim);
+    assert!(game
+        .dispatch(Command::Recruit {
+            offer_id: second_offer,
+            cell: 49,
+            replace_id: None,
+        })
+        .is_err());
+
+    // Item rewards remain claimable after recruiting one captured piece.
+    game.dispatch(Command::ClaimRewardOffer { id: item_offer })
+        .unwrap();
+    assert_eq!(game.reward_offers_claimed(), 2);
 }

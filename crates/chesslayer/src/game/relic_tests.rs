@@ -89,7 +89,7 @@ fn generated_elite_relic_is_claimable_once_after_restoring_the_reward() {
         .unwrap();
     let mut game = Game::new(seed).unwrap();
     let relic = game.map.nodes[elite].relic.unwrap();
-    assert!(content::relics::DUNGEON_RELICS.contains(&relic));
+    assert!(content::relics::EXPEDITION_RELICS.contains(&relic));
     game.dispatch(Command::SelectNode { id: start }).unwrap();
     game.debug_finish_battle(PLAYER).unwrap();
     game.dispatch(Command::ContinueReward).unwrap();
@@ -112,7 +112,7 @@ fn generated_elite_relic_is_claimable_once_after_restoring_the_reward() {
 }
 
 #[test]
-fn basic_dungeon_relic_pool_and_catalog_match_exact_19_relics() {
+fn expedition_relic_pool_and_catalog_match_exact_19_relics() {
     let expected: HashSet<Relic> = [
         // Existing 11
         Relic::Sugar,
@@ -163,9 +163,9 @@ fn basic_dungeon_relic_pool_and_catalog_match_exact_19_relics() {
         Relic::GunMount,
     ];
 
-    assert_eq!(content::relics::DUNGEON_RELICS.len(), 19);
+    assert_eq!(content::relics::EXPEDITION_RELICS.len(), 19);
     assert_eq!(content::relics::CATALOG_RELICS.len(), 19);
-    let pool_set: HashSet<Relic> = content::relics::DUNGEON_RELICS.iter().copied().collect();
+    let pool_set: HashSet<Relic> = content::relics::EXPEDITION_RELICS.iter().copied().collect();
     let catalog_set: HashSet<Relic> = content::relics::CATALOG_RELICS.iter().copied().collect();
     assert_eq!(pool_set, expected);
     assert_eq!(catalog_set, expected);
@@ -174,48 +174,33 @@ fn basic_dungeon_relic_pool_and_catalog_match_exact_19_relics() {
         assert!(!catalog_set.contains(&relic));
     }
 
-    for dungeon in [
-        content::dungeons::opening(),
-        content::dungeons::poly(),
-        content::dungeons::mono(),
-    ] {
-        assert_eq!(dungeon.map.relic_pool, content::relics::DUNGEON_RELICS);
-        for seed in 0..64 {
-            let map = ActMap::generate_for_dungeon(seed, 1, dungeon);
-            for node in map
-                .nodes
-                .iter()
-                .filter(|node| matches!(node.kind, NodeKind::Treasure | NodeKind::Elite))
-            {
-                let relic = node.relic.expect("treasure/elite node must roll a relic");
-                assert!(expected.contains(&relic));
-                assert!(!excluded.contains(&relic));
-            }
+    for seed in 0..64 {
+        let map = ActMap::generate(seed);
+        for node in map
+            .nodes
+            .iter()
+            .filter(|node| matches!(node.kind, NodeKind::Treasure | NodeKind::Elite))
+        {
+            let relic = node.relic.expect("treasure/elite node must roll a relic");
+            assert!(expected.contains(&relic));
+            assert!(!excluded.contains(&relic));
         }
     }
 }
 
-fn find_clean_path_to_treasure(dungeon_id: &str) -> (u32, Vec<usize>) {
+fn find_clean_path_to_treasure() -> (u32, Vec<usize>) {
     for seed in 0..512 {
-        let game = Game::new_dungeon(seed, dungeon_id).unwrap();
+        let game = Game::new(seed).unwrap();
         let mut stack: Vec<Vec<usize>> = game.map.starts().into_iter().map(|id| vec![id]).collect();
         while let Some(path) = stack.pop() {
             let last = *path.last().unwrap();
             let node = &game.map.nodes[last];
-            if node.row == 8 && node.kind == NodeKind::Treasure {
+            if node.kind == NodeKind::Treasure {
                 return (seed, path);
-            }
-            if node.row >= 8 {
-                continue;
             }
             for &next in &node.next {
                 let next_node = &game.map.nodes[next];
-                if next_node.row == 8 && next_node.kind == NodeKind::Treasure
-                    || matches!(
-                        next_node.kind,
-                        NodeKind::Combat | NodeKind::Rest | NodeKind::Shop
-                    )
-                {
+                if !matches!(next_node.kind, NodeKind::Event | NodeKind::Boss) {
                     let mut extended = path.clone();
                     extended.push(next);
                     stack.push(extended);
@@ -223,17 +208,17 @@ fn find_clean_path_to_treasure(dungeon_id: &str) -> (u32, Vec<usize>) {
             }
         }
     }
-    panic!("no clean path to row-8 treasure for {dungeon_id}");
+    panic!("no clean path to treasure");
 }
 
-fn enter_treasure_via_clean_path(dungeon_id: &str) -> Game {
-    let (seed, path) = find_clean_path_to_treasure(dungeon_id);
-    let mut game = Game::new_dungeon(seed, dungeon_id).unwrap();
+fn enter_treasure_via_clean_path() -> Game {
+    let (seed, path) = find_clean_path_to_treasure();
+    let mut game = Game::new(seed).unwrap();
     for &id in &path[..path.len() - 1] {
         let kind = game.map.nodes[id].kind;
         game.dispatch(Command::SelectNode { id }).unwrap();
         match kind {
-            NodeKind::Combat => {
+            NodeKind::Combat | NodeKind::Elite | NodeKind::Boss => {
                 game.debug_finish_battle(PLAYER).unwrap();
                 game.dispatch(Command::ContinueReward).unwrap();
             }
@@ -253,43 +238,37 @@ fn enter_treasure_via_clean_path(dungeon_id: &str) -> Game {
 }
 
 #[test]
-fn basic_dungeon_treasure_room_rolls_displays_claims_and_excludes_duplicates() {
-    for dungeon_id in [
-        content::dungeons::OPENING_ID,
-        content::dungeons::POLY_ID,
-        content::dungeons::MONO_ID,
-    ] {
-        let mut game = enter_treasure_via_clean_path(dungeon_id);
-        assert_eq!(game.phase, RunPhase::Treasure);
+fn expedition_treasure_rolls_displays_claims_and_excludes_duplicates() {
+    let mut game = enter_treasure_via_clean_path();
+    assert_eq!(game.phase, RunPhase::Treasure);
 
-        let snap = game.snapshot();
-        let reward = snap.node_reward.expect("treasure reward must be present");
-        assert!(content::relics::DUNGEON_RELICS.contains(&reward.id));
-        assert_eq!(reward.name, reward.id.name());
-        assert_eq!(reward.description, reward.id.description());
-        assert_eq!(reward.rarity, reward.id.rarity());
-        assert_eq!(reward.status, None);
+    let snap = game.snapshot();
+    let reward = snap.node_reward.expect("treasure reward must be present");
+    assert!(content::relics::EXPEDITION_RELICS.contains(&reward.id));
+    assert_eq!(reward.name, reward.id.name());
+    assert_eq!(reward.description, reward.id.description());
+    assert_eq!(reward.rarity, reward.id.rarity());
+    assert_eq!(reward.status, None);
 
-        let mut restored = round_trip(&game);
-        for run in [&mut game, &mut restored] {
-            run.dispatch(Command::ClaimTreasure).unwrap();
-            assert_eq!(run.phase, RunPhase::Map);
-            assert_eq!(run.relics, [reward.id]);
-        }
-        assert_eq!(game.export_state(), restored.export_state());
+    let mut restored = round_trip(&game);
+    for run in [&mut game, &mut restored] {
+        run.dispatch(Command::ClaimTreasure).unwrap();
+        assert_eq!(run.phase, RunPhase::Map);
+        assert_eq!(run.relics, [reward.id]);
     }
+    assert_eq!(game.export_state(), restored.export_state());
 
     // Duplicate exclusion when the player already owns the pre-assigned treasure relic.
-    let (seed, path) = find_clean_path_to_treasure(content::dungeons::OPENING_ID);
+    let (seed, path) = find_clean_path_to_treasure();
     let treasure_id = *path.last().unwrap();
-    let mut dup = Game::new_dungeon(seed, content::dungeons::OPENING_ID).unwrap();
+    let mut dup = Game::new(seed).unwrap();
     let preassigned = dup.map.nodes[treasure_id].relic.unwrap();
     dup.grant_relic(preassigned);
     for &id in &path[..path.len() - 1] {
         let kind = dup.map.nodes[id].kind;
         dup.dispatch(Command::SelectNode { id }).unwrap();
         match kind {
-            NodeKind::Combat => {
+            NodeKind::Combat | NodeKind::Elite | NodeKind::Boss => {
                 dup.debug_finish_battle(PLAYER).unwrap();
                 dup.dispatch(Command::ContinueReward).unwrap();
             }
@@ -301,7 +280,7 @@ fn basic_dungeon_treasure_room_rolls_displays_claims_and_excludes_duplicates() {
     dup.dispatch(Command::SelectNode { id: treasure_id }).unwrap();
     let reward = dup.snapshot().node_reward.unwrap();
     assert_ne!(reward.id, preassigned);
-    assert!(content::relics::DUNGEON_RELICS.contains(&reward.id));
+    assert!(content::relics::EXPEDITION_RELICS.contains(&reward.id));
     assert_eq!(reward.status, None);
     dup.dispatch(Command::ClaimTreasure).unwrap();
     assert_eq!(dup.relics.len(), 2);
@@ -309,15 +288,15 @@ fn basic_dungeon_treasure_room_rolls_displays_claims_and_excludes_duplicates() {
     assert!(dup.relics.contains(&reward.id));
 
     // All-19-owned fallback awards +50 gold with status notice.
-    let mut all_owned = Game::new_dungeon(seed, content::dungeons::OPENING_ID).unwrap();
-    for &relic in content::relics::DUNGEON_RELICS {
+    let mut all_owned = Game::new(seed).unwrap();
+    for &relic in content::relics::EXPEDITION_RELICS {
         all_owned.grant_relic(relic);
     }
     for &id in &path[..path.len() - 1] {
         let kind = all_owned.map.nodes[id].kind;
         all_owned.dispatch(Command::SelectNode { id }).unwrap();
         match kind {
-            NodeKind::Combat => {
+            NodeKind::Combat | NodeKind::Elite | NodeKind::Boss => {
                 all_owned.debug_finish_battle(PLAYER).unwrap();
                 all_owned.dispatch(Command::ContinueReward).unwrap();
             }
@@ -340,7 +319,7 @@ fn basic_dungeon_treasure_room_rolls_displays_claims_and_excludes_duplicates() {
     let mut forced = Game::new(41).unwrap();
     forced.debug_enter_node(NodeKind::Treasure, None).unwrap();
     let forced_reward = forced.snapshot().node_reward.unwrap();
-    assert!(content::relics::DUNGEON_RELICS.contains(&forced_reward.id));
+    assert!(content::relics::EXPEDITION_RELICS.contains(&forced_reward.id));
     let mut forced_restored = round_trip(&forced);
     for run in [&mut forced, &mut forced_restored] {
         run.dispatch(Command::ClaimTreasure).unwrap();
@@ -350,7 +329,7 @@ fn basic_dungeon_treasure_room_rolls_displays_claims_and_excludes_duplicates() {
 }
 
 #[test]
-fn elite_reward_rerolls_owned_relic_from_dungeon_pool() {
+fn elite_reward_rerolls_owned_relic_from_expedition_pool() {
     let (seed, start, elite) = (0..64)
         .find_map(|seed| {
             let map = ActMap::generate(seed);
@@ -382,7 +361,7 @@ fn elite_reward_rerolls_owned_relic_from_dungeon_pool() {
         })
         .expect("elite battle must offer a relic reward");
     assert_ne!(offered, preassigned);
-    assert!(content::relics::DUNGEON_RELICS.contains(&offered));
+    assert!(content::relics::EXPEDITION_RELICS.contains(&offered));
 }
 
 fn visual_state_of(game: &Game, relic: Relic) -> content::RelicVisualState {

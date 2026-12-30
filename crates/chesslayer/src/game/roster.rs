@@ -4,7 +4,7 @@ use super::*;
 use crate::content::pieces::{PieceCatalog, BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK};
 use crate::content::Rng;
 
-// Keep permanent hires clear of encounter IDs and both combat summoning ranges.
+// Keep expedition recruits clear of encounter IDs and both combat summoning ranges.
 pub(super) const FIRST_RECRUIT_ID: PieceId = 3_000_000;
 pub(crate) const REST_STARTER_POOL: &[PieceType] = &[PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING];
 pub(crate) const REST_RECRUIT_OFFERS: usize = 3;
@@ -16,22 +16,9 @@ pub struct RecruitPlacement {
 }
 
 pub fn starting_roster() -> Vec<PlayerPiece> {
-    [(4, QUEEN, 3, false), (5, KING, 4, true)]
-        .into_iter()
-        .map(|(id, kind, file, royal)| {
-            let origin = Position::new(file, 7);
-            PlayerPiece {
-                id,
-                kind,
-                origin,
-                position: Some(origin),
-                moved: false,
-                upgrades: vec![],
-                persistent: [("royal".into(), i32::from(royal))].into(),
-                random_abilities: vec![],
-            }
-        })
-        .collect()
+    StartingPosition::default_formation()
+        .materialize_roster()
+        .expect("the free starting formation is valid")
 }
 
 pub(crate) fn starter_pool(catalog: &PieceCatalog) -> Vec<PieceType> {

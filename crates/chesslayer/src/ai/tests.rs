@@ -445,12 +445,226 @@ fn boss_material_scores_equal_damage_symmetrically_below_a_certain_win() {
         mobility: SCALE,
         space: SCALE,
         risk: 0,
+        boss_exposed: false,
     };
     assert_eq!(battle.result, GameResult::Ongoing);
     let score = boss.evaluate(&battle, best_position);
     assert_eq!(score.tactical, SCALE / 4);
     assert!(score.total() <= 2 * SCALE);
     assert!(2 * SCALE < standard::CERTAIN_WIN_FLOOR);
+}
+
+#[test]
+fn boss_early_survival_bias_multiplies_risk_penalty_when_exposed() {
+    use analysis::{PositionAnalysis, SCALE};
+    use evaluation::{early_survival_bias, Evaluation};
+
+    let mut battle = scene(pieces::KING, Position::new(4, 0), Position::new(4, 7));
+    assert!(early_survival_bias(&battle));
+    let boss_eval = Evaluation::new(&battle, false, StandardTier::Boss);
+    let exposed = || PositionAnalysis {
+        risk: SCALE,
+        boss_exposed: true,
+        ..PositionAnalysis::default()
+    };
+    let safe = PositionAnalysis {
+        risk: SCALE,
+        boss_exposed: false,
+        ..PositionAnalysis::default()
+    };
+    // Weights::BOSS.risk is 45; 2.5x is 112 (45 * 5 / 2 = 112).
+    assert_eq!(boss_eval.evaluate(&battle, exposed()).risk, SCALE * 112 / 100);
+    assert_eq!(boss_eval.evaluate(&battle, safe).risk, SCALE * 45 / 100);
+
+    // Advance past round 3 with no surviving escorts -> bias turns off.
+    for _ in 0..3 {
+        battle.end_turn().unwrap();
+        battle.end_turn().unwrap();
+    }
+    assert!(battle.current_round() > 3);
+    assert!(!early_survival_bias(&battle));
+    assert_eq!(boss_eval.evaluate(&battle, exposed()).risk, SCALE * 45 / 100);
+}
+
+fn intent_scene(enemies: Vec<EnemyPiece>, players: Vec<(u32, u16, Position)>) -> Battle {
+    let player_pieces = players
+        .into_iter()
+        .enumerate()
+        .map(|(i, (id, kind, at))| crate::PlayerPiece {
+            id,
+            kind,
+            origin: at,
+            position: Some(at),
+            moved: false,
+            upgrades: vec![],
+            persistent: if i == 0 {
+                [("royal".into(), 1)].into()
+            } else {
+                Default::default()
+            },
+            random_abilities: vec![],
+        })
+        .collect();
+    Battle::with_options(
+        BattleStart {
+            players: player_pieces,
+            encounter: Encounter {
+                royal_id: enemies[0].id,
+                additional_royal_ids: vec![],
+                enemies,
+            },
+        },
+        BattleOptions::default(),
+        &mut Rng::new(7),
+    )
+    .unwrap()
+}
+
+fn plan_first(battle: &Battle, kind: u16) -> EnemyIntent {
+    let policy = pieces::registry().definition(kind).unwrap().enemy_intents.unwrap();
+    plan_intents(
+        battle,
+        policy,
+        IntentSeed {
+            run_seed: 1,
+            battle_id: [1, 2, 3, 4],
+            round: 1,
+        },
+        &std::collections::BTreeMap::new(),
+    )
+    .unwrap()[0]
+        .intent
+}
+
+#[test]
+fn boss_intent_policies_prioritize_signature_gimmicks() {
+    use crate::content::pieces::{KILLER_QUEEN, PAWN, ROOK, TELEPORTER, THE_HAND, THE_WORLD};
+
+    // Killer Queen: no explosive on board -> plant first.
+    let kq_plant = intent_scene(
+        vec![EnemyPiece {
+            id: 100,
+            kind: KILLER_QUEEN,
+            position: Position::new(4, 3),
+            stats_override: None,
+        }],
+        vec![
+            (1, KING, Position::new(4, 7)),
+            (2, PAWN, Position::new(4, 4)),
+        ],
+    );
+    assert_eq!(
+        plan_first(&kq_plant, KILLER_QUEEN),
+        EnemyIntent::Ability {
+            ability: ActiveAbilityId::PlantExplosive
+        }
+    );
+
+    // Killer Queen: explosive already planted covering 2+ player pieces -> ignite first.
+    let mut kq_ignite = intent_scene(
+        vec![EnemyPiece {
+            id: 100,
+            kind: KILLER_QUEEN,
+            position: Position::new(4, 0),
+            stats_override: None,
+        }],
+        vec![
+            (1, KING, Position::new(4, 7)),
+            (2, PAWN, Position::new(4, 4)),
+            (3, PAWN, Position::new(4, 5)),
+        ],
+    );
+    kq_ignite.plant_explosive(Position::new(4, 4)).unwrap();
+    assert_eq!(
+        plan_first(&kq_ignite, KILLER_QUEEN),
+        EnemyIntent::Ability {
+            ability: ActiveAbilityId::IgniteExplosives
+        }
+    );
+
+    // The Hand: adjacent player -> Annihilation; non-adjacent player -> SpaceErasure.
+    let hand_close = intent_scene(
+        vec![EnemyPiece {
+            id: 100,
+            kind: THE_HAND,
+            position: Position::new(4, 3),
+            stats_override: None,
+        }],
+        vec![
+            (1, KING, Position::new(4, 7)),
+            (2, PAWN, Position::new(4, 4)),
+        ],
+    );
+    assert_eq!(
+        plan_first(&hand_close, THE_HAND),
+        EnemyIntent::Ability {
+            ability: ActiveAbilityId::Annihilation
+        }
+    );
+    let hand_far = intent_scene(
+        vec![EnemyPiece {
+            id: 100,
+            kind: THE_HAND,
+            position: Position::new(4, 2),
+            stats_override: None,
+        }],
+        vec![
+            (1, KING, Position::new(4, 7)),
+            (2, PAWN, Position::new(4, 5)),
+        ],
+    );
+    assert_eq!(
+        plan_first(&hand_far, THE_HAND),
+        EnemyIntent::Ability {
+            ability: ActiveAbilityId::SpaceErasure
+        }
+    );
+
+    // The World: player in range and TimeStop ready -> TimeStop.
+    let world = intent_scene(
+        vec![EnemyPiece {
+            id: 100,
+            kind: THE_WORLD,
+            position: Position::new(4, 3),
+            stats_override: None,
+        }],
+        vec![
+            (1, KING, Position::new(4, 7)),
+            (2, PAWN, Position::new(4, 5)),
+        ],
+    );
+    assert_eq!(
+        plan_first(&world, THE_WORLD),
+        EnemyIntent::Ability {
+            ability: ActiveAbilityId::TimeStop
+        }
+    );
+
+    // Teleporter: damaged with back-rank escort -> PositionShift.
+    let mut teleporter = intent_scene(
+        vec![
+            EnemyPiece {
+                id: 100,
+                kind: TELEPORTER,
+                position: Position::new(4, 3),
+                stats_override: None,
+            },
+            EnemyPiece {
+                id: 101,
+                kind: ROOK,
+                position: Position::new(0, 0),
+                stats_override: None,
+            },
+        ],
+        vec![(1, KING, Position::new(4, 7))],
+    );
+    teleporter.set_health(100, 2, 4);
+    assert_eq!(
+        plan_first(&teleporter, TELEPORTER),
+        EnemyIntent::Ability {
+            ability: ActiveAbilityId::PositionShift
+        }
+    );
 }
 
 #[test]

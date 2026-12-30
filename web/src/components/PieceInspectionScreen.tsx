@@ -1,3 +1,4 @@
+import { isEditingText, isInspectionKey } from "../board/useInspectionShortcut";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CompendiumPiece } from "../Compendium";
@@ -154,7 +155,7 @@ export function PieceInspectionScreen({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (isEditingText(event) || (event.key !== "Escape" && !isInspectionKey(event))) return;
       event.preventDefault();
       event.stopPropagation();
       requestClose();

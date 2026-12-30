@@ -1,3 +1,4 @@
+import { useInspectionShortcut } from "../board/useInspectionShortcut";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { useAnchoredCellPopover } from "../board/boardDrag";
 import { BoardPiece } from "../board/BoardPiece";
@@ -109,6 +110,14 @@ export function RestBoard({
     return pieceImg?.getBoundingClientRect() ?? null;
   };
 
+  useInspectionShortcut("expedition", (source) => {
+    const cell = Number(source.dataset.cell);
+    const living = livingByCell.get(cell);
+    const dead = deadByOrigin.get(cell);
+    if (living) onInspectLiving(living, findPieceRect(living.id, cell));
+    else if (dead) onInspectDead(dead, findPieceRect(dead.id, cell));
+  });
+
   return (
     <div className="expedition-board-stage-wrap">
       <div
@@ -125,24 +134,7 @@ export function RestBoard({
           <ChessBoard
             role="group"
             aria-label="8x8 배치 보드"
-            onContextMenu={(event) => {
-              const bounds = event.currentTarget.getBoundingClientRect();
-              const file = Math.floor(((event.clientX - bounds.left) / bounds.width) * 8);
-              const rank = Math.floor(((event.clientY - bounds.top) / bounds.height) * 8);
-              if (file < 0 || file >= 8 || rank < 0 || rank >= 8) return;
-              const cell = rank * 8 + file;
-              const living = livingByCell.get(cell);
-              if (living) {
-                event.preventDefault();
-                onInspectLiving(living, findPieceRect(living.id, cell));
-                return;
-              }
-              const dead = deadByOrigin.get(cell);
-              if (dead) {
-                event.preventDefault();
-                onInspectDead(dead, findPieceRect(dead.id, cell));
-              }
-            }}
+            onContextMenu={(event) => event.preventDefault()}
             renderSquare={(cell) => {
               const square = cellSquareName(cell);
               const living = livingByCell.get(cell);
@@ -189,11 +181,13 @@ export function RestBoard({
                   data-cell={cell}
                   data-square={square}
                   data-piece-id={living?.id ?? dead?.id}
+                  data-inspect={living || dead ? "expedition" : undefined}
+                  data-inspect-selected={isSelectedGhost || undefined}
                   data-royal={living?.royal ? "true" : undefined}
                   data-dead={dead ? "true" : undefined}
                   data-recruit-valid={recruitValid ? (recruitReplace ? "replace" : "empty") : undefined}
                   className={squareClasses}
-                  disabled={!living && !dead}
+                  disabled={living ? hub.evolve_done : !dead}
                   aria-label={ariaLabel}
                   onMouseEnter={() => {
                     setHoveredCell(cell);
@@ -231,7 +225,7 @@ export function RestBoard({
                 {state.next_battle_pieces.map((piece) => {
                   const replacedPreview =
                     isRecruitActive && previewCell === piece.cell && Boolean(placementByCell.get(piece.cell));
-                  const isHovered = !isRecruitActive && hoveredCell === piece.cell;
+                  const isHovered = !hub.evolve_done && !isRecruitActive && hoveredCell === piece.cell;
                   return (
                     <div
                       key={piece.id}
@@ -397,12 +391,17 @@ export function RestBoard({
             </div>
           </div>
 
-          {!selectedGhost.can_revive && (
+          {hub.revive_done && (
+            <p className="expedition-ghost-pop-warn">
+              이번 휴식의 기물 부활은 이미 완료했습니다.
+            </p>
+          )}
+          {!hub.revive_done && !selectedGhost.can_revive && (
             <p className="expedition-ghost-pop-warn">
               원래 위치에 다른 기물이 있어 부활할 수 없습니다. 자리를 비워 공간을 정리하세요.
             </p>
           )}
-          {selectedGhost.can_revive && selectedGhostCost && state.gold < selectedGhostCost.revive_cost && (
+          {!hub.revive_done && selectedGhost.can_revive && selectedGhostCost && state.gold < selectedGhostCost.revive_cost && (
             <p className="expedition-ghost-pop-warn">
               금화가 부족합니다. ({selectedGhostCost.revive_cost}G 필요)
             </p>
@@ -413,7 +412,8 @@ export function RestBoard({
               type="button"
               className="primary"
               disabled={
-                !selectedGhost.can_revive
+                hub.revive_done
+                || !selectedGhost.can_revive
                 || !selectedGhostCost
                 || state.gold < selectedGhostCost.revive_cost
               }
@@ -424,7 +424,11 @@ export function RestBoard({
                 }
               }}
             >
-              {selectedGhostCost ? `부활 (${selectedGhostCost.revive_cost}G)` : "부활"}
+              {hub.revive_done
+                ? "부활 완료 (0/1)"
+                : selectedGhostCost
+                  ? `부활 (${selectedGhostCost.revive_cost}G)`
+                  : "부활"}
             </button>
             <button
               type="button"

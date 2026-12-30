@@ -36,6 +36,7 @@ impl NodeDefinition for CombatNode {
         };
         view.can_continue_reward = reward_available && game.can_continue_reward();
         view.reward_continuation = game.reward_continuation();
+        view.reward_recruit_claimed = reward_active && game.reward_recruit_claimed();
     }
 
     fn on_enter(&self, game: &mut Game, spec: Option<&NodeSpec>) -> Result<NodeTransition, String> {

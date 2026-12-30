@@ -1,14 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { startSimulator } from "./helpers/uiRuns";
 
-test("아군과 적군 기물 우클릭 시 비대칭 인스펙션 화면이 열리고 중복 설명 없이 정보를 분리 표시한다", async ({ page }) => {
+test("아군과 적군 기물 위에서 I 키 입력 시 비대칭 인스펙션 화면이 열리고 중복 설명 없이 정보를 분리 표시한다", async ({ page }) => {
   await startSimulator(page, { encounter: 0 });
 
   // Inspect the starting queen.
   const queen = page.locator('.board .square[data-square="d1"]');
   await expect(queen).toBeVisible();
   const square = await queen.getAttribute("data-square");
-  await queen.click({ button: "right" });
+  await queen.hover();
+  await page.keyboard.press("i");
 
   const dialog = page.getByRole("dialog", { name: /상세정보/ });
   await expect(dialog).toBeVisible();
@@ -33,7 +34,8 @@ test("아군과 적군 기물 우클릭 시 비대칭 인스펙션 화면이 열
   await expect(dialog).toHaveCount(0);
 
   // 3) Enemy royal piece (e8 -> cell 4) shows enemy faction and royal marker.
-  await page.locator(".board .square").nth(4).click({ button: "right" });
+  await page.locator(".board .square").nth(4).hover();
+  await page.keyboard.press("i");
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("data-faction", "enemy");
   await expect(dialog.locator('[data-testid="inspection-move-mana"]')).toContainText("영입 시 행마 마나");
@@ -45,13 +47,14 @@ test("아군과 적군 기물 우클릭 시 비대칭 인스펙션 화면이 열
 
 test("능동·패시브 특수능력을 가진 적 기물의 능력 구분과 중복 제거를 검증한다", async ({ page }) => {
   await page.goto("/battle-simulator.html");
-  await page.getByRole("button", { name: /킬러 퀸/ }).click();
+  await page.getByRole("button", { name: /킬러 퀸 .*정예/ }).click();
   await page.getByRole("button", { name: "전투 시작" }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
 
   const kqPiece = page.locator(".piece.owner-1").first();
   const cell = Number(await kqPiece.getAttribute("data-cell"));
-  await page.locator(".board .square").nth(cell).click({ button: "right" });
+  await page.locator(".board .square").nth(cell).hover();
+  await page.keyboard.press("i");
 
   const dialog = page.getByRole("dialog", { name: /상세정보/ });
   await expect(dialog).toBeVisible();
@@ -75,7 +78,8 @@ test("인스펙션 열기·닫기가 기존 선택 상태와 마나·턴 상태�
   await page.locator(".board .square").nth(enemyCell).click();
   await expect(page.locator(".enemy-piece-info")).toBeVisible();
 
-  await page.locator(".board .square").nth(59).click({ button: "right" });
+  await page.locator(".board .square").nth(59).hover();
+  await page.keyboard.press("i");
   const dialog = page.getByRole("dialog", { name: /상세정보/ });
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
@@ -90,7 +94,8 @@ test("인스펙션 열기·닫기가 기존 선택 상태와 마나·턴 상태�
   await queen.click();
   await expect(queen).toHaveClass(/selected/);
 
-  await page.locator(".board .square").nth(enemyCell).click({ button: "right" });
+  await page.locator(".board .square").nth(enemyCell).hover();
+  await page.keyboard.press("i");
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -106,7 +111,8 @@ test("데스크톱과 좁은 화면 해상도에서 인스펙션 레이아웃이
     { width: 640, height: 760 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.locator(".board .square").nth(60).click({ button: "right" });
+    await page.locator(".board .square").nth(60).hover();
+    await page.keyboard.press("i");
     const dialog = page.getByRole("dialog", { name: /상세정보/ });
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute("data-phase", "open");
@@ -124,5 +130,69 @@ test("데스크톱과 좁은 화면 해상도에서 인스펙션 레이아웃이
 
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
+  }
+});
+
+test("기물 우클릭은 표식과 화살표만 남기고 I 키는 선택보다 커서 위치를 우선한다", async ({ page }) => {
+  await startSimulator(page, { encounter: 0 });
+  const queen = page.locator('.board .square[data-square="d1"]');
+  const king = page.locator('.board .square[data-square="e1"]');
+  const empty = page.locator('.board .square[data-square="d4"]');
+  const dialog = page.locator(".piece-inspection-overlay");
+  const koreanI = () => page.evaluate(() => document.activeElement!.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ㅑ", code: "KeyI", bubbles: true, cancelable: true }),
+  ));
+
+  await queen.click({ button: "right" });
+  await expect(page.locator('.board-annotation-mark[data-cell="59"]')).toHaveCount(1);
+  await page.mouse.down({ button: "right" });
+  await king.hover();
+  await page.mouse.up({ button: "right" });
+  await expect(page.locator('.board-annotation-arrow[data-from="59"][data-to="60"]')).toHaveCount(1);
+  await expect(dialog).toHaveCount(0);
+  await empty.hover();
+  await page.keyboard.press("i");
+  await expect(dialog).toHaveCount(0);
+
+  await queen.click();
+  await king.hover();
+  await koreanI();
+  await expect(dialog).toHaveAccessibleName("킹 상세정보");
+  await koreanI();
+  await expect(dialog).toHaveCount(0);
+  await empty.hover();
+  await page.keyboard.press("i");
+  await expect(dialog).toHaveAccessibleName("퀸 상세정보");
+  await page.keyboard.press("i");
+  await expect(dialog).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await koreanI();
+  await expect(dialog).toHaveAccessibleName("퀸 상세정보");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(queen).toHaveClass(/selected/);
+});
+
+test("텍스트 입력 중에는 커서가 기물 위에 있어도 I 키를 가로채지 않는다", async ({ page }) => {
+  await startSimulator(page, { encounter: 0 });
+  const queen = page.locator('.board .square[data-square="d1"]');
+  for (const tag of ["input", "textarea", "div"]) {
+    await page.evaluate((tag) => {
+      const editor = document.createElement(tag);
+      if (tag === "div") editor.contentEditable = "true";
+      editor.style.position = "fixed";
+      editor.style.top = "0";
+      document.body.append(editor);
+      editor.focus();
+    }, tag);
+    await queen.hover();
+    await page.keyboard.press("i");
+    await expect(page.locator(".piece-inspection-overlay")).toHaveCount(0);
+    expect(await page.evaluate(() => {
+      const editor = document.activeElement!;
+      const value = "value" in editor ? editor.value : editor.textContent;
+      editor.remove();
+      return value;
+    })).toBe("i");
   }
 });

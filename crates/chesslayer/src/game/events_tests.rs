@@ -174,23 +174,38 @@ fn both_forges_share_costs_tree_and_stale_input_protection() {
     let first = upgrade(&game, AMAZON, 1);
     game.dispatch(first.clone()).unwrap();
     assert_rejected(&mut game, first);
+    assert_eq!(data(&game)["remaining"], 0);
+    assert_eq!(data(&game)["targets"], json!([]));
     let skipped = upgrade(&game, TYPHOON_QUEEN, 1);
     assert_rejected(&mut game, skipped);
-    game.dispatch(upgrade(&game, TEMPEST_QUEEN, 1)).unwrap();
-    assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 0);
+    assert_eq!(
+        game.dispatch(upgrade(&game, TEMPEST_QUEEN, 1)).unwrap_err(),
+        "이번 방문의 기물 강화 기회를 모두 사용했습니다."
+    );
+    assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 1);
     leave(&mut game);
     enter(&mut game, EventKind::Blacksmith).unwrap();
-    assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 0);
+    assert_eq!(data(&game)["remaining"], 1);
+    assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 1);
     let knight = hire(&mut game, KNIGHT, 1);
     let enhance = action(
         &game,
         json!({"type":"evolve","piece_id":knight.id,"target":DRONE,"stone":"perfect","count":1}),
     );
-    assert_rejected(&mut game, enhance.clone());
-    game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
     game.dispatch(enhance).unwrap();
+    assert_eq!(data(&game)["remaining"], 0);
+    assert_eq!(data(&game)["targets"], json!([]));
+    game.grant_item(PERFECT_EVOLUTION, 2).unwrap();
+    let second = action(
+        &game,
+        json!({"type":"evolve","piece_id":4,"target":TEMPEST_QUEEN,"stone":"perfect","count":1}),
+    );
+    assert_eq!(
+        game.dispatch(second).unwrap_err(),
+        "이번 방문의 기물 강화 기회를 모두 사용했습니다."
+    );
     leave(&mut game);
-    assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 1);
+    assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 2);
 }
 
 #[test]
@@ -403,8 +418,24 @@ fn event_consumables_and_failed_attempts_require_a_fresh_revision() {
     );
     game.dispatch(attempt.clone()).unwrap();
     assert_rejected(&mut game, attempt);
+    assert_eq!(data(&game)["remaining"], 0);
     assert_eq!(piece(&game, QUEEN).id, 4);
     assert_eq!(game.inventory().quantity(IMPERFECT_EVOLUTION), 5);
+    let retry = action(
+        &game,
+        json!({"type":"evolve","piece_id":4,"target":AMAZON,"stone":"perfect","count":1}),
+    );
+    assert_eq!(
+        game.dispatch(retry).unwrap_err(),
+        "이번 방문의 기물 강화 기회를 모두 사용했습니다."
+    );
+    // Philosopher stone conversion remains allowed after enhance chance is spent.
+    let convert_again = action(
+        &game,
+        json!({"type":"use_item", "id":PHILOSOPHERS, "target":{"type":"none"}}),
+    );
+    game.dispatch(convert_again).unwrap();
+    assert_eq!(game.inventory().quantity(PERFECT_EVOLUTION), 2);
     leave(&mut game);
     enter(&mut game, EventKind::Sacrifice).unwrap();
     assert!(game.item_targets(PHILOSOPHERS).is_empty());

@@ -104,6 +104,7 @@ struct PlayerPower {
 
 #[derive(Clone, Copy)]
 pub(super) struct Evaluation {
+    tier: StandardTier,
     weights: Weights,
     root_player_combat_power: Option<i32>,
     player: PlayerPower,
@@ -127,6 +128,7 @@ impl Evaluation {
             ),
         };
         Self {
+            tier,
             weights,
             root_player_combat_power,
             player,
@@ -147,6 +149,14 @@ impl Evaluation {
         } else {
             position.tactical
         };
+        let risk_weight = if self.tier == StandardTier::Boss
+            && position.boss_exposed
+            && early_survival_bias(battle)
+        {
+            self.weights.risk * 5 / 2
+        } else {
+            self.weights.risk
+        };
         ScoreBreakdown {
             player_loss,
             persistent_player_loss,
@@ -155,7 +165,7 @@ impl Evaluation {
             access: weighted(position.access, self.weights.access),
             mobility: weighted(position.mobility, self.weights.mobility),
             space: weighted(position.space, self.weights.space),
-            risk: weighted(position.risk, self.weights.risk),
+            risk: weighted(position.risk, risk_weight),
             victory_bonus: 0,
         }
     }
@@ -246,6 +256,21 @@ impl Evaluation {
 
 fn weighted(value: i32, weight: i32) -> i32 {
     value * weight / 100
+}
+
+pub(super) fn early_survival_bias(battle: &Battle) -> bool {
+    let surviving_escorts = battle
+        .board
+        .cells()
+        .iter()
+        .flatten()
+        .filter(|piece| {
+            piece.owner == ENEMY
+                && piece.kind != pieces::CORPSE
+                && !battle.is_enemy_royal(piece.id)
+        })
+        .count();
+    battle.current_round() <= 3 || surviving_escorts >= 2
 }
 
 fn undamaged_power(battle: &Battle, side: PlayerId) -> i32 {

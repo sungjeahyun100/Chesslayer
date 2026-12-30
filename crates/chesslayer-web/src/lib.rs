@@ -3,11 +3,8 @@ use chesslayer::game::{
 };
 use chesslayer::map::NodeKind;
 use chesslayer::content::{dungeons, encounters, pieces};
-use chesslayer::profile::{
-    AcquisitionSource, ClearRewardPolicy, ContractExchangeRates, ContractKind, FormationPolicy,
-    PermanentRewardGrant, PieceGrant, Profile, ProfileCurrencies,
-};
-use chesslayer::{ActiveAbilityId, Encounter, Position, RandomAbilityId};
+use chesslayer::profile::Profile;
+use chesslayer::{ActiveAbilityId, Encounter, Position};
 use chesslayer::save::{
     BattleSearchRequest, GameSave, ProfileSave, SaveError, SearchTicket, SessionSave,
 };
@@ -28,46 +25,15 @@ pub struct WebGame {
 
 #[wasm_bindgen]
 impl WebGame {
-    #[wasm_bindgen(constructor)]
-    pub fn new(seed: u32) -> Result<WebGame, JsValue> {
-        Self::start_dungeon(seed, dungeons::OPENING_ID)
-    }
-
-    pub fn start_dungeon(seed: u32, dungeon_id: &str) -> Result<WebGame, JsValue> {
-        let game = Game::new_dungeon(seed, dungeon_id).map_err(|e| JsValue::from_str(&e))?;
-        Ok(Self::with_game(game, false))
-    }
-
-    pub fn start_dungeon_with_profile(
+    pub fn start_expedition(
         seed: u32,
-        dungeon_id: &str,
-        profile: &WebProfile,
-        expedition_id: Option<String>,
-    ) -> Result<WebGame, JsValue> {
-        let game = Game::new_dungeon_with_profile(
-            seed,
-            dungeon_id,
-            &profile.profile,
-            expedition_id,
-        )
-        .map_err(|e| JsValue::from_str(&e))?;
-        Ok(Self::with_game(game, false))
-    }
-
-    pub fn start_chronicle(seed: u32) -> Result<WebGame, JsValue> {
-        let game = Game::new_chronicle(seed).map_err(|e| JsValue::from_str(&e))?;
-        Ok(Self::with_game(game, false))
-    }
-
-    pub fn start_chronicle_with_profile(
-        seed: u32,
-        profile: &WebProfile,
+        profile: &mut WebProfile,
         expedition_id: Option<String>,
         ascension: Option<u8>,
         developer_mode: Option<bool>,
     ) -> Result<WebGame, JsValue> {
-        let game = Game::new_chronicle_with_profile(
-            seed, &profile.profile, expedition_id, ascension.unwrap_or_default(),
+        let game = profile.profile.start_expedition(
+            seed, expedition_id, ascension.unwrap_or_default(),
             developer_mode.unwrap_or_default(),
         )
             .map_err(|e| JsValue::from_str(&e))?;
@@ -339,332 +305,77 @@ impl WebProfile {
         serde_json::to_string(&self.profile.snapshot()).expect("profile snapshot is serializable")
     }
 
-    pub fn use_join_contract(
-        &mut self,
-        owned_piece_id: u64,
-        cell: usize,
-        request_id: Option<String>,
-    ) -> Result<String, JsValue> {
-        let target = base_board_position(cell)?;
+    pub fn craft(&mut self, piece_key: &str) -> Result<u32, JsValue> {
+        let kind = profile_piece_kind(piece_key)?;
+        self.profile.craft(kind)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn place_piece(&mut self, id: u32, cell: usize) -> Result<(), JsValue> {
+        self.profile.place_piece(id, base_board_position(cell)?)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn sacrifice(&mut self, ids: &[u32]) -> Result<u32, JsValue> {
+        self.profile.sacrifice(ids)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn enhance(&mut self, id: u32, target: &str, offerings: &[u32]) -> Result<(), JsValue> {
+        self.profile.enhance(id, profile_piece_kind(target)?, offerings)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn transfer_royal(&mut self, target_id: u32) -> Result<(), JsValue> {
         self.profile
-            .use_join_contract(
-                owned_piece_id,
-                target,
-                &FormationPolicy::default(),
-                request_id.as_deref(),
-            )
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(self.snapshot())
+            .transfer_royal(target_id)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
-    pub fn use_position_swap(
-        &mut self,
-        from_cell: usize,
-        to_cell: usize,
-        request_id: Option<String>,
-    ) -> Result<String, JsValue> {
-        let from = base_board_position(from_cell)?;
-        let to = base_board_position(to_cell)?;
+    pub fn draw(&mut self, seed: u32) -> Result<String, JsValue> {
+        let receipt = self.profile.draw(seed)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        Ok(serde_json::to_string(&receipt).expect("draw result is serializable"))
+    }
+
+    pub fn remove_prepared_piece(&mut self, cell: usize) -> Result<(), JsValue> {
+        self.profile.remove_prepared_piece(base_board_position(cell)?)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn settle_expedition(&mut self, saved_run: &str) -> Result<String, JsValue> {
+        let game = WebGame::decode_state(saved_run, Some("campaign"))
+            .map_err(|message| JsValue::from_str(&message))?;
+        let receipt = self.profile.settle_expedition(&game.game)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        Ok(serde_json::to_string(&receipt).expect("expedition receipt is serializable"))
+    }
+
+    pub fn developer_set_meta_currency(&mut self, amount: u32) {
+        self.profile.developer_set_meta_currency(amount);
+    }
+
+    pub fn developer_add_discoveries(&mut self, piece_key: &str, count: u32) -> Result<(), JsValue> {
+        self.profile.developer_add_discoveries(profile_piece_kind(piece_key)?, count)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn developer_add_lobby_piece(&mut self, piece_key: &str) -> Result<u32, JsValue> {
         self.profile
-            .use_position_swap(from, to, &FormationPolicy::default(), request_id.as_deref())
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(self.snapshot())
+            .developer_add_lobby_piece(profile_piece_kind(piece_key)?)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
-    pub fn return_starting_piece(
-        &mut self,
-        cell: usize,
-        request_id: Option<String>,
-    ) -> Result<String, JsValue> {
-        let position = base_board_position(cell)?;
+    pub fn developer_remove_lobby_pieces(&mut self, ids: &[u32]) -> Result<(), JsValue> {
         self.profile
-            .return_starting_piece(position, request_id.as_deref())
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(self.snapshot())
+            .developer_remove_lobby_pieces(ids)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
     }
+}
 
-    pub fn apply_reward_grant(&mut self, grant_json: &str) -> Result<String, JsValue> {
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct GrantPieceInput {
-            key: String,
-            #[serde(default)]
-            random_abilities: Vec<String>,
-            #[serde(default)]
-            source: Option<AcquisitionSource>,
-        }
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct RewardGrantInput {
-            grant_id: String,
-            #[serde(default)]
-            pieces: Vec<GrantPieceInput>,
-            #[serde(default)]
-            join_shards: u32,
-            #[serde(default)]
-            position_shards: u32,
-            #[serde(default)]
-            join_contracts: u32,
-            #[serde(default)]
-            position_swaps: u32,
-        }
-
-        let input: RewardGrantInput = serde_json::from_str(grant_json)
-            .map_err(|err| JsValue::from_str(&format!("보상 지급 요청을 읽을 수 없습니다: {err}")))?;
-        let registry = pieces::registry();
-        let mut pieces = Vec::with_capacity(input.pieces.len());
-        for entry in input.pieces {
-            let def = registry
-                .definition_for_key(&entry.key)
-                .ok_or_else(|| JsValue::from_str(&format!("등록되지 않은 기물입니다: {}", entry.key)))?;
-            let mut random_abilities = Vec::with_capacity(entry.random_abilities.len());
-            for key in entry.random_abilities {
-                let ability = RandomAbilityId::from_key(&key).ok_or_else(|| {
-                    JsValue::from_str(&format!("등록되지 않은 랜덤 특수능력입니다: {key}"))
-                })?;
-                random_abilities.push(ability);
-            }
-            pieces.push(PieceGrant {
-                kind: def.kind,
-                random_abilities,
-                source: entry.source,
-            });
-        }
-        let receipt = self
-            .profile
-            .apply_reward_grant(PermanentRewardGrant {
-                grant_id: input.grant_id,
-                pieces,
-                join_shards: input.join_shards,
-                position_shards: input.position_shards,
-                join_contracts: input.join_contracts,
-                position_swaps: input.position_swaps,
-            })
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(serde_json::to_string(&receipt).expect("settlement receipt is serializable"))
-    }
-
-    pub fn register_owned_piece(&mut self, piece_key: &str) -> Result<String, JsValue> {
-        let def = pieces::registry()
-            .definition_for_key(piece_key)
-            .ok_or_else(|| JsValue::from_str(&format!("등록되지 않은 기물입니다: {piece_key}")))?;
-        self.profile
-            .register_owned_piece(def.kind, None)
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(self.snapshot())
-    }
-
-    pub fn prepare_clear_reward(&mut self, game: &WebGame) -> Result<String, JsValue> {
-        self.profile
-            .prepare_clear_reward_from_game(&game.game, &ClearRewardPolicy::default())
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(self.snapshot())
-    }
-
-    pub fn claim_clear_reward(
-        &mut self,
-        expedition_id: &str,
-        source_piece_id: u32,
-    ) -> Result<String, JsValue> {
-        let owned_piece_id = self
-            .profile
-            .claim_clear_reward(expedition_id, source_piece_id)
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        let payload = serde_json::json!({
-            "owned_piece_id": owned_piece_id,
-            "snapshot": self.profile.snapshot(),
-        });
-        Ok(payload.to_string())
-    }
-
-    pub fn reroll_random_abilities(
-        &mut self,
-        target_piece_id: u64,
-        sacrifice_piece_ids_json: &str,
-        seed: Option<u32>,
-        request_id: Option<String>,
-    ) -> Result<String, JsValue> {
-        let sacrifice_ids: Vec<u64> = serde_json::from_str(sacrifice_piece_ids_json)
-            .map_err(|err| JsValue::from_str(&format!("제물 기물 목록을 읽을 수 없습니다: {err}")))?;
-        let resolved_seed = seed.unwrap_or_else(|| {
-            let mut acc = (self.profile.revision() as u32).wrapping_mul(0x9e37_79b9)
-                ^ target_piece_id as u32;
-            for (idx, id) in sacrifice_ids.iter().enumerate() {
-                acc ^= (*id as u32).wrapping_add((idx as u32) << 16);
-            }
-            acc
-        });
-        let result = self
-            .profile
-            .reroll_random_abilities(
-                target_piece_id,
-                &sacrifice_ids,
-                resolved_seed,
-                request_id.as_deref(),
-            )
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(serde_json::json!({
-            "result": result,
-            "snapshot": self.profile.snapshot(),
-        })
-        .to_string())
-    }
-
-    pub fn sacrifice_piece(
-        &mut self,
-        owned_piece_id: u64,
-        request_id: Option<String>,
-    ) -> Result<String, JsValue> {
-        let result = self
-            .profile
-            .sacrifice_piece(owned_piece_id, request_id.as_deref())
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        let payload = serde_json::json!({
-            "result": result,
-            "snapshot": self.profile.snapshot(),
-        });
-        Ok(payload.to_string())
-    }
-
-    pub fn exchange_shards_for_contract(
-        &mut self,
-        contract_kind: &str,
-        request_id: Option<String>,
-    ) -> Result<String, JsValue> {
-        let contract = match contract_kind {
-            "join_contract" => ContractKind::JoinContract,
-            "position_contract" => ContractKind::PositionContract,
-            _ => return Err(JsValue::from_str("알 수 없는 계약서 종류입니다.")),
-        };
-        let result = self
-            .profile
-            .exchange_shards_for_contract(
-                contract,
-                &ContractExchangeRates::default(),
-                request_id.as_deref(),
-            )
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        let payload = serde_json::json!({
-            "result": result,
-            "snapshot": self.profile.snapshot(),
-        });
-        Ok(payload.to_string())
-    }
-
-    pub fn enhance_piece(
-        &mut self,
-        target_piece_id: u64,
-        target_kind: u16,
-        material_piece_ids_json: &str,
-        seed: Option<u32>,
-        request_id: Option<String>,
-    ) -> Result<String, JsValue> {
-        let material_ids: Vec<u64> = serde_json::from_str(material_piece_ids_json)
-            .map_err(|err| JsValue::from_str(&format!("강화 재료 목록을 읽을 수 없습니다: {err}")))?;
-        let resolved_seed = seed.unwrap_or_else(|| {
-            let mut acc = (self.profile.revision() as u32)
-                .wrapping_mul(0x9e37_79b9)
-                ^ (target_piece_id as u32)
-                ^ u32::from(target_kind);
-            for (idx, id) in material_ids.iter().enumerate() {
-                acc ^= (*id as u32).wrapping_add((idx as u32) << 16);
-            }
-            acc
-        });
-        let result = self
-            .profile
-            .enhance_piece(
-                target_piece_id,
-                target_kind,
-                &material_ids,
-                resolved_seed,
-                request_id.as_deref(),
-            )
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        let payload = serde_json::json!({
-            "result": result,
-            "snapshot": self.profile.snapshot(),
-        });
-        Ok(payload.to_string())
-    }
-
-    pub fn developer_set_currencies(
-        &mut self,
-        join_contracts: u32,
-        position_swaps: u32,
-        join_shards: u32,
-        position_shards: u32,
-    ) -> String {
-        self.profile.developer_set_currencies(ProfileCurrencies {
-            join_shards,
-            position_shards,
-            join_contracts,
-            position_swaps,
-        });
-        self.snapshot()
-    }
-
-    pub fn developer_add_owned_pieces(
-        &mut self,
-        piece_key: &str,
-        count: u32,
-    ) -> Result<String, JsValue> {
-        if count == 0 || count > 64 {
-            return Err(JsValue::from_str("추가 수량은 1~64 사이여야 합니다."));
-        }
-        let def = pieces::registry()
-            .definition_for_key(piece_key)
-            .ok_or_else(|| JsValue::from_str(&format!("등록되지 않은 기물입니다: {piece_key}")))?;
-        for _ in 0..count {
-            self.profile
-                .register_owned_piece(def.kind, None)
-                .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        }
-        Ok(self.snapshot())
-    }
-
-    pub fn developer_return_starting_piece(&mut self, cell: usize) -> Result<String, JsValue> {
-        let position = base_board_position(cell)?;
-        self.profile
-            .developer_return_starting_piece(position)
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(self.snapshot())
-    }
-
-    pub fn developer_remove_starting_piece(&mut self, cell: usize) -> Result<String, JsValue> {
-        let position = base_board_position(cell)?;
-        self.profile
-            .developer_remove_starting_piece(position)
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(self.snapshot())
-    }
-
-    pub fn developer_remove_owned_piece(&mut self, owned_piece_id: u64) -> Result<String, JsValue> {
-        self.profile
-            .developer_remove_owned_piece(owned_piece_id)
-            .map_err(|err| JsValue::from_str(&err.to_string()))?;
-        Ok(self.snapshot())
-    }
-
-    pub fn developer_clear_inventory(&mut self) -> String {
-        self.profile.developer_clear_inventory();
-        self.snapshot()
-    }
-
-    pub fn developer_clear_starting_position(&mut self) -> String {
-        self.profile.developer_clear_starting_position();
-        self.snapshot()
-    }
-
-    pub fn developer_delete_starting_pieces(&mut self) -> String {
-        self.profile.developer_delete_starting_pieces();
-        self.snapshot()
-    }
-
-    pub fn developer_reset_starting_position(&mut self) -> String {
-        self.profile.developer_reset_starting_position();
-        self.snapshot()
-    }
+fn profile_piece_kind(key: &str) -> Result<u16, JsValue> {
+    pieces::registry().definition_for_key(key).map(|piece| piece.kind)
+        .ok_or_else(|| JsValue::from_str("등록되지 않은 기물입니다."))
 }
 
 #[wasm_bindgen]
@@ -683,8 +394,8 @@ pub fn expedition_debug_catalog() -> String {
 }
 
 #[wasm_bindgen]
-pub fn dungeon_catalog() -> String {
-    serde_json::to_string(&dungeons::catalog()).expect("dungeon catalog is serializable")
+pub fn expedition_total_floors() -> u32 {
+    chesslayer::map::EXPEDITION_FLOORS
 }
 
 #[wasm_bindgen]
@@ -697,6 +408,28 @@ pub fn compendium() -> String {
 pub fn piece_movement_preview(kind: u16, origin: usize, owner: u16) -> String {
     serde_json::to_string(&chesslayer::content::compendium::preview_at(kind, origin, owner))
         .expect("movement preview is serializable")
+}
+
+#[wasm_bindgen]
+pub fn lobby_movement_preview(
+    kind: u16,
+    width: usize,
+    height: usize,
+    origin_file: usize,
+    origin_rank: usize,
+    targets_json: &str,
+) -> String {
+    let parsed: Vec<[usize; 2]> = serde_json::from_str(targets_json).unwrap_or_default();
+    let targets: Vec<(usize, usize)> = parsed.into_iter().map(|[f, r]| (f, r)).collect();
+    serde_json::to_string(&chesslayer::content::compendium::lobby_movement_at(
+        kind,
+        width,
+        height,
+        origin_file,
+        origin_rank,
+        &targets,
+    ))
+    .expect("lobby movement preview is serializable")
 }
 
 #[wasm_bindgen]
@@ -740,8 +473,6 @@ fn encounter_entries<'a>(
             let mut entry = serde_json::json!({
                 "index": definition.index, "id": definition.id, "name": definition.name,
                 "description": definition.description, "floor": definition.floor,
-                "dungeon_id": dungeon.map(|d| d.id),
-                "dungeon_name": dungeon.map(|d| d.name),
                 "final": definition.has_start_rule(StartRule::FinalBoss),
                 "tier": format!("{:?}", definition.tier).to_lowercase(),
                 "random_royal": random_royal,
@@ -972,8 +703,14 @@ mod save_tests {
     }
 
     #[test]
-    fn dungeon_and_chronicle_restore_the_current_state() {
-        let mut web = WebGame::start_dungeon(29, dungeons::POLY_ID).unwrap();
+    fn expedition_restores_the_current_state() {
+        let mut profile = WebProfile::new();
+        profile.place_piece(1, 60).unwrap();
+        profile.place_piece(2, 59).unwrap();
+        let mut web = WebGame::start_expedition(29, &mut profile, None, None, None).unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&web.snapshot()).unwrap();
+        assert_eq!(snapshot["expedition"]["floor"], 1);
+        assert_eq!(snapshot["expedition"]["total_floors"], expedition_total_floors());
         let node = web.game.available_nodes()[0];
         let command = serde_json::json!({"type": "select_node", "id": node});
         web.dispatch(&command.to_string()).unwrap();
@@ -981,16 +718,6 @@ mod save_tests {
         let restored = WebGame::restore_state(&serialized).unwrap();
         assert_eq!(restored.snapshot(), web.snapshot());
 
-        let chronicle = WebGame::start_chronicle(29).unwrap();
-        let snapshot: serde_json::Value = serde_json::from_str(&chronicle.snapshot()).unwrap();
-        assert_eq!(snapshot["expedition"]["kind"], "chronicle");
-        assert_eq!(snapshot["expedition"]["total_floors"], 3);
-        let restored_chronicle = WebGame::restore_state(&chronicle.export_state()).unwrap();
-        assert_eq!(restored_chronicle.snapshot(), chronicle.snapshot());
-
-        let catalog: serde_json::Value = serde_json::from_str(&dungeon_catalog()).unwrap();
-        assert_eq!(catalog["dungeons"].as_array().unwrap().len(), 3);
-        assert_eq!(catalog["chronicle"]["dungeon_ids"], serde_json::json!(["opening", "poly", "mono"]));
     }
 
     #[test]
@@ -1150,280 +877,47 @@ mod save_tests {
     }
 
     #[test]
-    fn web_profile_api_round_trips_and_connects_to_expedition() {
-        use serde_json::{json, Value};
-
-        let mut profile = WebProfile::new();
-        let initial: Value = serde_json::from_str(&profile.snapshot()).unwrap();
-        assert_eq!(initial["starting_position"].as_array().unwrap().len(), 2);
-
-        profile
-            .apply_reward_grant(
-                &json!({
-                    "grant_id": "web-grant-1",
-                    "pieces": [{"key": "knight", "random_abilities": ["max_mana_plus_1"], "source": {"type": "grant", "label": "테스트"}}],
-                    "join_shards": 10,
-                    "position_shards": 5,
-                    "join_contracts": 1,
-                    "position_swaps": 1
-                })
-                .to_string(),
-            )
-            .unwrap();
-        let granted_val: Value = serde_json::from_str(&profile.snapshot()).unwrap();
-        let knight_id = granted_val["inventory"][0]["id"].as_u64().unwrap();
-        assert_eq!(granted_val["inventory"][0]["random_abilities"][0]["key"], "max_mana_plus_1");
-        assert_eq!(granted_val["currencies"]["join_shards"], 10);
-        assert_eq!(granted_val["currencies"]["position_shards"], 5);
-
-        // Invalid out-of-bounds join and duplicate grant must fail on inner Profile without touching state.
-        let policy = chesslayer::profile::FormationPolicy::default();
-        assert!(profile
-            .profile
-            .use_join_contract(
-                knight_id,
-                chesslayer::Position::new(8, 0),
-                &policy,
-                Some("bad-join"),
-            )
-            .is_err());
-        assert!(profile
-            .profile
-            .apply_reward_grant(chesslayer::profile::PermanentRewardGrant {
-                grant_id: " web-grant-1 ".into(),
-                pieces: vec![],
-                join_shards: 0,
-                position_shards: 0,
-                join_contracts: 1,
-                position_swaps: 0,
-            })
-            .is_err());
-
-        // Join knight at B1 (cell 57) and swap Queen from D1 (cell 59) to D2 (cell 51).
-        profile
-            .use_join_contract(knight_id, 57, Some("join-knight".into()))
-            .unwrap();
-        assert!(profile
-            .profile
-            .use_join_contract(
-                knight_id,
-                chesslayer::Position::new(2, 7),
-                &policy,
-                Some(" join-knight "),
-            )
-            .is_err());
-        profile
-            .use_position_swap(59, 51, Some("swap-queen".into()))
-            .unwrap();
-
-        let saved = profile.export_state();
-        let restored = WebProfile::restore_state(&saved).unwrap();
-        assert_eq!(restored.snapshot(), profile.snapshot());
-
-        let game = WebGame::start_dungeon_with_profile(
-            17,
-            dungeons::OPENING_ID,
-            &restored,
-            Some("web-exp-1".into()),
-        )
-        .unwrap();
-        let game_snap: Value = serde_json::from_str(&game.snapshot()).unwrap();
-        assert_eq!(game_snap["next_battle_pieces"].as_array().unwrap().len(), 3);
-        let summary: Value = serde_json::from_str(&game.expedition_summary()).unwrap();
-        assert_eq!(summary["expedition_id"], "web-exp-1");
-        assert_eq!(summary["dungeon_ids"], json!([dungeons::OPENING_ID]));
-
-        let chronicle = WebGame::start_chronicle_with_profile(
-            17,
-            &restored,
-            Some("web-chronicle-1".into()),
-            None,
-            None,
-        )
-        .unwrap();
-        let c_snap: Value = serde_json::from_str(&chronicle.snapshot()).unwrap();
-        assert_eq!(c_snap["next_battle_pieces"].as_array().unwrap().len(), 3);
-    }
-
-    #[test]
-    fn web_profile_prepares_and_claims_clear_reward_once() {
-        use chesslayer::map::NodeKind;
+    fn web_profile_round_trips_preparation_and_settles_once() {
         use serde_json::Value;
 
         let mut profile = WebProfile::new();
-        let mut game = WebGame::start_dungeon_with_profile(
-            41,
-            dungeons::OPENING_ID,
-            &profile,
-            Some("web-clear-exp".into()),
-        )
-        .unwrap();
-        let boss_encounter = game
-            .game
-            .map
-            .nodes
-            .iter()
-            .find(|node| node.kind == NodeKind::Boss)
-            .and_then(|node| node.encounter);
-        game.game
-            .debug_enter_node(NodeKind::Boss, boss_encounter)
-            .unwrap();
-        game.game.debug_finish_battle(chesslayer::PLAYER).unwrap();
-        game.game.dispatch(Command::ContinueReward).unwrap();
+        profile.developer_set_meta_currency(200);
+        profile.developer_add_discoveries("pawn", 3).unwrap();
+        profile.place_piece(1, 60).unwrap();
+        profile.place_piece(2, 59).unwrap();
+        let pawn = profile.craft("pawn").unwrap();
+        profile.place_piece(pawn, 48).unwrap();
+        let draw: Value = serde_json::from_str(&profile.draw(9).unwrap()).unwrap();
+        assert_ne!(draw["id"], pawn);
 
-        let snap_json = profile.prepare_clear_reward(&game).unwrap();
-        let snap: Value = serde_json::from_str(&snap_json).unwrap();
-        let candidates = snap["pending_clear_reward"]["candidates"].as_array().unwrap();
-        assert_eq!(candidates.len(), 2); // Default Queen + King
-        let chosen_source_id = candidates[0]["source_piece_id"].as_u64().unwrap() as u32;
+        let mut profile = WebProfile::restore_state(&profile.export_state()).unwrap();
+        let mut game = WebGame::start_expedition(19, &mut profile, Some("web-meta".into()), None, None).unwrap();
+        let snapshot: Value = serde_json::from_str(&profile.snapshot()).unwrap();
+        assert_eq!(snapshot["starting_position"].as_array().unwrap().len(), 2);
+        assert_eq!(snapshot["next_draw_price"], 80);
+        assert_eq!(game.game.battle.player_pieces().len(), 3);
+        assert!(snapshot["lobby_inventory"].as_array().unwrap().iter().any(|p| p["id"] == draw["id"]));
+        assert!(snapshot["lobby_inventory"].as_array().unwrap().iter().all(|p| p["id"] != pawn));
 
-        let claim_json = profile
-            .claim_clear_reward("web-clear-exp", chosen_source_id)
-            .unwrap();
-        let claim: Value = serde_json::from_str(&claim_json).unwrap();
-        let owned_id = claim["owned_piece_id"].as_u64().unwrap();
-        assert_eq!(claim["snapshot"]["inventory"].as_array().unwrap().len(), 1);
-        assert_eq!(claim["snapshot"]["inventory"][0]["id"].as_u64(), Some(owned_id));
-        assert_eq!(claim["snapshot"]["pending_clear_reward"]["claimed"], true);
-
-        // Reload and verify prepare_clear_reward keeps claimed state and re-claim fails.
-        let mut restored = WebProfile::restore_state(&profile.export_state()).unwrap();
-        let restored_snap: Value =
-            serde_json::from_str(&restored.prepare_clear_reward(&game).unwrap()).unwrap();
-        assert_eq!(restored_snap["pending_clear_reward"]["claimed"], true);
-        assert!(restored
-            .profile
-            .claim_clear_reward("web-clear-exp", chosen_source_id)
-            .is_err());
+        game.dispatch(r#"{"type":"abandon_expedition"}"#).unwrap();
+        let result = profile.settle_expedition(&game.export_state()).unwrap();
+        let receipt: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(receipt["reward"]["abandoned"], true);
+        assert_eq!(receipt["reward"]["abandon_penalty"], 20);
+        assert_eq!(receipt["reward"]["total"], 0);
+        let saved = profile.export_state();
+        let mut profile = WebProfile::restore_state(&saved).unwrap();
+        assert_eq!(profile.settle_expedition(&game.export_state()).unwrap(), result);
+        assert_eq!(profile.export_state(), saved);
     }
 
     #[test]
-    fn web_profile_sacrifices_piece_and_exchanges_contracts() {
-        use serde_json::{json, Value};
-
-        let mut profile = WebProfile::new();
-        profile
-            .apply_reward_grant(
-                &json!({
-                    "grant_id": "web-sac-grant",
-                    "pieces": [{"key": "queen"}],
-                    "join_shards": 50,
-                    "position_shards": 30
-                })
-                .to_string(),
-            )
-            .unwrap();
-        let snap: Value = serde_json::from_str(&profile.snapshot()).unwrap();
-        assert_eq!(snap["exchange_rates"]["join_contract_cost"], 50);
-        assert_eq!(snap["exchange_rates"]["position_contract_cost"], 30);
-        let queen_id = snap["inventory"][0]["id"].as_u64().unwrap();
-
-        let sac_payload: Value = serde_json::from_str(
-            &profile
-                .sacrifice_piece(queen_id, Some("web-sac-1".into()))
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(sac_payload["result"]["sacrificed_piece_id"], queen_id);
-        assert_eq!(sac_payload["result"]["shard_amount"], 9);
-        assert_eq!(sac_payload["snapshot"]["inventory"].as_array().unwrap().len(), 0);
-
-        let ex1: Value = serde_json::from_str(
-            &profile
-                .exchange_shards_for_contract("join_contract", Some("web-ex-1".into()))
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(ex1["result"]["shards_spent"], 50);
-        assert_eq!(ex1["snapshot"]["currencies"]["join_contracts"], 1);
-
-        let ex2: Value = serde_json::from_str(
-            &profile
-                .exchange_shards_for_contract("position_contract", Some("web-ex-2".into()))
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(ex2["result"]["shards_spent"], 30);
-        assert_eq!(ex2["snapshot"]["currencies"]["position_swaps"], 1);
-    }
-
-    #[test]
-    fn web_profile_enhances_piece_and_updates_snapshot() {
-        use serde_json::{json, Value};
-
-        let mut profile = WebProfile::new();
-        profile
-            .apply_reward_grant(
-                &json!({
-                    "grant_id": "web-enh-grant",
-                    "pieces": [
-                        {"key": "knight"},
-                        {"key": "queen"},
-                        {"key": "queen"},
-                        {"key": "queen"}
-                    ]
-                })
-                .to_string(),
-            )
-            .unwrap();
-        let snap: Value = serde_json::from_str(&profile.snapshot()).unwrap();
-        assert_eq!(snap["enhancement_enabled"], true);
-        assert!(!snap["upgrade_paths"].as_array().unwrap().is_empty());
-
-        let inv = snap["inventory"].as_array().unwrap();
-        let knight_id = inv[0]["id"].as_u64().unwrap();
-        let mat_ids: Vec<u64> = inv[1..4].iter().map(|p| p["id"].as_u64().unwrap()).collect();
-        let knightrider_kind = chesslayer::content::pieces::KNIGHTRIDER;
-
-        let mat_ids_json = serde_json::to_string(&mat_ids).unwrap();
-        let winning_seed = (0u32..500)
-            .find(|&s| {
-                let mut probe = WebProfile::restore_state(&profile.export_state()).unwrap();
-                let payload: Value = serde_json::from_str(
-                    &probe
-                        .enhance_piece(knight_id, knightrider_kind, &mat_ids_json, Some(s), None)
-                        .unwrap(),
-                )
-                .unwrap();
-                payload["result"]["succeeded"] == true
-            })
-            .expect("a seed should succeed at 27%");
-
-        let enh_payload: Value = serde_json::from_str(
-            &profile
-                .enhance_piece(
-                    knight_id,
-                    knightrider_kind,
-                    &mat_ids_json,
-                    Some(winning_seed),
-                    Some("web-enh-1".into()),
-                )
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(enh_payload["result"]["succeeded"], true);
-        assert_eq!(enh_payload["result"]["chance_percent"], 54);
-        assert_eq!(enh_payload["snapshot"]["inventory"].as_array().unwrap().len(), 1);
-        assert_eq!(
-            enh_payload["snapshot"]["inventory"][0]["kind"],
-            knightrider_kind
-        );
-        assert_eq!(
-            enh_payload["snapshot"]["inventory"][0]["random_abilities"]
-                .as_array()
-                .unwrap()
-                .len(),
-            1
-        );
-    }
-
-    #[test]
-    fn catalogs_report_arbiter_from_dungeon_settings() {
+    fn training_catalogs_report_arbiter_for_registered_encounters() {
         use serde_json::{json, Value};
 
         let entries: Vec<Value> = serde_json::from_str(&encounter_catalog()).unwrap();
         for entry in &entries {
-            let expected = if entry["dungeon_id"] == dungeons::POLY_ID {
+            let expected = if entry["floor"] == 2 {
                 json!(["arbiter"])
             } else {
                 json!([])
@@ -1437,18 +931,9 @@ mod save_tests {
 
         let sim: Value = serde_json::from_str(&simulator_catalog()).unwrap();
         for entry in sim["encounters"].as_array().unwrap() {
-            let dungeon_id = entry["dungeon_id"].as_str();
-            if matches!(
-                dungeon_id,
-                Some(dungeons::OPENING_ID) | Some(dungeons::POLY_ID) | Some(dungeons::MONO_ID)
-            ) {
-                let expected = if dungeon_id == Some(dungeons::POLY_ID) {
-                    json!(["arbiter"])
-                } else {
-                    json!([])
-                };
+            if let Some(training) = entries.iter().find(|training| training["index"] == entry["index"]) {
                 assert_eq!(
-                    entry["battle_statuses"], expected,
+                    entry["battle_statuses"], training["battle_statuses"],
                     "simulator_catalog mismatch for {:?}",
                     entry["id"]
                 );

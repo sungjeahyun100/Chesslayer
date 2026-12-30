@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { enterMainHub, startDungeonFromTitle } from "./helpers/uiRuns";
+import { enterMainHub, startExpeditionFromHub } from "./helpers/uiRuns";
 
 const campaignKey = "chesslayer.run.v1";
 const endlessKey = "chesslayer.endless.run.v1";
@@ -23,33 +23,36 @@ async function expectStorage(page: Page, values: Record<string, string>) {
 
 async function stateFor(page: Page) {
   return page.evaluate(async () => {
-    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+    const { default: init, WebGame, WebProfile } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const game = new WebGame(19);
+    const profile = new WebProfile();
+    const game = WebGame.start_expedition(19, profile);
     try { return JSON.parse(game.export_state()); }
-    finally { game.free(); }
+    finally { game.free(); profile.free(); }
   });
 }
 
 async function startRun(page: Page) {
-  await startDungeonFromTitle(page, "오프닝");
+  await startExpeditionFromHub(page);
 }
 
-test("스키마 및 규칙 불일치는 각 슬롯에서 안내하고 새 원정으로 교체할 수 있다", async ({ page }) => {
+test("호환되지 않는 원정 원본과 계정 기록을 보존하면서 새 원정을 저장할 수 있다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const campaign = await stateFor(page);
   campaign.header.schema_version = 3;
   campaign.header.game_mode = "avenger";
-  const values = { ...account, [campaignKey]: JSON.stringify(campaign),
+  const oldRun = JSON.stringify(campaign);
+  const activeKey = "chesslayer.run.v2";
+  const values = { ...account, [campaignKey]: "previous campaign",
     [endlessKey]: "previous endless run" };
-  await writeStorage(page, values);
+  await writeStorage(page, { ...values, [activeKey]: oldRun });
   await page.reload();
   await enterMainHub(page);
   const status = page.locator(".save-notice");
   await expect(status).toContainText("저장 형식 버전이 현재 게임과 호환되지 않습니다");
   await expect(page.getByRole("button", { name: /원정 이어하기/ })).toHaveCount(0);
-  await expectStorage(page, values);
+  await expectStorage(page, { ...values, [activeKey]: oldRun });
 
   await startRun(page);
   await expect(page.locator(".save-notice")).toHaveCount(0);
@@ -57,11 +60,15 @@ test("스키마 및 규칙 불일치는 각 슬롯에서 안내하고 새 원정
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await expect(page.locator(".save-notice")).toHaveCount(0);
   await expectStorage(page, values);
+  const previousState = () => page.evaluate((key) =>
+    JSON.parse(localStorage.getItem(key)!).preserved.state, activeKey);
+  expect(await previousState()).toBe(oldRun);
   await page.reload();
   await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
   await expectStorage(page, values);
+  expect(await previousState()).toBe(oldRun);
 });
 
 test("새 원정 저장 실패 시 이전 원정과 계정 기록을 보존한다", async ({ page }) => {
@@ -128,42 +135,30 @@ test("영구 프로필 스키마 불일치 및 손상 시 안내를 표시하고
   await expectStorage(page, { "chesslayer.profile.v1": "{broken" });
 });
 
-test("기존 스키마 3 영구 프로필은 안내 없이 복원되고 개발자 시작 진영 편집을 저장한다", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
+test("기존 스키마 3 보유 기물을 획득 기록으로 이관한다", async ({ page }) => {
   await page.goto("/");
-
-  const legacyProfile = await page.evaluate(async () => {
-    const { default: init, WebProfile } = await import("/src/wasm/chesslayer_web.js");
-    await init();
-    const profile = new WebProfile();
-    try {
-      const parsed = JSON.parse(profile.export_state());
-      parsed.header.schema_version = 3;
-      delete parsed.starting_position.developer_modified;
-      return parsed;
-    } finally {
-      profile.free();
-    }
-  });
+  const legacyProfile = {
+    header: { schema_version: 3, game_version: "1.0.0" },
+    revision: "50",
+    inventory: { pieces: [
+      { id: "1", piece: "pawn" }, { id: "2", piece: "pawn" }, { id: "3", piece: "pawn" },
+    ] },
+    applied_transactions: ["expedition:legacy"],
+  };
   await writeStorage(page, { "chesslayer.profile.v1": JSON.stringify(legacyProfile) });
   await page.reload();
   await enterMainHub(page);
   await expect(page.locator(".save-notice")).toHaveCount(0);
-
-  await page.getByRole("button", { name: "설정" }).click();
-  await page.getByRole("menuitemcheckbox", { name: /개발자 모드/ }).click();
-  await page.keyboard.press("Escape");
-
-  const d1 = page.locator('.hub-board-square[data-square="d1"]');
-  await expect(d1).toHaveAttribute("aria-label", /퀸/);
-  await d1.click({ modifiers: ["Shift"] });
-  await expect(d1).toHaveAttribute("aria-label", /빈 칸/);
-  await expect(page.locator(".hub-side-menu")).toContainText("보유 1기");
-  await expect(page.locator(".save-notice")).toHaveCount(0);
-  const saved = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("chesslayer.profile.v1") ?? "null"),
-  );
-  expect(saved?.header?.schema_version).toBe(5);
+  await page.getByRole("button", { name: "제작대", exact: true }).click();
+  await page.getByRole("searchbox", { name: "기물 검색" }).fill("pawn");
+  await expect(page.getByRole("region", { name: "선택 기물" })).toContainText("획득 3 / 3 · 해금");
+  await page.getByRole("button", { name: "출정 보드", exact: true }).click();
+  await startExpeditionFromHub(page);
+  await page.getByRole("button", { name: "원정 포기", exact: true }).click();
+  await page.getByRole("button", { name: "원정 포기 확정" }).click();
+  await expect(page.getByRole("region", { name: /원정 정산/ })).toContainText("+20 C");
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("chesslayer.profile.v1")!));
+  expect(saved.header.schema_version).toBe(8);
+  expect(saved.applied_transactions).toContain("expedition:legacy");
+  expect(saved.discovery_counts.pawn).toBe(3);
 });

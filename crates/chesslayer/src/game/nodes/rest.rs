@@ -13,6 +13,17 @@ pub(crate) struct RestVisitState {
     pub(crate) recruit_done: bool,
     pub(crate) recruit_skipped: bool,
     pub(crate) recruited_kind: Option<PieceType>,
+    pub(crate) revive_done: bool,
+    pub(crate) evolve_done: bool,
+}
+
+impl RestVisitState {
+    pub(crate) fn ensure_can_evolve(&self) -> Result<(), String> {
+        if self.evolve_done {
+            return Err("이번 휴식의 기물 강화는 이미 완료했습니다.".into());
+        }
+        Ok(())
+    }
 }
 
 static EMPTY_REST: RestVisitState = RestVisitState {
@@ -20,6 +31,8 @@ static EMPTY_REST: RestVisitState = RestVisitState {
     recruit_done: false,
     recruit_skipped: false,
     recruited_kind: None,
+    revive_done: false,
+    evolve_done: false,
 };
 
 #[derive(Clone, Serialize)]
@@ -43,6 +56,8 @@ pub struct RestHubView {
     pub recruit_done: bool,
     pub recruit_skipped: bool,
     pub recruited_kind: Option<PieceType>,
+    pub revive_done: bool,
+    pub evolve_done: bool,
     pub has_free_slot: bool,
     pub skip_gold: u32,
     pub recruit_offers: Vec<RestStarterOfferView>,
@@ -52,7 +67,7 @@ pub struct RestHubView {
 }
 
 impl Game {
-    fn rest_state(&self) -> &RestVisitState {
+    pub(crate) fn rest_state(&self) -> &RestVisitState {
         self.nodes.rest.as_ref().unwrap_or(&EMPTY_REST)
     }
 
@@ -95,6 +110,8 @@ impl Game {
             recruit_done: rest_state.recruit_done,
             recruit_skipped: rest_state.recruit_skipped,
             recruited_kind: rest_state.recruited_kind,
+            revive_done: rest_state.revive_done,
+            evolve_done: rest_state.evolve_done,
             has_free_slot: self.free_recruit_origin().is_some(),
             skip_gold: REST_RECRUIT_SKIP_GOLD,
             recruit_offers,
@@ -117,11 +134,9 @@ impl NodeDefinition for RestNode {
         let offers = draw_recruit_offers(game);
         game.nodes.rest = Some(RestVisitState {
             recruit_offers: offers,
-            recruit_done: false,
-            recruit_skipped: false,
-            recruited_kind: None,
+            ..RestVisitState::default()
         });
-        game.log("휴식 공간 · 기물 영입, 사망 기물 부활, 기물 강화를 자유롭게 진행하세요.");
+        game.log("휴식 공간 · 기물 영입, 사망 기물 부활, 기물 강화를 각각 한 번씩 할 수 있습니다.");
         Ok(NodeTransition::Stay)
     }
 
@@ -131,11 +146,13 @@ impl NodeDefinition for RestNode {
 
     fn available_actions(&self, game: &Game, view: &Snapshot) -> Vec<&'static str> {
         let mut actions = vec!["rest_skip"];
-        if view.rest_options.iter().any(|piece| {
-            piece.can_revive
-                && piece_shop_and_revive_cost(game, piece.kind)
-                    .is_some_and(|(_, cost)| game.gold >= cost)
-        }) {
+        if !game.rest_state().revive_done
+            && view.rest_options.iter().any(|piece| {
+                piece.can_revive
+                    && piece_shop_and_revive_cost(game, piece.kind)
+                        .is_some_and(|(_, cost)| game.gold >= cost)
+            })
+        {
             actions.push("rest_revive");
         }
         if !game.rest_state().recruit_done {
@@ -157,8 +174,19 @@ impl NodeDefinition for RestNode {
     fn dispatch(&self, game: &mut Game, command: Command) -> Result<NodeTransition, String> {
         match command {
             Command::RestRevive { id } => {
+                if game.rest_state().revive_done {
+                    return Err("이번 휴식의 기물 부활은 이미 완료했습니다.".into());
+                }
                 revive(game, id, None)?;
+                let mut state = game.rest_state().clone();
+                state.revive_done = true;
+                game.nodes.rest = Some(state);
                 Ok(NodeTransition::Stay)
+            }
+            Command::RestRecruit { .. } | Command::RestSkipRecruit
+                if game.rest_state().recruit_done =>
+            {
+                Err("이번 휴식의 시작 기물 영입은 이미 완료했습니다.".into())
             }
             Command::RestRecruit {
                 offer_index,
@@ -182,7 +210,11 @@ impl NodeDefinition for RestNode {
                 stone,
                 count,
             } => {
+                game.rest_state().ensure_can_evolve()?;
                 growth::evolve(game, piece_id, target, stone, count)?;
+                let mut state = game.rest_state().clone();
+                state.evolve_done = true;
+                game.nodes.rest = Some(state);
                 Ok(NodeTransition::Stay)
             }
             Command::RestSkip => {
@@ -218,7 +250,7 @@ pub(crate) fn clear_dead_slot(game: &mut Game, piece_id: PieceId) -> Result<(), 
     Ok(())
 }
 
-pub(crate) fn recruit_starter(
+fn recruit_starter(
     game: &mut Game,
     offer_index: usize,
     cell: usize,
@@ -226,9 +258,6 @@ pub(crate) fn recruit_starter(
 ) -> Result<(), String> {
     if game.phase != RunPhase::Rest || game.battle.phase != Phase::Finished {
         return Err("휴식 공간에서만 시작 기물을 영입할 수 있습니다.".into());
-    }
-    if game.rest_state().recruit_done {
-        return Err("이번 휴식의 시작 기물 영입은 이미 완료했습니다.".into());
     }
     let kind = *game
         .rest_state()
@@ -248,12 +277,9 @@ pub(crate) fn recruit_starter(
     Ok(())
 }
 
-pub(crate) fn skip_recruit(game: &mut Game) -> Result<(), String> {
+fn skip_recruit(game: &mut Game) -> Result<(), String> {
     if game.phase != RunPhase::Rest || game.battle.phase != Phase::Finished {
         return Err("휴식 공간에서만 영입을 스킵할 수 있습니다.".into());
-    }
-    if game.rest_state().recruit_done {
-        return Err("이번 휴식의 시작 기물 영입은 이미 완료했습니다.".into());
     }
     if game.free_recruit_origin().is_some() {
         return Err("아군 진형이 가득 찬 경우에만 영입을 스킵하고 금화를 받을 수 있습니다.".into());

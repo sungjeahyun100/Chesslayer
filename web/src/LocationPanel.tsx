@@ -64,11 +64,20 @@ function RosterShopPanel({ state, send, roster }: ShopProps & { roster: NonNulla
     </div> : <div className="shop-shelves">
       {pieces.length > 0 && <section aria-label="기물 진열대">
         <h3>기물 진열대</h3>
-        <p className="muted">{roster.has_free_slot
-          ? "구매한 기물은 아군 진형의 첫 빈 칸에 배치됩니다."
-          : "아군 진형에 빈 칸이 없습니다."}</p>
+        <p className="muted">{roster.piece_bought
+          ? "방문당 1회 영입 완료 · 추가 기물 영입은 다음 상점에서 가능합니다."
+          : roster.has_free_slot
+            ? "구매한 기물은 아군 진형의 첫 빈 칸에 배치됩니다."
+            : "아군 진형에 빈 칸이 없습니다."}</p>
         <div className="shop-stock-grid">{pieces.map((offer) =>
-          <StockOffer key={offer.index} offer={offer} gold={state.gold} hasSpace={roster.has_free_slot} send={send} />)}</div>
+          <StockOffer
+            key={offer.index}
+            offer={offer}
+            gold={state.gold}
+            hasSpace={roster.has_free_slot}
+            pieceBought={roster.piece_bought}
+            send={send}
+          />)}</div>
       </section>}
       {supplies.length > 0 && <section aria-label="강화석 및 소모품">
         <h3>강화석 및 소모품</h3>
@@ -83,11 +92,19 @@ function RosterShopPanel({ state, send, roster }: ShopProps & { roster: NonNulla
   </div>;
 }
 
-function StockOffer({ offer, gold, hasSpace, send }: {
-  offer: ShopOffer; gold: number; hasSpace: boolean; send: ShopProps["send"];
+function StockOffer({ offer, gold, hasSpace, pieceBought = false, send }: {
+  offer: ShopOffer; gold: number; hasSpace: boolean; pieceBought?: boolean; send: ShopProps["send"];
 }) {
   const { product } = offer;
-  const unavailable = offer.purchased ? "구매 완료" : !hasSpace ? "배치할 빈 칸 없음" : gold < offer.price ? "금화 부족" : null;
+  const unavailable = offer.purchased
+    ? "구매 완료"
+    : pieceBought
+      ? "방문당 1회 영입 완료"
+      : !hasSpace
+        ? "배치할 빈 칸 없음"
+        : gold < offer.price
+          ? "금화 부족"
+          : null;
   return <article className="shop-stock">
     {offer.image && (product.type === "item"
       ? <ItemIcon image={offer.image} />

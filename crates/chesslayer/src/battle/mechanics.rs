@@ -385,6 +385,11 @@ impl Battle {
             },
         )
     }
+    /// Current 1-indexed combat round tracked by the battle engine.
+    pub(crate) fn current_round(&self) -> u32 {
+        self.mechanics.rounds.saturating_add(1)
+    }
+
     /// Extra moves remaining in the current enemy turn, or reserved for the next one.
     pub(crate) fn enemy_bonus_moves(&self) -> u8 {
         if self.boss().is_some() {

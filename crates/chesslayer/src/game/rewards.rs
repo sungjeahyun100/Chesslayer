@@ -1,19 +1,46 @@
 //! Post-battle rewards: gold, evolution stones, and captured-piece recruitment.
+use super::economy::{
+    EXTRACTION, IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, PERFECT_EVOLUTION, PHILOSOPHERS,
+};
 use super::roster::{place_recruit, recruit_placements};
 use super::*;
 use crate::content::upgrades;
+
+struct BattleDropRule {
+    guaranteed_item: &'static str,
+    bonus_item: &'static str,
+    bonus_chance_percent: usize,
+}
+
+impl BattleDropRule {
+    fn for_kind(kind: NodeKind) -> Option<Self> {
+        let (guaranteed_item, bonus_item, bonus_chance_percent) = match kind {
+            NodeKind::Combat => (IMPERFECT_EVOLUTION, IMPERFECT_EXTRACTION, 30),
+            NodeKind::Elite => (PHILOSOPHERS, IMPERFECT_EXTRACTION, 50),
+            NodeKind::Boss => (PERFECT_EVOLUTION, EXTRACTION, 30),
+            _ => return None,
+        };
+        Some(Self {
+            guaranteed_item,
+            bonus_item,
+            bonus_chance_percent,
+        })
+    }
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct RewardState {
     pub(super) node: Option<usize>,
     offers: Vec<RewardOffer>,
     next_id: RewardId,
+    pub(super) recruit_claimed: bool,
 }
 
 impl RewardState {
     pub(super) fn clear(&mut self) {
         self.node = None;
         self.offers.clear();
+        self.recruit_claimed = false;
     }
 }
 
@@ -54,7 +81,7 @@ fn item_reward(game: &Game, id: &'static str, quantity: u32) -> Reward {
 impl Game {
     pub(super) fn victory_gold(&self) -> u32 {
         self.node_kind()
-            .map_or(0, |kind| self.active_dungeon().rewards.battle_gold(kind))
+            .map_or(0, |kind| economy::get_battle_gold(kind, self.economy_tier()))
     }
 
     pub(super) fn generate_rewards(&mut self) -> Result<(), String> {
@@ -82,7 +109,7 @@ impl Game {
     fn roll_battle_rewards(&mut self) -> Vec<Reward> {
         let Some(drop) = self
             .node_kind()
-            .and_then(|kind| self.active_dungeon().rewards.battle_drop(kind))
+            .and_then(BattleDropRule::for_kind)
         else {
             return vec![];
         };
@@ -93,7 +120,7 @@ impl Game {
             .and_then(|node| node.relic)
         {
             if self.relics.contains(&relic) {
-                let pool = self.active_dungeon().map.relic_pool;
+                let pool = content::relics::EXPEDITION_RELICS;
                 if pool.iter().any(|candidate| !self.relics.contains(candidate)) {
                     relic = pick_relic_from_pool(pool, &self.relics, &mut self.rng).unwrap_or(relic);
                 }
@@ -128,6 +155,10 @@ impl Game {
         &self.nodes.reward.offers
     }
 
+    pub(crate) fn reward_recruit_claimed(&self) -> bool {
+        self.nodes.reward.recruit_claimed
+    }
+
     pub(super) fn reward_is_active(&self) -> bool {
         self.phase == RunPhase::Reward
             && self.current_node.is_some()
@@ -140,7 +171,9 @@ impl Game {
         }
         match offer.reward {
             Reward::Item { .. } | Reward::Relic(_) => true,
-            Reward::Recruit { .. } => !recruit_placements(self).is_empty(),
+            Reward::Recruit { .. } => {
+                !self.nodes.reward.recruit_claimed && !recruit_placements(self).is_empty()
+            }
         }
     }
 
@@ -170,6 +203,7 @@ impl Game {
                 return Err("영입 보상이 아닙니다.".into());
             };
             place_recruit(game, kind, cell, replace_id, RecruitmentSource::BattleCapture)?;
+            game.nodes.reward.recruit_claimed = true;
             let name = game.battle.piece_name(kind);
             game.log(format!("포획 영입 · {name}"));
             Ok(())
@@ -244,6 +278,8 @@ impl Game {
         self.battle
             .replace_roster_at_rest(roster)
             .map_err(engine_error)?;
+        let count = self.evolution_discoveries.entry(crate::save::piece_key(target)).or_default();
+        *count = count.saturating_add(1);
         self.log(format!(
             "{source}: {} → {} 강화",
             self.battle.piece_name(previous_kind),

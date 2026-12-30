@@ -351,21 +351,22 @@ fn duel_restores_both_boards_and_resolves_the_original_visit() {
 
 #[test]
 fn boss_reward_and_floor_transition_keep_progress_and_next_map() {
-    {
-        let mut game = Game::new_chronicle(41).unwrap();
-        game.debug_enter_node(
-            NodeKind::Boss,
-            Some(tier_index(EncounterTier::Boss)),
-        )
-        .unwrap();
-        game.debug_finish_battle(PLAYER).unwrap();
-        next(&mut game, Command::ContinueReward);
-        assert_eq!(game.floor, 2);
-        assert_eq!(game.active_dungeon().id, chesslayer::content::dungeons::POLY_ID);
-        assert_eq!(game.bosses_defeated, 1);
-        let node = game.available_nodes()[0];
-        next(&mut game, Command::SelectNode { id: node });
-    }
+    let mut game = debug(json!({ "floor": 5 }));
+    game.debug_jump(5, game.map.rows - 1).unwrap();
+    let id = game.available_nodes()[0];
+    assert_eq!(game.map.nodes[id].kind, NodeKind::Boss);
+    next(&mut game, Command::SelectNode { id });
+    game.debug_finish_battle(PLAYER).unwrap();
+    let map = game.map.clone();
+    next(&mut game, Command::ContinueReward);
+    assert_eq!(game.floor, 6);
+    assert_ne!(game.map, map);
+    assert_eq!(game.available_nodes(), game.map.starts());
+    assert!(game.export_state().checkpoint.is_none());
+    assert_eq!(game.bosses_defeated, 1);
+    let id = game.available_nodes()[0];
+    next(&mut game, Command::SelectNode { id });
+    assert_eq!(game.floor, 6);
 }
 
 #[test]
@@ -446,7 +447,7 @@ fn rejects_missing_or_inconsistent_state_without_mutating_the_live_game() {
     let game = Game::new(41).unwrap();
     let original = game.export_state();
     let mut wrong = original.clone();
-    wrong.current.map.nodes[0].encounter.as_mut().unwrap().0 = "missing-encounter".into();
+    wrong.current.map.nodes[0].encounter = Some("missing-encounter".into());
     assert!(
         matches!(Game::restore_state(wrong), Err(SaveError::MissingDefinition { path, .. }) if path.ends_with("map.nodes[0].encounter"))
     );
@@ -566,7 +567,7 @@ fn boss_search_request_preserves_free_search_and_revival_context() {
                     .any(|piece| piece.kind == pieces::TRIBAL_DICTATOR)
         })
         .unwrap();
-    let mut run = Game::new_dungeon(17, chesslayer::content::dungeons::MONO_ID).unwrap();
+    let mut run = debug(json!({ "seed": 17 }));
     run.debug_enter_node(NodeKind::Boss, Some(encounter.index))
         .unwrap();
     let simulator = simulator(encounter.index, 17);
@@ -905,5 +906,163 @@ fn copied_shot_keeps_its_cooldown_metadata_after_use() {
     assert_eq!(
         (info.cooldown, cooldown.cooldown, cooldown.remaining),
         (1, 1, 1)
+    );
+}
+
+#[test]
+fn visit_limit_flags_round_trip_and_stay_enforced_after_restore() {
+    // 1. Rest: revive_done and evolve_done persist.
+    let mut rest_game = debug(json!({
+        "gold": 200,
+        "inventory": { "perfect_evolution_stone": 2 },
+        "roster": {
+            "replace_all": true,
+            "upsert": [
+                { "id": 4, "kind": pieces::QUEEN, "origin": { "file": 3, "rank": 7 }, "position": { "file": 3, "rank": 7 } },
+                { "id": 5, "kind": pieces::KING, "origin": { "file": 4, "rank": 7 }, "position": { "file": 4, "rank": 7 } },
+                { "id": 6, "kind": pieces::PAWN, "origin": { "file": 0, "rank": 6 }, "position": null },
+                { "id": 7, "kind": pieces::PAWN, "origin": { "file": 1, "rank": 6 }, "position": null }
+            ]
+        }
+    }));
+    enter(&mut rest_game, NodeKind::Rest, None);
+    next(&mut rest_game, Command::RestRevive { id: 6 });
+    next(
+        &mut rest_game,
+        Command::Evolve {
+            piece_id: 4,
+            target: pieces::AMAZON,
+            stone: chesslayer::game::EvolutionStoneKind::Perfect,
+            count: 1,
+        },
+    );
+    let mut rest_loaded = round_trip(&rest_game);
+    let rest_hub = rest_loaded.snapshot().rest.unwrap();
+    assert!(rest_hub.revive_done && rest_hub.evolve_done);
+    assert!(rest_loaded.dispatch(Command::RestRevive { id: 7 }).is_err());
+    assert!(rest_loaded
+        .dispatch(Command::Evolve {
+            piece_id: 4,
+            target: pieces::TEMPEST_QUEEN,
+            stone: chesslayer::game::EvolutionStoneKind::Perfect,
+            count: 1,
+        })
+        .is_err());
+
+    // 2. Enhancement event: remaining == 0 persists.
+    let mut event_game = debug(json!({
+        "inventory": { "perfect_evolution_stone": 2 }
+    }));
+    event(&mut event_game, EventKind::Enhancement);
+    let instance_id = event_game.snapshot().event.unwrap().instance_id;
+    next(
+        &mut event_game,
+        Command::EventAction {
+            instance_id,
+            revision: 0,
+            action: chesslayer::game::EventAction::Evolve {
+                piece_id: 4,
+                target: pieces::AMAZON,
+                stone: chesslayer::game::EvolutionStoneKind::Perfect,
+                count: 1,
+            },
+        },
+    );
+    let mut event_loaded = round_trip(&event_game);
+    let second_action = Command::EventAction {
+        instance_id,
+        revision: 1,
+        action: chesslayer::game::EventAction::Evolve {
+            piece_id: 4,
+            target: pieces::TEMPEST_QUEEN,
+            stone: chesslayer::game::EvolutionStoneKind::Perfect,
+            count: 1,
+        },
+    };
+    assert_eq!(
+        event_loaded.dispatch(second_action.clone()).unwrap_err(),
+        event_game.dispatch(second_action).unwrap_err()
+    );
+
+    // 3. Battle reward: recruit_claimed persists.
+    let mut reward_game = debug(json!({}));
+    enter(&mut reward_game, NodeKind::Combat, None);
+    let king = reward_game.battle.king_id();
+    for (id, kind, at) in [
+        (901, pieces::PAWN, chesslayer::Position::new(4, 3)),
+        (902, pieces::KNIGHT, chesslayer::Position::new(4, 2)),
+    ] {
+        reward_game
+            .battle
+            .board
+            .set_piece(
+                at,
+                Some(chesslayer::Piece {
+                    id,
+                    kind,
+                    owner: ENEMY,
+                }),
+            )
+            .unwrap();
+        let src = reward_game.battle.piece_position(king).unwrap().0;
+        let step = chesslayer::ActionStep::new(src, at, at, chesslayer::Effect::TakeMove);
+        reward_game
+            .battle
+            .apply_resolved_effect(&chesslayer::DefaultAction::one(step))
+            .unwrap();
+    }
+    reward_game.debug_finish_battle(PLAYER).unwrap();
+    let recruits: Vec<_> = reward_game
+        .snapshot()
+        .reward_offers
+        .into_iter()
+        .filter(|o| matches!(o.reward, chesslayer::game::RewardView::Recruit { .. }))
+        .map(|o| o.id)
+        .collect();
+    assert!(recruits.len() >= 2);
+    next(
+        &mut reward_game,
+        Command::Recruit {
+            offer_id: recruits[0],
+            cell: 48,
+            replace_id: None,
+        },
+    );
+    let mut reward_loaded = round_trip(&reward_game);
+    assert!(reward_loaded.snapshot().reward_recruit_claimed);
+    assert!(reward_loaded
+        .dispatch(Command::Recruit {
+            offer_id: recruits[1],
+            cell: 49,
+            replace_id: None,
+        })
+        .is_err());
+
+    // 4. Shop: piece_bought persists even after reroll.
+    let mut shop_game = debug(json!({ "gold": 1000 }));
+    enter(&mut shop_game, NodeKind::Shop, None);
+    let piece_index = shop_game
+        .shop_products()
+        .into_iter()
+        .find(|o| matches!(o.offer.product, chesslayer::game::ShopProduct::Piece { .. }))
+        .unwrap()
+        .index;
+    next(&mut shop_game, Command::ShopBuy { index: piece_index });
+    next(&mut shop_game, Command::ShopReroll);
+    let mut shop_loaded = round_trip(&shop_game);
+    assert!(shop_loaded.snapshot().shop_roster.unwrap().piece_bought);
+    let new_piece_index = shop_loaded
+        .shop_products()
+        .into_iter()
+        .find(|o| matches!(o.offer.product, chesslayer::game::ShopProduct::Piece { .. }))
+        .unwrap()
+        .index;
+    assert_eq!(
+        shop_loaded
+            .dispatch(Command::ShopBuy {
+                index: new_piece_index,
+            })
+            .unwrap_err(),
+        "이번 상점에서는 기물을 1기만 영입할 수 있습니다."
     );
 }

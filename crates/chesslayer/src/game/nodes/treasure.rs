@@ -42,7 +42,7 @@ impl NodeDefinition for TreasureNode {
                 let current = game.map.nodes[id].relic;
                 let needs_roll = current.map_or(true, |relic| game.relics.contains(&relic));
                 if needs_roll {
-                    let pool = game.active_dungeon().map.relic_pool;
+                    let pool = content::relics::EXPEDITION_RELICS;
                     let has_unowned = pool.iter().any(|relic| !game.relics.contains(relic));
                     if current.is_none() || has_unowned {
                         if let Some(rolled) =

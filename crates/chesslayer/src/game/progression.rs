@@ -58,7 +58,7 @@ impl Game {
         })
     }
 
-    fn boss_reward_continuation(&self) -> RewardContinuation {
+    pub(super) fn boss_reward_continuation(&self) -> RewardContinuation {
         if let Some(policy) = self.custom_boss_policy() {
             return if policy == CustomBossPolicy::FollowEdges
                 && self.current_node.is_some_and(|id| !self.map.nodes[id].next.is_empty())
@@ -68,7 +68,7 @@ impl Game {
                 RewardContinuation::Victory
             };
         }
-        if self.route.has_next_dungeon() {
+        if self.floor < self.total_floors() {
             RewardContinuation::NextFloor
         } else {
             RewardContinuation::Victory
@@ -128,34 +128,30 @@ impl Game {
             piece.moved = false;
             revived += 1;
         }
-        if revived > 0 {
-            self.battle
-                .replace_roster_at_rest(roster)
-                .map_err(engine_error)?;
-            self.log(format!(
-                "보스 격파: 아군 기물 {revived}기가 회복되었습니다."
-            ));
-        }
-        // Incapacitation lasts within one floor, across its battles.
-        let mut roster = self.battle.outcome();
         for piece in &mut roster {
             content::statuses::expire_floor_statuses(&mut piece.persistent);
         }
         self.battle
             .replace_roster_at_rest(roster)
             .map_err(engine_error)?;
-        self.route.advance();
-        self.floor = self.route.current_floor();
+        if revived > 0 {
+            self.log(format!(
+                "보스 격파: 아군 기물 {revived}기가 회복되었습니다."
+            ));
+        }
+        // Node IDs are local to a floor. Carry the count before discarding this path.
+        self.prior_floor_elites = self.elites_defeated();
+        self.floor += 1;
+        self.map = ActMap::generate_for_floor(self.seed, self.floor);
         self.current_node = None;
         self.path.clear();
         self.completed.clear();
-        self.nodes.reward.clear();
         self.last_cleared_node = None;
         self.last_counted_node = None;
+        self.nodes.reward.clear();
+        self.debug.clear_node_history();
         self.phase = RunPhase::Map;
-        let seed = self.seed ^ self.floor.wrapping_mul(0x9e37_79b9);
-        self.map = self.generate_map(seed);
-        self.log(format!("다음 던전 · {}으로 향합니다.", self.active_dungeon().name));
+        self.log(format!("보스 격파 · {}층에 진입했습니다.", self.floor));
         self.debug_event("floor_transition_after", None, None, "다음 층 지도 생성 완료");
         Ok(())
     }
@@ -167,16 +163,14 @@ mod tests {
     use content::pieces::RIFLEMAN;
 
     #[test]
-    fn monopiece_encounters_use_the_authored_formation_in_mono_dungeon() {
-        let mut game = Game::new_dungeon(17, content::dungeons::MONO_ID).unwrap();
-        let id = game.available_nodes()[0];
-        let encounter = game
-            .encounter_definition(game.map.nodes[id].encounter.unwrap())
-            .unwrap();
+    fn debugger_monopiece_encounters_use_the_authored_formation() {
+        let mut game = Game::new(17).unwrap();
+        game.expedition_debugger = true;
+        let encounter = content::dungeons::mono().normal_encounters.first().unwrap();
         assert_eq!(encounter.tier, content::encounters::EncounterTier::Normal);
         assert!(encounter.id.starts_with("mono-3F-"));
 
-        game.dispatch(Command::SelectNode { id }).unwrap();
+        game.debug_enter_node(NodeKind::Combat, Some(encounter.index)).unwrap();
         let enemies: Vec<_> = game
             .battle
             .board
@@ -209,7 +203,7 @@ mod tests {
 
     #[test]
     fn cooldowns_reset_between_battles_and_floor_transitions_advance_map() {
-        let mut game = Game::new_chronicle(13).unwrap();
+        let mut game = Game::new(13).unwrap();
         let mut players = Battle::standard_roster();
         for p in &mut players {
             if p.kind != KING && p.kind != BISHOP {
@@ -263,7 +257,7 @@ mod tests {
             .map
             .nodes
             .iter()
-            .position(|node| node.encounter.is_some());
+            .position(|node| node.kind == NodeKind::Combat);
         game.start_battle().unwrap();
         assert_eq!(
             game.battle.ability_cooldown(rifle_id(&game), ActiveAbilityId::Shoot),
@@ -272,16 +266,17 @@ mod tests {
         );
         game.battle.phase = Phase::Finished;
         game.phase = RunPhase::Map;
-        game.current_node = None;
+        game.expedition_debugger = true;
+        game.debug_jump(5, 0).unwrap();
         game.debug_enter_node(NodeKind::Boss, Some(content::encounters::VANGUARD_BOSS))
             .unwrap();
         game.debug_finish_battle(PLAYER).unwrap();
         assert_eq!(game.phase, RunPhase::Reward);
         let gold = game.gold;
         game.dispatch(Command::ContinueReward).unwrap();
-        assert_eq!((game.phase, game.floor), (RunPhase::Map, 2));
+        assert_eq!((game.phase, game.floor), (RunPhase::Map, 6));
         assert!(game.current_node.is_none());
-        assert!(!game.available_nodes().is_empty());
+        assert_eq!(game.available_nodes(), game.map.starts());
         assert_eq!(game.gold, gold);
     }
 

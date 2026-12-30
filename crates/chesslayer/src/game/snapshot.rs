@@ -15,11 +15,41 @@ impl Game {
         } else {
             self.available_nodes()
         };
+        let boss_preview = self
+            .map
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Boss)
+            .and_then(|n| {
+                let kind = n
+                    .encounter
+                    .and_then(|index| self.encounter_definition(index))
+                    .and_then(|definition| {
+                        definition
+                            .placements
+                            .iter()
+                            .find(|_| definition.royal_id == encounters::FIRST_ENCOUNTER_PIECE_ID)
+                            .or_else(|| definition.placements.first())
+                            .map(|placement| placement.kind)
+                    })
+                    .or_else(|| self.floor_boss(self.floor))?;
+                let definition = pieces::registry().definition(kind)?;
+                Some(BossPreviewView {
+                    kind: definition.kind,
+                    key: definition.key,
+                    name: definition.name,
+                    summary: definition
+                        .presentation
+                        .quick_special
+                        .unwrap_or(definition.description),
+                })
+            });
         MapView {
             rows: self.map.rows,
             lanes: MAP_LANES,
             current: self.current_node,
             path: self.path.clone(),
+            boss_preview,
             nodes: self
                 .map
                 .nodes
@@ -31,8 +61,8 @@ impl Game {
                         row: n.row,
                         lane: n.lane,
                         kind: n.kind,
-                        name: n.name_with(encounter),
-                        description: n.description_with(encounter),
+                        name: n.name_with(encounter, Some(self.floor)),
+                        description: n.description_with(encounter, Some(self.floor)),
                         next: n.next.clone(),
                         available: available.contains(&n.id),
                         visited: self.completed.contains(&n.id),
@@ -335,6 +365,7 @@ impl Game {
                     ward: self.battle.has_ward(p.id),
                     square: p.position.or(origin).map(square).unwrap_or_default(),
                     can_revive: self.phase == RunPhase::Rest
+                        && !self.rest_state().revive_done
                         && origin.is_some()
                         && p.position.is_none()
                         && p.id != self.battle.king_id
@@ -410,25 +441,9 @@ impl Game {
                 .any(|a| a.id == ActiveAbilityId::FrontlineLeap && !a.targets.is_empty()),
             irregular_ambush: moves.iter().any(|m| m.ambush_target.is_some()),
         };
-        let active_dungeon = self.active_dungeon();
         let expedition = ExpeditionView {
-            kind: self.route.kind,
-            dungeon_id: active_dungeon.id,
-            dungeon_name: active_dungeon.name,
-            dungeon_description: active_dungeon.description,
             floor: self.floor,
-            total_floors: self.route.total_floors(),
-            dungeons: self
-                .route
-                .dungeons
-                .iter()
-                .filter_map(|id| {
-                    self.dungeons.get(id).map(|dungeon| ExpeditionDungeonRef {
-                        id: dungeon.id,
-                        name: dungeon.name,
-                    })
-                })
-                .collect(),
+            total_floors: self.total_floors(),
             outcome: self.outcome(),
         };
         let mut view = Snapshot {
@@ -440,7 +455,7 @@ impl Game {
             can_undo: self.can_undo_battle_action(),
             can_retry_battle: self.can_retry_battle(),
             rest: self.rest_hub_view(),
-            growth: (self.phase == RunPhase::Rest || nodes::event::can_enhance(self))
+            growth: (self.phase == RunPhase::Rest || nodes::event::can_use_enhance_service(self))
                 .then(|| growth::view(self)),
             recruit_placements: vec![],
             inventory: self.inventory_view(),
@@ -489,7 +504,10 @@ impl Game {
                 .current_node
                 .map(|id| {
                     let node = &self.map.nodes[id];
-                    node.name_with(node.encounter.and_then(|index| self.encounter_definition(index)))
+                    node.name_with(
+                        node.encounter.and_then(|index| self.encounter_definition(index)),
+                        Some(self.floor),
+                    )
                 })
                 .unwrap_or("갈림길의 입구"),
             node_kind: self.node_kind(),
@@ -550,6 +568,7 @@ impl Game {
                 .collect(),
             log: self.log.clone(),
             reward_offers: vec![],
+            reward_recruit_claimed: false,
             can_continue_reward: false,
             reward_continuation: None,
             rest_options,
@@ -1290,6 +1309,7 @@ pub struct Snapshot {
     pub relics: Vec<RelicView>,
     pub log: Vec<String>,
     pub reward_offers: Vec<RewardOfferView>,
+    pub reward_recruit_claimed: bool,
     pub can_continue_reward: bool,
     pub reward_continuation: Option<RewardContinuation>,
     pub rest_options: Vec<RestOption>,
@@ -1301,20 +1321,9 @@ pub struct Snapshot {
     pub cleared_stages: u64,
 }
 #[derive(Clone, Serialize)]
-pub struct ExpeditionDungeonRef {
-    pub id: &'static str,
-    pub name: &'static str,
-}
-
-#[derive(Clone, Serialize)]
 pub struct ExpeditionView {
-    pub kind: ExpeditionKind,
-    pub dungeon_id: &'static str,
-    pub dungeon_name: &'static str,
-    pub dungeon_description: &'static str,
     pub floor: u32,
     pub total_floors: u32,
-    pub dungeons: Vec<ExpeditionDungeonRef>,
     pub outcome: Option<ExpeditionOutcome>,
 }
 

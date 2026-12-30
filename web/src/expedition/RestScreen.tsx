@@ -195,6 +195,18 @@ export function RestScreen({
               {deadCount > 0 && <span className="expedition-rest-pill is-dead">전사 {deadCount}기</span>}
               {!hub.has_free_slot && <span className="expedition-rest-pill is-full">슬롯 가득 참</span>}
             </div>
+            <span className="expedition-rest-summary-eyebrow">이번 방문 기회</span>
+            <div className="expedition-rest-summary-pills" role="status" aria-label="이번 방문 기회">
+              <span className={`expedition-rest-pill ${hub.recruit_done ? "is-full" : "is-alive"}`}>
+                {hub.recruit_done ? "영입 완료 (0/1)" : "영입 1/1"}
+              </span>
+              <span className={`expedition-rest-pill ${hub.revive_done ? "is-full" : "is-alive"}`}>
+                {hub.revive_done ? "부활 완료 (0/1)" : "부활 1/1"}
+              </span>
+              <span className={`expedition-rest-pill ${hub.evolve_done ? "is-full" : "is-alive"}`}>
+                {hub.evolve_done ? "강화 완료 (0/1)" : "강화 1/1"}
+              </span>
+            </div>
           </div>
 
           <div className="expedition-rest-hover-card" aria-live="polite">
@@ -219,7 +231,9 @@ export function RestScreen({
                   )}
                 </div>
                 {hoveredMove && <p className="expedition-rest-hover-move">{hoveredMove.movement}</p>}
-                <small className="expedition-rest-hover-hint">좌클릭: 강화 트리 · 우클릭: 상세 정보</small>
+                <small className="expedition-rest-hover-hint">
+                  {hub.evolve_done ? "강화 완료" : "좌클릭으로 강화 트리 열기"} · I 키로 상세정보
+                </small>
               </>
             ) : hoveredDead ? (
               <>
@@ -234,14 +248,18 @@ export function RestScreen({
                     </span>
                   </div>
                 )}
-                <p className="expedition-rest-hover-move">전사한 기물입니다. 금화로 부활하거나 자리를 비울 수 있습니다.</p>
-                <small className="expedition-rest-hover-hint">좌클릭: 부활/정리 · 우클릭: 상세 정보</small>
+                <p className="expedition-rest-hover-move">
+                  {hub.revive_done ? "부활 기회를 사용했습니다. 자리는 비울 수 있습니다." : "금화로 부활하거나 자리를 비울 수 있습니다."}
+                </p>
+                <small className="expedition-rest-hover-hint">좌클릭으로 전사 기물 관리 · I 키로 상세정보</small>
               </>
             ) : (
               <div className="expedition-rest-hover-idle">
                 <strong>다음 전투 시작 포지션</strong>
-                <p>보드 위 기물을 좌클릭해 강화 트리로 이동하거나, 오른쪽 후보를 드래그해 새 기물을 영입하세요.</p>
-                <small>우클릭으로 모든 기물의 상세 정보를 볼 수 있습니다.</small>
+                {!hub.evolve_done && <p>보드 위 기물을 좌클릭해 강화 트리를 여세요.</p>}
+                {!hub.recruit_done && <p>오른쪽 후보를 드래그해 새 기물을 영입하세요.</p>}
+                {hub.recruit_done && hub.revive_done && hub.evolve_done && <p>이번 방문의 기회를 모두 사용했습니다.</p>}
+                <small>기물 위에서 I 키로 상세정보를 확인하세요.</small>
               </div>
             )}
           </div>

@@ -388,9 +388,14 @@ fn the_world_requires_an_unfrozen_player_turn() {
 
 #[test]
 fn player_guerrilla_in_expedition_can_expand_enter_and_collapse_subspace() {
+    let guardsman = ENCOUNTERS.iter().find(|encounter| encounter.id == "mono-3F-N11").unwrap();
     let config: ExpeditionDebugConfig = serde_json::from_value(serde_json::json!({
         "seed": 17,
         "floor": 1,
+        "map": {"nodes": [
+            {"id": 0, "row": 0, "lane": 2, "kind": "combat", "next": [],
+             "spec": {"type": "battle", "encounter": guardsman.index}}
+        ]},
         "roster": {
             "upsert": [
                 {

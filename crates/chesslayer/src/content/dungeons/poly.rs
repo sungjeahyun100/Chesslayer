@@ -1,7 +1,6 @@
-//! Poly dungeon: formerly Floor 2 (plain/arbiter formations).
-use super::{DungeonDefinition, DungeonRewardRules, DungeonSettings, MapGenerationRules};
+//! Authored plain and Arbiter formations.
+use super::{DungeonDefinition, DungeonSettings};
 use crate::content::encounters::{EncounterDefinition, ENCOUNTERS};
-use crate::game::EventKind;
 
 pub const ID: &str = "poly";
 
@@ -30,16 +29,10 @@ const BOSSES: [EncounterDefinition; 1] = [ENCOUNTERS[52]];
 
 pub const DEFINITION: DungeonDefinition = DungeonDefinition {
     id: ID,
-    name: "폴리",
-    description: "아비터 규칙 아래 진형 대결을 펼치는 던전입니다.",
-    map: MapGenerationRules::STANDARD,
     normal_encounters: &NORMALS,
     elite_encounters: &ELITES,
     boss_encounters: &BOSSES,
-    events: EventKind::ALL,
-    rewards: DungeonRewardRules::for_tier(2),
     settings: DungeonSettings {
         arbiter: true,
-        economy_tier: 2,
     },
 };

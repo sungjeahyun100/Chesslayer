@@ -121,7 +121,7 @@ fn marksman_shot_enters_cooldown_blocks_same_turn_reuse_and_updates_snapshot() {
     marksman.position = Some(from);
     let marksman_id = marksman.id;
 
-    let mut game = crate::game::Game::new_chronicle(13).unwrap();
+    let mut game = crate::game::Game::new(13).unwrap();
     let battle = Battle::with_rules(
         BattleStart {
             players,

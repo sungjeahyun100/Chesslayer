@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { Snapshot } from "../src/types";
-import { enterMainHub, startDungeonFromTitle } from "./helpers/uiRuns";
+import { enterMainHub, startExpeditionFromHub } from "./helpers/uiRuns";
 
 test("선택 없이 시작하고 원정 현황과 마나 전투를 표시한다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  await startDungeonFromTitle(page, "오프닝");
+  await startExpeditionFromHub(page);
   await expect(page.locator('main.act-map-screen')).toBeVisible();
   await expect(page.getByRole("button", { name: "기물 성장" })).toHaveCount(0);
 
@@ -37,7 +37,8 @@ test("선택 없이 시작하고 원정 현황과 마나 전투를 표시한다"
   await expect(page.locator(".combat-resources .mana-gem.available")).toHaveCount(4);
 
   const e1 = page.locator('.board .square[data-square="e1"]');
-  await e1.click({ button: "right" });
+  await e1.hover();
+  await page.keyboard.press("i");
   const detail = page.getByRole("dialog", { name: "킹 상세정보" });
   await expect(detail).toBeVisible();
   await expect(detail).not.toContainText("행마권");
@@ -54,7 +55,8 @@ test("선택 없이 시작하고 원정 현황과 마나 전투를 표시한다"
   await expect(enemyInspector).toBeVisible();
   await expect(enemyInspector.locator(".piece-mana-cost svg.mana-icon")).toBeVisible();
   await expect(enemyInspector.locator(".piece-mana-cost")).toContainText(/행마 마나 \d+ \(영입 후 아군 사용 시\)/);
-  await enemySquare.click({ button: "right" });
+  await enemySquare.hover();
+  await page.keyboard.press("i");
   const enemyDetail = page.getByRole("dialog", { name: /상세정보/ });
   await expect(enemyDetail).toBeVisible();
   await expect(enemyDetail.locator(".inspection-stat.mana svg.mana-icon")).toBeVisible();
@@ -140,6 +142,10 @@ test("휴식 허브에서 8x8 보드 상호작용, 영입 드래그·미리보�
 
   const hub = page.getByRole("region", { name: "휴식 허브" });
   await expect(hub).toBeVisible();
+  const chances = hub.getByRole("status", { name: "이번 방문 기회" });
+  for (const action of ["영입", "부활", "강화"]) {
+    await expect(chances).toContainText(`${action} 1/1`);
+  }
 
   // 8x8 보드(64칸) 및 다음 전투 시작 포지션(퀸 d1, 킹 e1) 표시
   const board = hub.getByRole("group", { name: "8x8 배치 보드" });
@@ -147,11 +153,11 @@ test("휴식 허브에서 8x8 보드 상호작용, 영입 드래그·미리보�
   await expect(board.locator('.piece[data-piece-id="4"]')).toHaveAttribute("data-cell", "59"); // d1 Queen
   await expect(board.locator('.piece[data-piece-id="5"]')).toHaveAttribute("data-cell", "60"); // e1 King
 
-  // 보드 기물 호버 시 간략 정보 표시 & 우클릭 상세정보 호출
+  // 보드 기물 호버 시 간략 정보 표시 & I 키 상세정보 호출
   const d1 = board.locator('.expedition-board-square[data-square="d1"]');
   await d1.hover();
   await expect(hub.locator(".expedition-rest-hover-card")).toContainText("퀸");
-  await d1.click({ button: "right" });
+  await page.keyboard.press("i");
   const queenDetail = page.getByRole("dialog", { name: "퀸 상세정보" });
   await expect(queenDetail).toBeVisible();
   await expect(queenDetail.locator(".inspection-stat.mana svg.mana-icon")).toBeVisible();
@@ -159,13 +165,13 @@ test("휴식 허브에서 8x8 보드 상호작용, 영입 드래그·미리보�
   await queenDetail.getByRole("button", { name: "닫기" }).click();
   await expect(queenDetail).toHaveCount(0);
 
-  // 영입 후보 3종 기물 아이콘 표시 + 호버 간략 정보 + 우클릭 상세정보
+  // 영입 후보 3종 기물 아이콘 표시 + 호버 간략 정보 + I 키 상세정보
   const offers = hub.getByRole("group", { name: "영입 가능한 기물 후보" }).locator(".expedition-recruit-icon-btn");
   await expect(offers).toHaveCount(3);
   const firstOffer = offers.first();
   await firstOffer.hover();
   await expect(hub.locator(".expedition-recruit-hover-card")).toBeVisible();
-  await firstOffer.click({ button: "right" });
+  await page.keyboard.press("i");
   const offerDetail = page.getByRole("dialog", { name: /상세정보/ });
   await expect(offerDetail).toBeVisible();
   await expect(offerDetail.locator(".inspection-stat.mana svg.mana-icon")).toBeVisible();
@@ -184,6 +190,11 @@ test("휴식 허브에서 8x8 보드 상호작용, 영입 드래그·미리보�
   await expect(ghostPop.getByRole("button", { name: "부활 (7G)" })).toBeEnabled();
   await ghostPop.getByRole("button", { name: "부활 (7G)" }).click();
   await expect(board.locator('.expedition-board-square[data-square="a2"]')).toHaveClass(/has-living/);
+  await expect(chances).toContainText("부활 완료 (0/1)");
+  await board.locator('.expedition-board-square[data-square="c2"]').click();
+  await expect(ghostPop.getByRole("button", { name: /부활 완료/ })).toBeDisabled();
+  await expect(ghostPop.getByRole("button", { name: "자리 비우기" })).toBeEnabled();
+  await ghostPop.getByRole("button", { name: "닫기" }).click();
 
   // 드래그 Helper (PointerEvent 기반 실제 드래그 중 화살표·미리보기 검증 포함)
   async function dragOfferTo(offerLocator: ReturnType<typeof offers.nth>, squareLocator: ReturnType<typeof board.locator>, assertDuringDrag?: () => Promise<void>) {
@@ -236,6 +247,8 @@ test("휴식 허브에서 8x8 보드 상호작용, 영입 드래그·미리보�
   await expect(secondOffer).toHaveAttribute("data-recruited", "true");
   await expect(firstOffer).toHaveAttribute("data-locked", "true");
   await expect(offers.nth(2)).toHaveAttribute("data-locked", "true");
+  await expect(chances).toContainText("영입 완료 (0/1)");
+  await expect(hub.locator(".expedition-recruit-icon-btn:enabled")).toHaveCount(0);
   await expect(hub).toContainText("이번 휴식의 영입 기회를 사용했습니다");
 
   // 강화 트리에 진입했다가 복귀해도 영입 완료 상태 유지
@@ -301,7 +314,9 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
       map: {
         nodes: [
           { id: 0, row: 0, lane: 3, kind: "rest", next: [1] },
-          { id: 1, row: 1, lane: 3, kind: "combat", next: [] },
+          { id: 1, row: 1, lane: 3, kind: "rest", next: [2] },
+          { id: 2, row: 2, lane: 3, kind: "rest", next: [3] },
+          { id: 3, row: 3, lane: 3, kind: "combat", next: [] },
         ],
         boss_policy: "victory",
       },
@@ -405,24 +420,58 @@ test("보드 기물 좌클릭 강화 트리, 롤아웃, 집중 화면, 강화석
   await expect(screen.locator('[data-item-id="imperfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("4");
   await expect(screen.locator(`.ut-node[data-ut-kind="${kinds.pawnKind}"]`)).toHaveAttribute("data-ut-status", "current");
 
-  // 2) 강화 성공 사례 (100% 확정): 완전 진화석 투입 후 실행 -> 트리 복귀 + 템페스트 폰 활성화 + 분기(도끼 보병) 비활성
+  async function nextRest() {
+    await page.getByRole("button", { name: "허브로 돌아가기" }).click();
+    await expect(hub).toContainText("강화 완료 (0/1)");
+    await expect(board.locator(".has-living:enabled")).toHaveCount(0);
+    await hub.getByRole("button", { name: /휴식 종료/ }).click();
+    await page.locator(".map-node-slot.is-available .map-node").first().click();
+    await expect(hub).toContainText("강화 1/1");
+    await board.locator('.expedition-board-square[data-square="a2"]').click();
+  }
+
+  await expect(perfectSlot).toBeDisabled();
+  await expect(imperfectSlot0).toBeDisabled();
+  await expect(focus.locator(".expedition-focus-execute-btn")).toBeDisabled();
+  await expect(screen).toContainText("강화 완료 (0/1)");
+  await focus.getByRole("button", { name: "트리에 돌아가기" }).click();
+  await expect(screen).not.toContainText("강화 가능");
+  await expect(rollout).toContainText("이번 방문의 강화 기회를 모두 사용했습니다.");
+  await expect(rollout.getByRole("button", { name: "강화하기" })).toBeDisabled();
+
+  // 다음 방문에서만 다시 시도할 수 있다.
+  await nextRest();
+  await screen.locator(`.ut-node[data-ut-kind="${kinds.lobsterKind}"]`).click();
+  await rollout.getByRole("button", { name: "강화하기" }).click();
   await perfectSlot.click();
   await focus.getByRole("button", { name: /강화 실행.*100% 확정/ }).click();
   await expect(focus).toHaveCount(0);
   const upgradedScreen = page.getByRole("region", { name: "랍스타 강화 트리", exact: true });
   await expect(upgradedScreen).toBeVisible();
+  await expect(upgradedScreen).toContainText("강화 완료 (0/1)");
   await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.lobsterKind}"]`)).toHaveAttribute("data-ut-status", "current");
   await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.pawnKind}"]`)).toHaveAttribute("data-ut-status", "passed");
-  await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`)).toHaveAttribute("data-ut-status", "available");
+  await expect(upgradedScreen.locator('[data-ut-status="available"], [data-edge-status="available"]')).toHaveCount(0);
+  await expect(upgradedScreen).not.toContainText("강화 가능");
+  const tempest = upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`);
+  await expect(tempest).toHaveAttribute("data-ut-status", "locked");
+  await tempest.click();
+  const nextUpgrade = upgradedScreen.getByRole("dialog", { name: "템페스트 폰 강화 정보" });
+  await expect(nextUpgrade.getByRole("button", { name: "강화하기" })).toBeDisabled();
+  await expect(nextUpgrade).toContainText("이번 방문의 강화 기회를 모두 사용했습니다.");
+  await nextUpgrade.getByRole("button", { name: "선택 패널 닫기" }).click();
   await expect(upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.axeKind}"]`)).toHaveAttribute("data-ut-status", "inactive_branch");
 
-  // 3) 상단 소모품 바에서 현자의 돌 변환 (불완전 4 + 현자의 돌 1 -> 완전 1) 및 연속 2차 강화 (템페스트 폰)
+  // 현자의 돌 변환은 가능하지만 강화 기회는 다음 방문에 복구된다.
   await upgradedScreen.locator('[data-item-id="philosophers_stone"]').click();
   await upgradedScreen.getByRole("button", { name: /완전한 진화석 1개로 변환/ }).click();
   await expect(upgradedScreen.locator('[data-item-id="imperfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("0");
   await expect(upgradedScreen.locator('[data-item-id="perfect_evolution_stone"] .expedition-consumable-qty')).toHaveText("1");
 
-  await upgradedScreen.locator(`.ut-node[data-ut-kind="${kinds.tempestKind}"]`).click();
+  await expect(tempest).toHaveAttribute("data-ut-status", "locked");
+  await nextRest();
+  await expect(tempest).toHaveAttribute("data-ut-status", "available");
+  await tempest.click();
   await upgradedScreen.getByRole("dialog", { name: "템페스트 폰 강화 정보" }).getByRole("button", { name: "강화하기" }).click();
   await upgradedScreen.locator('[data-perfect-slot="true"]').click();
   await upgradedScreen.getByRole("button", { name: /강화 실행.*100% 확정/ }).click();
@@ -491,6 +540,8 @@ test("진형 슬롯이 가득 찬 휴식에서 영입 스킵(+10G)이 동작한�
   await hub.getByRole("button", { name: /영입 스킵 \(\+10G\)/ }).click();
   await expect(page.locator(".expedition-gold")).toContainText("10");
   await expect(hub).toContainText("스킵 완료");
+  await expect(hub).toContainText("영입 완료 (0/1)");
+  await expect(hub.locator(".expedition-recruit-icon-btn:enabled")).toHaveCount(0);
 
   await hub.getByRole("button", { name: /휴식 종료/ }).click();
   await expect(page.locator(".act-map-screen")).toBeVisible();
@@ -500,7 +551,7 @@ test("지도와 전투에서 원정 포기 취소·확정 및 저장 슬롯 정�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  await startDungeonFromTitle(page, "오프닝");
+  await startExpeditionFromHub(page);
   await expect(page.locator("main.act-map-screen")).toBeVisible();
 
   const toolbar = page.locator(".expedition-toolbar");
@@ -540,12 +591,8 @@ test("지도와 전투에서 원정 포기 취소·확정 및 저장 슬롯 정�
   await expect(page.locator('main[data-phase="defeat"]')).toBeVisible();
   await expect(page.locator('.outcome-result[data-outcome="defeat"]')).toBeVisible();
   await expect(abandonButton).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("chesslayer.run.v2"))).toBeNull();
-
-  // 메인 허브 복귀 시 이어하기 버튼 미노출/비활성
+  await expect(page.getByRole("region", { name: /원정 정산/ })).toContainText("+20 C");
   await page.getByRole("button", { name: /메인 허브로 돌아가기/ }).click();
-  const resumeBtn = page.getByRole("button", { name: /이어하기/ });
-  if (await resumeBtn.count() > 0) {
-    await expect(resumeBtn.first()).toBeDisabled();
-  }
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("chesslayer.run.v2"))).toBeNull();
+  await expect(page.getByRole("button", { name: /저장된 원정 이어하기/ })).toHaveCount(0);
 });

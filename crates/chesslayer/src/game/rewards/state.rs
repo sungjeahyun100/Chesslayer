@@ -9,6 +9,7 @@ pub struct RewardSave {
     pub offers: Vec<RewardOfferSave>,
     #[serde(with = "crate::save::u64_string")]
     pub next_id: u64,
+    pub recruit_claimed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -100,6 +101,7 @@ impl RewardState {
                 })
                 .collect(),
             next_id: self.next_id,
+            recruit_claimed: self.recruit_claimed,
         }
     }
 
@@ -130,10 +132,25 @@ impl RewardState {
         if state.node.is_none() && !offers.is_empty() {
             return Err(ctx.field("node").invalid("rewards require an owning node"));
         }
+        let claimed_recruits = offers
+            .iter()
+            .filter(|offer| offer.claimed && matches!(offer.reward, Reward::Recruit { .. }))
+            .count();
+        if claimed_recruits > 1 {
+            return Err(ctx
+                .field("offers")
+                .invalid("at most one recruit offer may be claimed"));
+        }
+        if claimed_recruits == 1 && !state.recruit_claimed {
+            return Err(ctx
+                .field("recruit_claimed")
+                .invalid("claimed recruit offer requires recruit_claimed"));
+        }
         Ok(Self {
             node: state.node.map(|node| node as usize),
             offers,
             next_id: state.next_id,
+            recruit_claimed: state.recruit_claimed,
         })
     }
 }

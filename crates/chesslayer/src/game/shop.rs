@@ -35,6 +35,7 @@ pub struct ShopOfferView {
 #[derive(Serialize)]
 pub struct ShopRosterView {
     pub has_free_slot: bool,
+    pub piece_bought: bool,
     pub incineration: Vec<ShopIncinerationView>,
 }
 
@@ -54,6 +55,7 @@ pub(crate) struct ShopState {
     pub(super) bought: Vec<usize>,
     /// Fixed stock in debugger-authored nodes has no reroll count.
     pub(super) rerolls: Option<u32>,
+    pub(super) piece_bought: bool,
 }
 
 fn default_shop_offers(game: &mut Game, rerolls: u32) -> Vec<ShopOffer> {
@@ -88,6 +90,7 @@ impl Game {
             offers: default_shop_offers(self, 0),
             bought: vec![],
             rerolls: Some(0),
+            piece_bought: false,
         };
     }
 
@@ -154,13 +157,14 @@ impl Game {
             .collect();
         ShopRosterView {
             has_free_slot: self.free_recruit_origin().is_some(),
+            piece_bought: self.nodes.shop.piece_bought,
             incineration,
         }
     }
 
     pub(super) fn shop_reroll_cost(&self) -> Option<u32> {
         Some(get_shop_reroll_cost(
-            self.active_dungeon().settings.economy_tier,
+            self.economy_tier(),
             self.nodes.shop.rerolls?,
         ))
     }
@@ -225,6 +229,9 @@ impl Game {
             .offers
             .get(index)
             .ok_or("상품이 없습니다.")?;
+        if matches!(offer.product, ShopProduct::Piece { .. }) && self.nodes.shop.piece_bought {
+            return Err("이번 상점에서는 기물을 1기만 영입할 수 있습니다.".into());
+        }
         if self.gold < offer.price {
             return Err("금화가 부족합니다.".into());
         }
@@ -234,6 +241,7 @@ impl Game {
                     .free_recruit_origin()
                     .ok_or("아군 진형에 빈 칸이 없습니다.")?;
                 self.recruit_piece_with_source(kind, origin, None, RecruitmentSource::Shop)?;
+                self.nodes.shop.piece_bought = true;
                 self.battle.piece_name(kind)
             }
             ShopProduct::Item { id, quantity } => {
@@ -295,6 +303,68 @@ mod tests {
         assert_eq!(to_value(game.snapshot()).unwrap(), unchanged);
         game.dispatch(Command::ShopLeave).unwrap();
         assert_eq!(game.phase, RunPhase::Map);
+    }
+
+    #[test]
+    fn shop_piece_purchase_is_limited_to_once_per_visit_across_rerolls() {
+        let mut game = Game::new(19).unwrap();
+        game.gold = 1_000;
+        game.debug_enter_node(NodeKind::Shop, None).unwrap();
+        let snap = game.snapshot();
+        assert!(!snap.shop_roster.as_ref().unwrap().piece_bought);
+        let piece_indices: Vec<_> = snap
+            .shop_products
+            .iter()
+            .filter(|offer| matches!(offer.offer.product, ShopProduct::Piece { .. }))
+            .map(|offer| offer.index)
+            .collect();
+        assert!(piece_indices.len() >= 2);
+
+        game.dispatch(Command::ShopBuy {
+            index: piece_indices[0],
+        })
+        .unwrap();
+        assert!(game.snapshot().shop_roster.as_ref().unwrap().piece_bought);
+        assert_eq!(
+            game.dispatch(Command::ShopBuy {
+                index: piece_indices[1],
+            })
+            .unwrap_err(),
+            "이번 상점에서는 기물을 1기만 영입할 수 있습니다."
+        );
+
+        // Reroll keeps piece_bought set and continues blocking piece purchases.
+        game.dispatch(Command::ShopReroll).unwrap();
+        let after_reroll = game.snapshot();
+        assert!(after_reroll.shop_roster.as_ref().unwrap().piece_bought);
+        let new_piece_index = after_reroll
+            .shop_products
+            .iter()
+            .find(|offer| matches!(offer.offer.product, ShopProduct::Piece { .. }))
+            .unwrap()
+            .index;
+        assert_eq!(
+            game.dispatch(Command::ShopBuy {
+                index: new_piece_index,
+            })
+            .unwrap_err(),
+            "이번 상점에서는 기물을 1기만 영입할 수 있습니다."
+        );
+
+        // Consumables remain purchasable after buying a piece and rerolling.
+        let item_index = after_reroll
+            .shop_products
+            .iter()
+            .find(|offer| {
+                matches!(
+                    offer.offer.product,
+                    ShopProduct::Item { id, .. } if id == IMPERFECT_EVOLUTION
+                )
+            })
+            .unwrap()
+            .index;
+        game.dispatch(Command::ShopBuy { index: item_index }).unwrap();
+        assert_eq!(game.inventory().quantity(IMPERFECT_EVOLUTION), 1);
     }
 }
 

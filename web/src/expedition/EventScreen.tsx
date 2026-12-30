@@ -155,7 +155,7 @@ function renderHoverSummary(
           )}
         </div>
         {hoveredMove && <p className="expedition-rest-hover-move">{hoveredMove.movement}</p>}
-        <small className="expedition-rest-hover-hint">우클릭: 상세 정보</small>
+        <small className="expedition-rest-hover-hint">I 키로 상세정보</small>
       </>
     );
   }
@@ -178,7 +178,7 @@ function renderHoverSummary(
           )}
         </div>
         <p className="expedition-rest-hover-move">전사한 기물입니다. 부활 가능한 기물은 영혼으로 빛납니다.</p>
-        <small className="expedition-rest-hover-hint">우클릭: 상세 정보</small>
+        <small className="expedition-rest-hover-hint">I 키로 상세정보</small>
       </>
     );
   }
@@ -187,7 +187,7 @@ function renderHoverSummary(
     <div className="expedition-rest-hover-idle">
       <strong>{idleTitle}</strong>
       <p>{idleBody}</p>
-      <small>보드 위 기물을 우클릭하면 상세 정보를 확인할 수 있습니다.</small>
+      <small>보드 위 기물에 커서를 두고 I 키로 상세정보를 확인하세요.</small>
     </div>
   );
 }
@@ -584,7 +584,9 @@ export function EventScreen({
       case "enhance":
         return {
           title: "기물 강화",
-          body: "강조된 아군 기물을 좌클릭하면 전체 화면 강화 트리가 열립니다. 상단 바에서 진화석 변환·추출도 가능합니다.",
+          body: service.remaining > 0
+            ? "강조된 아군 기물을 좌클릭하면 전체 화면 강화 트리가 열립니다. 상단 바에서 진화석 변환·추출도 가능합니다."
+            : "강화를 마쳤습니다. 상단 바에서 진화석 변환·추출은 계속할 수 있습니다.",
         };
       case "revive":
         return service.targets.length > 0
@@ -634,7 +636,9 @@ export function EventScreen({
         <div className="expedition-event-service-card is-positive-tone">
           <div className="expedition-event-service-head">
             <strong>강화 안내</strong>
-            <span className="expedition-event-count-pill">강화 가능 {service.targets.length}기</span>
+            <span className="expedition-event-count-pill">
+              {service.remaining > 0 ? "강화 기회 1/1" : "이번 방문 완료 (0/1)"}
+            </span>
           </div>
           {service.stones_gained > 0 && (
             <div className="expedition-event-stone-badge">
@@ -643,9 +647,11 @@ export function EventScreen({
             </div>
           )}
           <p className="expedition-event-service-note">
-            {service.targets.length > 0
-              ? "보드에서 강조된 기물을 클릭해 강화 트리를 확인하세요. 강화 없이 떠날 수도 있습니다."
-              : "현재 강화 조건을 충족한 아군 기물이 없습니다."}
+            {service.remaining <= 0
+              ? "이번 방문의 강화 기회를 모두 사용했습니다."
+              : service.targets.length > 0
+                ? "보드에서 강조된 기물을 클릭해 강화 트리를 확인하세요. 강화 없이 떠날 수도 있습니다."
+                : "현재 강화 조건을 충족한 아군 기물이 없습니다."}
           </p>
         </div>
       )}

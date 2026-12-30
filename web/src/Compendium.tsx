@@ -7,13 +7,7 @@ import {
   buildCodexUnitDetail,
   type CodexPieceRecord,
 } from "./components/codexData";
-import {
-  EncounterDetail,
-  encounterFloorKey,
-  encounterGroupLabel,
-  encounterTierOrder,
-} from "./EncounterCompendium";
-import { encounterTierNames, type EncounterEntry } from "./encounters";
+import type { EncounterEntry } from "./encounters";
 import { mergeStatusCatalog, statusCatalog, type StatusCatalogEntry } from "./game/statusCatalog";
 import { PieceImage } from "./PieceImage";
 import type { ActiveAbilityInfo, PiecePresentation, ProfileSnapshot } from "./types";
@@ -49,7 +43,7 @@ export interface CompendiumPiece {
   }[];
 }
 
-const categoryNames = { pieces: "기물", monsters: "몬스터", abilities: "특수능력", statuses: "상태이상" } as const;
+const categoryNames = { pieces: "기물", abilities: "특수능력", statuses: "상태이상" } as const;
 type Category = keyof typeof categoryNames;
 type FactionFilter = "all" | "ally" | "enemy";
 type TierFilter = "all" | "base" | "upgraded";
@@ -71,6 +65,7 @@ export function Compendium({
   developerMode = false,
   onBack,
 }: CompendiumProps) {
+  const [entering, setEntering] = useState(true);
   const [category, setCategory] = useState<Category>("pieces");
   const [searchQuery, setSearchQuery] = useState("");
   const [factionFilter, setFactionFilter] = useState<FactionFilter>("all");
@@ -78,9 +73,6 @@ export function Compendium({
 
   const [selectedPieceKind, setSelectedPieceKind] = useState<number | null>(null);
   const [tierOverrideKind, setTierOverrideKind] = useState<number | null>(null);
-  const [monsterFloor, setMonsterFloor] = useState("all");
-  const [monsterTier, setMonsterTier] = useState("all");
-  const [selectedEncounterIndex, setSelectedEncounterIndex] = useState<number | null>(null);
   const [selectedAbilityId, setSelectedAbilityId] = useState<string | null>(null);
   const [selectedStatusKind, setSelectedStatusKind] = useState<string>(statusCatalog[0].kind);
 
@@ -177,59 +169,6 @@ export function Compendium({
       allStatuses,
     });
   }, [displayedRecord, codexIndex.byKind, codexIndex.encounterSourcesByKind, encounters, allStatuses]);
-
-  // Filtered encounters for 몬스터 tab
-  const orderedEncounters = useMemo(
-    () =>
-      encounters
-        .slice()
-        .sort(
-          (a, b) =>
-            Number(a.final) - Number(b.final) ||
-            a.floor - b.floor ||
-            encounterTierOrder[a.tier] - encounterTierOrder[b.tier] ||
-            a.id.localeCompare(b.id),
-        ),
-    [encounters],
-  );
-
-  const monsterFloors = useMemo(
-    () => [...new Set(orderedEncounters.map(encounterFloorKey))],
-    [orderedEncounters],
-  );
-
-  const visibleEncounters = useMemo(
-    () =>
-      orderedEncounters.filter(
-        (encounter) =>
-          (monsterFloor === "all" || monsterFloor === encounterFloorKey(encounter)) &&
-          (monsterTier === "all" || monsterTier === encounter.tier) &&
-          (!trimmedQuery ||
-            encounter.name.toLowerCase().includes(trimmedQuery) ||
-            encounter.id.toLowerCase().includes(trimmedQuery)),
-      ),
-    [orderedEncounters, monsterFloor, monsterTier, trimmedQuery],
-  );
-
-  const groupedEncounters = useMemo(
-    () =>
-      monsterFloors
-        .map((key) => ({
-          key,
-          label: encounterGroupLabel(key, orderedEncounters),
-          items: visibleEncounters.filter((encounter) => encounterFloorKey(encounter) === key),
-        }))
-        .filter((group) => group.items.length > 0),
-    [monsterFloors, orderedEncounters, visibleEncounters],
-  );
-
-  const selectedEncounter = useMemo(
-    () =>
-      visibleEncounters.find((encounter) => encounter.index === selectedEncounterIndex) ??
-      visibleEncounters[0] ??
-      null,
-    [visibleEncounters, selectedEncounterIndex],
-  );
 
   // Filtered abilities for 특수능력 tab
   const visibleAbilities = useMemo(() => {
@@ -333,6 +272,7 @@ export function Compendium({
   // Keyboard navigation: ↑/↓ list move, Tab tier toggle, ESC close
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      setEntering(false);
       if (document.querySelector('[data-codex-tree-modal="true"]')) return;
 
       if (event.key === "Escape") {
@@ -369,15 +309,6 @@ export function Compendium({
         const nextKind = visiblePieceRecords[nextIdx].piece.kind;
         selectPieceFromRail(nextKind);
         scrollRailItemIntoView(`[data-codex-kind="${nextKind}"]`);
-      } else if (category === "monsters" && visibleEncounters.length > 0) {
-        event.preventDefault();
-        const curIdx = selectedEncounter
-          ? visibleEncounters.findIndex((e) => e.index === selectedEncounter.index)
-          : 0;
-        const nextIdx = (curIdx + delta + visibleEncounters.length) % visibleEncounters.length;
-        const nextEncounterIndex = visibleEncounters[nextIdx].index;
-        setSelectedEncounterIndex(nextEncounterIndex);
-        scrollRailItemIntoView(`[data-codex-encounter="${nextEncounterIndex}"]`);
       } else if (category === "abilities" && visibleAbilities.length > 0) {
         event.preventDefault();
         const curIdx = selectedAbility
@@ -410,8 +341,6 @@ export function Compendium({
     visiblePieceRecords,
     selectedRailRecord,
     selectPieceFromRail,
-    visibleEncounters,
-    selectedEncounter,
     visibleAbilities,
     selectedAbility,
     visibleStatuses,
@@ -419,18 +348,14 @@ export function Compendium({
     scrollRailItemIntoView,
   ]);
 
-  const activeFaction: "ally" | "enemy" | "neutral" =
-    category === "monsters"
-      ? "enemy"
-      : category === "pieces" && displayedRecord
-        ? displayedRecord.faction
-        : "ally";
-
   return (
     <main
       className="codex-shell"
       data-phase="open"
-      data-faction={activeFaction}
+      data-entering={entering || undefined}
+      onPointerDownCapture={() => setEntering(false)}
+      onFocusCapture={() => setEntering(false)}
+      data-faction={category === "pieces" ? displayedRecord?.faction ?? "ally" : "ally"}
       aria-label="전술 도감"
     >
       {/* 1. Top Header Bar (~56px) */}
@@ -464,51 +389,12 @@ export function Compendium({
             <input
               type="search"
               className="codex-search-input"
-              aria-label={
-                category === "pieces"
-                  ? "기물 찾기"
-                  : category === "monsters"
-                    ? "몬스터 찾기"
-                    : category === "abilities"
-                      ? "특수능력 찾기"
-                      : "상태이상 찾기"
-              }
+              aria-label={`${categoryNames[category]} 찾기`}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder={category === "monsters" ? "이름 또는 전투 ID" : "이름 검색"}
+              placeholder="이름 검색"
             />
           </div>
-
-          {category === "monsters" && (
-            <div className="codex-filters" role="group" aria-label="몬스터 필터">
-              <select
-                className="codex-select"
-                aria-label="던전"
-                value={monsterFloor}
-                onChange={(event) => setMonsterFloor(event.target.value)}
-              >
-                <option value="all">모든 던전</option>
-                {monsterFloors.map((key) => (
-                  <option key={key} value={key}>
-                    {encounterGroupLabel(key, orderedEncounters)}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="codex-select"
-                aria-label="등급"
-                value={monsterTier}
-                onChange={(event) => setMonsterTier(event.target.value)}
-              >
-                <option value="all">모든 등급</option>
-                {Object.entries(encounterTierNames).map(([key, name]) => (
-                  <option key={key} value={key}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
 
           {category === "pieces" && (
             <div className="codex-filters" role="group" aria-label="도감 필터">
@@ -628,45 +514,6 @@ export function Compendium({
             </nav>
           )}
 
-          {category === "monsters" && (
-            <nav className="codex-rail-list" aria-label="몬스터 선택">
-              {groupedEncounters.map((group) => (
-                <div key={group.key} className="codex-rail-group">
-                  <div className="codex-rail-group-head">
-                    <span>{group.label}</span>
-                    <small>{group.items.length}</small>
-                  </div>
-                  {group.items.map((encounter) => {
-                    const isSelected = selectedEncounter?.index === encounter.index;
-                    const formation = encounter.formations[0];
-                    const lead = formation?.pieces.find((piece) => piece.id === formation.royal_id);
-                    return (
-                      <button
-                        key={encounter.index}
-                        type="button"
-                        data-codex-encounter={encounter.index}
-                        aria-pressed={isSelected}
-                        className={`codex-rail-item${isSelected ? " selected" : ""}`}
-                        onClick={() => setSelectedEncounterIndex(encounter.index)}
-                      >
-                        <span className="codex-rail-icon">
-                          {lead && <PieceImage pieceKey={lead.key} owner={1} name={encounter.name} />}
-                        </span>
-                        <span className="codex-rail-text">
-                          <strong>{encounter.name}</strong>
-                          <small>{encounterTierNames[encounter.tier]}</small>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-              {visibleEncounters.length === 0 && (
-                <p className="codex-rail-empty">검색 결과가 없습니다.</p>
-              )}
-            </nav>
-          )}
-
           {category === "abilities" && (
             <nav className="codex-rail-list" aria-label="특수능력 선택">
               {groupedAbilities.map((group) => (
@@ -767,20 +614,6 @@ export function Compendium({
             ) : (
               <div className="codex-empty-stage">
                 <p>표시할 기물이 없습니다.</p>
-              </div>
-            )
-          )}
-
-          {category === "monsters" && (
-            selectedEncounter ? (
-              <EncounterDetail
-                key={selectedEncounter.index}
-                encounter={selectedEncounter}
-                encounterStatuses={encounterStatuses}
-              />
-            ) : (
-              <div className="codex-empty-stage">
-                <p>선택된 몬스터 전투가 없습니다.</p>
               </div>
             )
           )}

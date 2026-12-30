@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import init, {
   WebGame,
   compendium,
-  dungeon_catalog,
   encounter_catalog,
   encounter_status_catalog,
   expedition_debug_catalog,
   expedition_debug_piece_catalog,
   expedition_debug_status_catalog,
+  expedition_total_floors,
   simulator_catalog,
 } from "../wasm/chesslayer_web";
 import { FloorOverlay } from "../app/FloorOverlay";
@@ -19,7 +19,7 @@ import { useEnemyTurn } from "../game/useEnemyTurn";
 import { useGamePresentation } from "../game/useGamePresentation";
 import { floorLabel } from "../progress";
 import { GameScreen } from "../screens/GameScreen";
-import type { Command, DungeonCatalog, EnemyInspection, Snapshot } from "../types";
+import type { Command, EnemyInspection, Snapshot } from "../types";
 import {
   allocatePieceId,
   createDefaultMapNodes,
@@ -69,7 +69,6 @@ export function ExpeditionDebugger() {
   const [starters, setStarters] = useState<StarterPiece[]>([]);
   const [debugCatalog, setDebugCatalog] = useState<DebugCatalog | null>(null);
   const [activeEncounters, setEncounters] = useState<EncounterEntry[]>([]);
-  const [dungeonEntries, setDungeonEntries] = useState<DungeonCatalog["dungeons"]>([]);
   const [maxFloors, setMaxFloors] = useState(1);
   const [scenario, setScenario] = useState<ScenarioState | null>(null);
   const [presets, setPresets] = useState<ScenarioPreset[]>(() => loadPresets());
@@ -82,7 +81,6 @@ export function ExpeditionDebugger() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [revision, setRevision] = useState(0);
   const [lastDispatch, setLastDispatch] = useState<{ sequence: number; before: Snapshot; next: Snapshot } | null>(null);
-  const [hasEnteredNode, setHasEnteredNode] = useState(false);
   const [statusEditMode, setStatusEditMode] = useState(false);
   const [liveStatusTarget, setLiveStatusTarget] = useState<{ pieceId: number; anchorRect: DOMRect | null } | null>(null);
 
@@ -109,9 +107,7 @@ export function ExpeditionDebugger() {
         setStatusCatalog(statuses);
         setDebugCatalog(catalog);
         setEncounters(JSON.parse(encounter_catalog()));
-        const catalogDungeons = JSON.parse(dungeon_catalog()) as DungeonCatalog;
-        setDungeonEntries(catalogDungeons.dungeons);
-        setMaxFloors(catalogDungeons.dungeons.length);
+        setMaxFloors(expedition_total_floors());
         setScenario(loadDraft() ?? createDefaultScenario(simCatalog.pieces, catalog));
         try {
           const saved = await localRunSaves.load("debugger");
@@ -172,7 +168,6 @@ export function ExpeditionDebugger() {
     const currentSnapshot = JSON.parse(game.snapshot()) as Snapshot;
     setSnapshot(currentSnapshot);
     setLastDispatch(null);
-    setHasEnteredNode(currentSnapshot.phase !== "map" || currentSnapshot.map.current !== null);
     setStatusEditMode(false);
     setLiveStatusTarget(null);
     setRevision((n) => n + 1);
@@ -192,9 +187,6 @@ export function ExpeditionDebugger() {
         setSnapshot(next);
         setLastDispatch({ sequence: ++sequence.current, before, next });
         present(next, before, command, directDrag);
-        if (next.phase !== "map" || next.map.current !== null) {
-          setHasEnteredNode(true);
-        }
         if (command.type === "abandon_expedition") {
           void localRunSaves.clear("debugger").then(() => {
             setHasSavedRun(false);
@@ -223,9 +215,6 @@ export function ExpeditionDebugger() {
         setSnapshot(next);
         setLastDispatch({ sequence: ++sequence.current, before, next });
         present(next, before, "resume");
-        if (next.phase !== "map" || next.map.current !== null) {
-          setHasEnteredNode(true);
-        }
         persist(game);
         setError("");
         return true;
@@ -388,7 +377,7 @@ export function ExpeditionDebugger() {
           snapshot={snapshot}
           debugCatalog={debugCatalog}
           isDarkPhase={isDarkPhase}
-          canRestartNode={hasEnteredNode}
+          canRestartNode={snapshot.map.current !== null}
           statusEditMode={statusEditMode}
           onToggleStatusEdit={() => {
             setStatusEditMode((on) => {
@@ -472,9 +461,7 @@ export function ExpeditionDebugger() {
           <div className="ed-env-item">
             <span>출발 층</span>
             <div className="ed-chip-tabs" role="group" aria-label="출발 층 선택">
-              {Array.from({ length: maxFloors }, (_, index) => index + 1).map((value) => {
-                const entry = dungeonEntries[value - 1];
-                return (
+              {Array.from({ length: maxFloors }, (_, index) => index + 1).map((value) => (
                   <button
                     key={value}
                     type="button"
@@ -482,10 +469,9 @@ export function ExpeditionDebugger() {
                     aria-pressed={scenario.floor === value}
                     onClick={() => updateScenario((cur) => ({ ...cur, floor: value }))}
                   >
-                    {entry ? `${value}층 · ${entry.name}` : floorLabel(value)}
+                    {floorLabel(value)}
                   </button>
-                );
-              })}
+              ))}
             </div>
           </div>
 

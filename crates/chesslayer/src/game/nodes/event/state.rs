@@ -56,6 +56,7 @@ pub enum EventServiceSave {
         recruited_id: Option<PieceId>,
     },
     Enhance {
+        remaining: u32,
         stones_gained: u32,
     },
     Revive {
@@ -249,7 +250,12 @@ impl EventView {
                 offers: offers.iter().map(|offer| offer.key.into()).collect(),
                 recruited_id: *recruited_id,
             },
-            EventService::Enhance { stones_gained, .. } => EventServiceSave::Enhance {
+            EventService::Enhance {
+                remaining,
+                stones_gained,
+                ..
+            } => EventServiceSave::Enhance {
+                remaining: *remaining,
                 stones_gained: *stones_gained,
             },
             EventService::Revive {
@@ -373,11 +379,22 @@ impl EventView {
             },
             (
                 EventKind::Enhancement | EventKind::Blacksmith,
-                EventServiceSave::Enhance { stones_gained },
-            ) => EventService::Enhance {
-                stones_gained,
-                targets: vec![],
-            },
+                EventServiceSave::Enhance {
+                    remaining,
+                    stones_gained,
+                },
+            ) => {
+                if remaining > 1 {
+                    return Err(service_ctx
+                        .field("remaining")
+                        .invalid("invalid enhance remaining count"));
+                }
+                EventService::Enhance {
+                    remaining,
+                    stones_gained,
+                    targets: vec![],
+                }
+            }
             (
                 EventKind::Prayer,
                 EventServiceSave::Revive {

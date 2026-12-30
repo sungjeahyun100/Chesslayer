@@ -1,7 +1,10 @@
 use super::{double_king, king, movement, nova_phoenix, royal_knight, PieceDefinition};
 use crate::ai::{intent::WeightedIntent, EnemyIntent, IntentPolicy};
+use crate::battle::{ENEMY, PLAYER};
 use crate::content::pieces::{PassivePresentation, PiecePresentation};
-use crate::{ActiveAbilityDefinition, ActiveAbilityId, Battle, BattleAction, Error, Piece, PieceType};
+use crate::{
+    ActiveAbilityDefinition, ActiveAbilityId, Battle, BattleAction, Error, Phase, Piece, PieceType,
+};
 
 pub const TELEPORTER: PieceType = 104;
 pub const PREGNANT_GHOST: PieceType = 105;
@@ -18,6 +21,20 @@ pub const TELEPORTER_DEFINITION: PieceDefinition = PieceDefinition {
     },
     starting_stats: Some((4, 1)),
     active_abilities: &[ActiveAbilityDefinition::POSITION_SHIFT],
+    enemy_intents: Some(IntentPolicy::Random(&[
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::PositionShift,
+            },
+            weight: 100,
+            condition: Some(|battle, _, _| should_teleporter_swap(battle)),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Move,
+            weight: 10,
+            condition: Some(|battle, _, _| !should_teleporter_swap(battle)),
+        },
+    ])),
     description: "보드 위의 다른 기물과 서로 자리를 바꿉니다.",
     ..PieceDefinition::new(
         TELEPORTER,
@@ -172,6 +189,20 @@ pub const THE_WORLD_DEFINITION: PieceDefinition = PieceDefinition {
     },
     starting_stats: Some((5, 2)),
     active_abilities: &[ActiveAbilityDefinition::TIME_STOP],
+    enemy_intents: Some(IntentPolicy::Random(&[
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::TimeStop,
+            },
+            weight: 100,
+            condition: Some(|battle, _, _| should_stop_time(battle)),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Move,
+            weight: 10,
+            condition: Some(|battle, _, _| !should_stop_time(battle)),
+        },
+    ])),
     description: "상대의 다음 3턴 동안 턴 종료만 허용합니다. 상대가 정상 턴을 한 번 마친 뒤 다시 쓸 수 있습니다.",
     ..PieceDefinition::new(THE_WORLD, "the_world", "더 월드", rook_and_king)
 };
@@ -186,9 +217,176 @@ pub const THE_HAND_DEFINITION: PieceDefinition = PieceDefinition {
         ActiveAbilityDefinition::SPACE_ERASURE,
         ActiveAbilityDefinition::ANNIHILATION,
     ],
+    enemy_intents: Some(IntentPolicy::Random(&[
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::Annihilation,
+            },
+            weight: 100,
+            condition: Some(|battle, _, _| should_annihilate(battle)),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::SpaceErasure,
+            },
+            weight: 100,
+            condition: Some(|battle, _, _| !should_annihilate(battle) && should_pull(battle)),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Move,
+            weight: 10,
+            condition: Some(|battle, _, _| !should_annihilate(battle) && !should_pull(battle)),
+        },
+    ])),
     description: "기물을 곁으로 끌어오거나 주변 기물을 체력과 무관하게 제거합니다.",
     ..PieceDefinition::new(THE_HAND, "the_hand", "더 핸드", king::DEFINITION.movement)
 };
+
+fn should_annihilate(battle: &Battle) -> bool {
+    let Some((from, _)) = battle.piece_position(battle.royal_id) else {
+        return false;
+    };
+    let has_adjacent_player = (from.rank - 1..=from.rank + 1).any(|rank| {
+        (from.file - 1..=from.file + 1).any(|file| {
+            let at = crate::Position::new(file, rank);
+            at != from
+                && battle
+                    .board
+                    .piece_at(at)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|piece| piece.owner == PLAYER && piece.kind != super::CORPSE)
+        })
+    });
+    has_adjacent_player
+        && battle.generated_battle_actions(from).is_ok_and(|actions| {
+            actions.iter().any(|candidate| {
+                matches!(
+                    candidate.action(),
+                    BattleAction::Ability(a) if a.id == ActiveAbilityId::Annihilation
+                )
+            })
+        })
+}
+
+fn should_pull(battle: &Battle) -> bool {
+    let Some((from, _)) = battle.piece_position(battle.royal_id) else {
+        return false;
+    };
+    battle.generated_battle_actions(from).is_ok_and(|actions| {
+        actions.iter().any(|candidate| {
+            matches!(
+                candidate.action(),
+                BattleAction::Ability(a)
+                    if a.id == ActiveAbilityId::SpaceErasure
+                        && a.targets.iter().any(|&at| {
+                            battle
+                                .board
+                                .piece_at(at)
+                                .ok()
+                                .flatten()
+                                .is_some_and(|piece| {
+                                    piece.owner == PLAYER && piece.kind != super::CORPSE
+                                })
+                        })
+            )
+        })
+    })
+}
+
+fn should_stop_time(battle: &Battle) -> bool {
+    let Some((from, _)) = battle.piece_position(battle.royal_id) else {
+        return false;
+    };
+    let Ok(actions) = battle.generated_battle_actions(from) else {
+        return false;
+    };
+    let can_stop = actions.iter().any(|candidate| {
+        matches!(
+            candidate.action(),
+            BattleAction::Ability(a) if a.id == ActiveAbilityId::TimeStop
+        )
+    });
+    if !can_stop {
+        return false;
+    }
+    let can_capture = actions.iter().any(|candidate| {
+        matches!(candidate.action(), BattleAction::Move(_))
+            && battle
+                .board
+                .piece_at(candidate.action().target())
+                .ok()
+                .flatten()
+                .is_some_and(|piece| piece.owner == PLAYER && piece.kind != super::CORPSE)
+    });
+    let player_in_range = battle
+        .board
+        .cells()
+        .iter()
+        .enumerate()
+        .filter(|(_, piece)| {
+            piece.is_some_and(|p| p.owner == PLAYER && p.kind != super::CORPSE)
+        })
+        .filter_map(|(index, _)| battle.board.position(index))
+        .any(|at| (at.file - from.file).abs().max((at.rank - from.rank).abs()) <= 3);
+    can_capture || player_in_range
+}
+
+fn should_teleporter_swap(battle: &Battle) -> bool {
+    let Some((from, royal)) = battle.piece_position(battle.royal_id) else {
+        return false;
+    };
+    let Ok(actions) = battle.generated_battle_actions(from) else {
+        return false;
+    };
+    let has_back_escort_swap = actions.iter().any(|candidate| {
+        matches!(
+            candidate.action(),
+            BattleAction::Ability(a)
+                if a.id == ActiveAbilityId::PositionShift
+                    && a.targets.iter().any(|&at| {
+                        at.rank <= 1
+                            && battle
+                                .board
+                                .piece_at(at)
+                                .ok()
+                                .flatten()
+                                .is_some_and(|piece| {
+                                    piece.owner == ENEMY
+                                        && piece.id != royal.id
+                                        && piece.kind != super::CORPSE
+                                })
+                    })
+        )
+    });
+    if !has_back_escort_swap {
+        return false;
+    }
+    let stats = battle.stats(royal.id);
+    if stats.health < stats.max_health {
+        return true;
+    }
+    let mut next = battle.clone();
+    if next.turn == ENEMY && next.end_turn().is_err() {
+        return false;
+    }
+    if next.phase != Phase::Active || next.turn != PLAYER {
+        return false;
+    }
+    next.board.cells().iter().enumerate().any(|(index, piece)| {
+        if !piece.is_some_and(|p| p.owner == PLAYER) {
+            return false;
+        }
+        let Some(at) = next.board.position(index) else {
+            return false;
+        };
+        next.generated_battle_actions(at).is_ok_and(|player_actions| {
+            player_actions
+                .iter()
+                .any(|candidate| candidate.action().target() == from)
+        })
+    })
+}
 
 fn rook_and_king() -> String {
     format!(

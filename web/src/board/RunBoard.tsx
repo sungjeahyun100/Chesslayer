@@ -1,3 +1,5 @@
+import { BoardAnnotations } from "./BoardAnnotations";
+import { useInspectionShortcut } from "./useInspectionShortcut";
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import type { EnemyInspection, Piece, Snapshot } from "../types";
 import type { GameInput } from "../game/useGameInput";
@@ -11,7 +13,7 @@ import { ChessBoard, BoardSquare } from "./ChessBoard";
 import { BoardPiece } from "./BoardPiece";
 import { TargetPreview } from "./TargetPreview";
 import { SubspaceRing } from "./SubspaceRing";
-import { cellCenterPoint, SUBSPACE_RING } from "./boardCoords";
+import { cellCenterPoint } from "./boardCoords";
 import { useBoardAnnotations } from "./useBoardAnnotations";
 import { CombatEffects } from "./CombatEffects";
 import { StatusEffects } from "./StatusEffects";
@@ -101,8 +103,12 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
   const enemyCaptures = new Set(enemyInspection?.moves.flatMap((move) => move.captures) ?? []);
   const enemyMoves = new Set(enemyInspection?.moves.map((move) => move.to) ?? []);
   const enemyRoutes = [...new Map((enemyInspection?.moves ?? []).filter((move) => move.route && move.route.length > 1).map((move) => [move.route!.join(","), move.route!])).values()];
-  const annotations = useBoardAnnotations(state.phase === "combat", input.policy.board, boardRevision,
-    (cell) => boardPieces.some((piece) => piece.cell === cell));
+  useInspectionShortcut("combat", (source) => {
+    const pieceId = Number(source.dataset.inspectId);
+    const piece = boardRef.current?.querySelector<HTMLElement>(`.piece[data-piece-id="${pieceId}"]`);
+    onInspectPiece?.({ pieceId, sourceRect: (piece?.querySelector(".piece-image") ?? piece)?.getBoundingClientRect() ?? null });
+  });
+  const annotations = useBoardAnnotations(state.phase === "combat" && input.policy.board, boardRevision);
   const { boardAnnotations, annotationPreview } = annotations;
   const keepHiddenInPieceLayer = (p: Piece) => {
     if (animation?.actor?.id === p.id && (
@@ -162,27 +168,6 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
               debugStatusEdit={statusEditOn ? debugStatusEdit : undefined}
             />
           ) : null}
-          onContextMenu={(event) => {
-            annotations.handlers.onContextMenu(event);
-            if (annotations.consumeContextDrag()) return;
-            const bounds = event.currentTarget.getBoundingClientRect();
-            const file = Math.floor((event.clientX - bounds.left) / bounds.width * 8);
-            const rank = Math.floor((event.clientY - bounds.top) / bounds.height * 8);
-            let targetCell: number | null = null;
-            if (file >= 0 && file < 8 && rank >= 0 && rank < 8) {
-              targetCell = rank * 8 + file;
-            } else if (subspaceActive) {
-              targetCell = (subspaceCells ?? SUBSPACE_RING).find((entry) => entry.file === file && entry.rank === rank)?.cell ?? null;
-            }
-            const piece = targetCell !== null ? boardPieces.find((candidate) => candidate.cell === targetCell) : undefined;
-            if (piece) {
-              event.preventDefault();
-              const pieceImg =
-                boardRef.current?.querySelector<HTMLElement>(`.piece[data-piece-id="${piece.id}"] .piece-image`) ??
-                boardRef.current?.querySelector<HTMLElement>(`.piece[data-piece-id="${piece.id}"]`);
-              onInspectPiece?.({ pieceId: piece.id, sourceRect: pieceImg?.getBoundingClientRect() ?? null });
-            }
-          }}
           renderSquare={(i) => {
             const piece = boardPieces.find((p) => p.cell === i);
             const statusEditable = statusEditOn && Boolean(piece && piece.owner <= 1);
@@ -268,6 +253,9 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
               <BoardSquare cell={i}
                 key={i}
                 data-square={square}
+                data-inspect={piece && "combat"}
+                data-inspect-id={piece?.id}
+                data-inspect-selected={(inspectedEnemy?.cell ?? selected) === i || undefined}
                 data-legal={legal || undefined}
                 data-mana-cost={manaCost ?? undefined}
                 data-item-target={itemTarget || undefined}
@@ -371,15 +359,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
               />
             ))}
           </div>}
-          annotations={state.phase === "combat" && (boardAnnotations.length > 0 || annotationPreview) &&
-            <svg className="board-annotations" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true">
-              <defs><marker id="board-annotation-head" markerWidth=".42" markerHeight=".42" refX=".36" refY=".21" viewBox="0 0 .42 .42" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0 0 L .42 .21 L 0 .42 Z" /></marker></defs>
-              {[...boardAnnotations, ...(annotationPreview ? [annotationPreview] : [])].map(({ from, to }, index) =>
-                from === to
-                  ? <circle key={`${from}-${to}-${index}`} className={`board-annotation-mark ${index === boardAnnotations.length ? "preview" : ""}`} data-cell={from} cx={from % 8 + .5} cy={Math.floor(from / 8) + .5} r=".38" />
-                  : <line key={`${from}-${to}-${index}`} className={`board-annotation-arrow ${index === boardAnnotations.length ? "preview" : ""}`} data-from={from} data-to={to}
-                      x1={from % 8 + .5} y1={Math.floor(from / 8) + .5} x2={to % 8 + .5} y2={Math.floor(to / 8) + .5} markerEnd="url(#board-annotation-head)" />)}
-            </svg>}
+          annotations={<BoardAnnotations boardAnnotations={boardAnnotations} annotationPreview={annotationPreview} />}
           effects={<><CombatEffects key={animation?.sequence ?? "idle"} plan={animation} /><StatusEffects effects={statusEffects} subspaceCells={subspaceCells} /></>}
         />
       </div>

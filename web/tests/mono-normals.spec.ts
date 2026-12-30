@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { enterMainHub, startSimulator } from "./helpers/uiRuns";
 
-test("모노 도감에 새 기물과 방벽의 행마 및 능력이 노출되고 기존 일반 조우는 정예로 표시된다", async ({ page }) => {
+test("모노 도감에 새 기물과 방벽의 행마 및 능력이 노출된다", async ({ page }) => {
   await page.goto("/");
   await enterMainHub(page);
   await page.getByRole("button", { name: /^도감/ }).click();
@@ -25,17 +25,6 @@ test("모노 도감에 새 기물과 방벽의 행마 및 능력이 노출되고
   await expect(tree.getByRole("button", { name: / 슬라임 ·/ })).toBeVisible();
   await tree.getByRole("button", { name: "트리 닫기" }).click();
   await expect(codex.locator(".missing-piece")).toHaveCount(0);
-  await codex.getByRole("navigation", { name: "도감 종류" }).getByRole("button", { name: /^몬스터/ }).click();
-  await page.getByLabel("던전", { exact: true }).selectOption("mono");
-  const tier = page.getByLabel("등급", { exact: true });
-  const monsters = page.getByRole("navigation", { name: "몬스터 선택" });
-  await tier.selectOption("normal");
-  await expect(monsters.locator("strong")).toHaveText(["구행", "마하라자", "텐쿠", "명사수", "더블 킹", "가드맨", "슬라임", "괴물"]);
-  await tier.selectOption("elite");
-  await expect(monsters.getByRole("button")).toHaveCount(8);
-  for (const name of ["순간이동자", "킬러 퀸", "유령 임산부", "혈귀", "은신비숍"]) {
-    await expect(monsters.getByRole("button", { name: new RegExp(name) })).toContainText("정예");
-  }
 });
 
 test("가드맨이 방벽 한 개를 세우고 다음 턴에 행마한다", async ({ page }) => {

@@ -638,9 +638,11 @@ test("은신비숍은 시야 공개·재은신 연출에서 숨은 좌표와 경
 test("은신비숍 공개·은신 저장 이어하기는 reduced motion 없이도 등장·재은신 연출을 재생하지 않는다", async ({ page }) => {
   await page.goto("/");
   const baseSave = await page.evaluate(async () => {
-    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+    const { default: init, WebGame, WebProfile } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const real = WebGame.start_dungeon(1, "opening");
+    const profile = new WebProfile();
+    const real = WebGame.start_expedition(1, profile);
+    profile.free();
     const saved = real.export_state();
     real.free();
     return saved;
@@ -845,7 +847,8 @@ test("더 월드의 시간정지는 턴 종료만 허용하며 3수 후 정상 �
   const enemySquare = page.locator(".board .square").nth(enemyCell);
   await enemySquare.click();
   await expect(page.locator(".enemy-piece-info")).toBeVisible();
-  await enemySquare.click({ button: "right" });
+  await enemySquare.hover();
+  await page.keyboard.press("i");
   const detail = page.getByRole("dialog", { name: /상세정보/ });
   await expect(detail.getByText("상대는 턴 종료만 할 수 있습니다.", { exact: true })).toBeVisible();
   await detail.getByRole("button", { name: "닫기" }).click();

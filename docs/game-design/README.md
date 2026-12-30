@@ -5,7 +5,7 @@
 | 주제 | 현재 문서 |
 | --- | --- |
 | 기물과 테크트리 | [기물 등록, 행마, 테크트리와 승격](adding-pieces.md) |
-| 영구 성장 | [영구 성장 시스템과 미확정 규칙](permanent-growth.md) |
+| 영구 성장 | [메타 성장 경제와 저장 계약](permanent-growth.md) |
 | 유물과 상태 | [유물, 기물 상태이상과 칸 효과](relics-and-statuses.md) |
 | 던전과 크로니클 | [던전 정의와 크로니클 추가 가이드](adding-dungeons.md) |
 | 노드와 보상 | [노드 내용물과 보상 추가 가이드](nodes-and-rewards.md) |

@@ -9,7 +9,7 @@ export function HomeScreen({ signedIn, children }: { signedIn: boolean; children
         <div className="login-copy">
           <p className="eyebrow">A CHESS ROGUELIKE</p>
           <h1>CHESSLAYER</h1>
-          <p className="login-intro">체스 기물을 모아 진형을 짜고 던전에 도전하세요.</p>
+          <p className="login-intro">체스 기물을 모아 진형을 짜고 원정에 도전하세요.</p>
           <div className="login-actions">
             {children}
             <p className="login-save-note">

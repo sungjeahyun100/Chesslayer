@@ -13,9 +13,8 @@ test("codex 3-part layout, filters, locked state, tier toggle, and interactive o
 
   // Category tabs
   const tabs = codex.getByRole("navigation", { name: "도감 종류" });
+  await expect(tabs.getByRole("button")).toHaveText(["기물", "특수능력", "상태이상"]);
   await expect(tabs.getByRole("button", { name: "기물" })).toHaveAttribute("aria-pressed", "true");
-  await expect(tabs.getByRole("button", { name: "특수능력" })).toBeVisible();
-  await expect(tabs.getByRole("button", { name: "상태이상" })).toBeVisible();
 
   // Left rail has locked items with ??? / 미발견
   const list = codex.getByRole("navigation", { name: "기물 선택" });

@@ -73,6 +73,9 @@ export function SubspaceRing({
             className={`subspace-cell ${(entry.file + entry.rank) % 2 ? "dark" : "light"} ${selectedAlly ? "selected" : ""} ${selectedEnemy ? "enemy-selected" : ""} ${legal ? "legal" : ""} ${dropCandidate ? (dropValid ? "drop-valid" : "drop-invalid") : ""} ${previewCells.has(entry.cell) ? "subspace-preview" : ""} ${statusEditable ? "debug-status-pickable" : ""} ${statusSelected ? "debug-status-selected" : ""}`}
             style={cellTopLeftPercent(entry.cell, cells)}
             data-subspace-cell={entry.cell}
+            data-inspect={piece && "combat"}
+            data-inspect-id={piece?.id}
+            data-inspect-selected={selectedAlly || selectedEnemy || undefined}
             data-legal={legal || undefined}
             data-mana-cost={manaCost ?? undefined}
             data-drop={dropCandidate ? (dropValid ? "valid" : "invalid") : undefined}

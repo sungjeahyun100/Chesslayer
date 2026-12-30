@@ -14,8 +14,6 @@ export interface EncounterSummary {
   name: string;
   description: string;
   floor: number;
-  dungeon_id?: string | null;
-  dungeon_name?: string | null;
   final: boolean;
   tier: keyof typeof encounterTierNames;
   random_royal: boolean;

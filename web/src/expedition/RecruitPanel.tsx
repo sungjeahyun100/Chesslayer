@@ -49,11 +49,16 @@ export function RecruitPanel({ state, send, offers, compendiumPieces = [] }: {
   const placementByCell = new Map<number, RecruitPlacement>(
     placements.map((placement) => [placement.cell, placement]),
   );
-  const hasUnclaimed = offers.some((entry) => !entry.claimed && entry.can_claim);
-  const activeOffer = offers.find((entry) => entry.id === offerId && entry.can_claim && !entry.claimed);
+  const recruitClaimed = state.reward_recruit_claimed || offers.some((entry) => entry.claimed);
+  const hasUnclaimed = !recruitClaimed && offers.some((entry) => !entry.claimed && entry.can_claim);
+  const activeOffer = offers.find(
+    (entry) => entry.id === offerId && entry.can_claim && !entry.claimed && !recruitClaimed,
+  );
   const draggedOffer = draggingOfferId === null
     ? undefined
-    : offers.find((entry) => entry.id === draggingOfferId && entry.can_claim && !entry.claimed);
+    : offers.find(
+        (entry) => entry.id === draggingOfferId && entry.can_claim && !entry.claimed && !recruitClaimed,
+      );
   const targetOffer = draggedOffer ?? activeOffer;
   const selectedPlacement = cell === undefined ? undefined : placementByCell.get(cell);
   const replaced = selectedPlacement?.replace_id != null
@@ -102,7 +107,9 @@ export function RecruitPanel({ state, send, offers, compendiumPieces = [] }: {
     setDragOverCell(null);
     if (!placement) return;
     const rawId = draggingOfferId ?? Number(event.dataTransfer.getData("text/plain"));
-    const dropped = offers.find((entry) => entry.id === rawId && entry.can_claim && !entry.claimed);
+    const dropped = offers.find(
+      (entry) => entry.id === rawId && entry.can_claim && !entry.claimed && !recruitClaimed,
+    );
     setDraggingOfferId(null);
     if (!dropped) return;
     if (placement.replace_id === null) {
@@ -119,11 +126,13 @@ export function RecruitPanel({ state, send, offers, compendiumPieces = [] }: {
         <div>
           <h3 id="expedition-recruit-title">포획 영입</h3>
           <p className="expedition-recruit-help">
-            {passed
-              ? "포획 기물 영입을 건너뛰었습니다."
-              : hasUnclaimed
-                ? "후보를 선택하거나 드래그하여 아군 1~2랭크 칸에 배치하세요."
-                : "이번 전투의 포획 기물 영입을 마쳤습니다."}
+            {recruitClaimed
+              ? "전투당 1기 영입 완료 · 이번 전투의 포획 기물 영입을 마쳤습니다."
+              : passed
+                ? "포획 기물 영입을 건너뛰었습니다."
+                : hasUnclaimed
+                  ? "후보를 선택하거나 드래그하여 아군 1~2랭크 칸에 배치하세요."
+                  : "이번 전투의 포획 기물 영입을 마쳤습니다."}
           </p>
         </div>
         {hasUnclaimed && (
@@ -148,7 +157,7 @@ export function RecruitPanel({ state, send, offers, compendiumPieces = [] }: {
             {offers.map((entry) => {
               const { id, reward, claimed, can_claim } = entry;
               const spec = compendiumPieces.find((piece) => piece.kind === entry.reward.kind);
-              const selectable = !claimed && can_claim;
+              const selectable = !claimed && can_claim && !recruitClaimed;
               return (
                 <button
                   key={id}
@@ -174,7 +183,11 @@ export function RecruitPanel({ state, send, offers, compendiumPieces = [] }: {
                       체력 {spec.starting_stats[0]} · 공격 {spec.starting_stats[1]}
                     </small>
                   )}
-                  {claimed && <small className="expedition-recruit-claimed">영입 완료</small>}
+                  {claimed ? (
+                    <small className="expedition-recruit-claimed">영입 완료</small>
+                  ) : recruitClaimed ? (
+                    <small className="expedition-recruit-claimed">전투당 1기 영입 완료</small>
+                  ) : null}
                 </button>
               );
             })}

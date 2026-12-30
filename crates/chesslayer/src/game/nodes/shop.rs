@@ -17,6 +17,7 @@ impl NodeDefinition for ShopNode {
                     .collect::<Result<_, _>>()?,
                 bought: vec![],
                 rerolls: None,
+                piece_bought: false,
             };
         } else {
             game.generate_shop_offers();

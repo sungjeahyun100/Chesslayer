@@ -1,136 +1,279 @@
-import { useCallback, useMemo, useState, type RefObject } from "react";
+import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CompendiumPiece } from "../Compendium";
-import type { StatusCatalogEntry } from "../game/statusCatalog";
-import type {
-  ClearRewardCandidateView,
-  Command,
-  ExpeditionSettlementResult,
-  ExpeditionSummary,
-  ProfileSnapshot,
-  Snapshot,
-} from "../types";
+import type { Command, ExpeditionSettlementResult, ExpeditionSummary, Snapshot } from "../types";
 import { LocationPanel } from "../LocationPanel";
 import { PieceImage } from "../PieceImage";
 import { RelicIcon } from "../ContentArt";
-import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
-import { randomAbilityCategoryLabels } from "../components/pieceInfo";
-import { buildSyntheticInspectPiece } from "../expedition/expeditionView";
+import { HubIcon } from "../hub/HubIcon";
 import { expeditionLabel } from "../progress";
 import { rarityNames } from "../rarity";
+import { type EndKind, FloorProgressTrack } from "./FloorProgressTrack";
+
+type SettlementRow = {
+  id: string;
+  label: string;
+  detail: string;
+  amount: number;
+  display: string;
+  tone: "normal" | "gold" | "penalty";
+};
+
+function getInitialReducedMotion() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function buildSettlementRows(
+  reward: ExpeditionSettlementResult["reward"],
+  isVictory: boolean,
+  clearedStages: number,
+): SettlementRow[] {
+  const rows: SettlementRow[] = [
+    {
+      id: "floor",
+      label: "층수 기본 보상",
+      detail: `${reward.reached_floor}층 도달`,
+      amount: reward.floor_reward,
+      display: `+${reward.floor_reward.toLocaleString()} C`,
+      tone: "normal",
+    },
+  ];
+
+  const killBonus = reward.elite_bonus + reward.boss_bonus;
+  if (reward.elites_defeated > 0 || reward.bosses_defeated > 0 || killBonus > 0) {
+    const parts: string[] = [];
+    if (reward.elites_defeated > 0) parts.push(`엘리트 ${reward.elites_defeated}회`);
+    if (reward.bosses_defeated > 0) parts.push(`보스 ${reward.bosses_defeated}회`);
+    rows.push({
+      id: "kills",
+      label: "전투 처치 보너스",
+      detail: parts.length > 0 ? `${parts.join(" / ")} 처치` : "처치 보너스",
+      amount: killBonus,
+      display: `+${killBonus.toLocaleString()} C`,
+      tone: "normal",
+    });
+  }
+
+  rows.push({
+    id: "growth",
+    label: "성장 보너스",
+    detail: "기물 성장도 반영",
+    amount: reward.growth_bonus,
+    display: `+${reward.growth_bonus.toLocaleString()} C`,
+    tone: "normal",
+  });
+
+  if (isVictory || reward.completion_bonus > 0) {
+    rows.push({
+      id: "completion",
+      label: "완주 보너스",
+      detail: "10층 완주",
+      amount: reward.completion_bonus,
+      display: `+${reward.completion_bonus.toLocaleString()} C`,
+      tone: "gold",
+    });
+  }
+
+  if (reward.abandoned) {
+    if (clearedStages === 0) {
+      rows.push({
+        id: "abandon",
+        label: "포기 패널티",
+        detail: "전투 승리 기록 없음",
+        amount: -reward.abandon_penalty,
+        display: "0 C",
+        tone: "penalty",
+      });
+    } else {
+      rows.push({
+        id: "abandon",
+        label: "원정 포기 패널티 (-20%)",
+        detail: "중도 포기 감액",
+        amount: -reward.abandon_penalty,
+        display: `-${reward.abandon_penalty.toLocaleString()} C`,
+        tone: "penalty",
+      });
+    }
+  }
+
+  return rows;
+}
 
 export function OutcomeScreen({
-  state,
-  send,
-  summary = null,
-  settlement = null,
-  profileSnapshot = null,
-  profileError = "",
-  compendiumPieces = [],
-  encounterStatuses = [],
-  onClaimClearReward,
-  onClearProfileError,
-  returnLabel = "메인 허브로 돌아가기 →",
-  onRestart,
-  outcomeRef,
+  state, send, summary, settlement, profileError, compendiumPieces = [],
+  onRetrySettlement, returnLabel = "로비로 돌아가기", onRestart, outcomeRef,
 }: {
   state: Snapshot;
   send: (command: Command) => void;
   summary?: ExpeditionSummary | null;
   settlement?: ExpeditionSettlementResult | null;
-  profileSnapshot?: ProfileSnapshot | null;
   profileError?: string;
   compendiumPieces?: CompendiumPiece[];
-  encounterStatuses?: StatusCatalogEntry[];
-  onClaimClearReward?: (expeditionId: string, sourcePieceId: number) => Promise<boolean>;
-  onClearProfileError?: () => void;
+  onRetrySettlement?: () => Promise<void>;
   returnLabel?: string;
   onRestart: () => void;
   outcomeRef: RefObject<HTMLElement | null>;
 }) {
-  const [claimingPieceId, setClaimingPieceId] = useState<number | null>(null);
-  const [inspecting, setInspecting] = useState<{
-    candidate: ClearRewardCandidateView;
-    sourceRect: DOMRect | null;
-  } | null>(null);
-
   const isVictory = state.phase === "victory";
-  const isChronicle = state.expedition?.kind === "chronicle";
-  const visitedNodes = state.map.nodes.filter((node) => node.visited).length;
-  const dungeonTitle = isChronicle
-    ? "크로니클"
-    : state.expedition?.dungeon_name ?? expeditionLabel(state);
-  const selectedDungeonDetail = isChronicle && state.expedition.dungeons.length > 0
-    ? `크로니클 (${state.expedition.dungeons.map((d) => d.name).join(" → ")})`
-    : state.expedition?.dungeon_name ?? expeditionLabel(state);
-  const progressDetail = isChronicle
-    ? `${state.expedition.floor} / ${state.expedition.total_floors}층 (${state.expedition.dungeon_name}) · ${visitedNodes} / ${state.map.rows}지점`
-    : `${visitedNodes} / ${state.map.rows}지점 돌파`;
+  const isEndPhase = isVictory || state.phase === "defeat";
+  const reward = settlement?.reward;
+  const isAbandoned = !isVictory && Boolean(reward?.abandoned);
+  const endKind: EndKind = isVictory ? "victory" : isAbandoned ? "abandoned" : "defeat";
+  const totalFloors = state.expedition?.total_floors ?? 10;
+  const reachedFloor = Math.max(
+    1,
+    Math.min(totalFloors, reward?.reached_floor ?? state.expedition?.floor ?? state.floor ?? 1),
+  );
+  const royalPieceKey =
+    state.next_battle_pieces.find((p) => p.owner === 0 && p.royal)?.key ??
+    state.pieces.find((p) => p.owner === 0 && p.royal)?.key ??
+    "king";
+  const awaitingSettlement = summary?.earns_meta_rewards && !settlement;
+  const names = useMemo(
+    () => new Map(compendiumPieces.map((piece) => [piece.key, piece.name])),
+    [compendiumPieces],
+  );
+  const settlementRows = useMemo(
+    () => (reward ? buildSettlementRows(reward, isVictory, state.cleared_stages) : []),
+    [reward, isVictory, state.cleared_stages],
+  );
 
-  const compendiumByKind = useMemo(() => {
-    const map = new Map<number, CompendiumPiece>();
-    for (const entry of compendiumPieces) {
-      map.set(entry.kind, entry);
-    }
-    return map;
-  }, [compendiumPieces]);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(getInitialReducedMotion);
+  const [skipped, setSkipped] = useState<boolean>(false);
+  const [trackFloor, setTrackFloor] = useState<number>(() =>
+    getInitialReducedMotion() ? reachedFloor : 1,
+  );
+  const [trackArrived, setTrackArrived] = useState<boolean>(
+    () => getInitialReducedMotion() || reachedFloor <= 1,
+  );
+  const [revealedCount, setRevealedCount] = useState<number>(() =>
+    getInitialReducedMotion() ? settlementRows.length : 0,
+  );
+  const [displayedTotal, setDisplayedTotal] = useState<number>(() =>
+    getInitialReducedMotion() ? (reward?.total ?? 0) : 0,
+  );
+  const totalRef = useRef<number>(displayedTotal);
 
-  const pendingClearReward =
-    isVictory &&
-    summary?.is_product_run &&
-    profileSnapshot?.pending_clear_reward?.expedition_id === summary.expedition_id
-      ? profileSnapshot.pending_clear_reward
-      : null;
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = (event: MediaQueryListEvent) => setReducedMotion(event.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
-  const profileClaimedPieces = useMemo(() => {
-    if (!summary) return [];
-    return (profileSnapshot?.inventory ?? [])
-      .filter(
-        (piece) =>
-          piece.source?.type === "dungeon_clear" &&
-          piece.source.expedition_id === summary.expedition_id,
-      )
-      .map((piece) => ({ id: piece.id, key: piece.key, name: piece.name }));
-  }, [profileSnapshot?.inventory, summary]);
+  const skipAnimation = useCallback(() => {
+    setSkipped(true);
+    setTrackFloor(reachedFloor);
+    setTrackArrived(true);
+    setRevealedCount(settlementRows.length);
+    const finalTotal = reward?.total ?? 0;
+    totalRef.current = finalTotal;
+    setDisplayedTotal(finalTotal);
+  }, [reachedFloor, reward?.total, settlementRows.length]);
 
-  const permanentPieces =
-    (settlement?.permanentPieces.length ?? 0) > 0
-      ? settlement!.permanentPieces
-      : profileClaimedPieces;
-  const joinContractsAdded = settlement?.joinContractsAdded ?? 0;
-  const positionSwapsAdded = settlement?.positionSwapsAdded ?? 0;
-  const hasCurrencies = joinContractsAdded > 0 || positionSwapsAdded > 0;
-  const recruitedCount = summary?.recruited_pieces.length ?? 0;
-
-  const inspectedPiece = useMemo(() => {
-    if (!inspecting) return null;
-    const spec = compendiumByKind.get(inspecting.candidate.kind);
-    return buildSyntheticInspectPiece({
-      id: inspecting.candidate.source_piece_id,
-      kind: inspecting.candidate.kind,
-      key: inspecting.candidate.key,
-      name: inspecting.candidate.name,
-      description: spec?.description ?? "",
-      square: "보상 후보",
-      spec,
-      randomAbilities: inspecting.candidate.random_abilities,
-      combatPreview: inspecting.candidate.combat_preview,
-    });
-  }, [compendiumByKind, inspecting]);
-
-  const closeInspection = useCallback(() => setInspecting(null), []);
-  const getSourceRect = useCallback(() => inspecting?.sourceRect ?? null, [inspecting]);
-
-  async function handleClaimCandidate(candidate: ClearRewardCandidateView) {
-    if (!pendingClearReward || pendingClearReward.claimed || claimingPieceId !== null || !onClaimClearReward) {
+  // Step 1: Climb track floor-by-floor (155ms per step + brief arrival beat)
+  useEffect(() => {
+    if (!isEndPhase) return;
+    if (skipped || reducedMotion) {
+      setTrackFloor(reachedFloor);
+      setTrackArrived(true);
       return;
     }
-    setClaimingPieceId(candidate.source_piece_id);
-    try {
-      await onClaimClearReward(pendingClearReward.expedition_id, candidate.source_piece_id);
-    } finally {
-      setClaimingPieceId(null);
+    if (trackFloor < reachedFloor) {
+      const timer = window.setTimeout(() => {
+        setTrackFloor((prev) => Math.min(reachedFloor, prev + 1));
+      }, 155);
+      return () => window.clearTimeout(timer);
     }
-  }
+    if (!trackArrived) {
+      const timer = window.setTimeout(() => {
+        setTrackArrived(true);
+      }, 180);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isEndPhase, skipped, reducedMotion, trackFloor, reachedFloor, trackArrived]);
+
+  // Step 2: Reveal settlement rows one by one (135ms stagger)
+  useEffect(() => {
+    if (!isEndPhase || !reward || !trackArrived) return;
+    if (skipped || reducedMotion) {
+      setRevealedCount(settlementRows.length);
+      return;
+    }
+    if (revealedCount < settlementRows.length) {
+      const timer = window.setTimeout(() => {
+        setRevealedCount((prev) => Math.min(settlementRows.length, prev + 1));
+      }, 135);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isEndPhase, reward, trackArrived, skipped, reducedMotion, revealedCount, settlementRows.length]);
+
+  // Step 3: Smooth integer count-up for total counter
+  useEffect(() => {
+    if (!isEndPhase || !reward) return;
+    const rawTarget =
+      revealedCount >= settlementRows.length
+        ? reward.total
+        : settlementRows.slice(0, revealedCount).reduce((sum, row) => sum + row.amount, 0);
+    const target = Math.max(0, rawTarget);
+
+    if (skipped || reducedMotion) {
+      totalRef.current = target;
+      setDisplayedTotal(target);
+      return;
+    }
+
+    const startValue = totalRef.current;
+    if (startValue === target) return;
+
+    const duration = 110;
+    const startTime = performance.now();
+    let frameId = 0;
+
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const nextValue = Math.round(startValue + (target - startValue) * eased);
+      totalRef.current = nextValue;
+      setDisplayedTotal(nextValue);
+      if (progress < 1) {
+        frameId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    frameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [isEndPhase, reward, revealedCount, settlementRows, skipped, reducedMotion]);
+
+  const allRowsRevealed = !reward || revealedCount >= settlementRows.length;
+  const totalPopped = Boolean(reward) && trackArrived && allRowsRevealed;
+  const discoveriesVisible = trackArrived && allRowsRevealed;
+  const isAnimating =
+    isEndPhase &&
+    !skipped &&
+    !reducedMotion &&
+    (!trackArrived || (Boolean(reward) && !allRowsRevealed));
+
+  // Fast-forward on Space / Enter
+  useEffect(() => {
+    if (!isAnimating) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== " " && event.key !== "Enter") return;
+      const active = document.activeElement;
+      if (active instanceof Element && active.closest("button, a, input, select, textarea")) {
+        return;
+      }
+      event.preventDefault();
+      skipAnimation();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isAnimating, skipAnimation]);
+
+  const visibleRows = reward ? settlementRows.slice(0, revealedCount) : [];
+  const totalDisplay =
+    displayedTotal > 0 ? `+${displayedTotal.toLocaleString()} C` : "0 C";
 
   return (
     <section className="outcome" ref={outcomeRef} aria-live="polite">
@@ -166,263 +309,223 @@ export function OutcomeScreen({
           </div>
         </>
       )}
-      {(state.phase === "victory" || state.phase === "defeat") && (
-        <div className="outcome-result" data-outcome={state.phase}>
-          <span className="end-symbol">
-            <PieceImage pieceKey="king" owner={isVictory ? 0 : 1} />
-          </span>
-          <div className="outcome-status-row">
-            <span className={`outcome-badge ${isVictory ? "is-victory" : "is-defeat"}`}>
-              {isVictory ? "원정 성공" : "원정 실패"}
-            </span>
-            {isVictory && pendingClearReward?.ascension_unlocked != null && (
-              <span className="outcome-badge is-victory" role="status">
-                승천 {pendingClearReward.ascension_unlocked}단계 해금!
+      {isEndPhase && (
+        <div
+          className="outcome-result"
+          data-outcome={state.phase}
+          data-end-kind={endKind}
+          data-animation-state={isAnimating ? "playing" : "done"}
+          onClick={(event) => {
+            if (!isAnimating) return;
+            if (event.target instanceof Element && event.target.closest("button, a, input, select, textarea")) {
+              return;
+            }
+            skipAnimation();
+          }}
+        >
+          <FloorProgressTrack
+            totalFloors={totalFloors}
+            reachedFloor={reachedFloor}
+            currentFloor={trackFloor}
+            endKind={endKind}
+            arrived={trackArrived}
+            royalPieceKey={royalPieceKey}
+            reducedMotion={reducedMotion || skipped}
+          />
+
+          <header className="outcome-header">
+            <div className="outcome-status-row">
+              <span className={`outcome-badge is-${endKind}`}>
+                {isVictory ? "원정 성공" : isAbandoned ? "원정 포기" : "원정 실패"}
               </span>
+              {settlement?.ascension_unlocked != null && (
+                <span className="outcome-badge is-victory">
+                  승천 {settlement.ascension_unlocked}단계 해금!
+                </span>
+              )}
+              {isAnimating && (
+                <span className="outcome-skip-hint">클릭 또는 Space / Enter로 건너뛰기</span>
+              )}
+            </div>
+            <h2>
+              {isVictory
+                ? "원정 완수"
+                : isAbandoned
+                  ? "원정 포기"
+                  : state.log.at(-1) ?? "원정 종료"}
+            </h2>
+            {isVictory ? (
+              <p className="outcome-lead">{state.encounter} 격파에 성공했습니다.</p>
+            ) : isAbandoned ? (
+              <p className="outcome-lead">
+                {state.cleared_stages === 0
+                  ? `${reachedFloor}층에서 전투 승리 기록 없이 원정을 포기했습니다.`
+                  : `${reachedFloor}층에서 원정을 중도 포기했습니다.`}
+              </p>
+            ) : (
+              <p className="outcome-lead">{reachedFloor}층에서 원정이 종료되었습니다.</p>
             )}
-            <span className="eyebrow">
-              {`EXPEDITION ${isVictory ? "COMPLETE" : "ENDED"}`}
-            </span>
-          </div>
-          <h2>
-            {isVictory
-              ? isChronicle
-                ? "크로니클 완수"
-                : `${dungeonTitle} 정복 완료`
-              : state.ascension > 0 && !state.can_retry_battle
-                ? (state.log.at(-1) ?? "원정이 종료되었습니다.")
-                : state.relics.some((r) => r.id === "omnipotence")
-                ? "적 로얄이 결승선에 도착했습니다."
-                : "왕이 쓰러졌습니다."}
-          </h2>
-          <p className="outcome-lead">
-            {isVictory
-              ? isChronicle
-                ? `모든 던전(${state.expedition.dungeons.map((d) => d.name).join(" → ")})을 돌파하고 크로니클을 완수했습니다.`
-                : `${state.encounter} 보스를 쓰러뜨리고 ${dungeonTitle} 원정을 완수했습니다.`
-              : state.can_retry_battle
-                ? "이 전투의 첫 턴부터 다시 시작할 수 있습니다."
-                : `${dungeonTitle} 원정이 종료되었습니다. 메인 허브에서 진형을 정비해 다시 도전할 수 있습니다.`}
-          </p>
+          </header>
 
-          <dl className="outcome-summary-grid" aria-label="원정 진행 결과">
-            <div>
-              <dt>선택한 던전</dt>
-              <dd>{selectedDungeonDetail}</dd>
-            </div>
-            <div>
-              <dt>결과</dt>
-              <dd>{isVictory ? "성공" : "실패"}</dd>
-            </div>
-            <div>
-              <dt>원정 진행</dt>
-              <dd>{progressDetail}</dd>
-            </div>
-            <div>
-              <dt>처치한 보스 / 마지막 조우</dt>
-              <dd>
-                보스 {state.bosses_defeated ?? 0}기 · {state.encounter || "원정 시작 전"}
-              </dd>
-            </div>
-          </dl>
+          {reward ? (
+            <>
+              <section
+                className="outcome-reward-box outcome-settlement-box"
+                aria-labelledby="meta-reward-heading"
+              >
+                <div className="outcome-settlement-head">
+                  <div>
+                    <h3 id="meta-reward-heading">원정 정산</h3>
+                    <span className="outcome-settlement-sub">
+                      도달 층수 {reward.reached_floor}층
+                    </span>
+                  </div>
+                  <div
+                    className={`outcome-total-counter ${totalPopped && !reducedMotion && !skipped ? "is-popped" : ""} ${totalPopped ? "is-complete" : ""}`}
+                  >
+                    <HubIcon name="coin" size={20} />
+                    <span className="outcome-total-label">Total</span>
+                    <strong data-testid="settlement-total">{totalDisplay}</strong>
+                  </div>
+                </div>
 
-          <div className="outcome-rewards-grid">
-            <section className="outcome-reward-box" aria-label="영구 획득 기물">
-              <h3>영구 획득 기물</h3>
-              {permanentPieces.length > 0 ? (
-                <ul className="outcome-piece-list">
-                  {permanentPieces.map((piece, idx) => (
-                    <li key={`${piece.id ?? piece.key}-${idx}`}>
-                      <PieceImage pieceKey={piece.key} owner={0} name={piece.name} />
-                      <span>{piece.name}</span>
+                <ul className="outcome-settlement-list" aria-label="정산 세부 내역">
+                  {visibleRows.map((row) => (
+                    <li
+                      key={row.id}
+                      className={`outcome-settlement-row is-${row.tone} ${reducedMotion || skipped ? "" : "is-animated"}`}
+                      data-row-id={row.id}
+                    >
+                      <div className="outcome-settlement-meta">
+                        <span className="outcome-settlement-label">{row.label}</span>
+                        <span className="outcome-settlement-detail">{row.detail}</span>
+                      </div>
+                      <span className="outcome-settlement-value">{row.display}</span>
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p className="outcome-reward-empty">
-                  이번 원정에서 영구 획득한 기물이 없습니다.
-                  {recruitedCount > 0 && " (원정 중 영입한 기물은 이번 원정에만 편성됩니다.)"}
-                </p>
-              )}
-            </section>
+              </section>
 
-            <section className="outcome-reward-box" aria-label="지급된 영구 재화">
-              <h3>지급된 영구 재화</h3>
-              {hasCurrencies ? (
-                <ul className="outcome-currency-list">
-                  {joinContractsAdded > 0 && (
-                    <li>
-                      <span>합류 계약서</span>
-                      <strong>+{joinContractsAdded}장</strong>
-                    </li>
-                  )}
-                  {positionSwapsAdded > 0 && (
-                    <li>
-                      <span>위치 교환서</span>
-                      <strong>+{positionSwapsAdded}장</strong>
-                    </li>
-                  )}
-                </ul>
-              ) : (
-                <p className="outcome-reward-empty">
-                  이번 원정에서 지급된 영구 재화가 없습니다.
-                </p>
-              )}
-            </section>
-          </div>
-
-          {isVictory && summary?.is_product_run && (
-            <section className="clear-reward-section" aria-label="던전 클리어 보상">
-              <div className="clear-reward-header">
-                <div>
-                  <h3>던전 클리어 보상 · 영구 기물 획득</h3>
-                  <p className="clear-reward-lead">
-                    {pendingClearReward?.claimed
-                      ? "이 원정의 던전 클리어 보상을 이미 수령했습니다. 동일한 원정에서는 다시 받을 수 없습니다."
-                      : "생존한 기물 중 최대 3기가 후보로 선정됩니다. 1기를 선택해 영구 인벤토리로 데려갈 수 있습니다."}
-                  </p>
+              <section
+                className="outcome-reward-box outcome-discovery-box"
+                aria-labelledby="discovery-heading"
+              >
+                <div className="outcome-discovery-head">
+                  <h3 id="discovery-heading">기물 해금 진척도</h3>
+                  {settlement?.discoveries.length ? (
+                    <span className="outcome-discovery-count">
+                      +{settlement.discoveries.length}종 갱신
+                    </span>
+                  ) : null}
                 </div>
-                {pendingClearReward?.claimed && (
-                  <span className="clear-reward-status">수령 완료</span>
-                )}
-              </div>
+                {discoveriesVisible ? (
+                  settlement?.discoveries.length ? (
+                    <ul className="outcome-discovery-strip">
+                      {settlement.discoveries.map((entry, idx) => {
+                        const pieceName = names.get(entry.key) ?? entry.key;
+                        const prevCount = Math.max(0, entry.count - entry.gained);
+                        const hasCap = entry.required !== null && entry.required > 0;
+                        const fromPct = hasCap
+                          ? Math.min(100, (prevCount / entry.required!) * 100)
+                          : 100;
+                        const toPct = hasCap
+                          ? Math.min(100, (entry.count / entry.required!) * 100)
+                          : 100;
+                        const cardStyle = {
+                          "--card-delay": `${idx * 70}ms`,
+                          "--from-pct": `${fromPct}%`,
+                          "--to-pct": `${toPct}%`,
+                        } as CSSProperties;
 
-              {profileError && (
-                <div className="error" role="alert">
-                  {profileError}
-                  {onClearProfileError && (
-                    <button type="button" className="text-button" onClick={onClearProfileError}>
-                      닫기
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {!pendingClearReward ? (
-                <p className="outcome-reward-empty">생존 기물 보상 후보를 준비하는 중입니다...</p>
-              ) : pendingClearReward.candidates.length === 0 ? (
-                <p className="outcome-reward-empty">
-                  보상 후보로 선정할 수 있는 생존 기물이 없습니다.
-                </p>
-              ) : (
-                <div className="clear-reward-grid">
-                  {pendingClearReward.candidates.map((candidate) => {
-                    const spec = compendiumByKind.get(candidate.kind);
-                    const movementText =
-                      spec?.presentation?.quick_movement ?? spec?.movement ?? "행마 정보를 확인하세요.";
-                    const activeAbilities = (spec?.abilities ?? []).map((ab) =>
-                      (ab.cooldown ?? 0) > 0 ? `${ab.name} (쿨타임 ${ab.cooldown}턴)` : ab.name,
-                    );
-                    const passiveAbilities = (spec?.presentation?.passive_abilities ?? []).map(
-                      (ab) => ab.name,
-                    );
-                    const uniqueAbilities = [...activeAbilities, ...passiveAbilities];
-                    const isClaimingThis = claimingPieceId === candidate.source_piece_id;
-
-                    return (
-                      <article
-                        key={candidate.source_piece_id}
-                        className={`clear-reward-card${pendingClearReward.claimed ? " is-claimed" : ""}`}
-                      >
-                        <div className="clear-reward-card-head">
-                          <div className="clear-reward-piece-art">
-                            <PieceImage pieceKey={candidate.key} owner={0} name={candidate.name} />
-                          </div>
-                          <div>
-                            <h4>{candidate.name}</h4>
-                            <span className="clear-reward-score">기물 점수 {candidate.score}점</span>
-                          </div>
-                        </div>
-
-                        <dl className="clear-reward-details">
-                          <div>
-                            <dt>행마법</dt>
-                            <dd>{movementText}</dd>
-                          </div>
-                          <div>
-                            <dt>고유 특수능력</dt>
-                            <dd>
-                              {uniqueAbilities.length > 0 ? uniqueAbilities.join(" · ") : "없음"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>개체별 랜덤 특수능력</dt>
-                            <dd>
-                              {candidate.random_abilities.length > 0 ? (
-                                <ul className="clear-reward-random-list">
-                                  {candidate.random_abilities.map((ab) => (
-                                    <li key={ab.id}>
-                                      <strong>
-                                        {ab.icon} {ab.name}
-                                      </strong>
-                                      <span>{randomAbilityCategoryLabels[ab.category]} · {ab.description}</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              ) : (
-                                "없음"
+                        return (
+                          <li
+                            key={entry.key}
+                            className={`outcome-discovery-card ${entry.newly_unlocked ? "is-unlocked" : ""} ${reducedMotion || skipped ? "" : "is-animated"}`}
+                            style={cardStyle}
+                          >
+                            {entry.newly_unlocked && (
+                              <span className="outcome-unlock-badge">제작 해금!</span>
+                            )}
+                            <div className="outcome-discovery-top">
+                              <span className="outcome-discovery-art">
+                                <PieceImage pieceKey={entry.key} owner={0} name={pieceName} />
+                              </span>
+                              <div className="outcome-discovery-title">
+                                <strong>{pieceName}</strong>
+                                <span className="outcome-discovery-gain">+{entry.gained}</span>
+                              </div>
+                            </div>
+                            <div className="outcome-discovery-progress">
+                              <span className="outcome-discovery-numbers">
+                                {hasCap
+                                  ? `${prevCount} → ${entry.count} / ${entry.required}`
+                                  : `${prevCount} → ${entry.count} (누적)`}
+                              </span>
+                              {hasCap && (
+                                <div className="outcome-gauge-track" aria-hidden="true">
+                                  <div className="outcome-gauge-fill" />
+                                </div>
                               )}
-                            </dd>
-                          </div>
-                        </dl>
-
-                        <div className="clear-reward-actions">
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={(event) => {
-                              const card = event.currentTarget.closest(".clear-reward-card");
-                              const rect =
-                                card?.querySelector<HTMLElement>(".piece-image")?.getBoundingClientRect() ??
-                                null;
-                              setInspecting({ candidate, sourceRect: rect });
-                            }}
-                          >
-                            상세 정보
-                          </button>
-                          <button
-                            type="button"
-                            className="primary"
-                            disabled={pendingClearReward.claimed || claimingPieceId !== null}
-                            onClick={() => handleClaimCandidate(candidate)}
-                          >
-                            {pendingClearReward.claimed
-                              ? "선택 완료"
-                              : isClaimingThis
-                                ? "등록 중..."
-                                : "이 기물 획득"}
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="outcome-reward-empty">
+                      이번 원정에서 오른 기물 해금 진척도가 없습니다.
+                    </p>
+                  )
+                ) : (
+                  <p className="outcome-reward-empty">정산 완료 후 표시됩니다.</p>
+                )}
+              </section>
+            </>
+          ) : (
+            <p className="outcome-lead">
+              도달 층수 {expeditionLabel(state)}
+              {!summary?.earns_meta_rewards && " · 연습 원정"}
+            </p>
           )}
+
+          {awaitingSettlement &&
+            (profileError ? (
+              <div className="error" role="alert">
+                {profileError}
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => void onRetrySettlement?.()}
+                >
+                  정산 다시 시도
+                </button>
+              </div>
+            ) : (
+              <p className="outcome-saving" role="status">
+                원정 보상을 저장하는 중입니다.
+              </p>
+            ))}
 
           <div className="outcome-actions">
             {state.phase === "defeat" && state.can_retry_battle && (
-              <button type="button" className="primary large" onClick={() => send({ type: "retry_battle" })}>
+              <button
+                type="button"
+                className="primary large"
+                onClick={() => send({ type: "retry_battle" })}
+              >
                 이 전투 다시하기
               </button>
             )}
-            <button type="button" className={state.can_retry_battle ? "text-button" : "primary large"} onClick={onRestart}>
+            <button
+              type="button"
+              className={state.can_retry_battle ? "text-button" : "primary large"}
+              disabled={awaitingSettlement && !profileError}
+              onClick={onRestart}
+            >
               {returnLabel}
             </button>
           </div>
         </div>
-      )}
-      {inspectedPiece && (
-        <PieceInspectionScreen
-          key={`clear-reward-${inspectedPiece.id}`}
-          piece={inspectedPiece}
-          sourceRect={inspecting?.sourceRect ?? null}
-          getSourceRect={getSourceRect}
-          compendiumPieces={compendiumPieces}
-          encounterStatuses={encounterStatuses}
-          onClosed={closeInspection}
-        />
       )}
     </section>
   );

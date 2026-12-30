@@ -1,7 +1,11 @@
 use super::{queen, PieceDefinition};
+use crate::ai::{intent::WeightedIntent, EnemyIntent, IntentPolicy};
 use crate::content::pieces::PiecePresentation;
-use crate::battle::{EffectCommand, EffectHit, StatusChange};
-use crate::{ActiveAbilityDefinition, Battle, Error, PieceId, PieceType, Position, StatusId};
+use crate::battle::{EffectCommand, EffectHit, StatusChange, PLAYER};
+use crate::{
+    ActiveAbilityDefinition, ActiveAbilityId, Battle, BattleAction, Error, PieceId, PieceType,
+    Position, StatusId,
+};
 
 pub const KILLER_QUEEN: PieceType = 101;
 pub(crate) const IGNITION_DAMAGE: i32 = 4;
@@ -16,10 +20,83 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
         ActiveAbilityDefinition::PLANT_EXPLOSIVE,
         ActiveAbilityDefinition::IGNITE_EXPLOSIVES,
     ],
+    enemy_intents: Some(IntentPolicy::Random(&[
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::IgniteExplosives,
+            },
+            weight: 100,
+            condition: Some(|battle, _, _| should_ignite(battle)),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::PlantExplosive,
+            },
+            weight: 100,
+            condition: Some(|battle, _, _| !should_ignite(battle) && should_plant(battle)),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Move,
+            weight: 10,
+            condition: Some(|battle, _, _| !should_ignite(battle) && !should_plant(battle)),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::PlantExplosive,
+            },
+            weight: 5,
+            condition: Some(|battle, _, _| !should_ignite(battle) && !should_plant(battle)),
+        },
+        WeightedIntent {
+            intent: EnemyIntent::Ability {
+                ability: ActiveAbilityId::IgniteExplosives,
+            },
+            weight: 2,
+            condition: Some(|battle, _, _| !should_ignite(battle) && !should_plant(battle)),
+        },
+    ])),
     description:
         "인접한 기물에 폭발물을 설치합니다. 점화하면 표식과 상하좌우 칸의 기물이 피해를 받습니다.",
     ..PieceDefinition::new(KILLER_QUEEN, "killer_queen", "킬러 퀸", queen::DEFINITION.movement)
 };
+
+fn has_legal_ability(battle: &Battle, id: ActiveAbilityId) -> bool {
+    let Some((from, _)) = battle.piece_position(battle.royal_id) else {
+        return false;
+    };
+    battle
+        .generated_battle_actions(from)
+        .is_ok_and(|actions| {
+            actions
+                .iter()
+                .any(|candidate| matches!(candidate.action(), BattleAction::Ability(a) if a.id == id))
+        })
+}
+
+fn should_ignite(battle: &Battle) -> bool {
+    let centers = battle.explosive_centers();
+    if centers.is_empty() || !has_legal_ability(battle, ActiveAbilityId::IgniteExplosives) {
+        return false;
+    }
+    let area = battle.ignition_area(&centers);
+    let hits_player = area
+        .into_iter()
+        .filter(|&at| {
+            battle
+                .board
+                .piece_at(at)
+                .ok()
+                .flatten()
+                .is_some_and(|piece| piece.owner == PLAYER && piece.kind != super::CORPSE)
+        })
+        .count();
+    hits_player >= 2
+}
+
+fn should_plant(battle: &Battle) -> bool {
+    battle.explosive_centers().is_empty()
+        && has_legal_ability(battle, ActiveAbilityId::PlantExplosive)
+}
 
 impl Battle {
     pub(crate) fn explosive_plant_targets(&self, from: Position) -> Vec<Position> {

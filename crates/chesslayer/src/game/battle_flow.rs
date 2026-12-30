@@ -47,48 +47,93 @@ impl Game {
     }
 
     pub(super) fn start_battle_with_spec(&mut self, spec: Option<&BattleSpec>) -> Result<(), String> {
-        let (index, kind) = self
+        let node = self
             .current_node
-            .and_then(|id| {
-                let node = &self.map.nodes[id];
-                node.encounter.map(|index| (index, node.kind))
-            })
+            .and_then(|id| self.map.nodes.get(id))
+            .filter(|node| matches!(node.kind, NodeKind::Combat | NodeKind::Elite | NodeKind::Boss))
             .ok_or("전투 노드가 아닙니다.")?;
+        let kind = node.kind;
+        let mut definition = node
+            .encounter
+            .map(|index| self.encounter_definition(index).ok_or("등록되지 않은 전투 상대입니다."))
+            .transpose()?;
+        let generation_seed = self.seed ^ (node.id as u32).wrapping_mul(0x9e37_79b9);
+        let name = node.name_with(definition, Some(self.floor));
+        let mut players = self.starting_roster()?;
         self.debug_event("battle_start_before", None, None, "전투 시작 전 상태");
-        let definition = self.encounter_definition(index)
-            .ok_or("등록되지 않은 전투 상대입니다.")?;
-        let mut encounter = definition.encounter();
-        definition.choose_random_royal(&mut encounter, &mut self.rng);
-        self.log(format!("{} · 전투 시작", definition.name));
-        let players = self.starting_roster()?;
+        self.log(format!("{name} · 전투 시작"));
         self.debug_event("formation", None, None, "생존 로스터를 시작 진형에 배치");
         if let Some(relic) = self.latest_formation() {
             self.log(format!("{}: 시작 진형을 적용했습니다.", relic.name()));
         }
-        let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
-        definition.deploy(&mut encounter, kind, &occupied);
-        if self.uses_debug_roster() {
-            avoid_debug_deployment_overlap(&players, &mut encounter)?;
-        }
+
+        let encounter = if let Some(definition) = definition {
+            let mut encounter = definition.encounter();
+            definition.choose_random_royal(&mut encounter, &mut self.rng);
+            let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
+            definition.deploy(&mut encounter, kind, &occupied);
+            if self.uses_debug_roster() {
+                avoid_debug_deployment_overlap(&players, &mut encounter)?;
+            }
+            encounter
+        } else if kind == NodeKind::Boss {
+            let boss_kind = self
+                .floor_boss(self.floor)
+                .ok_or("이 층의 보스가 배정되지 않았습니다.")?;
+            if boss_kind == pieces::TRIBAL_DICTATOR {
+                let final_def = &encounters::final_boss::DEFINITION;
+                definition = Some(final_def);
+                let mut encounter = final_def.encounter();
+                final_def.choose_random_royal(&mut encounter, &mut self.rng);
+                let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
+                final_def.deploy(&mut encounter, kind, &occupied);
+                if self.uses_debug_roster() {
+                    avoid_debug_deployment_overlap(&players, &mut encounter)?;
+                } else {
+                    let relocated = resolve_generated_deployment_overlap(&mut players, &encounter)?;
+                    if relocated > 0 {
+                        self.log(format!("배치가 겹친 아군 기물 {relocated}기를 빈 칸에 배치했습니다."));
+                    }
+                }
+                encounter
+            } else {
+                let floor = u8::try_from(self.floor).map_err(|_| "전투 층이 범위를 벗어났습니다.")?;
+                let encounter = encounters::generate_boss_encounter(floor, boss_kind, generation_seed)
+                    .ok_or("이 층에서 생성할 수 없는 보스 전투입니다.")?;
+                let relocated = resolve_generated_deployment_overlap(&mut players, &encounter)?;
+                if relocated > 0 {
+                    self.log(format!("배치가 겹친 아군 기물 {relocated}기를 빈 칸에 배치했습니다."));
+                }
+                encounter
+            }
+        } else {
+            let floor = u8::try_from(self.floor).map_err(|_| "전투 층이 범위를 벗어났습니다.")?;
+            let encounter = encounters::generate_encounter(floor, kind, generation_seed)
+                .ok_or("이 층에서 생성할 수 없는 전투입니다.")?;
+            let relocated = resolve_generated_deployment_overlap(&mut players, &encounter)?;
+            if relocated > 0 {
+                self.log(format!("배치가 겹친 아군 기물 {relocated}기를 빈 칸에 배치했습니다."));
+            }
+            encounter
+        };
+
         let opening = RelicOpening::from_relics(&self.relics);
         let mut options = BattleOptions {
             enemy_initiative: definition
-                .has_start_rule(content::encounters::StartRule::EnemyInitiative),
+                .is_some_and(|definition| definition.has_start_rule(encounters::StartRule::EnemyInitiative)),
             ..opening.options
         };
-        let rules_floor = spec.and_then(|spec| spec.rules_floor);
         options.arbiter = spec.and_then(|spec| spec.arbiter).unwrap_or_else(|| {
-            if let Some(rules_floor) = rules_floor {
-                self.dungeons
-                    .by_position(usize::from(rules_floor.saturating_sub(1)))
-                    .is_some_and(|dungeon| dungeon.settings.arbiter)
-            } else if self.simulator {
-                self.dungeons
-                    .dungeon_for_encounter_id(definition.id)
-                    .is_some_and(|dungeon| dungeon.settings.arbiter)
-                    || definition.has_start_rule(encounters::StartRule::Arbiter)
+            let authored = content::dungeons::registry();
+            if let Some(floor) = spec.and_then(|spec| spec.rules_floor) {
+                authored.by_position(usize::from(floor - 1))
+                    .is_some_and(|definition| definition.settings.arbiter)
             } else {
-                self.active_dungeon().settings.arbiter
+                definition.is_some_and(|definition| {
+                    authored.dungeon_for_encounter_id(definition.id)
+                        .is_some_and(|group| group.settings.arbiter)
+                        || definition.has_start_rule(encounters::StartRule::Arbiter)
+                })
             }
         });
         self.begin_combat(players, encounter, kind, options, opening)
@@ -104,12 +149,18 @@ impl Game {
     ) -> Result<(), String> {
         self.enemy_policy =
             EnemyPolicy::for_encounter(&encounter, policy_kind, pieces::registry());
+        let monopiece = self.uses_monopiece_intents();
         let intent_source = encounter
             .enemies
             .iter()
             .find(|piece| piece.id == encounter.royal_id)
             .and_then(|piece| pieces::registry().definition(piece.kind))
-            .filter(|_| self.uses_monopiece_intents())
+            .filter(|definition| {
+                monopiece
+                    || (policy_kind == NodeKind::Boss
+                        && self.enemy_policy != EnemyPolicy::TribalDictator
+                        && definition.enemy_intents.is_some())
+            })
             .map(|definition| {
                 (definition.kind, definition.enemy_intents.unwrap_or(IntentPolicy::Uniform))
             });
@@ -330,6 +381,30 @@ impl Game {
     }
 }
 
+
+/// Keep the generated formation intact when allied deployment overlaps it.
+fn resolve_generated_deployment_overlap(
+    players: &mut [PlayerPiece],
+    encounter: &Encounter,
+) -> Result<usize, String> {
+    let enemies: HashSet<_> = encounter.enemies.iter().map(|piece| piece.position).collect();
+    let mut occupied = enemies.clone();
+    occupied.extend(players.iter().filter_map(|piece| piece.position));
+    let mut relocated = 0;
+    for player in players {
+        if !player.position.is_some_and(|position| enemies.contains(&position)) {
+            continue;
+        }
+        let free = (0..8)
+            .rev()
+            .flat_map(|rank| (0..8).map(move |file| Position::new(file, rank)))
+            .find(|position| occupied.insert(*position))
+            .ok_or("아군을 배치할 빈 칸이 없습니다.")?;
+        player.position = Some(free);
+        relocated += 1;
+    }
+    Ok(relocated)
+}
 
 /// Preserve authored enemy positions whenever they do not overlap the injected army.
 fn avoid_debug_deployment_overlap(players: &[PlayerPiece], encounter: &mut Encounter) -> Result<(), String> {

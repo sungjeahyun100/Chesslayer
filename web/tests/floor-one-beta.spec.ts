@@ -80,33 +80,27 @@ test("킬러 퀸과 신성 불사조 연출 계획은 몬스터 이름이 아니
   expect(blastSteps[0].plan).toMatchObject({ kind: "form_change", effectId: "divine_egg_blast", toPiece: undefined });
 });
 
-test("모노 던전의 15단계 지도와 보스 노드가 저장되고 이어진다", async ({ page }) => {
+test("원정 저장을 이어하면 1층의 모든 경로가 최상단 보스 하나로 모인다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  const { saved: monoSave, bossName } = await page.evaluate(async () => {
-    const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
+  const saved = await page.evaluate(async () => {
+    const { default: init, WebGame, WebProfile } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const game = WebGame.start_dungeon(19, "mono");
-    const saved = game.export_state();
-    const bossName = (JSON.parse(game.snapshot()) as Snapshot).map.nodes.find((node) => node.kind === "boss")!.name;
-    game.free();
-    return { saved, bossName };
+    const profile = new WebProfile();
+    const game = WebGame.start_expedition(19, profile);
+    try { return game.export_state(); }
+    finally { game.free(); profile.free(); }
   });
 
-  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, monoSave]);
+  await page.evaluate(([key, run]) => localStorage.setItem(key, run), [CAMPAIGN_SAVE_KEY, saved]);
   await page.reload();
   await enterMainHub(page);
   await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
 
-  await expect(page.locator(".map-heading h1")).toHaveText("모노");
-  await expect(page.locator('.map-node[data-row="8"][data-kind="treasure"]').first()).toBeAttached();
-  await expect(page.locator('.map-node[data-row="14"][data-kind="rest"]').first()).toBeAttached();
-  const boss = page.getByRole("button", { name: /별도 보스 노드/ });
-  await expect(boss).toHaveAccessibleName(`별도 보스 노드 · 보스 · ${bossName} · 아직 선택 불가`);
-  await expect(boss).toHaveAttribute("data-row", "15");
-  await expect(boss).toBeDisabled();
-  await expect(page.locator(".map-progress")).toContainText("/ 16개 지점 완료");
+  await expect(page.locator(".map-heading h1")).toHaveText("1층 / 10층");
+  await expect(page.locator('.map-node[data-kind="boss"]')).toBeDisabled();
+  await expect(page.locator(".map-progress")).toHaveText("0 / 16개 지점 완료");
 
   const readPaths = () => page.locator(".map-node").evaluateAll((nodes) => nodes.map((node) => ({
     id: Number(node.getAttribute("data-node-id")),
@@ -117,6 +111,23 @@ test("모노 던전의 15단계 지도와 보스 노드가 저장되고 이어�
   })));
   const paths = await readPaths();
   expect([...new Set(paths.map((node) => node.row))]).toEqual(Array.from({ length: 16 }, (_, row) => row));
+  const [boss] = paths.filter((node) => node.kind === "boss");
+  expect(boss).toMatchObject({ row: 15, lane: 3, next: "" });
+  expect(paths.filter((node) => node.row === 15 || !node.next)).toEqual([boss]);
+  expect(paths.filter((node) => node.row === 14).every((node) => node.next === String(boss.id))).toBe(true);
+
+  const bossIcon = page.locator('.map-node[data-kind="boss"] .map-boss-icon');
+  await expect(bossIcon).toBeVisible();
+  const bossKey = await bossIcon.getAttribute("data-piece-key");
+  expect(["stealth_bishop", "teleporter", "pregnant_ghost", "vampire"]).toContain(bossKey);
+  const bossLabel = page.locator(".map-boss-label");
+  await expect(bossLabel).toBeVisible();
+  await page.locator(".map-node-slot.kind-boss").hover();
+  await expect(page.locator(".map-boss-tooltip")).toBeVisible();
+  await bossLabel.click();
+  await expect(page.locator(".piece-inspection-overlay, .unit-detail-viewer")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".piece-inspection-overlay, .unit-detail-viewer")).toHaveCount(0);
 
   await page.locator('.map-node[data-row="0"][data-kind="combat"]:enabled').first().click();
   await expect(page.locator('main[data-phase="combat"]')).toBeVisible();
@@ -270,25 +281,4 @@ test("신성 불사조 변환·알 카운트·한 줄 안내·복원·부화가 
   await page.locator(".board .square").nth(attackerCell.to).click();
   await expect(page.locator(".battle-inline-notice")).toHaveText("부화 전에 알을 파괴하면 승리");
   await expect(page.locator(".hatch-badge")).toHaveText("부화까지 적 턴 종료 2회");
-});
-
-test("세 기본 던전의 지도와 전투 헤더에 같은 이름을 표시한다", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-
-  for (const [dungeonId, name] of [["opening", "오프닝"], ["poly", "폴리"], ["mono", "모노"]] as const) {
-    await page.evaluate(async ([key, id]) => {
-      const { default: init, WebGame } = await import("/src/wasm/chesslayer_web.js");
-      await init();
-      const game = WebGame.start_dungeon(19, id);
-      localStorage.setItem(key, game.export_state());
-      game.free();
-    }, [CAMPAIGN_SAVE_KEY, dungeonId] as const);
-    await page.reload();
-    await enterMainHub(page);
-    await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
-    await expect(page.locator(".map-heading h1")).toHaveText(name);
-    await page.locator('.map-node[data-row="0"][data-kind="combat"]:enabled').first().click();
-    await expect(page.locator(".battle-heading .eyebrow")).toContainText(name);
-  }
 });

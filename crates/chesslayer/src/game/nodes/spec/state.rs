@@ -203,7 +203,7 @@ impl NodeSpec {
                     .transpose()?;
                 if spec
                     .rules_floor
-                    .is_some_and(|floor| floor == 0 || usize::from(floor) > ctx.dungeons.all().len())
+                    .is_some_and(|floor| floor == 0 || u32::from(floor) > crate::map::EXPEDITION_FLOORS)
                 {
                     return Err(ctx
                         .field("rules_floor")

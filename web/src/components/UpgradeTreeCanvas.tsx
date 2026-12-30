@@ -116,6 +116,7 @@ interface UpgradeTreeCanvasProps extends TreeInteraction {
   selectedKind: number | null;
   focusedKind: number | null;
   acquired?: number[];
+  upgradeLockReason?: string;
   canAffordUpgrade?: (targetKind: number) => boolean;
   insufficientMaterialReason?: string;
   renderRollout: (ctx: UpgradeTreeRolloutContext) => ReactNode;
@@ -125,6 +126,7 @@ export function UpgradeTreeCanvas({
   piece,
   paths,
   acquired = [],
+  upgradeLockReason,
   canAffordUpgrade,
   insufficientMaterialReason,
   renderRollout,
@@ -135,10 +137,11 @@ export function UpgradeTreeCanvas({
     () =>
       classifyUpgradeTree(tree, piece, paths, {
         acquired,
+        upgradeLockReason,
         canAffordUpgrade,
         insufficientReason: insufficientMaterialReason,
       }),
-    [tree, piece, paths, acquired, canAffordUpgrade, insufficientMaterialReason],
+    [tree, piece, paths, acquired, upgradeLockReason, canAffordUpgrade, insufficientMaterialReason],
   );
   return (
     <UpgradeTreeMap
@@ -477,7 +480,9 @@ export function UpgradeTreeMap({
         <div className="ut-legend" aria-label="강화 노드 상태 범례">
           <span className="ut-legend-item is-current">★ 현재</span>
           <span className="ut-legend-item is-passed">◆ 완료</span>
-          <span className="ut-legend-item is-available">+ 강화 가능</span>
+          {[...edgeStates.values()].includes("available") && (
+            <span className="ut-legend-item is-available">+ 강화 가능</span>
+          )}
           <span className="ut-legend-item is-insufficient">! 재료 부족</span>
           <span className="ut-legend-item is-locked">🔒 잠김</span>
           <span className="ut-legend-item is-inactive">× 미선택 분기</span>

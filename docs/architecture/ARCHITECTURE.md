@@ -5,7 +5,7 @@
 | 계층 | 책임 |
 | --- | --- |
 | `chessembly` | 보드와 행동 자료형, 행마 언어 파서와 실행기 |
-| `chesslayer::profile` | 계정 단위 영구 인벤토리(`OwnedPieceId`), 영구 재화, 시작 포지션(`StartingPosition`), 멱등 보상 정산과 중복 거래 검증 |
+| `chesslayer::profile` | 계정의 메타 재화, 종류별 획득 기록, 출정 준비 진형과 뽑기 횟수, 멱등 원정 정산 |
 | `chesslayer::battle` | 합법 행동 후보, 마나와 턴, 능력과 후속 효과, 포획 및 승패 |
 | `chesslayer::game` | 단일 던전 및 연속 크로니클 원정, 현재 노드, 영입·강화·골드와 원정 인벤토리, `ExpeditionSummary` |
 | `chesslayer::content` | 전역 기물, 강화 경로, 조우와 배치, 던전 정의(`DungeonRegistry`), 유물 및 공용 효과 정의 |
@@ -16,13 +16,13 @@
 
 ## 명령에서 화면까지
 
-영구 프로필(`Profile`)이 시작 포지션(`StartingPosition`)을 소유한다. `WebGame::start_dungeon_with_profile`은 `Game::new_dungeon_with_starting_position`을 호출해 `DungeonRegistry`에서 선택된 `DungeonDefinition`의 지도(`ActMap::generate_for_dungeon`), 조우, 이벤트, 보상 규칙으로 원정을 시작한다(`WebGame.start_chronicle`은 등록된 전체 기본 던전을 순서대로 잇는 크로니클을 시작한다). 원정 시작 시 `StartingPosition::materialize_roster()`가 시작 기물을 독립된 `PlayerPiece` 인스턴스로 복제하므로, 원정 중 사망·강화·영입·소모품 사용은 `Profile`에 직접 반영되지 않는다. 개발자 모드와 원정 디버거는 테스트할 던전·층·로스터를 직접 지정할 수 있다. [원정 생성](../../crates/chesslayer/src/game.rs) · [던전 레지스트리](../../crates/chesslayer/src/content/dungeons/mod.rs) · [조우 등록부](../../crates/chesslayer/src/content/encounters/mod.rs)
+프로필의 `Profile::start_expedition`은 준비 진형으로 10층 원정을 생성한다. 원정이 만들어지면 준비 진형과 뽑기 횟수를 초기화한다. 원정 로스터는 독립된 `PlayerPiece`로 구성되며 `Game`이 영입·강화와 시작 진형 비용을 기록한다. 개발자 모드의 연습 원정과 원정 디버거는 메타 보상 대상에서 제외한다. [원정 생성](../../crates/chesslayer/src/game.rs) · [프로필](../../crates/chesslayer/src/profile.rs)
 
 `Game::dispatch`는 복제본에서 상태와 명령을 검사하고 성공하면 변경을 확정한다. 공통 명령은 `Game`, 방별 명령은 해당 `NodeDefinition`에서 처리한다. `Battle`이 제공한 합법 후보를 플레이어와 AI가 공통으로 사용한다. 브라우저에서 Worker가 반환한 적의 선택도 현재 판의 합법 후보와 모노피스 전투의 활성 슬롯을 기준으로 다시 확인한다. [노드 진입과 종료](../../crates/chesslayer/src/game/nodes/mod.rs) · [AI 탐색](AI_SEARCH.md)
 
 ## 전투와 원정·영구 경계
 
-`Battle`이 현재 보드와 로스터를 소유하며 `Profile`이나 `PermanentInventory`에 직접 접근하지 않는다. 생존한 기물은 전투 종료 때 시작 칸(`origin`)으로 돌아온다. `game/roster.rs`가 로얄 보호, 배치와 교체, 부활을 검사한다. `game/rewards.rs`가 포획 기록에서 영입 제안을 만들고 원정 재화를 처리한다. `game/growth.rs`가 진화석 사용과 변환·추출을 처리하며, 기물별 성장 경로는 `content/upgrades.rs`에서 읽는다. 원정 종료 시 `Game::expedition_summary()`는 사실 요약만 반환하고, 영구 정산은 `Profile::apply_reward_grant`가 `grant_id` 멱등 키로 별도 처리한다. [전투 시작과 종료](../../crates/chesslayer/src/game/battle_flow.rs) · [휴식과 이벤트](../game-design/EVENTS.md) · [영구 성장](../game-design/permanent-growth.md)
+`Battle`이 현재 보드와 로스터를 소유하며 `Profile`에 직접 접근하지 않는다. 생존한 기물은 전투 종료 때 시작 칸(`origin`)으로 돌아온다. `game/roster.rs`가 로얄 보호, 배치와 교체, 부활을 검사한다. `game/rewards.rs`가 포획 기록에서 영입 제안을 만들고 원정 재화를 처리한다. `game/growth.rs`가 진화석 사용과 변환·추출을 처리하며, 기물별 성장 경로는 `content/upgrades.rs`에서 읽는다. 원정 종료 시 `Profile::settle_expedition`이 지급액과 종류별 해금 진척도를 계산하고 원정 ID별 영수증을 저장한다. [전투 시작과 종료](../../crates/chesslayer/src/game/battle_flow.rs) · [휴식과 이벤트](../game-design/EVENTS.md) · [영구 성장](../game-design/permanent-growth.md)
 
 ## 도구와 저장
 

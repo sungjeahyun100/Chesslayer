@@ -30,14 +30,13 @@ test("전투 중 포획한 기물을 보상 화면에서 1~2랭크에 영입하�
   const capturedName = await page.evaluate(async () => {
     const { default: init, WebGame, encounter_catalog } = await import("/src/wasm/chesslayer_web.js");
     await init();
-    const encounters = JSON.parse(encounter_catalog()) as { index: number; dungeon_id?: string; tier: string }[];
+    const encounters = JSON.parse(encounter_catalog()) as { index: number; floor: number; tier: string }[];
     const candidates = encounters.filter((e) => e.tier === "normal");
 
     for (const enc of candidates) {
       const game = WebGame.start_expedition_debugger(JSON.stringify({
         seed: 7,
-        dungeon: enc.dungeon_id ?? "opening",
-        floor: 1,
+        floor: enc.floor,
       }));
       game.debug_enter_node("combat", enc.index);
 

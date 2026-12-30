@@ -71,7 +71,7 @@ test("커스텀 원정 편성, 프리셋, 전투 편집과 상태 저장·복원
   expect(saves.campaign).toBe("untouched-campaign");
   const openingSave = JSON.parse(JSON.parse(saves.debugger!).run);
   expect(openingSave).toMatchObject({
-    header: { schema_version: 11, ruleset_id: "chesslayer-r19" },
+    header: { schema_version: 14, ruleset_id: "chesslayer-r22" },
     current: { session: { type: "debugger" } },
   });
 
@@ -199,8 +199,7 @@ test("메인 허브 설정의 원정 레코드 버튼이 커스텀 원정 디버
   await page.goto("/");
   await enterMainHub(page);
   await page.getByRole("button", { name: "설정" }).click();
-  await expect(page.getByRole("menuitem", { name: /기물 테스트장/ })).toHaveCount(0);
-  const entryButton = page.getByRole("menuitem", { name: /원정 레코드/ });
+  const entryButton = page.getByRole("link", { name: "원정 레코드" });
   await expect(entryButton).toBeVisible();
   await entryButton.click();
   await expect(page).toHaveURL(/\/expedition-debugger\.html$/);

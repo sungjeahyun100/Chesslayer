@@ -39,16 +39,29 @@ impl Game {
         if self.enemy_policy == EnemyPolicy::TribalDictator {
             return false;
         }
-        self.current_node
-            .and_then(|id| self.map.nodes.get(id))
-            .filter(|node| matches!(node.kind, NodeKind::Combat | NodeKind::Elite | NodeKind::Boss))
-            .and_then(|node| self.encounter_definition(node.encounter?))
-            .is_some_and(|definition| {
-                encounters::is_monopiece_encounter(definition.id)
-                    || self.dungeons.get(content::dungeons::MONO_ID).is_some_and(|dungeon| {
-                        dungeon.encounters().any(|encounter| encounter.id == definition.id)
-                    })
-            })
+        let Some(node) = self.current_node.and_then(|id| self.map.nodes.get(id)) else {
+            return false;
+        };
+        if node.kind == NodeKind::Boss && node.encounter.is_none() {
+            return self
+                .floor_boss(self.floor)
+                .and_then(|kind| pieces::registry().definition(kind))
+                .is_some_and(|definition| definition.enemy_intents.is_some());
+        }
+        matches!(node.kind, NodeKind::Combat | NodeKind::Elite | NodeKind::Boss)
+            && node
+                .encounter
+                .and_then(|index| self.encounter_definition(index))
+                .is_some_and(|definition| {
+                    encounters::is_monopiece_encounter(definition.id)
+                        || content::dungeons::registry()
+                            .get(content::dungeons::MONO_ID)
+                            .is_some_and(|dungeon| {
+                                dungeon
+                                    .encounters()
+                                    .any(|encounter| encounter.id == definition.id)
+                            })
+                })
     }
 
     pub(super) fn plan_enemy_turn(&mut self) {
@@ -125,12 +138,9 @@ impl Game {
     }
 
     fn victory_revives_roster(&self) -> bool {
-        // Boss rewards lead to finish_boss, which revives the roster unless a custom map overrides it.
-        !self.simulator
-            && self.custom_boss_policy().is_none()
-            && self
-                .current_node
-                .is_some_and(|id| self.map.nodes[id].kind == NodeKind::Boss)
+        // The roster revives only after a boss that leads to more floors.
+        self.node_kind() == Some(NodeKind::Boss)
+            && self.boss_reward_continuation() == RewardContinuation::NextFloor
     }
     pub(super) fn enemy_step(&mut self) -> Result<(), String> {
         let action = self.enemy_choice()?;

@@ -203,7 +203,7 @@ export function NodeInspectorDrawer({
                 >
                   <div className="ed-encounter-head">
                     <strong>{encounter.name}</strong>
-                    <span>{encounter.dungeon_name ?? floorLabel(encounter.floor)}</span>
+                    <span>{floorLabel(encounter.floor, encounter.final)}</span>
                   </div>
                   <small>{encounter.description}</small>
                   {previewPieces.length > 0 && (

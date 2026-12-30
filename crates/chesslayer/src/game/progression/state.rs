@@ -15,6 +15,7 @@ pub struct TraversalSave {
     #[serde(with = "crate::save::u64_string")]
     pub cleared_stages: u64,
     pub bosses_defeated: u32,
+    pub prior_floor_elites: u32,
 }
 
 use super::{ActMap, Game};
@@ -29,6 +30,7 @@ impl Game {
             last_counted_node: self.last_counted_node.map(|id| id as u32),
             cleared_stages: self.cleared_stages,
             bosses_defeated: self.bosses_defeated,
+            prior_floor_elites: self.prior_floor_elites,
         }
     }
 }

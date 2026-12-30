@@ -86,15 +86,6 @@ impl ActMap {
                     .as_ref()
                     .map(|key| ctx.field("relic").relic(key))
                     .transpose()?;
-                if matches!(
-                    node.kind,
-                    NodeKind::Combat | NodeKind::Elite | NodeKind::Boss
-                ) && encounter.is_none()
-                {
-                    return Err(ctx
-                        .field("encounter")
-                        .invalid("combat node requires an encounter"));
-                }
                 if encounter.is_some()
                     && !matches!(
                         node.kind,

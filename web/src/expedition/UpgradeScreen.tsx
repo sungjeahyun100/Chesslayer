@@ -176,6 +176,10 @@ export function UpgradeScreen({
   const ownedImperfect = quantity(imperfectEvolution);
   const ownedPerfect = quantity(perfectEvolution);
   const canAffordAny = ownedImperfect >= 1 || ownedPerfect >= 1;
+  const evolveDone = state.phase === "rest"
+    ? state.rest?.evolve_done === true
+    : state.event?.service === "enhance" && state.event.remaining <= 0;
+  const upgradeLockReason = evolveDone ? "이번 방문의 강화 기회를 모두 사용했습니다." : undefined;
 
   // Clamp temporary stone slots if inventory changed (e.g. conversion or extraction).
   useEffect(() => {
@@ -322,10 +326,7 @@ export function UpgradeScreen({
   const isAnimating = animPhase === "channeling" || animPhase === "success";
   const currentSpec = specByKind.get(piece.kind);
   const currentExtraction = growth.extractions.find((entry) => entry.piece_id === piece.id);
-  const treePiece = {
-    ...piece,
-    can_upgrade: state.upgrade_paths.some((path) => path.from === piece.kind && path.unlocked),
-  };
+  const focusLocked = isAnimating || evolveDone;
 
   const focusedEdge = focusedTarget !== null
     ? state.upgrade_paths.find((path) => path.from === piece.kind && path.to === focusedTarget)
@@ -349,8 +350,8 @@ export function UpgradeScreen({
   const canExecuteFocus = Boolean(
     focusedEdge?.unlocked
     && activeStoneChoice
+    && !focusLocked
     && (state.phase === "rest" || state.event?.service === "enhance")
-    && !isAnimating
     && (activeStoneChoice.stone === "perfect"
       ? ownedPerfect >= activeStoneChoice.count
       : ownedImperfect >= activeStoneChoice.count),
@@ -380,7 +381,7 @@ export function UpgradeScreen({
   }
 
   function handleEnterFocus(targetKind: number) {
-    if (isAnimating) return;
+    if (focusLocked) return;
     setFocusedTarget(targetKind);
     setImperfectSlots(0);
     setUsePerfect(false);
@@ -390,7 +391,7 @@ export function UpgradeScreen({
   }
 
   function handleSlotClick(slotIndex: number) {
-    if (isAnimating) return;
+    if (focusLocked) return;
     if (animPhase === "failure") setAnimPhase("idle");
     setUsePerfect(false);
     const maxUsable = Math.min(3, ownedImperfect);
@@ -404,7 +405,7 @@ export function UpgradeScreen({
   }
 
   function handleTogglePerfect() {
-    if (isAnimating || ownedPerfect < 1) return;
+    if (focusLocked || ownedPerfect < 1) return;
     if (animPhase === "failure") setAnimPhase("idle");
     setUsePerfect((cur) => {
       const next = !cur;
@@ -461,10 +462,11 @@ export function UpgradeScreen({
   }
 
   function renderRollout(ctx: UpgradeTreeRolloutContext) {
-    const { node, status, lockReason, directEdge, onClose } = ctx;
+    const { node, status, directEdge, onClose } = ctx;
+    const lockReason = upgradeLockReason ?? ctx.lockReason;
     const nodeSpec = specByKind.get(node.kind);
     const diff = directEdge ? summarizePieceDiff(currentSpec, nodeSpec, directEdge) : null;
-    const canEnhance = status === "available" && Boolean(directEdge) && !isAnimating;
+    const canEnhance = status === "available" && Boolean(directEdge) && !focusLocked;
 
     return (
       <div className="expedition-rollout-body">
@@ -535,14 +537,14 @@ export function UpgradeScreen({
           </p>
         )}
 
-        {lockReason && status !== "current" && (
+        {lockReason && (
           <p className={`expedition-rollout-reason is-${status}`} role="note">
             {lockReason}
           </p>
         )}
 
         <div className="expedition-rollout-actions">
-          {directEdge || status === "available" || status === "insufficient_material" || status === "locked" ? (
+          {evolveDone || directEdge || status === "available" || status === "insufficient_material" || status === "locked" ? (
             <button
               type="button"
               className="primary expedition-rollout-enhance-btn"
@@ -599,6 +601,13 @@ export function UpgradeScreen({
               </small>
             </div>
           </div>
+
+          <span
+            className={`expedition-rest-pill ${evolveDone ? "is-full" : "is-alive"}`}
+            role="status"
+          >
+            {evolveDone ? "강화 완료 (0/1)" : "강화 기회 1/1"}
+          </span>
         </div>
 
         <ConsumableBar
@@ -619,9 +628,10 @@ export function UpgradeScreen({
       <div className="expedition-upgrade-body">
         {state.upgrade_paths.some((p) => p.from === piece.kind || p.to === piece.kind) ? (
           <UpgradeTreeCanvas
-            piece={treePiece}
+            piece={piece}
             paths={state.upgrade_paths}
             acquired={currentExtraction?.acquired ?? []}
+            upgradeLockReason={upgradeLockReason}
             canAffordUpgrade={() => canAffordAny}
             insufficientMaterialReason="보유한 진화석이 부족합니다."
             selectedKind={selectedKind}
@@ -751,8 +761,7 @@ export function UpgradeScreen({
                   {[0, 1, 2].map((slotIdx) => {
                     const filled = !usePerfect && slotIdx < imperfectSlots;
                     const maxUsable = Math.min(3, ownedImperfect);
-                    const canAddMore = !isAnimating && imperfectSlots < maxUsable;
-                    const disabled = isAnimating || (!filled && !canAddMore);
+                    const disabled = focusLocked || (!filled && imperfectSlots >= maxUsable);
 
                     return (
                       <button
@@ -804,7 +813,7 @@ export function UpgradeScreen({
                     data-perfect-slot="true"
                     data-filled={usePerfect ? "true" : undefined}
                     className={`expedition-perfect-slot ${usePerfect ? "is-filled" : ""}`}
-                    disabled={isAnimating || ownedPerfect < 1}
+                    disabled={focusLocked || ownedPerfect < 1}
                     aria-pressed={usePerfect}
                     aria-label={
                       usePerfect
@@ -840,7 +849,7 @@ export function UpgradeScreen({
             {animPhase === "failure" && (
               <div className="expedition-focus-result is-failure" role="status">
                 <strong>강화 실패</strong>
-                <span>투입한 진화석이 소멸했습니다. 기존 기물 상태가 유지됩니다.</span>
+                <span>투입한 진화석이 소멸했고 이번 방문의 강화 기회를 사용했습니다.</span>
               </div>
             )}
 
@@ -862,11 +871,13 @@ export function UpgradeScreen({
                   ? "강화 진행 중…"
                   : animPhase === "success"
                     ? "진화 완료!"
-                    : activeStoneChoice
-                      ? activeStoneChoice.chance === 100
-                        ? `강화 실행 · 100% 확정 (${itemName(perfectEvolution)} 1개)`
-                        : `강화 실행 · 성공률 ${activeStoneChoice.chance}% (${itemName(imperfectEvolution)} ${activeStoneChoice.count}개)`
-                      : "진화석을 투입하세요"}
+                    : evolveDone
+                      ? "이번 방문 완료"
+                      : activeStoneChoice
+                        ? activeStoneChoice.chance === 100
+                          ? `강화 실행 · 100% 확정 (${itemName(perfectEvolution)} 1개)`
+                          : `강화 실행 · 성공률 ${activeStoneChoice.chance}% (${itemName(imperfectEvolution)} ${activeStoneChoice.count}개)`
+                        : "진화석을 투입하세요"}
               </button>
               <button
                 type="button"

@@ -21,7 +21,7 @@ const ALL_STONE_IDS: &[&str] = &[
 ];
 
 fn stone_phase_active(game: &Game) -> bool {
-    (game.phase == RunPhase::Rest || super::nodes::event::can_enhance(game))
+    (game.phase == RunPhase::Rest || super::nodes::event::can_use_enhance_service(game))
         && game.battle.phase == Phase::Finished
 }
 
@@ -155,8 +155,14 @@ pub(crate) fn evolve(
     stone: EvolutionStoneKind,
     count: u32,
 ) -> Result<(), String> {
+    if game.phase == RunPhase::Rest {
+        game.rest_state().ensure_can_evolve()?;
+    }
     if !stone_phase_active(game) {
         return Err("휴식 공간에서만 진화석을 사용할 수 있습니다.".into());
+    }
+    if game.phase == RunPhase::Event && !super::nodes::event::can_enhance(game) {
+        return Err("이번 방문의 기물 강화 기회를 모두 사용했습니다.".into());
     }
     let cost = EVOLUTION_COSTS
         .iter()
@@ -202,15 +208,24 @@ fn evolution_failed(game: &mut Game, kind: PieceType, count: u32) -> Result<(), 
 }
 
 fn extraction_lineage(piece: &PlayerPiece) -> Option<Vec<PieceType>> {
-    if piece.position.is_none() || piece.upgrades.is_empty() {
+    if piece.position.is_none() {
         return None;
     }
-    let lineage = upgrades::upgrade_tree().upgrade_lineage(
-        pieces::registry(),
-        piece.kind,
-        &piece.upgrades,
-    );
-    (lineage.len() - 1 == piece.upgrades.len()).then_some(lineage)
+    let tree = upgrades::upgrade_tree();
+    if !piece.upgrades.is_empty() {
+        let lineage = tree.upgrade_lineage(pieces::registry(), piece.kind, &piece.upgrades);
+        return (lineage.len() - 1 == piece.upgrades.len()).then_some(lineage);
+    }
+    let mut lineage = vec![piece.kind];
+    let mut current = piece.kind;
+    while let Some(previous) = tree.previous_permanent_upgrade(current) {
+        if lineage.contains(&previous) {
+            break;
+        }
+        lineage.push(previous);
+        current = previous;
+    }
+    (lineage.len() > 1).then_some(lineage)
 }
 
 fn extraction_targets(game: &Game) -> Vec<ItemTarget> {
@@ -233,7 +248,7 @@ fn extract(game: &mut Game, target: ItemTarget, refund: &str, per_node: u32) -> 
         .ok_or("기물이 없습니다.")?;
     let lineage =
         extraction_lineage(piece).ok_or("유효한 강화 기록이 있는 생존 기물을 선택하세요.")?;
-    let count = (piece.upgrades.len() as u32) * per_node;
+    let count = ((lineage.len() - 1) as u32) * per_node;
     let previous_kind = piece.kind;
     let root = *lineage.last().unwrap();
     piece.kind = root;
@@ -262,14 +277,15 @@ pub(crate) fn view(game: &Game) -> GrowthView {
         .iter()
         .filter_map(|piece| {
             let mut lineage = extraction_lineage(piece)?;
+            let steps = lineage.len() - 1;
             let root = lineage.pop().unwrap();
             lineage.reverse();
             Some(ExtractionView {
                 piece_id: piece.id,
                 root_name: catalog.piece_name(root),
                 acquired: lineage,
-                imperfect: piece.upgrades.len() * IMPERFECT_REFUND as usize,
-                perfect: piece.upgrades.len() * PERFECT_REFUND as usize,
+                imperfect: steps * IMPERFECT_REFUND as usize,
+                perfect: steps * PERFECT_REFUND as usize,
             })
         })
         .collect();

@@ -8,7 +8,8 @@ import { expeditionLabel, expeditionStageLabel } from "./progress";
 import { rarityNames } from "./rarity";
 import type { RestOption, Snapshot } from "./types";
 
-export function AbandonConfirmDialog({ onCancel, onConfirm }: {
+export function AbandonConfirmDialog({ clearedStages, onCancel, onConfirm }: {
+  clearedStages: number;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -47,6 +48,11 @@ export function AbandonConfirmDialog({ onCancel, onConfirm }: {
       >
         <h3 id="expedition-abandon-title">원정 포기 확인</h3>
         <p>현재 진행 중인 원정을 포기하시겠습니까? 포기하면 현재 원정은 패배로 종료되며 이어할 수 없습니다.</p>
+        <p className="expedition-abandon-notice">
+          {clearedStages === 0
+            ? "전투 승리 기록이 없어 포기 시 보상을 받을 수 없습니다."
+            : "원정을 포기하면 패배 보상의 80%만 정산됩니다."}
+        </p>
         <div className="expedition-abandon-actions">
           <button
             type="button"
@@ -70,12 +76,13 @@ export function AbandonConfirmDialog({ onCancel, onConfirm }: {
   );
 }
 
-export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgrade, onDeveloperSetResources }: {
+export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgrade, onDeveloperSetResources, onRequestFactoryReset }: {
   state: Snapshot;
   onClose: () => void;
   developerMode?: boolean;
   onUpgrade?: (id: number, target: number) => void;
   onDeveloperSetResources?: (resources: { gold?: number; mana?: number; inventory?: Record<string, number> }) => boolean;
+  onRequestFactoryReset?: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -117,7 +124,7 @@ export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgr
     document.body.style.overflow = "hidden";
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
       if (event.key !== "Tab" || !dialogRef.current) return;
       const focusable = [...dialogRef.current.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
       if (!focusable.length) return;
@@ -148,11 +155,6 @@ export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgr
               CHESSLAYER · {expeditionStageLabel(state)} · {expeditionLabel(state)}
             </p>
             <h2 id="expedition-status-title">원정 현황</h2>
-            {state.expedition?.kind === "chronicle" && state.expedition.dungeons.length > 0 && (
-              <p className="expedition-status-route">
-                진행 순서: {state.expedition.dungeons.map((d, i) => `${i + 1}층 ${d.name}`).join(" → ")}
-              </p>
-            )}
           </div>
           <button className="expedition-status-close" ref={closeRef} onClick={onClose} aria-label="원정 현황 닫기">닫기 ×</button>
         </header>
@@ -231,6 +233,7 @@ export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgr
                   <div className="status-dev-row">
                     <span>골드</span>
                     <div className="status-dev-controls">
+                      <button type="button" aria-label="골드 0으로 초기화" onClick={() => onDeveloperSetResources({ gold: 0 })}>0</button>
                       <button type="button" onClick={() => onDeveloperSetResources({ gold: Math.max(0, state.gold - 10) })}>-10</button>
                       <button type="button" onClick={() => onDeveloperSetResources({ gold: Math.max(0, state.gold - 1) })}>-1</button>
                       <input
@@ -297,6 +300,17 @@ export function ExpeditionStatus({ state, onClose, developerMode = false, onUpgr
                     </div>
                   ))}
                 </div>
+                {onRequestFactoryReset && (
+                  <div className="status-dev-danger">
+                    <button
+                      type="button"
+                      className="status-dev-reset-button"
+                      onClick={onRequestFactoryReset}
+                    >
+                      공장 초기화 (신규 유저 상태)
+                    </button>
+                  </div>
+                )}
               </section>
             )}
         </div>

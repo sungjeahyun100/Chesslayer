@@ -92,7 +92,7 @@ pub(super) fn dispatch(
             }
         }
         (
-            EventService::Enhance { .. },
+            EventService::Enhance { remaining, .. },
             EventAction::Evolve {
                 piece_id,
                 target,
@@ -100,7 +100,11 @@ pub(super) fn dispatch(
                 count,
             },
         ) => {
+            if *remaining == 0 {
+                return Err("이번 방문의 기물 강화 기회를 모두 사용했습니다.".into());
+            }
             growth::evolve(game, piece_id, target, stone, count)?;
+            *remaining -= 1;
         }
         (EventService::Enhance { .. }, EventAction::UseItem { id, target }) => {
             game.use_item(&id, target)?

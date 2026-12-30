@@ -1,6 +1,6 @@
 import { supabase } from "./supabaseClient";
 import { localProfileSaves, type ProfileSaveAdapter } from "../game/profileSaveAdapter";
-import { localRunSaves, type RunSaveAdapter } from "../game/runSaveAdapter";
+import { encodeStoredRun, localRunSaves, type RunSaveAdapter } from "../game/runSaveAdapter";
 
 // A successful import leaves the guest originals intact.
 export async function migrateGuestSavesIfRemoteEmpty(
@@ -18,7 +18,9 @@ export async function migrateGuestSavesIfRemoteEmpty(
   // Preserve old local developer saves without importing them into ordinary accounts.
   if (!canUseDeveloperMode && (run?.developerRun || (profile && isDeveloperFormation(profile)))) return false;
   const { data, error } = await supabase.rpc("migrate_guest_saves", {
-    expected_user_id: remoteProfile.userId, guest_profile: profile, guest_run: run?.state ?? null,
+    expected_user_id: remoteProfile.userId, guest_profile: profile,
+    guest_run: run?.preserved && (canUseDeveloperMode || !run.preserved.developerRun)
+      ? encodeStoredRun(run) : run?.state ?? null,
     guest_developer_run: run?.developerRun ?? false,
   });
   if (error) throw error;

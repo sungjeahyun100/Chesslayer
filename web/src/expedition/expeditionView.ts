@@ -92,6 +92,8 @@ export interface RestHubView {
   recruit_done: boolean;
   recruit_skipped: boolean;
   recruited_kind: number | null;
+  revive_done: boolean;
+  evolve_done: boolean;
   has_free_slot: boolean;
   skip_gold: number;
   recruit_offers: RestStarterOffer[];

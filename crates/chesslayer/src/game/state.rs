@@ -27,17 +27,21 @@ pub struct GameStateSave {
     pub ascension: u8,
     #[serde(default)]
     pub battle_time_remaining_ms: Option<u32>,
-    pub route: RouteSave,
     pub seed: u32,
     pub floor: u32,
     #[serde(with = "crate::save::tagged")]
     pub phase: RunPhase,
     pub map: ActMapSave,
+    pub boss_lineup: Vec<PieceKey>,
     pub traversal: TraversalSave,
     pub resources: ResourcesSave,
     pub inventory: InventorySave,
     pub next_recruit_id: PieceId,
     pub recruited_pieces: Vec<RecruitedPieceSave>,
+    pub evolution_discoveries: Map<PieceKey, u32>,
+    pub starting_spawn_cost: u32,
+    #[serde(default)]
+    pub abandoned: bool,
     pub nodes: NodeStatesSave,
     pub battle: BattleSave,
     pub enemy: EnemyTurnSave,
@@ -100,17 +104,9 @@ impl Game {
     }
 
     pub fn restore_state(save: GameSave) -> Result<Self, SaveError> {
-        Self::restore_state_with_registry(save, content::dungeons::registry())
-    }
-
-    pub fn restore_state_with_registry(
-        save: GameSave,
-        dungeons: &'static content::dungeons::DungeonRegistry,
-    ) -> Result<Self, SaveError> {
-        let ctx = save.header.context_with_dungeons(
+        let ctx = save.header.context(
             "save",
             !matches!(save.current.session, SessionSave::Run),
-            dungeons,
         )?;
         let mut current = Self::restore_current(save.current, &ctx.field("current"))?;
         if let Some(checkpoint) = save.checkpoint {
@@ -142,13 +138,17 @@ impl Game {
             expedition_id: self.expedition_id.clone(),
             ascension: self.ascension,
             battle_time_remaining_ms: self.battle_time_remaining_ms,
-            route: self.route.export_state(),
             seed: self.seed,
             floor: self.floor,
             phase: self.phase,
             map: self
                 .map
                 .export_state(|index| self.encounter_definition(index)),
+            boss_lineup: self
+                .boss_lineup
+                .iter()
+                .map(|&kind| piece_key(kind))
+                .collect(),
             traversal: self.export_traversal(),
             resources: ResourcesSave {
                 relics: self
@@ -173,6 +173,9 @@ impl Game {
                     source: record.source,
                 })
                 .collect(),
+            evolution_discoveries: self.evolution_discoveries.clone(),
+            starting_spawn_cost: self.starting_spawn_cost,
+            abandoned: self.abandoned,
             nodes: self.nodes.export_state(),
             battle: self.battle.export_state(),
             enemy: self.export_enemy_turn(),
@@ -191,12 +194,25 @@ impl Game {
                 .field("expedition_id")
                 .invalid("expedition_id cannot be empty"));
         }
-        let route = ExpeditionRoute::restore_state(state.route, &ctx.field("route"))?;
-        if state.floor == 0 || (!simulator && state.floor != route.current_floor()) {
+        if state.floor == 0 || (!simulator && state.floor > EXPEDITION_FLOORS) {
             return Err(ctx.field("floor").invalid("invalid expedition floor"));
         }
         let battle = Battle::restore_in_context(state.battle, &ctx.field("battle"))?;
         let map = ActMap::restore_state(state.map, &ctx.field("map"))?;
+        let boss_lineup_vec = state
+            .boss_lineup
+            .iter()
+            .enumerate()
+            .map(|(index, key)| ctx.field("boss_lineup").index(index).piece(key))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !encounters::is_valid_boss_lineup(&boss_lineup_vec) {
+            return Err(ctx
+                .field("boss_lineup")
+                .invalid("invalid expedition boss lineup"));
+        }
+        let boss_lineup: [PieceType; EXPEDITION_FLOORS as usize] = boss_lineup_vec
+            .try_into()
+            .expect("validated boss lineup length");
         let traversal = state.traversal;
         traversal.validate(&map, expedition_debugger, &ctx.field("traversal"))?;
         let current_node = traversal.current_node.map(|id| id as usize);
@@ -277,6 +293,13 @@ impl Game {
                 })
             })
             .collect::<Result<Vec<_>, SaveError>>()?;
+        for (key, &count) in &state.evolution_discoveries {
+            let ctx = ctx.field("evolution_discoveries");
+            ctx.piece(key)?;
+            if count == 0 {
+                return Err(ctx.invalid("discovery counts must be positive"));
+            }
+        }
         if state.history.log.len() > 60 {
             return Err(ctx
                 .field("history.log")
@@ -288,13 +311,15 @@ impl Game {
             debug_log,
             debug_events,
             bosses_defeated: traversal.bosses_defeated,
+            prior_floor_elites: traversal.prior_floor_elites,
             battle,
             expedition_id: state.expedition_id,
             ascension: state.ascension,
             battle_time_remaining_ms: state.battle_time_remaining_ms,
             recruited_pieces,
-            dungeons: ctx.dungeons,
-            route,
+            evolution_discoveries: state.evolution_discoveries,
+            starting_spawn_cost: state.starting_spawn_cost,
+            abandoned: state.abandoned,
             nodes,
             debug,
             next_recruit_id: state.next_recruit_id,
@@ -304,6 +329,7 @@ impl Game {
             carried_attack: resources.carried_attack,
             phase: state.phase,
             map,
+            boss_lineup,
             current_node,
             path: traversal.path.into_iter().map(|id| id as usize).collect(),
             completed: traversal
@@ -339,7 +365,6 @@ impl Game {
     fn validate_saved_boundary(&self, ctx: &RestoreContext) -> Result<(), SaveError> {
         if self.ascension > MAX_ASCENSION
             || (!self.is_product_run() && self.ascension != 0)
-            || (self.route.kind != ExpeditionKind::Chronicle && self.ascension != 0)
         {
             return Err(ctx.field("ascension").invalid("invalid ascension level"));
         }
@@ -352,6 +377,24 @@ impl Game {
         };
         if !valid_timer {
             return Err(ctx.field("battle_time_remaining_ms").invalid("invalid battle timer"));
+        }
+        if self.abandoned && self.phase != RunPhase::Defeat {
+            return Err(ctx
+                .field("abandoned")
+                .invalid("abandoned expedition must be in defeat phase"));
+        }
+        if self.is_product_run() {
+            // A won boss is counted immediately, before its reward advances the floor.
+            let won_boss = self.last_counted_node.is_some_and(|id| self.map.nodes[id].kind == NodeKind::Boss);
+            if self.bosses_defeated != self.floor - 1 + u32::from(won_boss) {
+                return Err(ctx.field("floor").invalid("floor disagrees with defeated bosses"));
+            }
+            if self.prior_floor_elites > (self.floor - 1) * MAP_ROWS as u32 {
+                return Err(ctx.field("traversal.prior_floor_elites").invalid("invalid prior elite count"));
+            }
+            if !self.map.has_seeded_topology(self.seed, self.floor) {
+                return Err(ctx.field("map").invalid("invalid expedition floor topology"));
+            }
         }
         let kind = self.node_kind();
         let visit = self.nodes.event.active.as_ref();

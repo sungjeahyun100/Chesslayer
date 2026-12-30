@@ -1,7 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PieceImage } from "./PieceImage";
-import type { Command, MapNode, NodeKind, Snapshot } from "./types";
-import { expeditionLabel, expeditionStageLabel, floorName } from "./progress";
+import type { BossPreview, Command, MapNode, NodeKind, Snapshot } from "./types";
+import { expeditionLabel } from "./progress";
 
 export const nodeTypes: Record<NodeKind, { icon: ReactNode; label: string }> = {
   combat: { icon: "⚔", label: "일반 전투" },
@@ -70,23 +70,29 @@ function nodePositionError(seed: number, id: number, axis: 0 | 1): number {
 export function ActMap({
   state,
   send,
+  toolbar,
   onClose,
   inventory,
   coveredByReward = false,
   overlay = false,
+  onInspectBoss,
 }: {
   state: Snapshot;
   send: (command: Command) => void;
+  toolbar: ReactNode;
   onClose?: () => void;
   inventory?: ReactNode;
   coveredByReward?: boolean;
   overlay?: boolean;
+  onInspectBoss?: (boss: BossPreview, sourceRect: DOMRect | null) => void;
 }) {
   const { map } = state;
   const top = useRef<HTMLElement>(null);
+  const bossPreview = map.boss_preview ?? null;
+  const [bossTooltipOpen, setBossTooltipOpen] = useState(false);
   useLayoutEffect(() => {
     const position = top.current?.querySelector<HTMLElement>(
-      map.current === null ? '.map-node[data-row="0"]' : ".map-node-slot.is-current",
+      map.current === null ? ".map-node-slot.is-available" : ".map-node-slot.is-current",
     );
     position?.scrollIntoView({ behavior: "instant", block: "center" });
   }, [state.floor, state.map.current]);
@@ -113,50 +119,20 @@ export function ActMap({
   const chartHeight = 58 + (map.rows - 1) * rowGap + 92;
   const choose = (id: number) => send({ type: "select_node", id });
   return (
-    <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-floor={state.floor} data-dungeon={state.expedition?.dungeon_id} ref={top}>
-      <div className="map-heading">
-        <div>
-          <p className="eyebrow">{expeditionStageLabel(state)}</p>
-          <h1>{state.expedition?.dungeon_name ?? floorName(state.floor)}</h1>
-          <p>{state.expedition?.dungeon_description ?? "하나의 원정, 당신이 고르는 길."} · 금화 {state.gold}</p>
-        </div>
-        <div className="map-progress">
-          <strong>{map.nodes.filter((n) => n.visited).length}</strong>
-          <span>{` / ${map.rows}개 지점 완료`}</span>
-          {overlay && onClose && (
-            <button className="primary" onClick={onClose}>
-              {ended ? "원정 결과로 돌아가기" : "진행 중인 노드로 돌아가기"} →
-            </button>
-          )}
-        </div>
-      </div>
-      {state.expedition?.kind === "chronicle" && state.expedition.dungeons.length > 0 && (
-        <ol className="chronicle-progress-bar" aria-label="크로니클 진행 순서">
-          {state.expedition.dungeons.map((dungeon, index) => {
-            const floorNum = index + 1;
-            const currentFloor = state.expedition.floor;
-            const statusClass = floorNum < currentFloor
-              ? "is-cleared"
-              : floorNum === currentFloor
-                ? "is-current"
-                : "is-upcoming";
-            return (
-              <li
-                key={`${dungeon.id}-${index}`}
-                className={`chronicle-progress-step ${statusClass}`}
-                aria-current={floorNum === currentFloor ? "step" : undefined}
-              >
-                <span className="chronicle-progress-floor">{floorNum}층</span>
-                <strong>{dungeon.name}</strong>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      {inventory}
+    <main className={`act-map-screen ${overlay ? "map-overlay" : ""}`} data-phase={mapPhase ? "map" : state.phase} data-floor={state.floor} ref={top}>
+      <header className="map-heading">
+        <h1>{expeditionLabel(state)} <span>/ {state.expedition.total_floors}층</span></h1>
+        <span className="map-progress">{map.nodes.filter((n) => n.visited).length} / {map.rows}개 지점 완료</span>
+        {overlay && onClose && (
+          <button className="primary" onClick={onClose}>
+            {ended ? "원정 결과로 돌아가기" : "진행 중인 노드로 돌아가기"} →
+          </button>
+        )}
+        {toolbar}
+      </header>
       <div className="map-content">
+        {inventory}
         <section className="map-chart" aria-label={`${expeditionLabel(state)} 전체 경로`} style={{ height: chartHeight }}>
-          <div className="map-direction">보스를 향해 ↑</div>
           <svg
             className="map-connections"
             viewBox={`0 0 500 ${chartHeight}`}
@@ -204,34 +180,82 @@ export function ActMap({
                 );
               })}
           </svg>
-          {map.nodes.map((node) => (
-            <div
-              key={node.id}
-              className={`map-node-slot kind-${node.kind} ${node.current ? "is-current" : ""} ${node.visited ? "is-visited" : ""} ${node.available ? "is-available" : ""} ${node.reward_revisit ? "has-reward-history" : ""} ${node.skipped ? "is-skipped" : ""}`}
-              style={{ left: `${x(node) / 5}%`, top: `${(y(node) / chartHeight) * 100}%` }}
-            >
-              {node.current && <span className="current-marker">현재</span>}
-              <button
-                className="map-node"
-                data-node-id={node.id}
-                data-kind={node.kind}
-                data-row={node.row}
-                data-lane={node.lane}
-                data-next={node.next.join(",")}
-                data-status={status(node)}
-                disabled={!node.available && !node.reward_revisit}
-                onClick={() => choose(node.id)}
-                title={`${nodeTypes[node.kind].label}${node.kind === "boss" ? ` · ${node.name}` : ""} · ${status(node)}`}
-                aria-label={`${node.kind === "boss" ? "별도 보스 노드" : `${node.row + 1}단계 경로 ${column(node) + 1}`} · ${nodeTypes[node.kind].label}${node.kind === "boss" ? ` · ${node.name}` : ""} · ${status(node)}`}
-                aria-current={node.current ? "location" : undefined}
+          {map.nodes.map((node) => {
+            const preview = node.kind === "boss" && !node.visited ? bossPreview : null;
+            const inspectBoss = (sourceEl: Element | null) => {
+              if (!preview || !onInspectBoss) return;
+              const img = sourceEl?.querySelector<HTMLElement>(".piece-image") ?? sourceEl;
+              onInspectBoss(preview, img?.getBoundingClientRect() ?? null);
+            };
+            const bossDetailText = preview ? `${preview.name} · ${preview.summary}` : node.name;
+            return (
+              <div
+                key={node.id}
+                className={`map-node-slot kind-${node.kind} ${node.current ? "is-current" : ""} ${node.visited ? "is-visited" : ""} ${node.available ? "is-available" : ""} ${node.reward_revisit ? "has-reward-history" : ""} ${node.skipped ? "is-skipped" : ""}`}
+                style={{ left: `${x(node) / 5}%`, top: `${(y(node) / chartHeight) * 100}%` }}
+                onMouseEnter={preview ? () => setBossTooltipOpen(true) : undefined}
+                onMouseLeave={preview ? () => setBossTooltipOpen(false) : undefined}
+                onContextMenu={preview ? (event) => {
+                  event.preventDefault();
+                  inspectBoss(event.currentTarget);
+                } : undefined}
               >
-                <span aria-hidden="true">
-                  {node.visited ? "✓" : nodeTypes[node.kind].icon}
-                </span>
-              </button>
-              {node.unclaimed_reward && <span className="map-reward-badge" aria-label="미획득 보상">✦</span>}
-            </div>
-          ))}
+                {node.current && <span className="current-marker">현재</span>}
+                <button
+                  className="map-node"
+                  data-node-id={node.id}
+                  data-kind={node.kind}
+                  data-row={node.row}
+                  data-lane={node.lane}
+                  data-next={node.next.join(",")}
+                  data-status={status(node)}
+                  data-boss-key={preview?.key}
+                  disabled={!node.available && !node.reward_revisit}
+                  onClick={() => choose(node.id)}
+                  title={`${nodeTypes[node.kind].label}${node.kind === "boss" ? ` · ${bossDetailText}` : ""} · ${status(node)}`}
+                  aria-label={`${node.kind === "boss" ? "별도 보스 노드" : `${node.row + 1}단계 경로 ${column(node) + 1}`} · ${nodeTypes[node.kind].label}${node.kind === "boss" ? ` · ${bossDetailText}` : ""} · ${status(node)}`}
+                  aria-current={node.current ? "location" : undefined}
+                >
+                  <span aria-hidden="true">
+                    {node.visited ? "✓" : preview ? (
+                      <PieceImage
+                        pieceKey={preview.key}
+                        owner={1}
+                        name={preview.name}
+                        className="map-boss-icon"
+                      />
+                    ) : nodeTypes[node.kind].icon}
+                  </span>
+                </button>
+                {preview && (
+                  <>
+                    <button
+                      type="button"
+                      className="map-boss-label"
+                      data-boss-preview={preview.key}
+                      onClick={(event) => {
+                        const slot = event.currentTarget.closest(".map-node-slot");
+                        inspectBoss(slot);
+                      }}
+                      onFocus={() => setBossTooltipOpen(true)}
+                      onBlur={() => setBossTooltipOpen(false)}
+                      aria-label={`${preview.name} 정보 보기`}
+                    >
+                      {preview.name}
+                    </button>
+                    {bossTooltipOpen && (
+                      <div className="map-boss-tooltip" role="tooltip">
+                        <strong>{preview.name}</strong>
+                        <p>{preview.summary}</p>
+                        {onInspectBoss && <small>클릭 또는 우클릭으로 상세 보기</small>}
+                      </div>
+                    )}
+                  </>
+                )}
+                {node.unclaimed_reward && <span className="map-reward-badge" aria-label="미획득 보상">✦</span>}
+              </div>
+            );
+          })}
         </section>
 
       </div>

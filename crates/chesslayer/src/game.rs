@@ -1,4 +1,4 @@
-use crate::ascension::{validate_starting_position_for_ascension, AscensionRules, MAX_ASCENSION};
+use crate::ascension::{AscensionRules, MAX_ASCENSION};
 use crate::content::relics::{enables as relics_enable, RelicOpening, RunRule};
 use crate::{
     ai::{self, EnemyIntent, EnemyPolicy, IntentPolicy, IntentSlot, StandardTier},
@@ -7,10 +7,8 @@ use crate::{
     map::*,
     *,
 };
-use crate::profile::{
-    ExpeditionSurvivor, RecruitmentSource, StartingPosition, FIRST_STARTING_PIECE_ID,
-};
-use crate::save::GameSave;
+use crate::profile::{roster_spawn_cost, RecruitmentSource, StartingPosition};
+use crate::save::{GameSave, PieceKey};
 use serde::{Deserialize, Serialize};
 mod battle_flow;
 pub(crate) mod enemy_turn;
@@ -23,12 +21,10 @@ pub(crate) mod nodes;
 pub(crate) mod progression;
 pub(crate) mod rewards;
 mod roster;
-pub(crate) mod route;
 pub(crate) mod shop;
 mod snapshot;
 #[cfg(test)]
 mod ascension_tests;
-pub use route::{ExpeditionKind, ExpeditionOutcome, ExpeditionRoute};
 pub use snapshot::*;
 #[cfg(test)]
 mod expansion_tests;
@@ -47,6 +43,13 @@ pub use nodes::rest::RestHubView;
 pub use roster::{starting_roster, RecruitPlacement};
 pub use shop::{ShopIncinerationView, ShopOffer, ShopOfferView, ShopProduct, ShopRosterView};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpeditionOutcome {
+    Victory,
+    Defeat,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -211,9 +214,8 @@ pub struct ExpeditionSummary {
     pub settlement_id: String,
     pub outcome: Option<ExpeditionOutcome>,
     pub is_product_run: bool,
-    pub expedition_kind: ExpeditionKind,
+    pub earns_meta_rewards: bool,
     pub ascension: u8,
-    pub dungeon_ids: Vec<String>,
     pub recruited_pieces: Vec<RecruitedPieceSummary>,
 }
 
@@ -224,13 +226,15 @@ pub struct Game {
     pub debug_log: Vec<String>,
     pub debug_events: Vec<serde_json::Value>,
     pub bosses_defeated: u32,
+    prior_floor_elites: u32,
     pub battle: Battle,
     expedition_id: String,
     ascension: u8,
     battle_time_remaining_ms: Option<u32>,
     recruited_pieces: Vec<RecruitedPieceRecord>,
-    dungeons: &'static content::dungeons::DungeonRegistry,
-    route: ExpeditionRoute,
+    evolution_discoveries: BTreeMap<PieceKey, u32>,
+    starting_spawn_cost: u32,
+    abandoned: bool,
     nodes: nodes::NodeStates,
     debug: debugger::DebugState,
     next_recruit_id: PieceId,
@@ -241,6 +245,7 @@ pub struct Game {
     carried_attack: BTreeMap<PieceId, i32>,
     pub phase: RunPhase,
     pub map: ActMap,
+    boss_lineup: [PieceType; EXPEDITION_FLOORS as usize],
     pub current_node: Option<usize>,
     pub path: Vec<usize>,
     pub completed: Vec<usize>,
@@ -286,150 +291,54 @@ impl Game {
     }
 
     pub fn new(seed: u32) -> Result<Self, String> {
-        Self::new_dungeon(seed, content::dungeons::OPENING_ID)
+        Self::new_with_starting_position(seed, &StartingPosition::default_formation(), None)
     }
 
-    pub fn new_dungeon(seed: u32, dungeon_id: &str) -> Result<Self, String> {
-        Self::new_dungeon_with_registry(seed, dungeon_id, content::dungeons::registry())
-    }
-
-    pub fn new_dungeon_with_registry(
-        seed: u32,
-        dungeon_id: &str,
-        dungeons: &'static content::dungeons::DungeonRegistry,
-    ) -> Result<Self, String> {
-        Self::new_with_route(seed, ExpeditionRoute::dungeon(dungeon_id), dungeons)
-    }
-
-    pub fn new_chronicle(seed: u32) -> Result<Self, String> {
-        Self::new_chronicle_with_registry(seed, content::dungeons::registry())
-    }
-
-    pub fn new_chronicle_with_registry(
-        seed: u32,
-        dungeons: &'static content::dungeons::DungeonRegistry,
-    ) -> Result<Self, String> {
-        Self::new_with_route(seed, ExpeditionRoute::chronicle(dungeons.chronicle_ids()), dungeons)
-    }
-
-    pub fn new_with_route(
-        seed: u32,
-        route: ExpeditionRoute,
-        dungeons: &'static content::dungeons::DungeonRegistry,
-    ) -> Result<Self, String> {
-        Self::new_with_route_and_starting_position(
-            seed,
-            route,
-            dungeons,
-            &StartingPosition::default_formation(),
-            None,
-        )
-    }
-
-    pub fn new_dungeon_with_profile(
-        seed: u32,
-        dungeon_id: &str,
-        profile: &crate::profile::Profile,
-        expedition_id: Option<String>,
-    ) -> Result<Self, String> {
-        let roster = profile.materialize_starting_roster().map_err(|err| err.to_string())?;
-        Self::new_with_route_and_roster(
-            seed,
-            ExpeditionRoute::dungeon(dungeon_id),
-            content::dungeons::registry(),
-            roster,
-            expedition_id,
-        )
-    }
-
-    pub fn new_chronicle_with_profile(
+    pub(crate) fn new_with_profile(
         seed: u32,
         profile: &crate::profile::Profile,
         expedition_id: Option<String>,
         ascension: u8,
         developer_mode: bool,
     ) -> Result<Self, String> {
-        if ascension <= MAX_ASCENSION && !developer_mode && ascension > profile.max_ascension_unlocked() {
-            return Err(format!("승천 {}단계 크로니클 클리어 시 해금됩니다.", ascension - 1));
+        if ascension > MAX_ASCENSION {
+            return Err(format!("승천 {ascension}단계는 선택할 수 없습니다."));
         }
-        validate_starting_position_for_ascension(profile.starting_position(), ascension)
-            .map_err(|err| err.to_string())?;
-        let roster = profile.materialize_starting_roster().map_err(|err| err.to_string())?;
-        let mut game = Self::new_with_route_and_roster(
-            seed,
-            ExpeditionRoute::chronicle(content::dungeons::registry().chronicle_ids()),
-            content::dungeons::registry(),
-            roster,
-            expedition_id,
-        )?;
+        if !developer_mode && ascension > profile.max_ascension_unlocked() {
+            return Err(format!("승천 {}단계 원정 완수 시 해금됩니다.", ascension - 1));
+        }
+        let roster = profile.materialize_roster().map_err(|err| err.to_string())?;
+        let mut game = Self::new_with_roster(seed, roster, expedition_id)?;
         game.ascension = ascension;
         Ok(game)
     }
 
-    pub fn new_dungeon_with_starting_position(
+    pub fn new_with_starting_position(
         seed: u32,
-        dungeon_id: &str,
-        starting_position: &StartingPosition,
-        expedition_id: Option<String>,
-    ) -> Result<Self, String> {
-        Self::new_with_route_and_starting_position(
-            seed,
-            ExpeditionRoute::dungeon(dungeon_id),
-            content::dungeons::registry(),
-            starting_position,
-            expedition_id,
-        )
-    }
-
-    pub fn new_chronicle_with_starting_position(
-        seed: u32,
-        starting_position: &StartingPosition,
-        expedition_id: Option<String>,
-    ) -> Result<Self, String> {
-        let dungeons = content::dungeons::registry();
-        Self::new_with_route_and_starting_position(
-            seed,
-            ExpeditionRoute::chronicle(dungeons.chronicle_ids()),
-            dungeons,
-            starting_position,
-            expedition_id,
-        )
-    }
-
-    pub fn new_with_route_and_starting_position(
-        seed: u32,
-        route: ExpeditionRoute,
-        dungeons: &'static content::dungeons::DungeonRegistry,
         starting_position: &StartingPosition,
         expedition_id: Option<String>,
     ) -> Result<Self, String> {
         let roster = starting_position
             .materialize_roster()
             .map_err(|err| err.to_string())?;
-        Self::new_with_route_and_roster(seed, route, dungeons, roster, expedition_id)
+        Self::new_with_roster(seed, roster, expedition_id)
     }
 
-    fn new_with_route_and_roster(
+    fn new_with_roster(
         seed: u32,
-        route: ExpeditionRoute,
-        dungeons: &'static content::dungeons::DungeonRegistry,
         roster: Vec<PlayerPiece>,
         expedition_id: Option<String>,
     ) -> Result<Self, String> {
-        route.validate(dungeons)?;
         let expedition_id = match expedition_id {
             Some(id) => {
                 if id.trim().is_empty() {
                     return Err("원정 식별자는 비어 있을 수 없습니다.".into());
                 }
-                id
+                id.trim().to_owned()
             }
             None => format!("seed-{seed}"),
         };
-        let floor = route.current_floor();
-        let dungeon = dungeons
-            .get(route.current_dungeon_id())
-            .expect("validated route dungeon");
+        let starting_spawn_cost = roster_spawn_cost(&roster);
         let mut battle = Battle::for_roster(roster).map_err(engine_error)?;
         battle.set_mana(0).map_err(engine_error)?;
         let game = Self {
@@ -438,13 +347,15 @@ impl Game {
             debug_log: vec![],
             debug_events: vec![],
             bosses_defeated: 0,
+            prior_floor_elites: 0,
             battle,
             expedition_id,
             ascension: 0,
             battle_time_remaining_ms: None,
             recruited_pieces: vec![],
-            dungeons,
-            route,
+            evolution_discoveries: BTreeMap::new(),
+            starting_spawn_cost,
+            abandoned: false,
             nodes: nodes::NodeStates::default(),
             debug: debugger::DebugState::default(),
             next_recruit_id: roster::FIRST_RECRUIT_ID,
@@ -453,12 +364,13 @@ impl Game {
             carried_health: BTreeMap::new(),
             carried_attack: BTreeMap::new(),
             phase: RunPhase::Map,
-            map: ActMap::generate_for_dungeon(seed, floor, dungeon),
+            map: ActMap::generate(seed),
+            boss_lineup: encounters::generate_boss_lineup(seed),
             current_node: None,
             path: vec![],
             completed: vec![],
             seed,
-            floor,
+            floor: 1,
             cleared_stages: 0,
             last_counted_node: None,
             gold: economy::STARTING_GOLD,
@@ -480,14 +392,25 @@ impl Game {
         Ok(game)
     }
 
-    pub fn route(&self) -> &ExpeditionRoute {
-        &self.route
+    pub(crate) fn total_floors(&self) -> u32 {
+        if self.simulator { self.floor } else { EXPEDITION_FLOORS }
     }
 
-    pub fn active_dungeon(&self) -> &'static content::dungeons::DungeonDefinition {
-        self.dungeons
-            .get(self.route.current_dungeon_id())
-            .expect("validated active dungeon")
+    pub fn boss_lineup(&self) -> &[PieceType; EXPEDITION_FLOORS as usize] {
+        &self.boss_lineup
+    }
+
+    pub fn floor_boss(&self, floor: u32) -> Option<PieceType> {
+        let index = usize::try_from(floor.checked_sub(1)?).ok()?;
+        self.boss_lineup.get(index).copied()
+    }
+
+    fn economy_tier(&self) -> u32 {
+        match self.floor {
+            1..=MID_BOSS_FLOOR => 1,
+            floor if floor < EXPEDITION_FLOORS => 2,
+            _ => 3,
+        }
     }
 
     pub fn ascension(&self) -> u8 {
@@ -506,45 +429,27 @@ impl Game {
         !self.simulator && !self.expedition_debugger
     }
 
-    pub fn clear_reward_dungeon_id(&self) -> String {
-        match self.route.kind {
-            ExpeditionKind::Dungeon => self.route.current_dungeon_id().to_string(),
-            ExpeditionKind::Chronicle => "chronicle".to_string(),
-        }
+    pub fn earns_meta_rewards(&self) -> bool {
+        self.is_product_run()
     }
 
-    pub fn clear_reward_seed(&self) -> u32 {
-        let mut hash = 0x811c_9dc5u32;
-        for byte in self.expedition_id.as_bytes() {
-            hash ^= u32::from(*byte);
-            hash = hash.wrapping_mul(0x0100_0193);
-        }
-        hash ^ self.seed.wrapping_mul(0x9e37_79b9) ^ self.cleared_stages as u32
+    pub fn abandoned(&self) -> bool {
+        self.abandoned
     }
 
-    pub fn surviving_pieces(&self) -> Vec<ExpeditionSurvivor> {
-        self.battle
-            .outcome()
-            .into_iter()
-            .filter(|piece| piece.position.is_some())
-            .map(|piece| {
-                let recruited = self
-                    .recruited_pieces
-                    .iter()
-                    .any(|record| record.piece_id == piece.id);
-                let is_starting = !recruited
-                    && piece.id >= FIRST_STARTING_PIECE_ID
-                    && piece.id < roster::FIRST_RECRUIT_ID;
-                ExpeditionSurvivor {
-                    source_piece_id: piece.id,
-                    kind: piece.kind,
-                    royal: piece.is_royal(),
-                    random_abilities: piece.random_abilities,
-                    is_starting,
-                    from_permanent_inventory: false,
-                }
-            })
-            .collect()
+    pub(crate) fn starting_spawn_cost(&self) -> u32 {
+        self.starting_spawn_cost
+    }
+
+    pub(crate) fn evolution_discoveries(&self) -> &BTreeMap<PieceKey, u32> {
+        &self.evolution_discoveries
+    }
+
+    pub(crate) fn elites_defeated(&self) -> u32 {
+        let current = self.completed.iter().copied().chain(
+            self.last_counted_node.filter(|id| !self.completed.contains(id))
+        ).filter(|&id| self.map.nodes[id].kind == NodeKind::Elite).count() as u32;
+        self.prior_floor_elites + current
     }
 
     pub fn expedition_summary(&self) -> ExpeditionSummary {
@@ -568,9 +473,8 @@ impl Game {
             settlement_id: format!("expedition:{}", self.expedition_id),
             outcome: self.outcome(),
             is_product_run: self.is_product_run(),
-            expedition_kind: self.route.kind,
+            earns_meta_rewards: self.earns_meta_rewards(),
             ascension: self.ascension,
-            dungeon_ids: self.route.dungeons.clone(),
             recruited_pieces,
         }
     }
@@ -587,11 +491,7 @@ impl Game {
         let definition = encounters::simulator_definition(config.encounter)
             .ok_or("등록되지 않은 전투 상대입니다.")?;
         Self::validate_relics(&config.relics)?;
-        let dungeons = content::dungeons::registry();
-        let dungeon_id = dungeons
-            .dungeon_for_encounter_id(definition.id)
-            .map_or(content::dungeons::OPENING_ID, |dungeon| dungeon.id);
-        let mut game = Self::new_dungeon_with_registry(config.seed, dungeon_id, dungeons)?;
+        let mut game = Self::new(config.seed)?;
         game.simulator = true;
         game.relics = config.relics.clone();
         let mut upgraded = HashSet::new();
@@ -620,19 +520,11 @@ impl Game {
         game.battle.redact_combat_events(&Default::default());
         Ok(game)
     }
-    fn generate_map(&self, seed: u32) -> ActMap {
-        ActMap::generate_for_dungeon(seed, self.floor, self.active_dungeon())
-    }
-
     fn encounter_definition(&self, index: usize) -> Option<&'static encounters::EncounterDefinition> {
         if self.simulator || self.expedition_debugger {
-            self.dungeons
-                .encounter_by_index(index)
-                .or_else(|| encounters::simulator_definition(index))
+            encounters::simulator_definition(index)
         } else {
-            self.dungeons
-                .encounter_by_index(index)
-                .or_else(|| encounters::encounter_definition(index))
+            encounters::encounter_definition(index)
         }
     }
 
@@ -784,7 +676,7 @@ impl Game {
     }
 
     fn can_retry_battle(&self) -> bool {
-        self.phase == RunPhase::Defeat && self.battle_start_checkpoint.is_some()
+        self.phase == RunPhase::Defeat && !self.earns_meta_rewards() && self.battle_start_checkpoint.is_some()
     }
 
     fn undo_battle_action(&mut self) -> Result<(), String> {
@@ -813,7 +705,7 @@ impl Game {
     }
 
     fn restore_battle_save(&self, save: GameSave) -> Result<Self, String> {
-        let mut restored = Self::restore_state_with_registry(save, self.dungeons)
+        let mut restored = Self::restore_state(save)
             .map_err(|error| error.to_string())?;
         restored.battle.combat_events.clear();
         Ok(restored)
@@ -850,6 +742,7 @@ impl Game {
         if self.simulator {
             return Err("전투 시뮬레이터에서는 원정을 포기할 수 없습니다.".into());
         }
+        self.abandoned = true;
         self.end_expedition_in_defeat("원정 포기");
         Ok(())
     }
@@ -938,7 +831,11 @@ mod save_tests {
 
     #[test]
     fn retry_replays_the_opening_after_each_defeat_and_victory_discards_history() {
-        let mut game = campaign_combat();
+        let mut game = Game::new(31).unwrap();
+        game.expedition_debugger = true;
+        game.grant_item(economy::PHILOSOPHERS, 1).unwrap();
+        let id = game.available_nodes()[0];
+        game.dispatch(Command::SelectNode { id }).unwrap();
         let opening = game.export_state();
         let mut expected_defeat = None;
         for _ in 0..2 {
@@ -1038,6 +935,7 @@ mod abandon_tests {
         game.dispatch(cmd).unwrap();
         assert_eq!(game.phase, RunPhase::Defeat);
         assert_eq!(game.outcome(), Some(ExpeditionOutcome::Defeat));
+        assert!(game.abandoned());
         assert!(game.log.last().is_some_and(|entry| entry == "원정 포기"));
         assert!(game.battle.pending_choice().is_none());
         assert!(game.battle.combat_events.is_empty());
@@ -1045,6 +943,7 @@ mod abandon_tests {
         let saved = game.export_state();
         let restored = Game::restore_state(saved).unwrap();
         assert_eq!(restored.phase, RunPhase::Defeat);
+        assert!(restored.abandoned());
         assert_eq!(restored.log, game.log);
     }
 

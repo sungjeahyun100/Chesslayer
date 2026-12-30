@@ -1,3 +1,4 @@
+import { useInspectionShortcut } from "../board/useInspectionShortcut";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { useAnchoredCellPopover } from "../board/boardDrag";
 import { BoardPiece } from "../board/BoardPiece";
@@ -142,6 +143,14 @@ export function EventBoard({
     return pieceImg?.getBoundingClientRect() ?? null;
   };
 
+  useInspectionShortcut("expedition", (source) => {
+    const cell = Number(source.dataset.cell);
+    const living = livingByCell.get(cell);
+    const dead = deadByOrigin.get(cell);
+    if (living) onInspectLiving(living, findPieceRect(living.id, cell));
+    else if (dead) onInspectDead(dead, findPieceRect(dead.id, cell));
+  });
+
   return (
     <div className="expedition-board-stage-wrap expedition-event-board-wrap">
       <div
@@ -158,24 +167,7 @@ export function EventBoard({
           <ChessBoard
             role="group"
             aria-label="이벤트 보드"
-            onContextMenu={(event) => {
-              const bounds = event.currentTarget.getBoundingClientRect();
-              const file = Math.floor(((event.clientX - bounds.left) / bounds.width) * 8);
-              const rank = Math.floor(((event.clientY - bounds.top) / bounds.height) * 8);
-              if (file < 0 || file >= 8 || rank < 0 || rank >= 8) return;
-              const cell = rank * 8 + file;
-              const living = livingByCell.get(cell);
-              if (living) {
-                event.preventDefault();
-                onInspectLiving(living, findPieceRect(living.id, cell));
-                return;
-              }
-              const dead = deadByOrigin.get(cell);
-              if (dead) {
-                event.preventDefault();
-                onInspectDead(dead, findPieceRect(dead.id, cell));
-              }
-            }}
+            onContextMenu={(event) => event.preventDefault()}
             renderSquare={(cell) => {
               const square = cellSquareName(cell);
               const living = livingByCell.get(cell);
@@ -248,6 +240,8 @@ export function EventBoard({
                   data-cell={cell}
                   data-square={square}
                   data-piece-id={living?.id ?? dead?.id}
+                  data-inspect={living || dead ? "expedition" : undefined}
+                  data-inspect-selected={isSacrificeSelected || isSelectedGhost || undefined}
                   data-royal={living?.royal ? "true" : undefined}
                   data-dead={dead ? "true" : undefined}
                   data-target={isTarget ? "true" : undefined}

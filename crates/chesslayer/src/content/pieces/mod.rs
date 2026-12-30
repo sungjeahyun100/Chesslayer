@@ -7,6 +7,7 @@ mod presentation;
 pub use presentation::{PassivePresentation, PiecePresentation, PiecePresentationView};
 
 pub mod movement;
+pub mod spawn;
 
 pub mod bishop;
 pub mod king;

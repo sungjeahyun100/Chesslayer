@@ -57,6 +57,7 @@ pub enum EventService {
         recruited_id: Option<PieceId>,
     },
     Enhance {
+        remaining: u32,
         stones_gained: u32,
         targets: Vec<PieceId>,
     },
@@ -176,7 +177,15 @@ impl EventView {
             EventService::Recruit { placements, .. } => {
                 *placements = roster::recruit_placements(game)
             }
-            EventService::Enhance { targets, .. } => {
+            EventService::Enhance {
+                remaining,
+                targets,
+                ..
+            } => {
+                if *remaining == 0 {
+                    targets.clear();
+                    return;
+                }
                 let tree = upgrades::upgrade_tree();
                 let catalog = content::pieces::registry();
                 let roster = game.battle.player_pieces();

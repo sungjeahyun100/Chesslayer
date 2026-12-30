@@ -1,94 +1,83 @@
 use super::*;
-use crate::content::dungeons::{MONO_ID, OPENING_ID, POLY_ID};
-use crate::profile::{
-    ClearRewardPolicy, FormationPolicy, Profile, ProfileCurrencies, StartingSlot,
-};
+use crate::profile::{Profile, ProfileError};
 use crate::save::ProfileSave;
 
-fn clear_route(game: &mut Game) {
+fn clear_route(game: &mut Game) -> u32 {
+    let mut elites = 0;
     while game.phase != RunPhase::Victory {
-        let is_last_dungeon = !game.route.has_next_dungeon();
-        let boss = game.active_dungeon().boss_encounters[0].index;
-        game.debug_enter_node(NodeKind::Boss, Some(boss)).unwrap();
+        let id = game.available_nodes()[0];
+        let kind = game.map.nodes[id].kind;
+        let floor = game.floor;
+        elites += u32::from(kind == NodeKind::Elite);
+        if matches!(
+            kind,
+            NodeKind::Combat | NodeKind::Elite | NodeKind::Boss
+        ) {
+            game.dispatch(Command::SelectNode { id }).unwrap();
+        } else {
+            let encounter = content::dungeons::opening().normal_encounters[0].index;
+            game.debug_enter_node(NodeKind::Combat, Some(encounter))
+                .unwrap();
+        }
         game.debug_finish_battle(PLAYER).unwrap();
         game.dispatch(Command::ContinueReward).unwrap();
-        assert_eq!(game.phase == RunPhase::Victory, is_last_dungeon);
+        assert_eq!(
+            game.phase == RunPhase::Victory,
+            kind == NodeKind::Boss && floor == EXPEDITION_FLOORS
+        );
     }
+    elites
+}
+
+fn ready_profile() -> Profile {
+    let mut profile = Profile::new();
+    profile.place_piece(1, Position::new(4, 7)).unwrap();
+    profile.place_piece(2, Position::new(3, 7)).unwrap();
+    profile
 }
 
 #[test]
-fn ascension_unlocks_only_from_sequential_product_chronicle_clears() {
-    let mut profile = Profile::new();
-    let policy = ClearRewardPolicy::default();
+fn sequential_product_clears_settle_floor_and_kill_rewards_and_unlock_ascension() {
+    let mut profile = ready_profile();
+    assert!(profile.start_expedition(19, None, 1, false).is_err());
+    assert!(profile.start_expedition(19, None, 4, true).is_err());
 
-    for dungeon_id in [OPENING_ID, POLY_ID, MONO_ID] {
-        let mut game = Game::new_dungeon_with_profile(
-            19,
-            dungeon_id,
-            &profile,
-            Some(dungeon_id.into()),
-        )
-        .unwrap();
-        assert_eq!(game.ascension(), 0);
-        clear_route(&mut game);
-        let reward = profile
-            .prepare_clear_reward_from_game(&game, &policy)
-            .unwrap();
-        assert_eq!(reward.ascension_unlocked, None);
-        assert_eq!(profile.max_ascension_unlocked(), 0);
-    }
-
-    assert!(Game::new_chronicle_with_profile(19, &profile, None, 1, false).is_err());
-    assert!(Game::new_chronicle_with_profile(19, &profile, None, 4, true).is_err());
-    let mut out_of_order =
-        Game::new_chronicle_with_profile(19, &profile, Some("out-of-order".into()), 1, true)
-            .unwrap();
-    clear_route(&mut out_of_order);
-    profile
-        .prepare_clear_reward_from_game(&out_of_order, &policy)
-        .unwrap();
-    assert_eq!(profile.max_ascension_unlocked(), 0);
-
-    let mut debug = Game::new_chronicle(20).unwrap();
+    let mut debug = Game::new(20).unwrap();
     clear_route(&mut debug);
     debug.expedition_debugger = true;
-    assert!(profile
-        .prepare_clear_reward_from_game(&debug, &policy)
-        .is_err());
+    assert_eq!(
+        profile.settle_expedition(&debug),
+        Err(ProfileError::NonProductRun)
+    );
     debug.expedition_debugger = false;
     debug.simulator = true;
-    assert!(profile
-        .prepare_clear_reward_from_game(&debug, &policy)
-        .is_err());
-    assert_eq!(profile.max_ascension_unlocked(), 0);
+    assert_eq!(
+        profile.settle_expedition(&debug),
+        Err(ProfileError::NonProductRun)
+    );
 
     for level in 0..=MAX_ASCENSION {
-        let mut game = Game::new_chronicle_with_profile(
-            21,
-            &profile,
-            Some(format!("chronicle-{level}")),
-            level,
-            false,
-        )
-        .unwrap();
-        assert!(profile
-            .prepare_clear_reward_from_game(&game, &policy)
-            .is_err());
-        clear_route(&mut game);
-        assert_eq!(
-            game.expedition_summary().expedition_kind,
-            ExpeditionKind::Chronicle
-        );
-        assert_eq!(game.expedition_summary().ascension, level);
-        let expected_unlock = (level < MAX_ASCENSION).then_some(level + 1);
-        let reward = profile
-            .prepare_clear_reward_from_game(&game, &policy)
+        let mut game = profile
+            .start_expedition(21, Some(format!("expedition-{level}")), level, false)
             .unwrap();
-        assert_eq!(reward.ascension_unlocked, expected_unlock);
+        assert_eq!(
+            profile.settle_expedition(&game),
+            Err(ProfileError::ExpeditionInProgress)
+        );
+        let elite_count = clear_route(&mut game);
+        let expected_unlock = (level < MAX_ASCENSION).then_some(level + 1);
+        let receipt = profile.settle_expedition(&game).unwrap();
+        assert_eq!(receipt.ascension_unlocked, expected_unlock);
         assert_eq!(
             profile.max_ascension_unlocked(),
             (level + 1).min(MAX_ASCENSION)
         );
+        assert_eq!(receipt.reward.reached_floor, 10);
+        assert_eq!(receipt.reward.floor_reward, 420);
+        assert_eq!(receipt.reward.boss_bonus, EXPEDITION_FLOORS * 50);
+        assert_eq!(receipt.reward.completion_bonus, 150);
+        assert_eq!(receipt.reward.elite_bonus, elite_count * 15);
+        assert_eq!(receipt.reward.total, 420 + EXPEDITION_FLOORS * 50 + 150 + elite_count * 15);
 
         let saved = profile.export_state();
         let mut restored = Profile::restore_state(
@@ -96,148 +85,48 @@ fn ascension_unlocks_only_from_sequential_product_chronicle_clears() {
         )
         .unwrap();
         assert_eq!(restored.export_state(), saved);
-        restored
-            .prepare_clear_reward_from_game(&game, &policy)
-            .unwrap();
-        profile
-            .prepare_clear_reward_from_game(&game, &policy)
-            .unwrap();
-        assert_eq!(restored.export_state(), profile.export_state());
-        assert_eq!(profile.export_state(), saved);
-
-        if level == 0 {
-            let _ = profile.prepare_clear_reward_from_game(&out_of_order, &policy);
-            assert_eq!(profile.max_ascension_unlocked(), 1);
-        }
+        assert_eq!(restored.settle_expedition(&game).unwrap(), receipt);
+        assert_eq!(restored.export_state(), saved);
     }
 }
 
 #[test]
-fn ascension_legacy_profile_defaults_to_level_zero() {
-    let mut legacy = serde_json::to_value(Profile::new().export_state()).unwrap();
-    legacy["header"]["schema_version"] = 4.into();
-    legacy
-        .as_object_mut()
-        .unwrap()
-        .remove("max_ascension_unlocked");
-    let profile =
-        Profile::restore_state(ProfileSave::from_json(&legacy.to_string()).unwrap()).unwrap();
-    assert_eq!(profile.max_ascension_unlocked(), 0);
-}
-
-#[test]
-fn ascension_admission_counts_all_slots_and_keeps_instance_abilities() {
-    let mut slots = StartingPosition::default_formation().slots().to_vec();
-    for file in 0..5 {
-        slots.push(StartingSlot {
-            position: Position::new(file, 6),
-            kind: pieces::PAWN,
-            owned_piece_id: None,
-            royal: false,
-        });
-    }
-    let seven = StartingPosition::from_slots(slots.clone()).unwrap();
-    assert!(validate_starting_position_for_ascension(&seven, 1).is_ok());
-    assert!(matches!(
-        validate_starting_position_for_ascension(&seven, 2),
-        Err(crate::ascension::AscensionValidationError::TooManyStartingPieces { count: 7, max: 6 })
-    ));
-    slots.pop();
-    assert!(validate_starting_position_for_ascension(
-        &StartingPosition::from_slots(slots).unwrap(),
-        3
-    )
-    .is_ok());
-
+fn defeated_runs_credit_evolution_once_even_after_the_piece_leaves_the_roster() {
+    use pieces::{AMAZON, QUEEN};
     let mut profile = Profile::new();
-    profile.developer_set_currencies(ProfileCurrencies {
-        join_contracts: 2,
-        ..Default::default()
-    });
-    let id = profile
-        .register_owned_piece_with_abilities(
-            pieces::KNIGHT,
-            vec![RandomAbilityId::AttackPlus1],
-            None,
-        )
-        .unwrap();
-    profile
-        .use_join_contract(id, Position::new(1, 7), &FormationPolicy::default(), None)
-        .unwrap();
-    let mut game = Game::new_chronicle_with_profile(19, &profile, None, 3, true).unwrap();
-    let id = game.available_nodes()[0];
-    game.dispatch(Command::SelectNode { id }).unwrap();
-    assert!(game.snapshot().pieces.iter().any(|piece| {
-        piece
-            .random_abilities
-            .contains(&RandomAbilityId::AttackPlus1.view())
-    }));
-    let id = profile
-        .register_owned_piece(pieces::TEMPEST_PAWN, None)
-        .unwrap();
-    profile
-        .use_join_contract(id, Position::new(0, 6), &FormationPolicy::default(), None)
-        .unwrap();
-    assert!(Game::new_chronicle_with_profile(19, &profile, None, 2, true).is_ok());
-    let error = Game::new_chronicle_with_profile(19, &profile, None, 3, true)
-        .err()
-        .unwrap();
-    assert!(error.contains(
-        pieces::registry()
-            .definition(pieces::TEMPEST_PAWN)
-            .unwrap()
-            .name
-    ));
-}
-
-#[test]
-fn single_dungeon_ignores_ascension_limits_and_never_starts_timer() {
-    let mut profile = Profile::new();
-    let policy = FormationPolicy::default();
-    let enhanced = profile
-        .register_owned_piece(pieces::TEMPEST_PAWN, None)
-        .unwrap();
-    profile
-        .use_join_contract(enhanced, Position::new(0, 6), &policy, None)
-        .unwrap();
-    for file in 1..6 {
-        let pawn = profile.register_owned_piece(pieces::PAWN, None).unwrap();
-        profile
-            .use_join_contract(pawn, Position::new(file, 6), &policy, None)
-            .unwrap();
-    }
-    assert_eq!(profile.starting_position().slots().len(), 8);
-
-    // Chronicle rejects 8 pieces on ascension 2+ and enhanced piece on ascension 3.
-    assert!(Game::new_chronicle_with_profile(19, &profile, None, 2, true).is_err());
-    assert!(Game::new_chronicle_with_profile(19, &profile, None, 3, true).is_err());
-
-    // Every single dungeon still starts freely at ascension 0 with no battle timer.
-    for dungeon_id in [OPENING_ID, POLY_ID, MONO_ID] {
-        let mut game =
-            Game::new_dungeon_with_profile(19, dungeon_id, &profile, None).unwrap();
-        assert_eq!(game.ascension(), 0);
-        let node = game.available_nodes()[0];
-        game.dispatch(Command::SelectNode { id: node }).unwrap();
-        assert_eq!(game.snapshot().ascension, 0);
-        assert_eq!(game.snapshot().battle_time_limit_ms, None);
-        assert_eq!(game.snapshot().battle_time_remaining_ms, None);
-    }
-
-    // Restoring a non-chronicle save tampered with ascension > 0 is rejected.
-    let mut tampered = Game::new_dungeon_with_profile(19, OPENING_ID, &profile, None)
+    let mut game = Game::new(9).unwrap();
+    let starting_queen = game
+        .battle
+        .player_pieces()
+        .iter()
+        .find(|piece| piece.kind == QUEEN)
         .unwrap()
-        .export_state();
-    tampered.current.ascension = 1;
-    assert!(Game::restore_state(tampered).is_err());
+        .id;
+    game.upgrade_piece(starting_queen, AMAZON, "테스트")
+        .unwrap();
+    assert!(game
+        .upgrade_piece(starting_queen, AMAZON, "테스트")
+        .is_err());
+    game.remove_roster_piece(starting_queen).unwrap();
+    let initial = game.export_state();
+    let json = serde_json::to_string(&initial).unwrap();
+    let mut restored = Game::restore_state(GameSave::from_json(&json).unwrap()).unwrap();
+    assert_eq!(restored.export_state(), initial);
+    for run in [&mut game, &mut restored] {
+        run.dispatch(Command::AbandonExpedition).unwrap();
+    }
+    assert_eq!(restored.export_state(), game.export_state());
+    let receipt = profile.settle_expedition(&restored).unwrap();
+    assert_eq!(receipt.discoveries.len(), 1);
+    assert_eq!(receipt.discoveries[0].key.0, "amazon");
+    assert_eq!(receipt.discoveries[0].gained, 1);
+    assert_eq!(receipt.reward.growth_bonus, 0);
 }
 
 #[test]
 fn ascension_timer_round_trips_prevents_time_increase_and_resets_for_next_battle() {
     for level in 0..=MAX_ASCENSION {
-        let mut game =
-            Game::new_chronicle_with_profile(19, &Profile::new(), None, level, true)
-                .unwrap();
+        let mut game = Game::new_with_profile(19, &ready_profile(), None, level, true).unwrap();
         let id = game.available_nodes()[0];
         game.dispatch(Command::SelectNode { id }).unwrap();
         assert_eq!(
@@ -298,7 +187,7 @@ fn ascension_timer_round_trips_prevents_time_increase_and_resets_for_next_battle
         game.debug_finish_battle(PLAYER).unwrap();
         assert_eq!(game.snapshot().battle_time_remaining_ms, None);
         game.dispatch(Command::ContinueReward).unwrap();
-        let next = game.active_dungeon().normal_encounters[0].index;
+        let next = content::dungeons::opening().normal_encounters[0].index;
         game.debug_enter_node(NodeKind::Combat, Some(next)).unwrap();
         assert_eq!(game.snapshot().battle_time_remaining_ms, Some(180_000));
     }
@@ -306,11 +195,10 @@ fn ascension_timer_round_trips_prevents_time_increase_and_resets_for_next_battle
 
 #[test]
 fn ascension_event_duel_has_its_own_clock_and_times_out_the_expedition() {
-    let profile = Profile::new();
+    let profile = ready_profile();
     let mut duel = (1..=64)
         .find_map(|seed| {
-            let mut game =
-                Game::new_chronicle_with_profile(seed, &profile, None, 1, true).unwrap();
+            let mut game = Game::new_with_profile(seed, &profile, None, 1, true).unwrap();
             game.debug_enter_node(NodeKind::Event, None).unwrap();
             game.nodes.duel.is_some().then_some(game)
         })

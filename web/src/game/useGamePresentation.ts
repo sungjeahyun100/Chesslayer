@@ -107,9 +107,6 @@ export function useGamePresentation(onEnterGame: () => void) {
       }
     }
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const changesFloor = typeof source !== "string" && source.type === "continue_reward"
-      && (before?.floor !== next.floor || before?.expedition?.dungeon_id !== next.expedition?.dungeon_id)
-      && next.phase === "map";
     const steps = before && typeof source !== "string" && !reducedMotion
       ? combatPresentationSteps(before, next) : [];
     if (directDrag && steps[0] && ["move", "return"].includes(steps[0].plan.kind)) {
@@ -189,6 +186,8 @@ export function useGamePresentation(onEnterGame: () => void) {
       startEventPlan(eventPlan, before, next);
       return;
     }
+    const changesFloor = typeof source !== "string" && source.type === "continue_reward"
+      && before?.floor !== next.floor && next.phase === "map";
     if ((source === "start" || changesFloor) && !reducedMotion) {
       setFloorTransition({ next, stage: "out" });
     } else {
@@ -207,7 +206,7 @@ export function useGamePresentation(onEnterGame: () => void) {
         onEnterGame();
         setFloorTransition({ ...floorTransition, stage: "in" });
       } else setFloorTransition(null);
-    }, floorTransition.stage === "out" ? 600 : 1100);
+    }, floorTransition.stage === "out" ? 110 : 150);
     return () => window.clearTimeout(timer);
   }, [floorTransition, onEnterGame]);
 
@@ -237,6 +236,15 @@ export function useGamePresentation(onEnterGame: () => void) {
     return () => window.removeEventListener("keydown", escape);
   }, [animation, eventPresentation, skipAnimation]);
 
+  const reset = useCallback(() => {
+    clearAnimation();
+    setDisplayState(null);
+    setFloorTransition(null);
+    setLastEnemyMove(null);
+    eggNoticeShown.current = false;
+    setBattleNotice(null);
+  }, [clearAnimation]);
+
   return { displayState, floorTransition, lastEnemyMove, boardRevision, animation, eventPresentation, statusEffects, battleNotice,
-    presentationBusy: !!floorTransition || !!animation || !!eventPresentation, present, skipFloorTransition, skipAnimation };
+    presentationBusy: !!floorTransition || !!animation || !!eventPresentation, present, reset, skipFloorTransition, skipAnimation };
 }

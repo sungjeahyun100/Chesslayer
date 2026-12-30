@@ -6,14 +6,20 @@ use crate::{content::Rng, Encounter, EnemyPiece, PieceType, Position};
 mod definition;
 pub use definition::{EncounterDefinition, EncounterTier, Placement, RoyalSelection, StartRule};
 
-mod final_boss;
+pub(crate) mod final_boss;
 mod floor1;
 mod floor2;
 mod floor3;
 mod floor4;
 pub(crate) mod monopiece;
 mod plain;
+mod procedural;
 mod simulator_monopiece;
+
+pub use procedural::{
+    generate_boss_encounter, generate_boss_lineup, generate_encounter, is_expedition_boss,
+    is_valid_boss_lineup, EXPEDITION_BOSSES,
+};
 
 pub(crate) fn is_monopiece_encounter(id: &str) -> bool {
     monopiece::CAMPAIGN.iter().chain(&simulator_monopiece::DEFINITIONS)

@@ -19,14 +19,11 @@ type Config = { encounter: number; seed: number; relics: string[];
 const emptyCatalog: Catalog = { pieces: [], encounters: [] };
 
 function encounterGroupKey(item: EncounterSummary): string {
-  if (item.final) return "final";
-  if (item.dungeon_id) return `dungeon:${item.dungeon_id}`;
-  return `floor:${item.floor}`;
+  return item.final ? "final" : `floor:${item.floor}`;
 }
 
 function encounterGroupLabel(item: EncounterSummary): string {
-  if (item.final) return floorLabel(item.floor, true);
-  return item.dungeon_name ?? floorLabel(item.floor, false);
+  return floorLabel(item.floor, item.final);
 }
 
 function descendants(paths: UpgradePath[], root: number) {
@@ -234,7 +231,7 @@ export function SimulatorApp() {
         <section className="sim-panel" id="sim-encounters"><h2>전투 상대</h2>
           <div className="sim-filters"><input aria-label="전투 상대 검색" placeholder="이름 검색" value={encounterQuery} onChange={(event) => setEncounterQuery(event.target.value)} />
             <select aria-label="층 필터" value={floorFilter} onChange={(event) => setFloorFilter(event.target.value)}>
-              <option value="all">모든 던전·층</option>{filterOptions.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}</select></div>
+              <option value="all">모든 층</option>{filterOptions.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}</select></div>
           <div className="sim-encounter-list">{shownEncounters.map((item) => <button key={item.index} className={item.index === encounterId ? "selected" : ""} onClick={() => setEncounterId(item.index)}>
             <strong>{item.name}</strong><small>{encounterGroupLabel(item)} · {encounterTierNames[item.tier]}</small></button>)}</div>
           {encounter && <div className="sim-enemy-detail"><h3>{encounter.name}</h3><p>{encounter.description}</p>

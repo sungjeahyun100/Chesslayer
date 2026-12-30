@@ -224,7 +224,7 @@ export interface EventResult {
 }
 type EventService = (
   | { service: "recruit"; offers: EventPieceKind[]; placements: { cell: number; replace_id: number | null }[]; recruited_id: number | null }
-  | { service: "enhance"; stones_gained: number; targets: number[] }
+  | { service: "enhance"; remaining: number; stones_gained: number; targets: number[] }
   | { service: "revive"; remaining: number; cost: number; targets: number[]; revived: number[] }
   | { service: "shop" }
   | { service: "sacrifice"; stones_per_piece: number; targets: number[]; sacrificed: EventPiece[]; count: number; stones_gained: number }
@@ -255,52 +255,12 @@ export type EventView = EventService & {
   result: EventResult | null;
 };
 
-export type ExpeditionKind = "dungeon" | "chronicle";
 export type ExpeditionOutcome = "victory" | "defeat";
 
 export interface ExpeditionView {
-  kind: ExpeditionKind;
-  dungeon_id: string;
-  dungeon_name: string;
-  dungeon_description: string;
   floor: number;
   total_floors: number;
-  dungeons: { id: string; name: string }[];
   outcome: ExpeditionOutcome | null;
-}
-
-export interface DungeonRewardInfo {
-  label: string;
-  amount?: number;
-}
-
-export interface DungeonCatalogEntry {
-  id: string;
-  name: string;
-  description: string;
-  rows: number;
-  normal_count: number;
-  elite_count: number;
-  boss_count: number;
-  boss_names: string[];
-  arbiter: boolean;
-  theme?: string;
-  rewards?: DungeonRewardInfo[];
-}
-
-export interface ChronicleCatalogEntry {
-  id: string;
-  name: string;
-  description: string;
-  dungeon_ids: string[];
-  dungeon_names: string[];
-  theme?: string;
-  rewards?: DungeonRewardInfo[];
-}
-
-export interface DungeonCatalog {
-  dungeons: DungeonCatalogEntry[];
-  chronicle: ChronicleCatalogEntry;
 }
 
 export interface MoveView {
@@ -338,6 +298,7 @@ export interface Snapshot {
     current: number | null;
     path: number[];
     nodes: MapNode[];
+    boss_preview?: BossPreview | null;
   };
   node_kind: NodeKind | null;
   node_reward: Relic | null;
@@ -355,6 +316,7 @@ export interface Snapshot {
   relics: Relic[];
   log: string[];
   reward_offers: RewardOffer[];
+  reward_recruit_claimed: boolean;
   can_continue_reward: boolean;
   reward_continuation: "map" | "next_floor" | "victory" | null;
   inventory: InventoryItem[];
@@ -367,7 +329,7 @@ export interface Snapshot {
   cleared_stages: number;
   gold: number;
   shop_products?: ShopOffer[];
-  shop_roster?: { has_free_slot: boolean; incineration: ShopIncineration[] };
+  shop_roster?: { has_free_slot: boolean; piece_bought: boolean; incineration: ShopIncineration[] };
   shop_reroll_cost?: number;
   reinforcement_options: RestOption[];
   hunger_protection_options: RestOption[];
@@ -431,6 +393,13 @@ export type Command =
 
 export type EnemyCommand = Extract<Command, { type: "enemy_step_selected" | "enemy_piece_step_selected" | "enemy_ability_selected" }>;
 
+export interface BossPreview {
+  kind: number;
+  key: string;
+  name: string;
+  summary: string;
+}
+
 export type NodeKind = "combat" | "elite" | "rest" | "treasure" | "boss" | "event" | "shop";
 export interface MapNode {
   id: number;
@@ -485,183 +454,87 @@ export interface Promotion {
   description: string;
 }
 
-export interface ProfileCurrencies {
-  join_shards: number;
-  position_shards: number;
-  join_contracts: number;
-  position_swaps: number;
-}
-
-export type ShardKind = "join_shard" | "position_shard";
-
-export type ContractKind = "join_contract" | "position_contract";
-
-export interface ContractExchangeRates {
-  join_contract_cost: number;
-  position_contract_cost: number;
-}
-
-export interface SacrificeResult {
-  sacrificed_piece_id: number;
-  kind: number;
-  key: string;
-  name: string;
-  shard_kind: ShardKind;
-  shard_amount: number;
-}
-
-export interface SacrificedPieceSummary {
-  id: number;
-  key: string;
-  name: string;
-}
-
-export interface RerollAbilityResult {
-  target_piece_id: number;
-  sacrificed_pieces: SacrificedPieceSummary[];
-  previous_abilities: RandomAbilityView[];
-  new_abilities: RandomAbilityView[];
-}
-
-export interface ContractExchangeResult {
-  contract: ContractKind;
-  shard_kind: ShardKind;
-  shards_spent: number;
-  contracts_gained: number;
-}
-
-export interface EnhancePieceResult {
-  target_piece_id: number;
-  before_kind: number;
-  before_key: string;
-  before_name: string;
-  target_kind: number;
-  target_key: string;
-  target_name: string;
-  succeeded: boolean;
-  chance_percent: number;
-  consumed_piece_ids: number[];
-  granted_ability: RandomAbilityView | null;
-}
-
-export type AcquisitionSource =
-  | {
-      type: "expedition_recruit";
-      expedition_id: string;
-      source: "battle_capture" | "rest" | "shop" | "event" | "direct";
-    }
-  | {
-      type: "dungeon_clear";
-      expedition_id: string;
-      dungeon_id: string;
-    }
-  | {
-      type: "grant";
-      label: string;
-    };
-
 export interface PieceCombatPreview {
   stats: NonNullable<Piece["stats"]>;
   move_mana_cost: number;
 }
 
-export interface OwnedPieceView {
-  id: number;
-  kind: number;
-  key: string;
-  name: string;
-  score: number;
-  combat_preview?: PieceCombatPreview;
-  random_abilities: RandomAbilityView[];
-  deployed: boolean;
-  source: AcquisitionSource | null;
-}
-
-export interface ClearRewardCandidateView {
-  source_piece_id: number;
-  kind: number;
-  key: string;
-  name: string;
-  score: number;
-  combat_preview?: PieceCombatPreview;
-  random_abilities: RandomAbilityView[];
-}
-
-export interface PendingClearRewardView {
-  ascension_unlocked: number | null;
-  expedition_id: string;
-  dungeon_id: string;
-  candidates: ClearRewardCandidateView[];
-  claimed: boolean;
-}
-
-export type DeveloperFormationAction =
-  | { type: "return_piece"; cell: number }
-  | { type: "remove_piece"; cell: number }
-  | { type: "clear" }
-  | { type: "delete_all" }
-  | { type: "reset" };
-
-export type DeveloperInventoryAction =
-  | { type: "remove_piece"; pieceId: number }
-  | { type: "clear" };
-
 export interface StartingSlotView {
   cell: number;
-  file: number;
-  rank: number;
-  kind: number;
   key: string;
   name: string;
-  owned_piece_id: number | null;
   royal: boolean;
-  combat_preview?: PieceCombatPreview;
-  random_abilities?: RandomAbilityView[];
+  removable: boolean;
 }
 
 export interface AscensionEntry {
   level: number;
   battle_time_limit_ms: number | null;
-  max_starting_pieces: number | null;
-  require_unenhanced_starting_pieces: boolean;
-  formation_error: string | null;
+}
+
+export interface CraftView {
+  key: string;
+  count: number;
+  required: number | null;
+  cost: number | null;
+  unlocked: boolean;
 }
 
 export interface ProfileSnapshot {
   max_ascension_unlocked: number;
   ascension_entries: AscensionEntry[];
-  revision: number;
-  currencies: ProfileCurrencies;
-  exchange_rates?: ContractExchangeRates;
-  enhancement_enabled?: boolean;
-  inventory: OwnedPieceView[];
+  meta_currency: number;
   starting_position: StartingSlotView[];
-  pending_clear_reward: PendingClearRewardView | null;
-  upgrade_paths?: UpgradePath[];
+  workshop: CraftView[];
+  next_draw_price: number;
+  draw_count: number;
+  lobby_inventory: LobbyPieceView[];
+  enhancement_cost: number;
 }
 
-export interface RecruitedPieceSummary {
-  piece_id: number;
-  kind: number;
+export interface DrawResult {
+  id: number;
   key: string;
   name: string;
-  source: "battle_capture" | "rest" | "shop" | "event" | "direct";
+}
+
+export interface LobbyPieceView extends DrawResult {
+  royal: boolean;
+  bound: boolean;
+  cell: number | null;
+  random_abilities: RandomAbilityView[];
+  refund: number;
+  can_enhance: boolean;
+  can_sacrifice: boolean;
+  can_delete: boolean;
+  upgrades: string[];
 }
 
 export interface ExpeditionSummary {
-  expedition_kind: ExpeditionKind;
-  ascension: number;
-  expedition_id: string;
-  settlement_id: string;
   outcome: "victory" | "defeat" | null;
-  is_product_run: boolean;
-  dungeon_ids: string[];
-  recruited_pieces: RecruitedPieceSummary[];
+  earns_meta_rewards: boolean;
 }
 
 export interface ExpeditionSettlementResult {
-  confirmed: boolean;
-  permanentPieces: { id?: number; key: string; name: string }[];
-  joinContractsAdded: number;
-  positionSwapsAdded: number;
+  reward: {
+    reached_floor: number;
+    floor_reward: number;
+    elites_defeated: number;
+    elite_bonus: number;
+    bosses_defeated: number;
+    boss_bonus: number;
+    growth_bonus: number;
+    completion_bonus: number;
+    abandoned: boolean;
+    abandon_penalty: number;
+    total: number;
+  };
+  discoveries: {
+    key: string;
+    gained: number;
+    count: number;
+    required: number | null;
+    newly_unlocked: boolean;
+  }[];
+  ascension_unlocked: number | null;
 }

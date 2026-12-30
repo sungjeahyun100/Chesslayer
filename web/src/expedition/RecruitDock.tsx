@@ -1,3 +1,4 @@
+import { useInspectionShortcut } from "../board/useInspectionShortcut";
 import { useState, type PointerEvent } from "react";
 import type { CompendiumPiece } from "../Compendium";
 import { PieceImage } from "../PieceImage";
@@ -61,6 +62,11 @@ export function RecruitDock({
     ? compendiumPieces.find((piece) => piece.kind === hoveredOffer.kind)
     : undefined;
 
+  useInspectionShortcut("recruit", (source) => {
+    const offer = effectiveOffers.find((entry) => entry.index === Number(source.dataset.recruitOfferIndex));
+    if (offer) onInspectOffer(offer, (source.querySelector(".piece-image") ?? source).getBoundingClientRect());
+  });
+
   return (
     <aside className="expedition-recruit-dock" aria-label="기물 영입 후보">
       <div className="expedition-recruit-dock-head">
@@ -99,7 +105,7 @@ export function RecruitDock({
                 data-piece-kind={offer.kind}
                 data-recruited={isRecruited ? "true" : undefined}
                 data-locked={isLocked ? "true" : undefined}
-                aria-disabled={effectiveDone || disabled || undefined}
+                disabled={effectiveDone || disabled}
                 aria-label={`${offer.name}${isRecruited ? " · 영입 완료" : isLocked ? " · 잠금됨" : " · 보드로 드래그하여 영입"}`}
                 onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
                   if (effectiveDone || disabled) return;
@@ -110,13 +116,8 @@ export function RecruitDock({
                 onMouseLeave={() => setHoveredIndex((cur) => (cur === offer.index ? null : cur))}
                 onFocus={() => setHoveredIndex(offer.index)}
                 onBlur={() => setHoveredIndex((cur) => (cur === offer.index ? null : cur))}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  const img =
-                    event.currentTarget.querySelector<HTMLElement>(".piece-image")
-                    ?? event.currentTarget;
-                  onInspectOffer(offer, img.getBoundingClientRect());
-                }}
+                data-inspect="recruit"
+                onContextMenu={(event) => event.preventDefault()}
               >
                 <span className="expedition-recruit-pedestal">
                   <PieceImage pieceKey={offer.key} owner={0} name={offer.name} />
@@ -146,8 +147,8 @@ export function RecruitDock({
                   )}
                   <small>
                     {effectiveDone
-                      ? "우클릭: 상세 정보"
-                      : "드래그: 배치 · 우클릭: 상세 정보"}
+                      ? "I 키로 상세정보"
+                      : "드래그: 배치 · I 키로 상세정보"}
                   </small>
                 </div>
               )}

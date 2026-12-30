@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { enterMainHub, startDungeonFromTitle } from "./helpers/uiRuns";
+import { enterMainHub, startExpeditionFromHub } from "./helpers/uiRuns";
 
 const endpoint = "https://chesslayer-auth-test.supabase.co";
 const authKey = "sb-chesslayer-auth-test-auth-token";
@@ -90,7 +90,7 @@ async function expectDirectHubEntry(page: Page) {
 
 async function returnToSignedInTitle(page: Page) {
   await page.getByRole("button", { name: "설정" }).click();
-  await page.getByRole("menuitem", { name: /타이틀 화면으로 돌아가기/ }).click();
+  await page.getByRole("button", { name: "타이틀 화면으로 돌아가기" }).click();
   const title = page.getByRole("main", { name: "타이틀 화면" });
   await expect(title).toHaveClass(/\blogin-gate\b/);
   return title;
@@ -104,7 +104,7 @@ test("Google 로그인 한 번으로 진입하고 로그인 직후에만 베타 
   await expect(notice).toBeVisible();
   await notice.getByRole("button", { name: "안내 건너뛰기" }).click();
   await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "던전" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "1층 출정 시작" })).toBeEnabled();
   await page.setViewportSize({ width: 390, height: 844 });
   const title = await returnToSignedInTitle(page);
   await expect(page.locator(".home, .topbar")).toHaveCount(0);
@@ -146,12 +146,27 @@ test("게스트 편성과 원정을 빈 원격 계정에 1회 이관하고 로�
   await mockRemote(page, remote);
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Google 로그인" })).toBeVisible();
+  await page.evaluate(async (key) => {
+    const { default: init, WebProfile } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const profile = new WebProfile();
+    profile.developer_set_meta_currency(200);
+    profile.developer_add_discoveries("pawn", 3);
+    localStorage.setItem(key, profile.export_state());
+    profile.free();
+  }, profileKey);
+  await page.reload();
   await enterMainHub(page);
-  await page.locator('.hub-board-square[data-square="d1"]').click();
-  await page.locator('.hub-board-square[data-square="d2"]').click();
-  await page.getByRole("button", { name: "이동 확정" }).click();
-  await expect(page.locator('.hub-board-square[data-square="d2"]')).toHaveAttribute("aria-label", /퀸/);
-  await startDungeonFromTitle(page);
+  await page.getByRole("button", { name: "제작대", exact: true }).click();
+  await page.getByRole("searchbox", { name: "기물 검색" }).fill("pawn");
+  await page.getByRole("button", { name: "제작하기 (70 C)", exact: true }).click();
+  await page.getByRole("button", { name: "인벤토리 보기" }).click();
+  await page.getByRole("button", { name: "배치 위치 선택" }).click();
+  await page.getByRole("button", { name: "d2 빈칸" }).click();
+  await page.getByRole("button", { name: "합류 확인" }).click();
+  await page.getByRole("button", { name: "← 메인 화면으로 돌아가기" }).click();
+  await expect(page.getByRole("button", { name: "d2 폰" })).toBeVisible();
+  await startExpeditionFromHub(page);
   await expect.poll(async () => page.evaluate(key => localStorage.getItem(key), runKey)).not.toBeNull();
   const originals = await page.evaluate(({ profileKey, runKey, debuggerKey }) => {
     const profile = localStorage.getItem(profileKey);
@@ -162,7 +177,8 @@ test("게스트 편성과 원정을 빈 원격 계정에 1회 이관하고 로�
   await page.getByRole("button", { name: "Google 로그인" }).click();
   await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible();
   await expect(page.getByRole("button", { name: /저장된 원정 이어하기/ })).toBeVisible();
-  await expect(page.locator('.hub-board-square[data-square="d2"]')).toHaveAttribute("aria-label", /퀸/);
+  await expect(page.getByRole("button", { name: "d2 빈칸" })).toBeVisible();
+  await expect(page.getByLabel("메타 재화")).toHaveText("130 C");
   expect(remote.imports).toBe(1);
   expect(remote.profile).toBe(originals.profile);
   expect(remote.run?.state_json).toBe(JSON.parse(originals.run).run);
@@ -203,7 +219,7 @@ test("원격 프로필이 비어 있어도 기존 캠페인을 덮어쓰지 않�
   await expect(page.getByRole("button", { name: "게스트 로그인" })).toBeEnabled();
   await page.evaluate(key => localStorage.setItem(key, "guest-original"), profileKey);
   await loginAsMockUser(page);
-  const dungeon = page.getByRole("button", { name: "던전" });
+  const dungeon = page.getByRole("button", { name: "1층 출정 시작" });
   await expect(dungeon).toBeEnabled();
   expect(remote.imports).toBe(0);
   expect(remote.run?.state_json).toBe("remote-original");
@@ -228,22 +244,49 @@ test("개발자 권한은 서버 허가 계정에만, 디버거는 공개", asyn
   const checkGuestOrPlayer = async () => {
     await enterMainHub(page);
     await page.getByRole("button", { name: "설정" }).click();
-    await expect(page.getByRole("menuitemcheckbox", { name: /개발자 모드/ })).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "개발자 모드 수량 조절" })).toHaveCount(0);
-    await expect(page.getByRole("menuitem", { name: /원정 레코드/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /개발자 모드/ })).toHaveCount(0);
+    await expect(page.getByText("개발자 프로필 도구", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "원정 레코드" })).toBeVisible();
   };
   await checkGuestOrPlayer();
   await loginAsMockUser(page);
   await checkGuestOrPlayer();
-  await page.getByRole("menuitem", { name: /원정 레코드/ }).click();
+  await page.getByRole("link", { name: "원정 레코드" }).click();
   await expect(page.getByRole("button", { name: "원정 시작" })).toBeVisible();
   expect(remote.writes).toBe(0);
   remote.developerAllowed = true;
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "던전" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "1층 출정 시작" })).toBeEnabled();
   await page.getByRole("button", { name: "설정" }).click();
-  await expect(page.getByRole("menuitemcheckbox", { name: /개발자 모드/ })).toBeVisible();
-  await expect(page.getByRole("region", { name: "개발자 모드 수량 조절" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /개발자 모드/ })).toBeVisible();
+  await expect(page.getByText("개발자 프로필 도구", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "로그아웃" }).click();
   await checkGuestOrPlayer();
+});
+
+test("허가된 개발자 원정에서 강화한 기물을 복원하고 정산한다", async ({ page }) => {
+  await mockRemote(page, { profile: null, run: null, imports: 0, writes: 0, developerAllowed: true });
+  await page.goto("/");
+  await loginAsMockUser(page);
+  await page.getByRole("button", { name: "설정" }).click();
+  await page.getByRole("button", { name: /개발자 모드/ }).click();
+  await startExpeditionFromHub(page);
+  await page.getByRole("button", { name: "원정 현황", exact: true }).click();
+  await page.getByRole("button", { name: /아군 퀸$/ }).click();
+  const tree = page.getByRole("region", { name: /강화 경로 지도/ });
+  await tree.getByRole("button", { name: /가면의 귀부인 · 즉시 변경/ }).click();
+  await expect(page.getByRole("button", { name: /아군 가면의 귀부인$/ })).toBeVisible();
+  await tree.getByRole("button", { name: /붉은 귀부인 · 즉시 변경/ }).click();
+  await expect(page.getByRole("button", { name: /아군 붉은 귀부인$/ })).toBeVisible();
+  await page.reload();
+  await enterMainHub(page);
+  await page.getByRole("button", { name: /저장된 원정 이어하기/ }).click();
+  await page.getByRole("button", { name: "원정 현황", exact: true }).click();
+  await page.getByRole("button", { name: /아군 붉은 귀부인$/ }).click();
+  await tree.locator('.skill-node[data-kind="5"]').click();
+  await expect(page.getByRole("button", { name: /아군 퀸$/ })).toBeVisible();
+  await page.getByRole("button", { name: "원정 현황 닫기" }).click();
+  await page.getByRole("button", { name: "원정 포기", exact: true }).click();
+  await page.getByRole("button", { name: "원정 포기 확정" }).click();
+  await expect(page.getByRole("region", { name: "원정 정산" })).toBeVisible();
 });

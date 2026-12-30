@@ -455,7 +455,7 @@ impl Relic {
     }
 }
 
-pub const DUNGEON_RELICS: &[Relic] = &[
+pub const EXPEDITION_RELICS: &[Relic] = &[
     // Existing 11
     Relic::Sugar,
     Relic::DevilSugar,
@@ -479,7 +479,7 @@ pub const DUNGEON_RELICS: &[Relic] = &[
     Relic::DressCode,
 ];
 
-pub const CATALOG_RELICS: &[Relic] = DUNGEON_RELICS;
+pub const CATALOG_RELICS: &[Relic] = EXPEDITION_RELICS;
 
 pub const PALACE_FAMILY: [(i32, i32); 16] = [
     (3, 7),

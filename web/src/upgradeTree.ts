@@ -241,6 +241,7 @@ export function classifyUpgradeTree(
   paths: UpgradePath[],
   options?: {
     acquired?: number[];
+    upgradeLockReason?: string;
     canAffordUpgrade?: (targetKind: number) => boolean;
     insufficientReason?: string;
   },
@@ -309,6 +310,12 @@ export function classifyUpgradeTree(
     if (traversedNodes.has(kind)) {
       nodeStates.set(kind, "passed");
       lockReasons.set(kind, "이미 거쳐온 강화 단계입니다.");
+      continue;
+    }
+
+    if (options?.upgradeLockReason && reachableFromCurrent.has(kind)) {
+      nodeStates.set(kind, "locked");
+      lockReasons.set(kind, options.upgradeLockReason);
       continue;
     }
 

@@ -225,8 +225,7 @@ fn mono_normals_deploy_alone_and_guardsman_builds_one_barrier() {
     use chesslayer::game::Command;
     use chesslayer::save::{BattleSearchRequest, SearchTicket};
     use chesslayer::ActiveAbilityId;
-    let mono = Game::new_dungeon(17, dungeons::MONO_ID).unwrap();
-    let normals = mono.active_dungeon().normal_encounters;
+    let normals = dungeons::mono().normal_encounters;
     let expected = [
         (pieces::HOOK, 1, 1),
         (pieces::AMAZON, 1, 1),

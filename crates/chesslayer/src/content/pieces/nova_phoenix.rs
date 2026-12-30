@@ -1,6 +1,5 @@
 use super::{divine_egg, movement, PieceDefinition};
 use crate::content::pieces::{PassivePresentation, PiecePresentation};
-use crate::ai::{EnemyPolicy, StandardTier};
 use crate::content::pieces::{LayerId, LayerMovement, PieceLayer};
 use crate::{Battle, CaptureCondition, CaptureContext, PieceType};
 
@@ -49,7 +48,6 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     starting_stats: Some((3, ATTACK)),
     locks_royal_objective: true,
     resolves_zero_health_immediately: true,
-    enemy_policy: Some(EnemyPolicy::Standard(StandardTier::Elite)),
     description: "쓰러지면 같은 칸에서 신성의 알로 변합니다. 알이 부화하면 주변에 피해를 주며 체력 2로 되살아납니다.",
     ..PieceDefinition::new(NOVA_PHOENIX, "nova_phoenix", "신성 불사조", movement)
 };

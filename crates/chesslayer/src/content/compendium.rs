@@ -22,7 +22,7 @@ pub const ENCOUNTER_STATUSES: &[EncounterStatusEntry] = &[EncounterStatusEntry {
     kind: StatusId::Arbiter,
     name: super::statuses::ARBITER_LABEL,
     icon: "⚖",
-    effect: "폴리 등 아비터 규칙이 적용된 던전의 아군과 적군 모든 기물에 부여됩니다. 전투 중 새로 생성되거나 소환된 기물에도 적용됩니다. 일반·포획 행마에 성공하면 후속 효과와 필수 선택을 모두 처리한 뒤, 행마한 기물의 진영 턴을 종료합니다. 강제 이동과 독립 특수능력은 기존 행동 규칙을 따릅니다.",
+    effect: "아비터 규칙이 적용된 전투의 아군과 적군 모든 기물에 부여됩니다. 전투 중 새로 생성되거나 소환된 기물에도 적용됩니다. 일반·포획 행마에 성공하면 후속 효과와 필수 선택을 모두 처리한 뒤, 행마한 기물의 진영 턴을 종료합니다. 강제 이동과 독립 특수능력은 기존 행동 규칙을 따릅니다.",
     duration: "이번 전투 동안 유지됩니다.",
     stacking: "중첩되지 않으며 행마로 소모되지 않습니다.",
     removal: "전투가 끝나면 사라집니다.",
@@ -315,6 +315,143 @@ pub fn preview_at(kind: PieceType, origin: usize, owner: u16) -> MovementPreview
     }
 }
 
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct LobbyMovement {
+    pub moves: Vec<usize>,
+    pub captures: Vec<usize>,
+}
+
+/// Computes legal move and strike (capture) cells on an arbitrary N×M board using chessembly rules.
+pub fn lobby_movement_at(
+    kind: PieceType,
+    width: usize,
+    height: usize,
+    origin_file: usize,
+    origin_rank: usize,
+    targets: &[(usize, usize)],
+) -> LobbyMovement {
+    if width == 0 || height == 0 || width > 32 || height > 32 || origin_file >= width || origin_rank >= height {
+        return LobbyMovement {
+            moves: vec![],
+            captures: vec![],
+        };
+    }
+    let catalog = pieces::registry();
+    let Some(def) = catalog.definition(kind) else {
+        return LobbyMovement {
+            moves: vec![],
+            captures: vec![],
+        };
+    };
+    let Ok(mut board) = Board::new(width, height) else {
+        return LobbyMovement {
+            moves: vec![],
+            captures: vec![],
+        };
+    };
+    if board
+        .set_catalog(
+            catalog.catalog(),
+            vec!["player".into(), "enemy".into()],
+            vec![1, -1],
+        )
+        .is_err()
+    {
+        return LobbyMovement {
+            moves: vec![],
+            captures: vec![],
+        };
+    }
+    let origin = Position::new(origin_file as i32, origin_rank as i32);
+    if board
+        .set_piece(
+            origin,
+            Some(Piece {
+                kind,
+                owner: 0,
+                id: 1,
+            }),
+        )
+        .is_err()
+    {
+        return LobbyMovement {
+            moves: vec![],
+            captures: vec![],
+        };
+    }
+    let target_kind = if catalog.definition(pieces::PAWN).is_some() {
+        pieces::PAWN
+    } else {
+        kind
+    };
+    let mut target_cells = BTreeSet::new();
+    for (i, &(tf, tr)) in targets.iter().enumerate() {
+        if tf >= width || tr >= height || (tf == origin_file && tr == origin_rank) {
+            continue;
+        }
+        let target_pos = Position::new(tf as i32, tr as i32);
+        if board
+            .set_piece(
+                target_pos,
+                Some(Piece {
+                    kind: target_kind,
+                    owner: 1,
+                    id: 2 + i as u32,
+                }),
+            )
+            .is_ok()
+        {
+            target_cells.insert(tr * width + tf);
+        }
+    }
+    let layer = def.initial_layer;
+    let native = match def.layer(layer).and_then(|layer| layer.movement) {
+        Some(pieces::LayerMovement::Native(movement)) => Some(movement),
+        Some(pieces::LayerMovement::Program(_)) => None,
+        None => def.native_movement,
+    };
+    let program = def
+        .movement_source(layer)
+        .filter(|_| native.is_none())
+        .and_then(|source| Program::parse(&source).ok());
+    let actions = if let Some(native) = native {
+        native(&board, origin).unwrap_or_default()
+    } else if let Some(program) = &program {
+        program.execute(&board, origin).unwrap_or_default()
+    } else {
+        vec![]
+    };
+    let mut moves = BTreeSet::new();
+    let mut captures = BTreeSet::new();
+    for action in actions {
+        for step in action.steps() {
+            if matches!(
+                step.effect,
+                Effect::TakeMove | Effect::Take | Effect::TakeJump | Effect::Catch
+            ) {
+                if let Some(idx) = board.index(step.take) {
+                    if target_cells.contains(&idx) {
+                        captures.insert(idx);
+                    }
+                }
+            }
+        }
+        if let Some(last) = action.steps().last() {
+            if let Some(idx) = board.index(last.move_to) {
+                if target_cells.contains(&idx) {
+                    captures.insert(idx);
+                } else {
+                    moves.insert(idx);
+                }
+            }
+        }
+    }
+    LobbyMovement {
+        moves: moves.into_iter().collect(),
+        captures: captures.into_iter().collect(),
+    }
+}
+
 pub fn catalog() -> Vec<PieceEntry> {
     let initial: BTreeSet<_> = crate::game::starting_roster().iter().map(|piece| piece.kind).collect();
     let catalog = pieces::registry();
@@ -434,5 +571,36 @@ mod tests {
         let drone_json = serde_json::to_value(&drone.abilities[0]).unwrap();
         assert_eq!(drone_json["mana_cost"], 0);
         assert_eq!(drone_json["cooldown"], 0);
+    }
+
+    #[test]
+    fn lobby_movement_at_supports_12x12_boards_and_targets() {
+        // King at center (5, 6) of 12x12 has 8 empty moves.
+        let center = lobby_movement_at(pieces::KNIGHT, 12, 12, 5, 6, &[]);
+        assert_eq!(center.moves.len(), 8);
+        assert!(center.captures.is_empty());
+
+        let king_center = lobby_movement_at(pieces::KING, 12, 12, 5, 6, &[]);
+        assert_eq!(king_center.moves.len(), 8);
+        assert!(king_center.captures.is_empty());
+
+        // Adjacent target moves from `moves` to `captures`.
+        let with_target = lobby_movement_at(pieces::KING, 12, 12, 5, 6, &[(4, 6)]);
+        let target_idx = 6 * 12 + 4;
+        assert_eq!(with_target.moves.len(), 7);
+        assert_eq!(with_target.captures, vec![target_idx]);
+        assert!(!with_target.moves.contains(&target_idx));
+
+        // King at corner (0, 0) of 12x12 has 3 moves.
+        let corner = lobby_movement_at(pieces::KING, 12, 12, 0, 0, &[]);
+        assert_eq!(corner.moves.len(), 3);
+        assert!(corner.captures.is_empty());
+
+        // Rook on 12x12 is blocked beyond target cell and reports it in captures.
+        let rook = lobby_movement_at(pieces::ROOK, 12, 12, 2, 6, &[(5, 6)]);
+        assert!(rook.captures.contains(&(6 * 12 + 5)));
+        assert!(rook.moves.contains(&(6 * 12 + 4)));
+        assert!(!rook.moves.contains(&(6 * 12 + 6)));
+        assert!(!rook.moves.contains(&(6 * 12 + 5)));
     }
 }

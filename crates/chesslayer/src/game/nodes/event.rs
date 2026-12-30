@@ -172,7 +172,7 @@ impl NodeDefinition for EventNode {
             Some(NodeSpec::Event { kind }) => Some(*kind),
             _ => None,
         };
-        let allowed = game.active_dungeon().events;
+        let allowed = EventKind::ALL;
         let last = game.event_state().last;
         let mut candidates: Vec<_> = EVENTS
             .iter()
@@ -338,16 +338,25 @@ fn forge(game: &mut Game, stones: u32) -> Result<EventService, String> {
         game.grant_item(crate::game::economy::PERFECT_EVOLUTION, stones)?;
     }
     Ok(EventService::Enhance {
+        remaining: 1,
         stones_gained: stones,
         targets: vec![],
     })
+}
+
+pub(crate) fn can_use_enhance_service(game: &Game) -> bool {
+    game.phase == RunPhase::Event
+        && game.event_state().active.as_ref().is_some_and(|event| {
+            event.stage == EventStage::Choosing
+                && matches!(event.service, EventService::Enhance { .. })
+        })
 }
 
 pub(crate) fn can_enhance(game: &Game) -> bool {
     game.phase == RunPhase::Event
         && game.event_state().active.as_ref().is_some_and(|event| {
             event.stage == EventStage::Choosing
-                && matches!(event.service, EventService::Enhance { .. })
+                && matches!(event.service, EventService::Enhance { remaining, .. } if remaining > 0)
         })
 }
 

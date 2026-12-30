@@ -11,9 +11,11 @@ body:has(.expedition-toolbar) .top-right { padding-right: 268px; }
 .expedition-status-heading h2 { margin-top: 3px; font: 700 26px "Noto Serif KR", Georgia, serif; color: #244e40; }
 .expedition-status-close { flex: none; border: 1px solid #9aaf98; border-radius: 4px; padding: 9px 13px; background: #fffef8; color: #244e40; font-size: 12px; font-weight: 700; }
 .expedition-abandon-overlay { position: fixed; inset: 0; z-index: 140; display: grid; place-items: center; padding: 20px; background: #0e1c16b8; }
+.factory-reset-overlay { z-index: 150; }
 .expedition-abandon-dialog { width: min(440px, 100%); padding: 22px 24px 20px; border: 1px solid #c58a7e; border-radius: 8px; background: #fbf8f4; box-shadow: 0 20px 60px #071c17b8; color: #2b3f33; }
 .expedition-abandon-dialog h3 { margin: 0 0 10px; font: 700 20px "Noto Serif KR", Georgia, serif; color: #7f2920; }
 .expedition-abandon-dialog p { margin: 0 0 18px; font-size: 14px; line-height: 1.6; color: #3d4d42; }
+.expedition-abandon-dialog p.expedition-abandon-notice { padding: 10px 12px; border: 1px solid #e0c0b8; border-radius: 6px; background: #fdf2f0; color: #8f2d22; font-size: 13px; font-weight: 700; }
 .expedition-abandon-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .expedition-abandon-cancel { border: 1px solid #9aaf98; border-radius: 4px; padding: 9px 15px; background: #fffef8; color: #244e40; font-size: 13px; font-weight: 700; }
 .expedition-abandon-cancel:hover { background: #edf2e7; }
@@ -56,5 +58,8 @@ body:has(.expedition-toolbar) .top-right { padding-right: 268px; }
 .status-dev-controls { display: inline-flex; align-items: center; gap: 4px; }
 .status-dev-controls button { padding: 3px 7px; border: 1px solid #b9c5b0; border-radius: 4px; background: #f2f5eb; color: #244e40; font-size: 11px; font-weight: 700; }
 .status-dev-controls input { width: 54px; padding: 3px 5px; border: 1px solid #b9c5b0; border-radius: 4px; background: #fff; text-align: center; font-size: 12px; font-weight: 700; color: #1f3c2b; }
+.status-dev-danger { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #d7b79c; display: flex; justify-content: flex-end; }
+.status-dev-reset-button { padding: 8px 12px; border: 1px solid #b55447; border-radius: 4px; background: #fdf2f0; color: #8f2d22; font-size: 12px; font-weight: 700; }
+.status-dev-reset-button:hover { background: #f8ded9; border-color: #9e3d31; }
 @media (max-width: 850px) { .expedition-status-content { grid-template-columns: minmax(0, 1fr); } .status-board { max-width: 440px; } }
 @media (max-width: 600px) { .expedition-status-overlay { padding: 0; } .expedition-status-dialog { width: 100%; max-height: 100dvh; height: 100dvh; border-radius: 0; } .expedition-status-heading { padding: 14px 17px; } .expedition-status-content { gap: 22px; padding: 17px; } .status-board { max-width: min(100%, 420px); } }

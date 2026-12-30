@@ -236,17 +236,20 @@ pub(in crate::game) fn node_content(
                     .filter(|encounter| NodeKind::from(encounter.tier) == kind)
                     .ok_or("노드 종류와 전투 상대 등급이 다르거나 조우가 등록되지 않았습니다.")?
             } else {
-                let choices = game.active_dungeon().encounters_for_kind(kind);
+                let choices = content::dungeons::registry()
+                    .by_position(game.floor.saturating_sub(1).min(2) as usize)
+                    .expect("three authored encounter groups")
+                    .encounters_for_kind(kind);
                 if choices.is_empty() {
-                    return Err("현재 던전과 노드 종류에 맞는 전투 상대가 없습니다.".into());
+                    return Err("이 노드 종류에 맞는 전투 상대가 없습니다.".into());
                 }
                 &choices[rng.index(choices.len())]
             };
             if battle
                 .and_then(|battle| battle.rules_floor)
-                .is_some_and(|floor| floor == 0 || usize::from(floor) > game.dungeons.all().len())
+                .is_some_and(|floor| floor == 0 || u32::from(floor) > EXPEDITION_FLOORS)
             {
-                return Err("전투 규칙의 층이 던전 범위를 벗어났습니다.".into());
+                return Err("전투 규칙의 층이 원정 범위를 벗어났습니다.".into());
             }
             if let Some(rewards) = battle.and_then(|battle| battle.rewards.as_ref()) {
                 for reward in rewards {
@@ -261,7 +264,7 @@ pub(in crate::game) fn node_content(
         (NodeKind::Treasure, None) => (
             None,
             rewards::pick_relic_from_pool(
-                game.active_dungeon().map.relic_pool,
+                content::relics::EXPEDITION_RELICS,
                 &game.relics,
                 rng,
             ),
