@@ -555,6 +555,31 @@ impl PieceDefinition {
         }
     }
 
+    /// Includes private battle hooks and layer overrides, even on non-initial forms.
+    pub fn has_special_rules(&self) -> bool {
+        !self.active_abilities.is_empty()
+            || !self.abilities.is_empty()
+            || !self.passive_abilities.is_empty()
+            // Reflection walls declare their passive in the catalog and act via movement scripts.
+            || !self.presentation.passive_abilities.is_empty()
+            || !self.layers.is_empty()
+            || self.on_defeat.is_some()
+            || self.on_turn_end.is_some()
+            || self.boss.is_some()
+            || self.leaves_corpse_on_move
+            || self.conceals_position
+            || self.rolled_movement.is_some()
+            || self.starting_bonuses.ward
+            || !matches!(self.capture_condition, CaptureCondition::Default)
+            || self.movement_goal.is_some()
+            || self.follower_jump.is_some()
+            || self.allows_ally_jump_over
+            || self.locks_royal_objective
+            || self.resolves_zero_health_immediately
+            || !self.can_act
+            || self.starting_stats.is_some()
+    }
+
     pub fn layer(&self, id: LayerId) -> Option<&PieceLayer> {
         self.layers.iter().find(|layer| layer.id == id)
     }

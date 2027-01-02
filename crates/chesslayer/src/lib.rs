@@ -14,8 +14,8 @@ pub use content::random_abilities::{
     RandomAbilityPolicy, RandomAbilityView,
 };
 pub use chessembly::{
-    apply_default_action, ActionError, ActionStep, Board, BoardError, DefaultAction, Effect, Piece,
-    PieceId, PieceType, PlayerId, Position,
+    apply_default_action, ActionError, ActionStep, Board, BoardError, BouncePoint, BounceSurface,
+    DefaultAction, Effect, Piece, PieceId, PieceType, PlayerId, Position,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

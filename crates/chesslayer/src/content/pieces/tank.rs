@@ -31,7 +31,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     )
     .with_cooldown(2)],
     value: 80,
-    description: "킹 행마와 직교 두 칸 이동·포획. 포병 승패는 창고로 결정됩니다.",
+    description: "킹 행마와 직교 두 칸 이동·포획. 직교 7칸 이내 직선 사격을 사용합니다.",
     ..PieceDefinition::new(TANK, "tank", "전차", movement)
 };
 pub const HE_DEFINITION: PieceDefinition = PieceDefinition {

@@ -38,6 +38,7 @@ function GameApp({ auth }: { auth: AuthSession }) {
   const {
     ready,
     entries,
+    relicEntries,
     encounters,
     encounterStatuses,
     snapshot,
@@ -202,9 +203,9 @@ function GameApp({ auth }: { auth: AuthSession }) {
       )}
       {screen === "compendium" && (
         <Compendium
+          relics={relicEntries}
           pieces={entries}
           encounters={encounters}
-          encounterStatuses={encounterStatuses}
           profileSnapshot={profileStorage.profileSnapshot}
           developerMode={developerMode}
           onBack={() => setScreen("hub")}

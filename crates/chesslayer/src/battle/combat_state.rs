@@ -18,6 +18,7 @@ pub struct CombatStats {
     pub max_health: i32,
     pub attack: i32,
     pub move_rights: u32,
+    pub free_moves: u8,
     pub disarmed: bool,
     pub name: Option<String>,
     pub score_bonus: i32,
@@ -29,6 +30,7 @@ impl Default for CombatStats {
             max_health: 1,
             attack: 1,
             move_rights: 0,
+            free_moves: 0,
             disarmed: false,
             name: None,
             score_bonus: 0,
@@ -294,6 +296,7 @@ impl Battle {
                 .find(|p| p.id == id)
                 .map(|p| p.owner);
             if owner == Some(self.turn) {
+                s.free_moves = 0;
                 expiring.push(id);
             }
         }

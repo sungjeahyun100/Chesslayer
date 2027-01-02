@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ItemIcon } from "../ContentArt";
+import type { PlaytestControls, PlaytestPreset } from "./PlaytestPresetBoard";
 import type { Snapshot } from "../types";
 import type { DebugCatalog } from "./types";
 
 export function InGameToolbar({
+  playtest,
   snapshot,
   debugCatalog,
   isDarkPhase,
@@ -18,6 +20,7 @@ export function InGameToolbar({
   onSetItem,
   onReturnToSetup,
 }: {
+  playtest: (PlaytestControls & { entry: PlaytestPreset; enemy: boolean }) | null;
   snapshot: Snapshot;
   debugCatalog: DebugCatalog | null;
   isDarkPhase: boolean;
@@ -55,8 +58,30 @@ export function InGameToolbar({
     };
   }, [open]);
 
+  function step(delta: number) {
+    if (!playtest) return;
+    const { catalog, entry, enemy, start } = playtest;
+    const target = catalog[(catalog.indexOf(entry) + delta + catalog.length) % catalog.length];
+    start(target, enemy && target.supports_mirror);
+  }
+
   return createPortal(
     <div ref={rootRef} className="ed-floating-toolbar" data-tone={isDarkPhase ? "dark" : "light"}>
+      {playtest && (
+        <section className="ed-playtest-bar" aria-label="프리셋 제어">
+          <details>
+            <summary>{playtest.entry.title} · {playtest.enemy ? "적군" : "아군"}</summary>
+            <ul>{playtest.entry.checklist.map(item => <li key={item}>{item}</li>)}</ul>
+          </details>
+          <div>
+            <button onClick={() => step(0)}>다시 시작</button>
+            <button disabled={!playtest.entry.supports_mirror}
+              onClick={() => playtest.start(playtest.entry, !playtest.enemy)}>진영 반전</button>
+            <button onClick={() => step(-1)}>이전 프리셋</button>
+            <button onClick={() => step(1)}>다음 프리셋</button>
+          </div>
+        </section>
+      )}
       <div className="ed-floating-bar">
         <button
           type="button"

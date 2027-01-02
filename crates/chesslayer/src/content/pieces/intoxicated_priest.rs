@@ -26,10 +26,10 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     abilities: &[AbilityDefinition::corpse(
         "priest_random_move_right",
         AbilityTargeting::RandomAlly,
-        &[AbilityEffect::GrantMoveRights(1)],
+        &[AbilityEffect::GrantFreeMoves(1)],
     ).with_presentation(super::presentation::INTOXICATED_PRIEST_SHARE)],
     value: 35,
-    description: "비숍 행마. 시체 섭취의 부정적 효과를 받지 않고 시체 포획 시 무작위 아군 하나에 행마권 1을 부여합니다.",
+    description: "비숍 행마. 시체 섭취의 부정적 효과를 받지 않고 시체 포획 시 무작위 아군 하나에 이번 턴 무료 이동 1회를 부여합니다.",
     family: super::PieceFamily::Bishop,
     ..PieceDefinition::new(
         INTOXICATED_PRIEST,

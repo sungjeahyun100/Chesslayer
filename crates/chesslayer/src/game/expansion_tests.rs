@@ -91,7 +91,7 @@ fn last_formation_and_nonstacking_mana_relics() {
         id: g.available_nodes()[0],
     })
     .unwrap();
-    assert_eq!(g.battle.mana().unwrap(), 4);
+    assert_eq!(g.battle.mana().unwrap(), 6);
     assert_eq!(
         g.battle
             .board

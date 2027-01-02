@@ -1,6 +1,6 @@
 import { BoardAnnotations } from "./BoardAnnotations";
 import { useInspectionShortcut } from "./useInspectionShortcut";
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { EnemyInspection, Piece, Snapshot } from "../types";
 import type { GameInput } from "../game/useGameInput";
 import { movePreview } from "../game/inputState";
@@ -13,7 +13,7 @@ import { ChessBoard, BoardSquare } from "./ChessBoard";
 import { BoardPiece } from "./BoardPiece";
 import { TargetPreview } from "./TargetPreview";
 import { SubspaceRing } from "./SubspaceRing";
-import { cellCenterPoint } from "./boardCoords";
+import { cellCenterPoint, cellTopLeftPercent } from "./boardCoords";
 import { useBoardAnnotations } from "./useBoardAnnotations";
 import { CombatEffects } from "./CombatEffects";
 import { StatusEffects } from "./StatusEffects";
@@ -43,10 +43,30 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
   const moveFrom = draggedPiece?.cell ?? selected;
   const turn = state.turn === 0;
   const boardPieces = state.pieces;
+  const boardStageRef = useRef<HTMLDivElement | null>(null);
   const subspaceOpening = animation?.kind === "space_expansion_open";
   const subspaceClosing = animation?.kind === "space_expansion_close";
   const subspaceActive = state.phase === "combat" && (Boolean(state.subspace) || subspaceOpening || subspaceClosing);
   const subspaceCells = state.subspace?.cells ?? animation?.subspaceCells;
+  const shotRecoil = (() => {
+    if (!animation?.actor) return null;
+    const profile = animation.vfxProfile;
+    const isExplosive = profile
+      ? profile.kind !== "Tracer"
+      : animation.kind === "penetrating_shot" || animation.kind === "blast_shot";
+    if (!isExplosive) return null;
+    const isHeavy = profile && profile.kind !== "Tracer"
+      ? profile.recoil === "heavy"
+      : animation.kind === "blast_shot" && animation.blastShot?.mode === "double_arc";
+    const mag = isHeavy ? 6.5 : 5.5;
+    const fromPt = cellCenterPoint(animation.origin, subspaceCells);
+    const toPt = cellCenterPoint(animation.target, subspaceCells);
+    const dx = toPt.x - fromPt.x;
+    const dy = toPt.y - fromPt.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return { x: 0, y: mag, heavy: isHeavy };
+    return { x: (-dx / len) * mag, y: (-dy / len) * mag, heavy: isHeavy };
+  })();
   const casterCell = state.subspace && boardPieces.find((p) => p.id === state.subspace?.actor_id)?.cell;
   const badgeOnRight = subspaceCells?.some(({ cell, file, rank }) => cell === casterCell && rank < 0 && file < 4);
   const concealedActive = state.phase === "combat" && (state.concealed_enemies?.length ?? 0) > 0;
@@ -151,7 +171,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
           <span key={r}>{r}</span>
         ))}
       </div>
-      <div className="board-stage">
+      <div className="board-stage" ref={boardStageRef}>
         <ChessBoard role="group" aria-label="체스 보드" {...annotations.handlers}
           className={`${subspaceActive ? "subspace-active" : ""}${inspectedSpaceExpansion ? " effect-preview-subspace-ready" : ""}${statusEditOn ? " debug-status-edit-active" : ""}`}
           subspace={subspaceActive ? (
@@ -219,7 +239,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
             const squareTooltip = abilityTarget
               ? `${activeAbility?.name}${abilityTarget.chance !== null ? ` · 명중률 ${abilityTarget.chance}%` : ""}`
               : relicActorTarget ? `${relicActor.name} · 사용할 기물 선택`
-              : plague ? `역병 · 남은 ${plague.remaining}라운드 · 진입 시 식재료와 페스트 3`
+              : plague ? `역병 · 남은 ${plague.remaining}라운드`
               : fallout ? `방사성 낙진 · 남은 ${fallout.remaining}라운드 · 턴 종료 시 제거`
               : timeStopTooltip ?? (piece ? [
                 piece.presentation?.public_codex && `${piece.name} · ${piece.description}`,
@@ -239,6 +259,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
             ].filter(Boolean).join(" ") : "빈 칸";
             const squareLabel = [
               square, occupant,
+              plague && `역병 ${plague.remaining}라운드`,
               fallout && `방사성 낙진 ${fallout.remaining}라운드`,
               (previewArea || previewAnnihilation) && "효과 예정 범위",
               state.boss?.hook_target === i && "갈고리 반격 대상",
@@ -331,6 +352,7 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
                 subspaceCells={subspaceCells}
                 dragGhost={drag.drag?.piece.id === p.id}
                 inspectHidden={inspectingPieceId === p.id}
+                recoil={shotRecoil && animation?.actor?.id === p.id ? shotRecoil : undefined}
                 noTransition={Boolean(
                   (animation?.dragged && animation.actor?.id === p.id)
                   || (animation?.impactDone && (
@@ -359,8 +381,16 @@ export function RunBoard({ state, input, drag, lastEnemyMove, boardRevision, boa
               />
             ))}
           </div>}
-          annotations={<BoardAnnotations boardAnnotations={boardAnnotations} annotationPreview={annotationPreview} />}
-          effects={<><CombatEffects key={animation?.sequence ?? "idle"} plan={animation} /><StatusEffects effects={statusEffects} subspaceCells={subspaceCells} /></>}
+          annotations={<>
+          {state.cell_effects.filter(effect => effect.id === "plague").map(({ cell, remaining }) => (
+            <span key={cell} className="plague-overlay" data-cell={cell} aria-hidden="true"
+              style={cellTopLeftPercent(cell, subspaceCells)}>
+              <span>☣ {remaining}</span>
+            </span>
+          ))}
+          <BoardAnnotations boardAnnotations={boardAnnotations} annotationPreview={annotationPreview} />
+          </>}
+          effects={<><CombatEffects key={animation?.sequence ?? "idle"} plan={animation} boardStageRef={boardStageRef} /><StatusEffects effects={statusEffects} subspaceCells={subspaceCells} /></>}
         />
       </div>
       {promotion && (

@@ -1,5 +1,5 @@
 import type { EncounterEntry } from "../encounters";
-import type { NodeKind } from "../types";
+import type { NodeKind, ProfileSnapshot } from "../types";
 import type {
   DebugCatalog,
   DebugPieceEntry,
@@ -87,9 +87,28 @@ export function createDefaultRoster(
     file: piece.cell % 8,
     rank: Math.floor(piece.cell / 8),
     alive: true,
+    random_abilities: [],
   }));
   const royal = starters.find((piece) => piece.royal);
   return { roster, kingId: royal?.id ?? 0 };
+}
+
+export function lobbyRoster(profile: ProfileSnapshot, catalog: DebugPieceEntry[]) {
+  const roster: EditorRosterPiece[] = [];
+  let kingId = 0;
+  for (const slot of profile.starting_position) {
+    const entry = catalog.find((piece) => piece.key === slot.key);
+    if (!entry) throw new Error("등록되지 않은 로비 기물입니다.");
+    const owned = profile.lobby_inventory.find((piece) => piece.cell === slot.cell);
+    const id = allocatePieceId(roster);
+    if (slot.royal) kingId = id;
+    roster.push({
+      id, kind: entry.kind, file: slot.cell % 8, rank: Math.floor(slot.cell / 8),
+      alive: true, random_abilities: owned?.random_abilities.map((ability) => ability.id) ?? [],
+    });
+  }
+  if (!kingId) throw new Error("로비 출정 진형에 로얄 기물을 배치해 주세요.");
+  return { roster, kingId };
 }
 
 export function createDefaultScenario(
@@ -99,6 +118,7 @@ export function createDefaultScenario(
   const { roster, kingId } = createDefaultRoster(starters);
   return {
     floor: 1,
+    ascension: 0,
     seed: 1,
     gold: 100,
     relics: [],
@@ -112,7 +132,6 @@ export function createDefaultScenario(
       clearedStages: 0,
       bossesDefeated: 0,
       reinforcementUsed: false,
-      hungerProtectionUsed: false,
       lastEvent: null,
     },
     useCustomMap: true,
@@ -195,7 +214,11 @@ function serializeSpec(
   rosterIds: Set<number>,
   pieceCatalog: DebugPieceEntry[],
 ): Record<string, unknown> | undefined {
-  if (!spec) return undefined;
+  if (!spec) {
+    return kind === "combat" || kind === "elite" || kind === "boss"
+      ? { type: "battle", encounter: null }
+      : undefined;
+  }
   const relicSet = new Set(debugCatalog.relics.map((relic) => relic.kind));
   const itemSet = new Set(debugCatalog.items.map((item) => item.id));
   const eventSet = new Set(debugCatalog.events.map((event) => event.id));
@@ -218,12 +241,10 @@ function serializeSpec(
             ? { type: "relic", relic: reward.relic }
             : { type: "item", id: reward.id, quantity: Math.max(1, Math.floor(reward.quantity)) },
       );
-    const out: Record<string, unknown> = { type: "battle" };
-    if (validEncounter !== null) out.encounter = validEncounter;
+    const out: Record<string, unknown> = { type: "battle", encounter: validEncounter };
     if (rewards && rewards.length > 0) out.rewards = rewards;
     if (spec.rules_floor !== null) out.rules_floor = spec.rules_floor;
     if (spec.arbiter !== null) out.arbiter = spec.arbiter;
-    if (Object.keys(out).length === 1) return undefined;
     return out;
   }
 
@@ -323,12 +344,13 @@ export function buildExpeditionDebugConfig(
     cleared_stages: Math.max(0, Math.floor(state.flags.clearedStages)),
     bosses_defeated: Math.max(0, Math.floor(state.flags.bossesDefeated)),
     reinforcement_used: state.flags.reinforcementUsed,
-    hunger_protection_used: state.flags.hungerProtectionUsed,
+    ascension: state.ascension ?? 0,
     roster: {
       replace_all: true,
       upsert: state.roster.map((piece) => ({
         id: piece.id,
         kind: piece.kind,
+        random_abilities: piece.random_abilities ?? [],
         origin: { file: piece.file, rank: piece.rank },
         position: piece.alive ? { file: piece.file, rank: piece.rank } : null,
       })),

@@ -241,7 +241,7 @@ impl Game {
                             }),
                             from: p.cell,
                             to: battle_cell(a.steps().last().unwrap().move_to),
-                            mana_cost: p.move_mana_cost,
+                            mana_cost: p.move_mana_cost.map(|cost| if a.free_move { 0 } else { cost }),
                             promotion: a.steps().last().unwrap().transition.as_ref().and_then(
                                 |key| {
                                     catalog.definition_for_key(key).map(|d| {
@@ -984,7 +984,11 @@ pub enum CombatEventView {
         destination: Option<usize>,
         result: ActionResult,
         path: Vec<usize>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        bounces: Vec<BouncePointView>,
         area: Vec<usize>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        penetration_rays: Vec<PenetrationRayView>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         hits: Vec<EffectHitView>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1032,6 +1036,26 @@ pub enum TimedEffectChange {
 impl TimedEffectChange {
     fn at_remaining(remaining: u8) -> Self {
         if remaining == 0 { Self::Ended } else { Self::Started }
+    }
+}
+#[derive(Serialize)]
+pub struct BouncePointView {
+    pub cell: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wall: Option<usize>,
+    pub surface: &'static str,
+}
+impl From<&BouncePoint> for BouncePointView {
+    fn from(bounce: &BouncePoint) -> Self {
+        Self {
+            cell: battle_cell(bounce.at),
+            wall: bounce.wall.map(battle_cell),
+            surface: match bounce.surface {
+                BounceSurface::Edge => "edge",
+                BounceSurface::WallPiece => "bouncing_pawn",
+                BounceSurface::FreeWallPiece => "elastic_body",
+            },
+        }
     }
 }
 #[derive(Serialize)]
@@ -1120,6 +1144,19 @@ impl From<&PieceRemoval> for PieceRemovalView {
     }
 }
 #[derive(Serialize)]
+pub struct PenetrationRayView {
+    pub direction: (i32, i32),
+    pub cells: Vec<usize>,
+    pub contacts: Vec<PenetrationContactView>,
+}
+#[derive(Serialize)]
+pub struct PenetrationContactView {
+    pub cell: usize,
+    pub piece_id: PieceId,
+    pub result: ActionResult,
+    pub removed: bool,
+}
+#[derive(Serialize)]
 pub struct ShotgunRayView {
     pub direction: (i32, i32),
     pub cells: Vec<usize>,
@@ -1157,7 +1194,9 @@ impl From<&CombatEvent> for CombatEventView {
                 destination,
                 result,
                 path,
+                bounces,
                 area,
+                penetration_rays,
                 hits,
                 relocations,
                 corpse_changes,
@@ -1174,7 +1213,25 @@ impl From<&CombatEvent> for CombatEventView {
                 destination: destination.map(battle_cell),
                 result: *result,
                 path: path.iter().copied().map(battle_cell).collect(),
+                bounces: bounces.iter().map(BouncePointView::from).collect(),
                 area: area.iter().copied().map(battle_cell).collect(),
+                penetration_rays: penetration_rays
+                    .iter()
+                    .map(|ray| PenetrationRayView {
+                        direction: ray.direction,
+                        cells: ray.cells.iter().copied().map(battle_cell).collect(),
+                        contacts: ray
+                            .contacts
+                            .iter()
+                            .map(|contact| PenetrationContactView {
+                                cell: battle_cell(contact.at),
+                                piece_id: contact.piece_id,
+                                result: contact.result,
+                                removed: contact.removed,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
                 hits: hits.iter().map(EffectHitView::from).collect(),
                 relocations: relocations.iter().map(|relocation| PieceRelocationView {
                     piece_id: relocation.piece_id,

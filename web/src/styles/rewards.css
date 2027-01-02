@@ -1,59 +1,59 @@
-.reward-overlay { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 18px; background: #0d1c18b8; animation: reward-shade-in 180ms ease-out; }
-.battle-rewards { width: min(100%, 820px); max-height: calc(100dvh - 36px); overflow-y: auto; overscroll-behavior: contain; padding: clamp(20px, 3vw, 34px); background: #edf1e8; border: 1px solid #d4dfcd; border-radius: 8px; box-shadow: 0 24px 70px #07171280; animation: reward-panel-in 220ms ease-out; }
+.reward-overlay { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 18px; background: var(--backdrop-scrim); animation: reward-shade-in 180ms ease-out; }
+.battle-rewards { width: min(100%, 820px); max-height: calc(100dvh - 36px); overflow-y: auto; overscroll-behavior: contain; padding: clamp(20px, 3vw, 34px); background: var(--bg-canvas); border: 1px solid var(--border-default); border-top: 3px solid var(--accent-amber); border-radius: 8px; box-shadow: var(--shadow-elevated); animation: reward-panel-in 220ms ease-out; }
 .battle-rewards:focus { outline: none; }
-.battle-rewards h2 { margin: 9px 0; font: 700 29px "Noto Serif KR", serif; color: #284735; }
-.battle-rewards h3 { margin: 14px 0 8px; font-family: "Noto Serif KR", serif; color: #335642; }
-.battle-rewards .reward-intro { max-width: 720px; color: #657b64; font-size: 13px; line-height: 1.7; }
+.battle-rewards h2 { margin: 9px 0; font: 700 29px "Noto Serif KR", serif; color: var(--text-primary); }
+.battle-rewards h3 { margin: 14px 0 8px; font-family: "Noto Serif KR", serif; color: var(--text-primary); }
+.battle-rewards .reward-intro { max-width: 720px; color: var(--text-muted); font-size: 13px; line-height: 1.7; }
 .battle-rewards .reward-cards { margin-top: 20px; }
-.battle-rewards .reward-tile.is-claimed { border: 2px solid #548259; background: #e3efda; color: #315f3c; }
+.battle-rewards .reward-tile.is-claimed { border: 2px solid var(--accent-positive); background: #EDF5E4; color: var(--accent-positive-edge); }
 .battle-rewards .reward-tile:disabled:not(.is-claimed) { opacity: 0.65; }
-.battle-rewards .is-claimed .reward-select { color: #2f7241; font-weight: 800; }
-.reward-gold-banner { display: inline-flex; align-items: center; gap: 8px; margin: 4px 0 8px; padding: 6px 12px; border: 1px solid #d7c38a; border-radius: 999px; background: #fbf5e1; color: #5d4614; font-size: 13px; }
+.battle-rewards .is-claimed .reward-select { color: var(--accent-positive-edge); font-weight: 800; }
+.reward-gold-banner { display: inline-flex; align-items: center; gap: 8px; margin: 4px 0 8px; padding: 6px 12px; border: 1px solid #E2C693; border-radius: 999px; background: #FFFBF2; color: var(--accent-amber-edge); font-size: 13px; }
 .reward-gold-banner strong { font-size: 14px; }
-.reward-gold-banner small { color: #826a32; }
+.reward-gold-banner small { color: var(--text-muted); }
 .reward-continue { margin-top: 26px; }
 .expedition-item-reward { font-size: 32px; }
 .expedition-item-reward .item-icon { inline-size: 46px; block-size: 46px; }
-.expedition-item-quantity { padding: 2px 7px; border-radius: 999px; background: #dfe9d8; color: #2b5438; font-weight: 700; font-size: 12px; }
+.expedition-item-quantity { padding: 2px 7px; border-radius: 999px; background: #EDF5E4; color: var(--accent-positive-edge); font-weight: 700; font-size: 12px; }
 .expedition-recruit-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.expedition-recruit-help { margin: 2px 0 0; color: #5e7460; font-size: 13px; }
+.expedition-recruit-help { margin: 2px 0 0; color: var(--text-muted); font-size: 13px; }
 .expedition-recruit-candidates { margin-top: 10px; }
 .expedition-recruit-candidate { cursor: grab; }
 .expedition-recruit-candidate:disabled { cursor: default; }
 .expedition-recruit-candidate.is-dragging { opacity: 0.55; }
-.expedition-recruit-candidate-stats { color: #576f5c; font-size: 11px; }
-.expedition-recruit-claimed { color: #2f7241; font-weight: 700; }
-.expedition-recruit-detail { display: grid; gap: 4px; margin-top: 10px; padding: 10px 12px; border: 1px solid #ccd8c6; border-radius: 6px; background: #f7faf3; font-size: 13px; color: #36503f; }
-.expedition-recruit-detail strong { color: #224430; }
-.expedition-recruit-detail span { font-size: 12px; color: #5a725e; }
-.expedition-recruit-mana { display: inline-flex; align-items: center; gap: 5px; color: #1f568a !important; font-weight: 600; }
+.expedition-recruit-candidate-stats { color: var(--text-muted); font-size: 11px; }
+.expedition-recruit-claimed { color: var(--accent-positive-edge); font-weight: 700; }
+.expedition-recruit-detail { display: grid; gap: 4px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-surface); font-size: 13px; color: var(--text-primary); }
+.expedition-recruit-detail strong { color: var(--text-primary); }
+.expedition-recruit-detail span { font-size: 12px; color: var(--text-muted); }
+.expedition-recruit-mana { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-info-edge) !important; font-weight: 600; }
 .expedition-recruit-mana .mana-icon { width: 13px; height: 13px; flex: none; }
-.expedition-recruit-mana strong { color: #194875; }
+.expedition-recruit-mana strong { color: var(--accent-info-edge); }
 .expedition-recruit-detail p { margin: 2px 0 0; }
 .expedition-recruit-board-wrap { margin-top: 12px; overflow-x: auto; }
 .expedition-recruit-board { display: grid; grid-template-columns: repeat(8, minmax(74px, 1fr)); gap: 5px; }
-.expedition-recruit-square { position: relative; display: grid; justify-items: center; align-content: space-between; gap: 3px; min-height: 82px; padding: 6px 4px; border: 1px solid #bccdb7; border-radius: 6px; color: #284735; text-align: center; transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease; }
-.expedition-recruit-square.light { background: #f8faf3; }
-.expedition-recruit-square.dark { background: #e6eee0; }
-.expedition-recruit-square.is-replace { border-color: #c59b5c; }
-.expedition-recruit-square.is-royal { background: #eee8dc; border-color: #b89b64; color: #6b552a; opacity: 0.85; cursor: not-allowed; }
-.expedition-recruit-square.is-blocked { background: #e4e7e2; border-color: #c3c9c1; color: #717c73; opacity: 0.7; cursor: not-allowed; }
-.expedition-recruit-square.is-drag-over { border-color: #2f7241; box-shadow: 0 0 0 2px #54926366; transform: translateY(-1px); }
-.expedition-recruit-square.is-replace.is-drag-over { border-color: #b36b1e; box-shadow: 0 0 0 2px #d4904166; }
-.expedition-recruit-coord { justify-self: start; font-size: 11px; font-weight: 700; color: #637965; }
+.expedition-recruit-square { position: relative; display: grid; justify-items: center; align-content: space-between; gap: 3px; min-height: 82px; padding: 6px 4px; border: 1px solid var(--board-frame-wood); border-radius: 5px; color: var(--text-primary); text-align: center; transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease; }
+.expedition-recruit-square.light { background: var(--board-light); }
+.expedition-recruit-square.dark { background: #E3CAA3; }
+.expedition-recruit-square.is-replace { border-color: var(--accent-amber); }
+.expedition-recruit-square.is-royal { background: var(--bg-surface-sunken); border-color: var(--border-strong); color: var(--text-muted); opacity: 0.9; cursor: not-allowed; }
+.expedition-recruit-square.is-blocked { background: var(--bg-surface-sunken); border-color: var(--border-default); color: var(--text-muted); opacity: 0.72; cursor: not-allowed; }
+.expedition-recruit-square.is-drag-over { border-color: var(--accent-positive); box-shadow: 0 0 0 2px rgba(98, 153, 36, 0.35); transform: translateY(-1px); }
+.expedition-recruit-square.is-replace.is-drag-over { border-color: var(--accent-orange); box-shadow: 0 0 0 2px rgba(216, 80, 0, 0.35); }
+.expedition-recruit-coord { justify-self: start; font-size: 11px; font-weight: 700; color: var(--text-primary); }
 .expedition-recruit-piece { width: 32px; height: 32px; }
 .expedition-recruit-slot-tag { font-size: 10px; line-height: 1.25; word-break: keep-all; }
-.expedition-recruit button[aria-pressed="true"] { border-color: #3f7a4f; background: #d6ead0; box-shadow: inset 0 0 0 1px #3f7a4f; }
-.expedition-recruit-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid #a6c49e; border-radius: 6px; background: #e6f2e1; color: #22462f; font-size: 13px; }
-.expedition-recruit-confirm.is-replace { border-color: #d0a25e; background: #fbf1df; color: #633e13; }
+.expedition-recruit button[aria-pressed="true"] { border-color: var(--accent-positive); background: #EDF5E4; box-shadow: inset 0 0 0 1px var(--accent-positive); }
+.expedition-recruit-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid #BDD89C; border-radius: 6px; background: #EDF5E4; color: var(--text-primary); font-size: 13px; }
+.expedition-recruit-confirm.is-replace { border-color: #E2C693; background: #FBF4E6; color: #7C510E; }
 .expedition-recruit-confirm p { margin: 0; }
 .expedition-recruit-confirm-actions { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 650px) { .expedition-toolbar { right: 12px; } body:has(.expedition-toolbar) .edition { display: none; } body:has(.expedition-toolbar) .top-right { padding-right: 165px; } }
-@keyframes reward-shade-in { from { background: #0d1c1800; } to { background: #0d1c18b8; } }
+@keyframes reward-shade-in { from { background: rgba(60, 60, 60, 0); } to { background: var(--backdrop-scrim); } }
 @keyframes reward-panel-in { from { transform: translateY(12px) scale(.985); } to { transform: none; } }
-.has-reward-history .map-node { cursor: pointer; border-color: #b58c43; }
-.has-reward-history .map-node:hover { transform: translateY(-3px); }
-.map-reward-badge { position: absolute; top: -8px; right: 0; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: #b67733; color: white; font-size: 12px; font-weight: 700; pointer-events: none; }
+.has-reward-history .map-node { cursor: pointer; border-color: var(--accent-amber); }
+.has-reward-history .map-node:hover { transform: translateY(-2px); }
+.map-reward-badge { position: absolute; top: -8px; right: 0; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--accent-amber); color: #FFFFFF; font-size: 12px; font-weight: 700; pointer-events: none; }
 @media (max-width: 600px) {
   .reward-overlay { padding: 10px; }
   .battle-rewards { max-height: calc(100dvh - 20px); padding: 20px; }

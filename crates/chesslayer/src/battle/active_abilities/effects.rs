@@ -46,18 +46,21 @@ impl Battle {
                 self.update_result(ResultReason::RoyalCaptured);
             }
             ActiveAbilityEffect::CorpseThrow => {
-                let hidden_target = self.record_action_events && self.fog_of_war().hides_cell(at);
+                // Log creation before the placement callback reports the occupant's statuses.
+                if self.record_action_events {
+                    let target = if self.fog_of_war().hides_cell(at) {
+                        "시야 밖".into()
+                    } else {
+                        square(at)
+                    };
+                    self.events.push(format!("시체 투척: {target}에 역병 생성."));
+                }
                 self.execute_effect(EffectCommand::ApplyCellEffect {
                     at,
                     id: PLAGUE,
                     source: actor.into(),
                 })?;
                 impact.area.push(at);
-                if hidden_target {
-                    self.events.push("시체 투척: 시야 밖에 역병 생성.".into());
-                } else {
-                    self.events.push(format!("시체 투척: {}에 역병 생성.", square(at)));
-                }
             }
             ActiveAbilityEffect::Feast => {
                 let ids: Vec<_> = self
@@ -75,13 +78,10 @@ impl Battle {
                     .collect();
                 for (at, id) in ids {
                     impact.area.push(at);
-                    self.execute_effect(EffectCommand::GrantMoveRights {
-                        target: id,
-                        count: 1,
-                    })?;
+                    self.execute_effect(EffectCommand::GrantFreeMoves { target: id, count: 1 })?;
                 }
                 self.events
-                    .push("고기다!: 주변 황충의 축복 아군에 행마권 1.".into());
+                    .push("고기다!: 주변 황충의 축복 아군에 이번 턴 무료 이동 1회.".into());
             }
             ActiveAbilityEffect::Sacrifice { hunger } => {
                 if self.execute_effect(EffectCommand::MakeCorpse { at })? == EffectOutcome::Prevented {

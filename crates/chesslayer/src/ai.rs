@@ -156,6 +156,43 @@ pub(crate) fn diagnostic_action(action: &BattleAction) -> serde_json::Value {
     }
 }
 
+pub(crate) fn is_immediate_enemy_win(candidate: &GeneratedBattleAction<'_>) -> Result<bool, Error> {
+    let battle = candidate.battle();
+    if battle.turn != crate::battle::ENEMY || battle.is_time_stopped(crate::battle::ENEMY) {
+        return Ok(false);
+    }
+    if matches!(
+        candidate.action(),
+        BattleAction::Ability(ability) if ability.id == crate::ActiveAbilityId::BossShot
+    ) {
+        let (outcomes, exact) = dictator::action_outcomes(candidate)?;
+        return Ok(exact
+            && !outcomes.is_empty()
+            && outcomes
+                .iter()
+                .all(|(next, _)| matches!(next.result, crate::GameResult::Win { winner: crate::battle::ENEMY, .. })));
+    }
+    if battle
+        .battle_action_hit_chance(candidate.action())
+        .is_some_and(|chance| chance < 100)
+    {
+        return Ok(false);
+    }
+    let mut first = candidate.project(None, None, 0)?;
+    if !matches!(first.result, crate::GameResult::Win { winner: crate::battle::ENEMY, .. }) {
+        return Ok(false);
+    }
+    let arity = first.take_search_random_arity().unwrap_or(1);
+    for sample in 1..arity {
+        let mut branch = candidate.project(None, None, sample)?;
+        branch.take_search_random_arity();
+        if !matches!(branch.result, crate::GameResult::Win { winner: crate::battle::ENEMY, .. }) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 pub(crate) fn legal(battle: &Battle) -> Result<Vec<GeneratedBattleAction<'_>>, Error> {
     let mut all = Vec::new();
     let fog = battle.fog_for(battle.turn);

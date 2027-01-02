@@ -191,6 +191,7 @@ impl Battle {
         }
         let moves: Vec<_> = sources.into_iter().zip(targets.iter().copied()).collect();
         self.relocate_pieces_with_cell_effects(&moves)?;
+        self.sync_relocation(&moves);
         self.events.push(format!(
             "{}: 적 기물 {}기의 위치를 바꾸었습니다.",
             self.piece_name(actor.kind),
@@ -462,7 +463,7 @@ impl Battle {
                 .move_mana_cost(piece)
                 .is_none_or(|cost| self.can_afford_mana(cost));
             result.retain(|action| match action {
-                BattleAction::Move(_) => can_move,
+                BattleAction::Move(action) => action.free_move || can_move,
                 BattleAction::Ability(ability) => self.can_afford_ability_mana(piece, ability.id),
             });
         }
@@ -770,7 +771,7 @@ mod tests {
         ));
         assert_eq!(battle.piece_position(2).unwrap().0, other);
         assert_eq!(battle.piece_position(3).unwrap().0, plague);
-        assert_eq!(battle.status(2).pest, 0);
+        assert_eq!(battle.status(2).pest, 3); // Infected on placement, before the swap.
         assert_eq!(battle.status(3).pest, 3);
         assert!(battle.status(3).ingredient);
     }
@@ -873,6 +874,10 @@ mod tests {
                 })
                 .unwrap();
         }
+
+        // Remove the placement infection so a transient re-entry would be observable.
+        assert_eq!(battle.status(piece.id).pest, 3);
+        battle.clear_status_effects(piece.id).unwrap();
 
         let mut action = DefaultAction::one(ActionStep::new(from, middle, middle, Effect::Move));
         action

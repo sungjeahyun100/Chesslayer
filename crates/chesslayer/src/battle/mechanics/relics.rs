@@ -216,6 +216,10 @@ impl Battle {
         }
         Ok(())
     }
+    pub(in crate::battle) fn relic_mana_bonus(&self) -> i32 {
+        RelicOpening::from_relics(&self.mechanics.relics).mana_bonus
+    }
+
     pub fn sandbox_relics(&self) -> &[Relic] {
         &self.mechanics.relics
     }

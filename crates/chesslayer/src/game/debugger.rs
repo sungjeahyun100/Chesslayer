@@ -2,9 +2,12 @@
 use super::*;
 
 use content::encounters::FIRST_ENCOUNTER_PIECE_ID;
+use content::random_abilities::{self, RandomAbilityId, MAX_RANDOM_ABILITIES_PER_PIECE};
 use std::sync::Arc;
 
 mod catalog;
+mod playtest_presets;
+pub use playtest_presets::{playtest_preset_catalog, PlaytestPresetEntry, PLAYTEST_PRESETS};
 #[cfg(test)]
 mod tests;
 
@@ -48,6 +51,8 @@ pub struct DebugRosterPiece {
     pub kind: PieceType,
     pub origin: Option<DebugPosition>,
     pub position: Option<DebugPosition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub random_abilities: Vec<RandomAbilityId>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -62,7 +67,7 @@ pub struct DebugRosterEdit {
     pub king_id: Option<PieceId>,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DebugStatus {
     pub id: PieceId,
@@ -101,12 +106,14 @@ fn default_debug_floor() -> u8 {
     1
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExpeditionDebugConfig {
     pub seed: u32,
     #[serde(default = "default_debug_floor")]
     pub floor: u8,
+    #[serde(default)]
+    pub ascension: u8,
     #[serde(default)]
     pub gold: u32,
     #[serde(default)]
@@ -146,7 +153,11 @@ impl Game {
         if !(1..=EXPEDITION_FLOORS).contains(&floor) {
             return Err(format!("층은 1~{EXPEDITION_FLOORS}여야 합니다."));
         }
+        if config.ascension > MAX_ASCENSION {
+            return Err(format!("승천 단계는 0~{MAX_ASCENSION}이어야 합니다."));
+        }
         let mut game = Self::new(config.seed)?;
+        game.ascension = config.ascension;
         game.expedition_debugger = true;
         game.floor = floor;
         if let Some(map) = &config.map {
@@ -291,6 +302,14 @@ impl Game {
             if pieces::registry().definition(input.kind).is_none() {
                 return Err("전역 레지스트리에 없는 기물입니다.".into());
             }
+            let mut abilities = HashSet::new();
+            if input.random_abilities.len() > MAX_RANDOM_ABILITIES_PER_PIECE
+                || input.random_abilities.iter().any(|id| {
+                    !abilities.insert(*id) || !random_abilities::ALL.iter().any(|entry| entry.id == *id)
+                })
+            {
+                return Err(format!("랜덤 능력은 중복 없이 최대 {MAX_RANDOM_ABILITIES_PER_PIECE}개까지 지정하세요."));
+            }
             let previous = old.map(|index| &roster[index]);
             let origin = input
                 .origin
@@ -303,6 +322,7 @@ impl Game {
                     origin,
                     position: at,
                     moved: false,
+                    random_abilities: input.random_abilities,
                     ..previous.clone()
                 }
             } else {
@@ -315,7 +335,7 @@ impl Game {
                     moved: false,
                     upgrades: vec![],
                     persistent: BTreeMap::new(),
-                    random_abilities: vec![],
+                    random_abilities: input.random_abilities,
                 }
             };
             if let Some(index) = old {
@@ -572,24 +592,14 @@ impl Game {
             .available_nodes()
             .first()
             .ok_or("진입 가능한 다음 노드가 없습니다.")?;
-        let encounter_index = if matches!(kind, NodeKind::Combat | NodeKind::Elite | NodeKind::Boss)
-        {
-            let index = encounter_index.ok_or("전투 상대를 선택하세요.")?;
-            let definition = self
-                .encounter_definition(index)
-                .ok_or("등록되지 않은 전투 상대입니다.")?;
-            let expected = match kind {
-                NodeKind::Combat => content::encounters::EncounterTier::Normal,
-                NodeKind::Elite => content::encounters::EncounterTier::Elite,
-                _ => content::encounters::EncounterTier::Boss,
-            };
-            if definition.tier != expected {
-                return Err("노드 종류와 전투 상대 등급이 다릅니다.".into());
-            }
-            Some(index)
-        } else {
-            None
-        };
+        let encounter_index = encounter_index.filter(|_| {
+            matches!(kind, NodeKind::Combat | NodeKind::Elite | NodeKind::Boss)
+        });
+        if let Some(index) = encounter_index {
+            self.encounter_definition(index)
+                .filter(|definition| NodeKind::from(definition.tier) == kind)
+                .ok_or("노드 종류와 전투 상대 등급이 다르거나 조우가 등록되지 않았습니다.")?;
+        }
         let previous = self.clone();
         if self.debug.map.is_some() {
             let spec = encounter_index.map(|index| {
@@ -668,7 +678,7 @@ impl Game {
             "path": self.path, "completed": self.completed,
             "last_cleared_node": self.last_cleared_node, "last_counted_node": self.last_counted_node,
             "reward_node": self.nodes.reward.node, "gold": self.gold,
-            "seed": self.seed,
+            "seed": self.seed, "ascension": self.ascension,
             "cleared_stages": self.cleared_stages, "bosses_defeated": self.bosses_defeated,
             "ice_cream": ice_cream,
             "reinforcement_used": self.reinforcement_used,
@@ -679,7 +689,7 @@ impl Game {
             "roster": self.battle.outcome().iter().map(|p| serde_json::json!({
                 "id": p.id, "kind": p.kind, "alive": p.position.is_some(),
                 "origin": cell(p.origin), "position": p.position.map(cell),
-                "upgrades": p.upgrades, "persistent": p.persistent
+                "random_abilities": p.random_abilities, "upgrades": p.upgrades, "persistent": p.persistent
             })).collect::<Vec<_>>(),
             "mana": self.battle.mana(), "relics": self.relics,
             "round": self.round, "actions_left": self.battle.actions_left,

@@ -1,4 +1,4 @@
-import type { EventKind, NodeKind } from "../types";
+import type { AscensionEntry, RandomAbilityView, EventKind, NodeKind } from "../types";
 
 export interface DebugPieceEntry {
   kind: number;
@@ -40,6 +40,9 @@ export interface DebugRelic {
 }
 
 export interface DebugCatalog {
+  ascension_entries: AscensionEntry[];
+  random_abilities: RandomAbilityView[];
+  max_random_abilities_per_piece: number;
   nodes: NodeKind[];
   events: DebugEvent[];
   items: DebugItem[];
@@ -61,6 +64,7 @@ export interface EditorRosterPiece {
   file: number;
   rank: number;
   alive: boolean;
+  random_abilities: string[];
 }
 
 export type EditorRewardSpec =
@@ -107,11 +111,11 @@ export interface EditorFlags {
   clearedStages: number;
   bossesDefeated: number;
   reinforcementUsed: boolean;
-  hungerProtectionUsed: boolean;
   lastEvent: EventKind | null;
 }
 
 export interface ScenarioState {
+  ascension: number;
   floor: number;
   seed: number;
   gold: number;

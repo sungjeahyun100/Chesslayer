@@ -175,3 +175,52 @@ fn custom_map_rejects_invalid_graph_and_mismatched_specs() {
         assert!(debug_game(bad).is_err(), "{path}");
     }
 }
+
+#[test]
+fn custom_battles_use_floor_generation_and_seeded_bosses() {
+    let seed = 41;
+    let lineup = encounters::generate_boss_lineup(seed);
+    assert_eq!(lineup.last(), Some(&pieces::TRIBAL_DICTATOR));
+    for floor in 1..=EXPEDITION_FLOORS {
+        for kind in [NodeKind::Combat, NodeKind::Elite, NodeKind::Boss] {
+            let mut game = debug_game(json!({
+                "seed": seed, "floor": floor,
+                "map": {"nodes": [{"id": 0, "row": 0, "lane": 3, "kind": kind,
+                    "next": [], "spec": {"type": "battle", "encounter": null}}]}
+            })).unwrap();
+            assert_eq!(game.map.nodes[0].encounter, None);
+            game.dispatch(Command::SelectNode { id: 0 }).unwrap();
+            assert_eq!(game.phase, RunPhase::Combat);
+            // Stealth can hide enemies in the player-facing snapshot.
+            let board = &game.battle.board;
+            if kind == NodeKind::Boss {
+                let boss = lineup[floor as usize - 1];
+                let (_, royal) = game.battle.piece_position(game.battle.royal_id()).unwrap();
+                assert_eq!(royal.kind, boss, "{floor}층");
+                if boss == pieces::TRIBAL_DICTATOR {
+                    assert_eq!(game.enemy_policy, EnemyPolicy::TribalDictator);
+                }
+            } else {
+                let expected = encounters::generate_encounter(floor as u8, kind, seed).unwrap();
+                for enemy in expected.enemies {
+                    let actual = board.piece_at(enemy.position).unwrap().unwrap();
+                    assert_eq!((actual.owner, actual.kind), (ENEMY, enemy.kind));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn debug_ascension_and_ability_limits_are_checked_before_deployment() {
+    assert!(debug_game(json!({"seed": 1, "ascension": MAX_ASCENSION + 1})).is_err());
+    let mut game = debug_game(json!({"seed": 1, "ascension": MAX_ASCENSION})).unwrap();
+    for ids in [json!(["attack_plus_1", "attack_plus_1"]),
+        json!(["attack_plus_1", "attack_plus_2", "health_plus_1", "health_plus_2"])] {
+        assert!(apply(&mut game, json!({"type": "edit_roster", "upsert": [{
+            "id": 7, "kind": PAWN, "position": {"file": 0, "rank": 7}, "random_abilities": ids
+        }]})).is_err());
+    }
+    game.debug_enter_node(NodeKind::Combat, None).unwrap();
+    assert_eq!(game.snapshot().battle_time_remaining_ms, Some(180_000));
+}

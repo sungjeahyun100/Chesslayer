@@ -364,7 +364,7 @@ impl Game {
 
     fn validate_saved_boundary(&self, ctx: &RestoreContext) -> Result<(), SaveError> {
         if self.ascension > MAX_ASCENSION
-            || (!self.is_product_run() && self.ascension != 0)
+            || (self.simulator && self.ascension != 0)
         {
             return Err(ctx.field("ascension").invalid("invalid ascension level"));
         }

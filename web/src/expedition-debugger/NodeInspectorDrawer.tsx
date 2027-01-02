@@ -34,6 +34,7 @@ export function NodeInspectorDrawer({
   encounters,
   pieceCatalog,
   roster,
+  bossPreview,
   maxFloors,
   linkingFromUid,
   hasPeerInRow,
@@ -50,6 +51,7 @@ export function NodeInspectorDrawer({
   encounters: EncounterEntry[];
   pieceCatalog: DebugPieceEntry[];
   roster: EditorRosterPiece[];
+  bossPreview: string;
   maxFloors: number;
   linkingFromUid: string | null;
   hasPeerInRow: boolean;
@@ -182,41 +184,45 @@ export function NodeInspectorDrawer({
       {encounterTier && (
         <div className="ed-drawer-section">
           <h4>전투 상대</h4>
-          <div className="ed-encounter-list">
-            <button
-              type="button"
-              className={`ed-encounter-card${battleSpec.encounter === null ? " is-selected" : ""}`}
-              onClick={() => onChangeSpec({ ...battleSpec, encounter: null })}
-            >
-              <strong>층에 맞는 상대 자동 배정</strong>
-              <small>현재 층과 지점 등급에 따라 무작위로 만납니다.</small>
-            </button>
-            {matchingEncounters.map((encounter) => {
-              const active = battleSpec.encounter === encounter.index;
-              const previewPieces = encounter.formations[0]?.pieces.slice(0, 6) ?? [];
-              return (
-                <button
-                  key={encounter.index}
-                  type="button"
-                  className={`ed-encounter-card${active ? " is-selected" : ""}`}
-                  onClick={() => onChangeSpec({ ...battleSpec, encounter: encounter.index })}
-                >
-                  <div className="ed-encounter-head">
-                    <strong>{encounter.name}</strong>
-                    <span>{floorLabel(encounter.floor, encounter.final)}</span>
-                  </div>
-                  <small>{encounter.description}</small>
-                  {previewPieces.length > 0 && (
-                    <div className="ed-encounter-preview">
-                      {previewPieces.map((piece, idx) => (
-                        <PieceImage key={`${piece.id}-${idx}`} pieceKey={piece.key} owner={1} name={piece.name} />
-                      ))}
+          <button
+            type="button"
+            aria-pressed={battleSpec.encounter === null}
+            className={`ed-encounter-card${battleSpec.encounter === null ? " is-selected" : ""}`}
+            onClick={() => onChangeSpec({ ...battleSpec, encounter: null })}
+          >
+            <strong>현재 층·시드 절차적 생성 (기본)</strong>
+            {node.kind === "boss" && battleSpec.encounter === null && <small>{bossPreview}</small>}
+          </button>
+          <details className="ed-subsection" open={battleSpec.encounter !== null}>
+            <summary>고정 조우로 덮어쓰기 (선택)</summary>
+            <div className="ed-encounter-list">
+              {matchingEncounters.map((encounter) => {
+                const active = battleSpec.encounter === encounter.index;
+                const previewPieces = encounter.formations[0]?.pieces.slice(0, 6) ?? [];
+                return (
+                  <button
+                    key={encounter.index}
+                    type="button"
+                    className={`ed-encounter-card${active ? " is-selected" : ""}`}
+                    onClick={() => onChangeSpec({ ...battleSpec, encounter: encounter.index })}
+                  >
+                    <div className="ed-encounter-head">
+                      <strong>{encounter.name}</strong>
+                      <span>{floorLabel(encounter.floor, encounter.final)}</span>
                     </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                    <small>{encounter.description}</small>
+                    {previewPieces.length > 0 && (
+                      <div className="ed-encounter-preview">
+                        {previewPieces.map((piece, idx) => (
+                          <PieceImage key={`${piece.id}-${idx}`} pieceKey={piece.key} owner={1} name={piece.name} />
+                        ))}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </details>
 
           <div className="ed-subsection">
             <div className="ed-resource-head">

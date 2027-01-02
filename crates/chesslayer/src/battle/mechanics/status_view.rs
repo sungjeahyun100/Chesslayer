@@ -26,15 +26,16 @@ pub struct VisibleStatus {
 impl Battle {
     pub fn visible_statuses(&self, piece_id: PieceId) -> Vec<VisibleStatus> {
         use VisibleStatusId::*;
+        use crate::content::compendium::statuses;
         let s = self.status(piece_id);
         let relics = &self.mechanics.relic_state;
         let mut result = Vec::new();
         let mut add = |id, stacks, label| {
             let description = match id {
-                Desperation => Some("포획한 적이 로얄이나 보스가 아니면 함께 제거하고 마나 1을 얻습니다. 자폭으로 제거한 적은 영입할 수 없습니다."),
-                Frenzy => Some("첫 이동부터 연속으로 포획하면 이번 턴에 최대 두 번까지 다음 이동이 무료입니다. 한 연쇄에서 두 기 이상 처치하면 승리 보상 금화 +5."),
-                LeapDiscount => Some("전선 도약으로 이번 턴에 이 기물의 이동 마나가 1 줄어듭니다. 최소 비용은 0입니다."),
-                FreeMove => Some("이번 턴에 이 기물의 다음 이동 한 번은 마나를 소모하지 않습니다."),
+                Desperation => Some(statuses::DESPERATION.effect),
+                Frenzy => Some(statuses::FRENZY.effect),
+                LeapDiscount => Some(statuses::LEAP_DISCOUNT.effect),
+                FreeMove => Some(statuses::FREE_MOVE.effect),
                 Temporary if relics.split_pawns.contains(&piece_id) => Some("세포 분열로 소환된 폰입니다. 이동 마나가 0이며 승진과 강화가 불가능합니다. 전투 종료 시 사라집니다."),
                 Temporary if relics.phantom_rooks.contains(&piece_id) => Some("환각의 증원으로 소환된 룩입니다. 승진과 강화가 불가능하며 전투 종료 시 사라집니다."),
                 _ => None,
@@ -67,16 +68,14 @@ impl Battle {
                 add(Status(id), count, format!("{label} {count}"));
             }
         }
+        let free_moves = self.free_moves(piece_id);
+        if free_moves > 0 {
+            add(FreeMove, free_moves, format!("무료 이동 {free_moves}회"));
+        }
         for (id, active, label) in [
             (Desperation, relics.banner_pawns.contains(&piece_id), "자폭"),
             (Frenzy, relics.frenzy.contains_key(&piece_id), "광란"),
             (LeapDiscount, relics.leap_discount.contains(&piece_id), "이번 턴 이동 마나 -1"),
-            (
-                FreeMove,
-                relics.free_rook == Some(piece_id)
-                    || relics.frenzy.get(&piece_id).is_some_and(|&moves| moves > 0),
-                "다음 이동 마나 0",
-            ),
             (Status(StatusId::Explosive), s.explosive, "폭발물"),
             (
                 Status(StatusId::Arbiter),

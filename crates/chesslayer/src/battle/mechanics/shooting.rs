@@ -135,19 +135,22 @@ impl Battle {
         decay: u8,
         target_owner: Option<PlayerId>,
         shooter: Piece,
-    ) -> Result<Vec<Position>, Error> {
+    ) -> Result<(Vec<Position>, Vec<PenetrationRay>), Error> {
         let mut cells = Vec::new();
+        let mut rays = Vec::new();
         for &direction in directions {
-            cells.extend(self.penetrate(
+            let ray = self.penetrate(
                 start,
                 direction,
                 initial,
                 decay,
                 target_owner,
                 shooter,
-            )?);
+            )?;
+            cells.extend(ray.cells.iter().copied());
+            rays.push(ray);
         }
-        Ok(cells)
+        Ok((cells, rays))
     }
     pub(in crate::battle) fn penetrate(
         &mut self,
@@ -157,8 +160,9 @@ impl Battle {
         decay: u8,
         target_owner: Option<PlayerId>,
         shooter: Piece,
-    ) -> Result<Vec<Position>, Error> {
+    ) -> Result<PenetrationRay, Error> {
         let mut cells = Vec::new();
+        let mut contacts = Vec::new();
         let mut at = start;
         let mut successes = 0;
         loop {
@@ -191,15 +195,39 @@ impl Battle {
                 if hit { "명중" } else { "빗나감" }
             ));
             if !hit {
+                contacts.push(PenetrationContact {
+                    at,
+                    piece_id: victim.id,
+                    result: ActionResult::Miss,
+                    removed: false,
+                });
                 break;
             }
+            let had_ward = self.has_ward(victim.id);
             let origin = CaptureOrigin::from_piece(CaptureCause::FollowUp, shooter);
-            if self.kill_at_by(at, false, Some(shooter.id), origin)? {
+            let killed = self.kill_at_by(at, false, Some(shooter.id), origin)?;
+            if killed {
                 self.record_kill(shooter, victim)?;
             }
+            let removed = self.piece_position(victim.id).is_none();
+            let result = if !killed && had_ward && !self.has_ward(victim.id) {
+                ActionResult::Ward
+            } else {
+                ActionResult::Hit
+            };
+            contacts.push(PenetrationContact {
+                at,
+                piece_id: victim.id,
+                result,
+                removed,
+            });
             successes += 1;
         }
-        Ok(cells)
+        Ok(PenetrationRay {
+            direction,
+            cells,
+            contacts,
+        })
     }
     pub fn use_drone_ability(&mut self, from: Position) -> Result<(), Error> {
         self.apply_battle_action(&BattleAction::Ability(AbilityAction {
@@ -347,9 +375,12 @@ impl Battle {
         self.record_capture(victim, to, origin)?;
         self.boss_on_death(victim, to);
         self.record_kill(actor, victim)?;
-        let area = match impact {
-            ShotImpact::Direct => vec![],
-            ShotImpact::Blast(shape) => self.explode(to, shape, actor, None, !hide_blast_center)?,
+        let (area, penetration_rays) = match impact {
+            ShotImpact::Direct => (vec![], vec![]),
+            ShotImpact::Blast(shape) => (
+                self.explode(to, shape, actor, None, !hide_blast_center)?,
+                vec![],
+            ),
             ShotImpact::Penetration {
                 initial,
                 decay,
@@ -369,6 +400,7 @@ impl Battle {
         }
         Ok(ActionImpact {
             area,
+            penetration_rays,
             ..ActionImpact::new(ActionResult::Hit)
         })
     }
@@ -495,5 +527,268 @@ mod tests {
         battle.sandbox_progress_effects().unwrap();
         assert!(battle.fallout_cells().is_empty());
         assert!(battle.plague_cells().is_empty());
+    }
+
+    fn seed_for_shot_sequence(outcomes: &[(u8, bool)]) -> u32 {
+        (0u32..100_000)
+            .find(|&seed| {
+                let mut rng = Rng::new(seed);
+                outcomes
+                    .iter()
+                    .all(|&(chance, want)| (rng.index(100) < usize::from(chance)) == want)
+            })
+            .expect("find seed matching requested hit/miss sequence")
+    }
+
+    #[test]
+    fn ap_tank_records_single_ray_chain_hits_and_miss_stop() {
+        let mut battle = Battle::sandbox().unwrap();
+        let from = Position::new(3, 6);
+        let primary = Position::new(3, 4);
+        let rear1 = Position::new(3, 3);
+        let rear2 = Position::new(3, 2);
+        let rear3 = Position::new(3, 1);
+        battle
+            .sandbox_place(1, pieces::AP_TANK, PLAYER, from)
+            .unwrap();
+        battle
+            .sandbox_place(2, pieces::PAWN, ENEMY, primary)
+            .unwrap();
+        battle
+            .sandbox_place(3, pieces::PAWN, ENEMY, rear1)
+            .unwrap();
+        battle
+            .sandbox_place(4, pieces::PAWN, ENEMY, rear2)
+            .unwrap();
+        battle
+            .sandbox_place(5, pieces::PAWN, ENEMY, rear3)
+            .unwrap();
+
+        // Primary 90% hit, 1st pen 80% hit, 2nd pen 60% hit, 3rd pen 40% miss.
+        let seed = seed_for_shot_sequence(&[(90, true), (80, true), (60, true), (40, false)]);
+        battle.mechanics.rng = Rng::new(seed);
+
+        let action = battle
+            .ability_candidates(from)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == ActiveAbilityId::Shoot && c.targets.contains(&primary))
+            .unwrap()
+            .action(vec![primary]);
+        battle
+            .apply_battle_action(&BattleAction::Ability(action))
+            .unwrap();
+
+        match battle.combat_events.last() {
+            Some(CombatEvent::ActionResolved {
+                action_id: ActionId::Ability(ActiveAbilityId::Shoot),
+                effect_id,
+                result,
+                penetration_rays,
+                ..
+            }) => {
+                assert_eq!(*effect_id, "penetrating_shot");
+                assert_eq!(*result, ActionResult::Hit);
+                assert_eq!(penetration_rays.len(), 1);
+                let ray = &penetration_rays[0];
+                assert_eq!(ray.direction, (0, -1));
+                assert_eq!(ray.cells, vec![rear1, rear2, rear3]);
+                assert_eq!(
+                    ray.contacts,
+                    vec![
+                        PenetrationContact {
+                            at: rear1,
+                            piece_id: 3,
+                            result: ActionResult::Hit,
+                            removed: true,
+                        },
+                        PenetrationContact {
+                            at: rear2,
+                            piece_id: 4,
+                            result: ActionResult::Hit,
+                            removed: true,
+                        },
+                        PenetrationContact {
+                            at: rear3,
+                            piece_id: 5,
+                            result: ActionResult::Miss,
+                            removed: false,
+                        },
+                    ]
+                );
+            }
+            other => panic!("expected ActionResolved, got {other:?}"),
+        }
+        assert!(battle.piece_position(2).is_none());
+        assert!(battle.piece_position(3).is_none());
+        assert!(battle.piece_position(4).is_none());
+        assert_eq!(battle.piece_position(5).unwrap().0, rear3);
+    }
+
+    #[test]
+    fn fragment_tank_records_three_independent_rays_and_contacts() {
+        let mut battle = Battle::sandbox().unwrap();
+        let from = Position::new(3, 6);
+        let primary = Position::new(3, 4);
+        // Straight (0, -1): hit at (3, 3), empty at (3, 2), hit at (3, 1)
+        let s1 = Position::new(3, 3);
+        let s_empty = Position::new(3, 2);
+        let s2 = Position::new(3, 1);
+        // Left 45° (-1, -1): hit at (2, 3), then (1, 2) empty, (0, 1) edge
+        let l1 = Position::new(2, 3);
+        // Right 45° (1, -1): miss stop at (4, 3); (5, 2) must stay untouched
+        let r1 = Position::new(4, 3);
+        let r2 = Position::new(5, 2);
+
+        battle
+            .sandbox_place(1, pieces::FRAGMENT_TANK, PLAYER, from)
+            .unwrap();
+        for (id, pos) in [
+            (2, primary),
+            (3, s1),
+            (4, s2),
+            (5, l1),
+            (6, r1),
+            (7, r2),
+        ] {
+            battle.sandbox_place(id, pieces::PAWN, ENEMY, pos).unwrap();
+        }
+
+        // Order: primary(90, true), straight s1(75, true), straight s2(50, true),
+        //        left l1(75, true), right r1(75, false).
+        let seed = seed_for_shot_sequence(&[
+            (90, true),
+            (75, true),
+            (50, true),
+            (75, true),
+            (75, false),
+        ]);
+        battle.mechanics.rng = Rng::new(seed);
+
+        let action = battle
+            .ability_candidates(from)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == ActiveAbilityId::Shoot && c.targets.contains(&primary))
+            .unwrap()
+            .action(vec![primary]);
+        battle
+            .apply_battle_action(&BattleAction::Ability(action))
+            .unwrap();
+
+        match battle.combat_events.last() {
+            Some(CombatEvent::ActionResolved {
+                effect_id,
+                penetration_rays,
+                ..
+            }) => {
+                assert_eq!(*effect_id, "penetrating_shot");
+                assert_eq!(penetration_rays.len(), 3);
+
+                assert_eq!(penetration_rays[0].direction, (0, -1));
+                assert_eq!(
+                    penetration_rays[0].cells,
+                    vec![s1, s_empty, s2, Position::new(3, 0)]
+                );
+                assert_eq!(
+                    penetration_rays[0].contacts,
+                    vec![
+                        PenetrationContact {
+                            at: s1,
+                            piece_id: 3,
+                            result: ActionResult::Hit,
+                            removed: true,
+                        },
+                        PenetrationContact {
+                            at: s2,
+                            piece_id: 4,
+                            result: ActionResult::Hit,
+                            removed: true,
+                        },
+                    ]
+                );
+
+                assert_eq!(penetration_rays[1].direction, (-1, -1));
+                assert_eq!(
+                    penetration_rays[1].cells,
+                    vec![l1, Position::new(1, 2), Position::new(0, 1)]
+                );
+                assert_eq!(
+                    penetration_rays[1].contacts,
+                    vec![PenetrationContact {
+                        at: l1,
+                        piece_id: 5,
+                        result: ActionResult::Hit,
+                        removed: true,
+                    }]
+                );
+
+                assert_eq!(penetration_rays[2].direction, (1, -1));
+                assert_eq!(penetration_rays[2].cells, vec![r1]);
+                assert_eq!(
+                    penetration_rays[2].contacts,
+                    vec![PenetrationContact {
+                        at: r1,
+                        piece_id: 6,
+                        result: ActionResult::Miss,
+                        removed: false,
+                    }]
+                );
+            }
+            other => panic!("expected ActionResolved, got {other:?}"),
+        }
+        assert_eq!(battle.piece_position(6).unwrap().0, r1);
+        assert_eq!(battle.piece_position(7).unwrap().0, r2);
+    }
+
+    #[test]
+    fn penetrating_shot_primary_miss_or_ward_produces_no_rays() {
+        for warded in [false, true] {
+            let mut battle = Battle::sandbox().unwrap();
+            let from = Position::new(3, 6);
+            let primary = Position::new(3, 4);
+            let rear = Position::new(3, 3);
+            battle
+                .sandbox_place(1, pieces::AP_TANK, PLAYER, from)
+                .unwrap();
+            battle
+                .sandbox_place(2, pieces::PAWN, ENEMY, primary)
+                .unwrap();
+            battle
+                .sandbox_place(3, pieces::PAWN, ENEMY, rear)
+                .unwrap();
+            if warded {
+                battle.grant_setup_status(2, StatusId::Ward, 1);
+            }
+            battle.force_search_shot(warded);
+            let action = battle
+                .ability_candidates(from)
+                .unwrap()
+                .into_iter()
+                .find(|c| c.id == ActiveAbilityId::Shoot && c.targets.contains(&primary))
+                .unwrap()
+                .action(vec![primary]);
+            battle
+                .apply_battle_action(&BattleAction::Ability(action))
+                .unwrap();
+            match battle.combat_events.last() {
+                Some(CombatEvent::ActionResolved {
+                    result,
+                    penetration_rays,
+                    ..
+                }) => {
+                    assert_eq!(
+                        *result,
+                        if warded {
+                            ActionResult::Ward
+                        } else {
+                            ActionResult::Miss
+                        }
+                    );
+                    assert!(penetration_rays.is_empty());
+                }
+                other => panic!("expected ActionResolved, got {other:?}"),
+            }
+        }
     }
 }

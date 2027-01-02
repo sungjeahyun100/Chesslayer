@@ -1,4 +1,4 @@
-import { statusCatalog } from "../game/statusCatalog";
+import { statusByKind } from "../game/statusCatalog";
 import { hungerStages, statusDefinitions, type StatusKind } from "../game/statusVisuals";
 import type { Piece } from "../types";
 import type { DebugStatusEntry, DebugStatusScope } from "./types";
@@ -17,6 +17,10 @@ export const scopeLabels: Record<DebugStatusScope, string> = {
   floor: "층 유지",
   expedition: "원정 유지",
 };
+
+export const legacyStatuses = new Set([
+  "spirit_bomb", "excited", "dining", "weakness", "death_threshold", "disarmed",
+]);
 
 const fallbackStatuses: Record<string, { name: string; icon: string; description: string; color: string }> = {
   disarmed: {
@@ -47,12 +51,10 @@ const statusColors: Record<string, string> = {
   arbiter: "#4b5d73",
 };
 
-const catalogMap = new Map(statusCatalog.map((entry) => [entry.kind, entry]));
-
 export function getStatusMeta(entry: DebugStatusEntry): StatusMeta {
   const visual = statusDefinitions[entry.id as StatusKind];
   const fallback = fallbackStatuses[entry.id];
-  const catalog = catalogMap.get(entry.id);
+  const catalog = statusByKind.get(entry.id);
   return {
     id: entry.id,
     name: visual?.name ?? fallback?.name ?? catalog?.name ?? entry.id,
@@ -65,7 +67,7 @@ export function getStatusMeta(entry: DebugStatusEntry): StatusMeta {
 
 export function hungerStageName(stacks: number): string {
   if (stacks <= 0) return "";
-  return hungerStages[Math.min(2, stacks - 1)]?.label ?? "기아";
+  return hungerStages()[Math.min(2, stacks - 1)]?.label ?? "기아";
 }
 
 export function readLivePieceStacks(piece: Piece, statusId: string): number {

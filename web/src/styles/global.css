@@ -1,14 +1,55 @@
 :root {
   font-family: "Noto Sans KR", system-ui, sans-serif;
-  color: #25362f;
-  background: #f5f3ec;
   font-synthesis: none;
   font-weight: 400;
-  --green: #244e40;
-  --muted: #7b8077;
-  --line: #d9ddd2;
-  --paper: #fffef8;
-  --gold: #b88a36;
+
+  /* Lichess Warm Stone + Classic Wood SSOT tokens */
+  --bg-canvas: #EDEBE9;
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #F7F6F5;
+  --bg-surface-sunken: #E2DFDC;
+  --border-default: #D9D7D5;
+  --border-strong: #BDB9B5;
+  --text-primary: #3C3C3C;
+  --text-muted: #787878;
+  --board-light: #F0D9B5;
+  --board-dark: #B58863;
+  --board-last-move: rgba(155, 199, 0, 0.41);
+  --board-selected: rgba(20, 85, 30, 0.5);
+  --accent-positive: #629924;
+  --accent-info: #3692E7;
+  --accent-amber: #BF811D;
+  --accent-orange: #D85000;
+  --accent-danger: #CC3333;
+  --ring-inactive: #3C3C3C;
+
+  /* Tactile & contrast companion tokens */
+  --accent-positive-hover: #52821C;
+  --accent-positive-edge: #466F17;
+  --accent-info-hover: #247CD0;
+  --accent-info-edge: #1D68AF;
+  --accent-amber-hover: #A46D15;
+  --accent-amber-edge: #8C5C10;
+  --accent-orange-hover: #BC4500;
+  --accent-orange-edge: #9A3800;
+  --accent-danger-hover: #B02727;
+  --accent-danger-edge: #921F1F;
+  --surface-edge: #C6C3BF;
+  --shadow-tactile: 0 1px 2px rgba(60, 60, 60, 0.12);
+  --shadow-elevated: 0 8px 24px rgba(60, 60, 60, 0.14);
+  --backdrop-scrim: rgba(60, 60, 60, 0.48);
+  --board-frame-wood: #8C6849;
+  --board-frame-wood-dark: #6E4F35;
+
+  /* Legacy aliases pointing to SSOT */
+  --paper: var(--bg-surface);
+  --line: var(--border-default);
+  --muted: var(--text-muted);
+  --gold: var(--accent-amber);
+  --green: var(--accent-positive);
+
+  color: var(--text-primary);
+  background: var(--bg-canvas);
 }
 * {
   box-sizing: border-box;
@@ -29,7 +70,7 @@ button:disabled {
 }
 button:focus-visible,
 a:focus-visible {
-  outline: 3px solid #cf9a43;
+  outline: 3px solid var(--accent-amber);
   outline-offset: 4px;
 }
 button {
@@ -53,21 +94,27 @@ h2 {
   letter-spacing: -0.05em;
 }
 button.primary {
-  background: var(--green);
-  color: #fff;
-  border: 1px solid var(--green);
+  background: var(--accent-positive);
+  color: #FFFFFF;
+  border: 1px solid var(--accent-positive-edge);
+  border-bottom: 3px solid var(--accent-positive-edge);
   padding: 13px 20px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   display: inline-flex;
   justify-content: space-between;
   align-items: center;
   gap: 40px;
-  border-radius: 4px;
+  border-radius: 5px;
+  box-shadow: var(--shadow-tactile);
 }
 .primary:hover:not(:disabled) {
-  background: #163c30;
-  box-shadow: 0 4px 12px #143d3020;
+  background: var(--accent-positive-hover);
+  box-shadow: 0 2px 6px rgba(60, 60, 60, 0.16);
+}
+.primary:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
 }
 .primary:disabled {
   opacity: 0.4;
@@ -85,7 +132,7 @@ button.primary {
   font-size: 13px;
 }
 .text-button:hover {
-  color: #ad7b2e;
+  color: var(--accent-amber-hover);
 }
 .muted {
   color: var(--muted);
@@ -96,7 +143,7 @@ button.primary {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.17em;
-  color: #7c8c79;
+  color: var(--text-muted);
   line-height: 1.5;
 }
 .topbar {
@@ -108,8 +155,8 @@ button.primary {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid var(--line);
-  background: #faf9f4;
+  border-bottom: 1px solid var(--border-default);
+  background: var(--bg-surface);
 }
 .brand {
   font-size: 16px;
@@ -131,14 +178,16 @@ button.primary {
 .edition {
   font-size: 9px;
   letter-spacing: 0.15em;
-  color: #888d83;
+  color: var(--text-muted);
 }
 .guide {
   margin: 20px auto;
   padding: 22px 28px;
-  background: #e8ede2;
+  background: var(--bg-surface-muted);
+  color: var(--text-primary);
   max-width: 1150px;
-  border-left: 3px solid var(--green);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--accent-positive);
   font-size: 13px;
   line-height: 1.9;
 }
@@ -146,8 +195,9 @@ button.primary {
   margin-top: 8px;
 }
 .error {
-  background: #fae8dc;
-  color: #893b26;
+  background: #FDF1F1;
+  color: var(--accent-danger-hover);
+  border-bottom: 1px solid #EBC6C6;
   padding: 14px 5%;
   font-size: 14px;
   display: flex;

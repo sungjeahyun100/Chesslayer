@@ -1,39 +1,41 @@
-.compendium-page { max-width: 1240px; margin: 0 auto; padding: 42px 26px 90px; color: var(--green); }
+.compendium-page { max-width: 1240px; margin: 0 auto; padding: 42px 26px 90px; color: var(--text-primary); }
 .compendium-page > h1 { margin: 12px 0; font: 700 46px "Noto Serif KR", serif; }
 .compendium-page > .muted { max-width: 780px; line-height: 1.7; }
 .compendium-categories { display: flex; flex-wrap: wrap; gap: 8px; margin: 25px 0 0; }
-.compendium-categories button { padding: 11px 17px; border: 1px solid var(--line); border-radius: 6px; background: #f7f8ef; color: var(--green); }
-.compendium-categories button.selected { color: #fff; background: var(--green); }
+.compendium-categories button { padding: 11px 17px; border: 1px solid var(--border-default); border-bottom: 3px solid var(--surface-edge); border-radius: 6px; background: var(--bg-surface); color: var(--text-primary); font-weight: 600; box-shadow: var(--shadow-tactile); }
+.compendium-categories button:hover { background: var(--bg-surface-muted); }
+.compendium-categories button.selected { color: #FFFFFF; background: var(--accent-positive); border-color: var(--accent-positive-edge); font-weight: 700; }
+.compendium-categories button:active { transform: translateY(1px); box-shadow: none; }
 .compendium-categories { margin-bottom: 22px; }
-.compendium-categories small { margin-left: 5px; opacity: .7; }
-.compendium-head { margin-top: 22px; padding: 20px 24px; border: 1px solid var(--line); border-radius: 8px; background: #f7f8ef; }
+.compendium-categories small { margin-left: 5px; opacity: .78; }
+.compendium-head { margin-top: 22px; padding: 20px 24px; border: 1px solid var(--border-default); border-top: 3px solid var(--accent-amber); border-radius: 8px; background: var(--bg-surface); box-shadow: var(--shadow-tactile); }
 .compendium-head h2 { margin: 5px 0; font: 700 25px "Noto Serif KR", serif; }
 .compendium-head p:last-child { line-height: 1.65; }
 .compendium-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .compendium-badges { display: flex; gap: 6px; margin-bottom: 12px; }
-.compendium-badges span { padding: 3px 8px; border-radius: 4px; background: #e5eadb; color: #455e42; font-size: 11px; }
-.compendium-condition { padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; }
+.compendium-badges span { padding: 3px 8px; border-radius: 4px; background: var(--bg-surface-muted); border: 1px solid var(--border-default); color: var(--text-primary); font-size: 11px; }
+.compendium-condition { padding-top: 12px; border-top: 1px solid var(--border-default); font-size: 12px; }
 .compendium-pieces { display: grid; grid-template-columns: minmax(210px, 270px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .compendium-piece-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
-.compendium-piece-tabs button { flex: 1; padding: 8px 4px; border: 1px solid var(--line); border-radius: 5px; background: #f7f8ef; color: var(--green); font-size: 11px; }
-.compendium-piece-tabs button.selected { background: var(--green); color: #fff; }
+.compendium-piece-tabs button { flex: 1; padding: 8px 4px; border: 1px solid var(--border-default); border-radius: 5px; background: var(--bg-surface); color: var(--text-primary); font-size: 11px; font-weight: 600; }
+.compendium-piece-tabs button.selected { background: var(--accent-positive); border-color: var(--accent-positive-edge); color: #FFFFFF; font-weight: 700; }
 .compendium-piece-index label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 700; }
-.compendium-piece-index input { width: 100%; margin-bottom: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: #fafbf4; }
+.compendium-piece-index input { width: 100%; margin-bottom: 10px; padding: 8px; border: 1px solid var(--border-default); border-radius: 5px; background: var(--bg-surface); color: var(--text-primary); }
 .compendium-piece-list { display: grid; gap: 5px; max-height: 720px; overflow: auto; }
-.compendium-piece-list button { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px; text-align: left; border: 1px solid var(--line); border-radius: 5px; background: #f7f8ef; color: var(--green); }
-.compendium-piece-list button.selected { border-color: #516e48; background: #e3ebd9; }
+.compendium-piece-list button { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px; text-align: left; border: 1px solid var(--border-default); border-radius: 5px; background: var(--bg-surface); color: var(--text-primary); }
+.compendium-piece-list button.selected { border-color: var(--accent-positive); background: #EDF5E4; }
 .compendium-piece-list .piece-image { width: 45px; height: 45px; object-fit: contain; flex: none; }
-.compendium-piece-list small { display: block; margin-top: 4px; color: #6c7c66; }
-.compendium-piece-detail { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: #fafbf4; }
+.compendium-piece-list small { display: block; margin-top: 4px; color: var(--text-muted); }
+.compendium-piece-detail { min-width: 0; padding: 20px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-surface); box-shadow: var(--shadow-tactile); }
 .compendium-piece-intro { display: flex; align-items: center; gap: 18px; }
 .compendium-piece-intro > .piece-image { width: 95px; height: 95px; object-fit: contain; flex: none; }
 .compendium-piece-intro h3 { margin: 3px 0 8px; font: 700 24px "Noto Serif KR", serif; }
 .compendium-piece-intro p:last-child { line-height: 1.7; }
-.compendium-piece-stats { margin: 6px 0 0; color: #607258; font-size: 13px; font-weight: 600; }
-.compendium-piece-mana { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 0; color: #1f568a; font-size: 13px; font-weight: 600; }
+.compendium-piece-stats { margin: 6px 0 0; color: var(--text-muted); font-size: 13px; font-weight: 600; }
+.compendium-piece-mana { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 0; color: var(--accent-info-edge); font-size: 13px; font-weight: 600; }
 .compendium-piece-mana .mana-icon { width: 14px; height: 14px; flex: none; }
 .compendium-piece-abilities { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.compendium-piece-abilities li { display: grid; gap: 3px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 5px; background: #f7f8ef; font-size: 13px; line-height: 1.55; }
+.compendium-piece-abilities li { display: grid; gap: 3px; padding: 9px 12px; border: 1px solid var(--border-default); border-radius: 5px; background: var(--bg-surface-muted); font-size: 13px; line-height: 1.55; }
 .compendium-piece-detail h4 { margin: 25px 0 12px; font-size: 17px; }
 .compendium-board-wrap { max-width: 400px; }
 .compendium-board { max-width: 340px; }
@@ -41,28 +43,28 @@
 .compendium-board .square .piece-image { width: 90%; height: 90%; object-fit: contain; z-index: 4; }
 .compendium-board .capture-dot { z-index: 3; }
 .compendium-board-wrap > p { margin: 8px 0; font-size: 12px; line-height: 1.55; }
-.compendium-shooting-board .shot-range { box-shadow: inset 0 0 0 2px #bb6047; background-color: #b85b4355; }
-.compendium-shooting-board .shot-chance { position: relative; z-index: 2; color: #672416; font-size: clamp(8px, 1vw, 12px); font-weight: 800; text-shadow: 0 1px 2px #fff8eb; }
+.compendium-shooting-board .shot-range { box-shadow: inset 0 0 0 2px var(--accent-danger); background-color: rgba(204, 51, 51, 0.25); }
+.compendium-shooting-board .shot-chance { position: relative; z-index: 2; color: var(--accent-danger-edge); font-size: clamp(8px, 1vw, 12px); font-weight: 800; text-shadow: 0 1px 2px #FFFFFF; }
 .compendium-piece-detail .skill-viewport { height: 360px; }
-.compendium-upgrade-detail { padding: 15px; border: 1px solid var(--line); background: #f5f7ed; line-height: 1.6; }
+.compendium-upgrade-detail { padding: 15px; border: 1px solid var(--border-default); background: var(--bg-surface-muted); line-height: 1.6; }
 .compendium-upgrade-detail p { margin: 5px 0; font-size: 13px; }
 .compendium-statuses { display: grid; grid-template-columns: minmax(210px, 270px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .compendium-status-index label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 700; }
-.compendium-status-index input { width: 100%; margin-bottom: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 5px; background: #fafbf4; color: var(--green); font: inherit; }
+.compendium-status-index input { width: 100%; margin-bottom: 10px; padding: 9px 11px; border: 1px solid var(--border-default); border-radius: 5px; background: var(--bg-surface); color: var(--text-primary); font: inherit; }
 .compendium-status-list { display: grid; gap: 5px; max-height: 660px; overflow: auto; }
-.compendium-status-list button { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 7px 9px; text-align: left; border: 1px solid var(--line); border-radius: 5px; background: #f7f8ef; color: var(--green); }
-.compendium-status-list button.selected { border-color: #516e48; background: #e3ebd9; }
-.compendium-status-icon { display: inline-grid; place-items: center; width: 38px; height: 38px; flex: none; border: 1px solid #cad5c1; border-radius: 5px; background: #ecf1e5; color: #375441; font-size: 22px; font-weight: 700; line-height: 1; }
+.compendium-status-list button { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 7px 9px; text-align: left; border: 1px solid var(--border-default); border-radius: 5px; background: var(--bg-surface); color: var(--text-primary); }
+.compendium-status-list button.selected { border-color: var(--accent-positive); background: #EDF5E4; }
+.compendium-status-icon { display: inline-grid; place-items: center; width: 38px; height: 38px; flex: none; border: 1px solid var(--border-default); border-radius: 5px; background: var(--bg-surface-muted); color: var(--text-primary); font-size: 22px; font-weight: 700; line-height: 1; }
 .compendium-status-icon.word, .compendium-status-detail header .compendium-status-icon.word { font-size: 11px; }
 .compendium-status-list strong { min-width: 0; font-size: 14px; }
-.compendium-status-detail { min-width: 0; padding: 20px 24px; border: 1px solid var(--line); border-radius: 8px; background: #fafbf4; }
-.compendium-status-detail header { display: flex; align-items: center; gap: 13px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.compendium-status-detail { min-width: 0; padding: 20px 24px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-surface); box-shadow: var(--shadow-tactile); }
+.compendium-status-detail header { display: flex; align-items: center; gap: 13px; padding-bottom: 16px; border-bottom: 1px solid var(--border-default); }
 .compendium-status-detail header .compendium-status-icon { width: 50px; height: 50px; font-size: 28px; }
 .compendium-status-detail h3 { margin: 0; font: 700 24px "Noto Serif KR", serif; }
 .compendium-status-detail dl { margin: 0; }
-.compendium-status-detail dl div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--line); line-height: 1.65; }
+.compendium-status-detail dl div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--border-default); line-height: 1.65; }
 .compendium-status-detail dl div:last-child { border-bottom: 0; padding-bottom: 0; }
-.compendium-status-detail dt { color: #607258; font-size: 12px; font-weight: 700; }
+.compendium-status-detail dt { color: var(--text-muted); font-size: 12px; font-weight: 700; }
 .compendium-status-detail dd { margin: 0; font-size: 14px; }
 @media (max-width: 720px) { .compendium-pieces { grid-template-columns: 1fr; } .compendium-piece-list { display: flex; overflow-x: auto; max-height: none; } .compendium-piece-list button { flex: 0 0 160px; } .compendium-page { padding: 25px 14px 65px; } }
 @media (max-width: 720px) { .compendium-statuses { grid-template-columns: 1fr; } .compendium-status-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); max-height: 220px; } .compendium-status-detail dl div { grid-template-columns: 78px minmax(0, 1fr); } }

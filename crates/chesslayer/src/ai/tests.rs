@@ -434,7 +434,7 @@ fn boss_material_scores_equal_damage_symmetrically_below_a_certain_win() {
     battle.set_health(king, 1, 4);
     let damaged = boss.evaluate(&battle, PositionAnalysis::default());
     assert!(damaged.player_loss > 0);
-    assert_eq!(damaged.player_loss, intact.enemy_remaining_power - damaged.enemy_remaining_power);
+    assert!(damaged.player_loss > intact.enemy_remaining_power - damaged.enemy_remaining_power);
     let attrition = normal.evaluate(&battle, PositionAnalysis::default());
     assert!(attrition.player_loss > damaged.player_loss);
     assert!(attrition.enemy_remaining_power < damaged.enemy_remaining_power);
@@ -467,14 +467,14 @@ fn boss_early_survival_bias_multiplies_risk_penalty_when_exposed() {
         boss_exposed: true,
         ..PositionAnalysis::default()
     };
-    let safe = PositionAnalysis {
+    let safe = || PositionAnalysis {
         risk: SCALE,
         boss_exposed: false,
         ..PositionAnalysis::default()
     };
     // Weights::BOSS.risk is 45; 2.5x is 112 (45 * 5 / 2 = 112).
     assert_eq!(boss_eval.evaluate(&battle, exposed()).risk, SCALE * 112 / 100);
-    assert_eq!(boss_eval.evaluate(&battle, safe).risk, SCALE * 45 / 100);
+    assert_eq!(boss_eval.evaluate(&battle, safe()).risk, SCALE * 45 / 100);
 
     // Advance past round 3 with no surviving escorts -> bias turns off.
     for _ in 0..3 {
@@ -484,6 +484,11 @@ fn boss_early_survival_bias_multiplies_risk_penalty_when_exposed() {
     assert!(battle.current_round() > 3);
     assert!(!early_survival_bias(&battle));
     assert_eq!(boss_eval.evaluate(&battle, exposed()).risk, SCALE * 45 / 100);
+
+    // Normal/Elite still protect an exposed enemy royal (20 * 3 = 60 vs 20).
+    let normal_eval = Evaluation::new(&battle, false, StandardTier::Normal);
+    assert_eq!(normal_eval.evaluate(&battle, exposed()).risk, SCALE * 60 / 100);
+    assert_eq!(normal_eval.evaluate(&battle, safe()).risk, SCALE * 20 / 100);
 }
 
 fn intent_scene(enemies: Vec<EnemyPiece>, players: Vec<(u32, u16, Position)>) -> Battle {
@@ -714,4 +719,195 @@ fn evolved_boss_does_not_self_destruct_on_the_opening_turn() {
     game.dispatch(command).unwrap();
     assert!(game.battle.piece_position(drone.id).is_some());
     assert_eq!(game.battle.turn, PLAYER);
+}
+
+#[test]
+fn immediate_king_capture_beats_greedy_queen_capture_first() {
+    use crate::content::pieces::{KING, QUEEN};
+
+    // Multi-action Elite turn: enemy queen can capture player queen and then king,
+    // or capture player king immediately. Must win immediately without delay.
+    let mut elite_battle = intent_scene(
+        vec![EnemyPiece {
+            id: 100,
+            kind: QUEEN,
+            position: Position::new(3, 3),
+            stats_override: None,
+        }],
+        vec![
+            (1, KING, Position::new(3, 5)),
+            (2, QUEEN, Position::new(5, 3)),
+        ],
+    );
+    elite_battle.end_turn().unwrap();
+    elite_battle.actions_left = 2;
+    let action = StandardTier::Elite.choose(&elite_battle).unwrap().unwrap();
+    let mut next = elite_battle.clone();
+    next.apply_battle_action(&action).unwrap();
+    assert!(
+        matches!(next.result, GameResult::Win { winner: ENEMY, .. }),
+        "expected immediate king capture on elite multi-action turn, got {action:?}"
+    );
+
+    // Boss single-action turn (deeper search): still must capture king immediately.
+    let mut boss_battle = intent_scene(
+        vec![EnemyPiece {
+            id: 100,
+            kind: QUEEN,
+            position: Position::new(3, 3),
+            stats_override: None,
+        }],
+        vec![
+            (1, KING, Position::new(3, 5)),
+            (2, QUEEN, Position::new(5, 3)),
+        ],
+    );
+    boss_battle.end_turn().unwrap();
+    let action = StandardTier::Boss.choose(&boss_battle).unwrap().unwrap();
+    let mut next = boss_battle.clone();
+    next.apply_battle_action(&action).unwrap();
+    assert!(
+        matches!(next.result, GameResult::Win { winner: ENEMY, .. }),
+        "expected immediate king capture on boss turn, got {action:?}"
+    );
+}
+
+#[test]
+fn high_chance_king_shot_beats_certain_queen_capture() {
+    use crate::content::pieces::{KING, QUEEN, RIFLEMAN, ROOK};
+
+    let mut battle = intent_scene(
+        vec![
+            EnemyPiece {
+                id: 100,
+                kind: KING,
+                position: Position::new(0, 7),
+                stats_override: None,
+            },
+            EnemyPiece {
+                id: 101,
+                kind: RIFLEMAN,
+                position: Position::new(4, 3),
+                stats_override: None,
+            },
+            EnemyPiece {
+                id: 102,
+                kind: ROOK,
+                position: Position::new(1, 4),
+                stats_override: None,
+            },
+        ],
+        vec![
+            (1, KING, Position::new(4, 5)),
+            (2, QUEEN, Position::new(1, 2)),
+        ],
+    );
+    battle.end_turn().unwrap();
+    assert_eq!(battle.hit_chance(Position::new(4, 3), Position::new(4, 5)), Some(90));
+    for tier in [StandardTier::Normal, StandardTier::Elite, StandardTier::Boss] {
+        let action = tier.choose(&battle).unwrap().unwrap();
+        assert!(
+            uses_ability(&action, ActiveAbilityId::Shoot) && action.target() == Position::new(4, 5),
+            "{tier:?} should take 90% king shot over certain queen capture, got {action:?}"
+        );
+    }
+}
+
+#[test]
+fn warded_and_multi_hp_king_pressure_is_valued() {
+    use crate::content::pieces::{KING, PAWN, ROOK};
+    use evaluation::Evaluation;
+
+    // Ward stripping on the player royal gives substantial positive player_loss.
+    let mut warded = intent_scene(
+        vec![
+            EnemyPiece {
+                id: 100,
+                kind: KING,
+                position: Position::new(0, 7),
+                stats_override: None,
+            },
+            EnemyPiece {
+                id: 101,
+                kind: ROOK,
+                position: Position::new(4, 3),
+                stats_override: None,
+            },
+        ],
+        vec![(1, KING, Position::new(4, 5))],
+    );
+    warded.grant_ward(1).unwrap();
+    warded.end_turn().unwrap();
+    for tier in [StandardTier::Normal, StandardTier::Boss] {
+        let eval = Evaluation::new(&warded, false, tier);
+        let mut stripped = warded.clone();
+        let strike = stripped
+            .battle_actions(Position::new(4, 3))
+            .unwrap()
+            .into_iter()
+            .find(|a| a.target() == Position::new(4, 5))
+            .unwrap();
+        stripped.apply_battle_action(&strike).unwrap();
+        assert!(!stripped.has_ward(1));
+        assert!(
+            eval.player_loss(&stripped) > 0,
+            "{tier:?} should value stripping player royal ward"
+        );
+        let chosen = tier.choose(&warded).unwrap().unwrap();
+        assert_eq!(
+            chosen.target(),
+            Position::new(4, 5),
+            "{tier:?} should attack the warded player royal, got {chosen:?}"
+        );
+    }
+
+    // Multi-HP King damage is valued strictly higher than identical Pawn damage.
+    let mut multi_hp = intent_scene(
+        vec![EnemyPiece {
+            id: 100,
+            kind: KING,
+            position: Position::new(0, 7),
+            stats_override: None,
+        }],
+        vec![
+            (1, KING, Position::new(4, 7)),
+            (2, PAWN, Position::new(2, 7)),
+        ],
+    );
+    multi_hp.set_health(1, 3, 3);
+    multi_hp.set_health(2, 3, 3);
+    for tier in [StandardTier::Normal, StandardTier::Boss] {
+        let eval = Evaluation::new(&multi_hp, false, tier);
+        let mut hurt_king = multi_hp.clone();
+        hurt_king.set_health(1, 2, 3);
+        let mut hurt_pawn = multi_hp.clone();
+        hurt_pawn.set_health(2, 2, 3);
+        assert!(
+            eval.player_loss(&hurt_king) > eval.player_loss(&hurt_pawn),
+            "{tier:?} should value damaging multi-HP king more than pawn"
+        );
+    }
+}
+
+#[test]
+fn monopiece_intent_allows_immediate_king_capture_in_search() {
+    let battle = scene(pieces::KILLER_QUEEN, Position::new(3, 3), Position::new(4, 4));
+    for slot in [
+        EnemyIntent::Wait.into(),
+        EnemyIntent::Ability {
+            ability: ActiveAbilityId::PlantExplosive,
+        }
+        .into(),
+    ] {
+        let action = StandardTier::Normal
+            .choose_for_turn(&battle, false, Some(&[slot]))
+            .unwrap()
+            .unwrap();
+        let mut next = battle.clone();
+        next.apply_battle_action(&action).unwrap();
+        assert!(
+            matches!(next.result, GameResult::Win { winner: ENEMY, .. }),
+            "expected immediate win overriding {slot:?}, got {action:?}"
+        );
+    }
 }

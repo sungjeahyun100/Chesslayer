@@ -1,5 +1,18 @@
 .combat-effects { position: absolute; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; }
 .combat-moving-piece { position: absolute; width: 12.5%; height: 12.5%; display: grid; place-items: center; z-index: 2; }
+.combat-reflection-svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
+.combat-reflection-trail { fill: none; stroke: rgba(214, 152, 52, 0.78); stroke-width: 0.085; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.5px rgba(180, 118, 28, 0.35)); }
+.combat-reflection-core { fill: none; stroke: rgba(255, 244, 214, 0.72); stroke-width: 0.028; stroke-linecap: round; }
+.combat-reflection-chevron { fill: none; stroke: rgba(255, 246, 222, 0.82); stroke-width: 0.032; stroke-linecap: round; stroke-linejoin: round; }
+.combat-reflection-node { fill: none; stroke: rgba(214, 152, 52, 0.62); stroke-width: 0.04; }
+.combat-bounce-ripple { fill: none; stroke: rgba(220, 158, 54, 0.9); stroke-width: 0.048; }
+.combat-bounce-tick { stroke: rgba(244, 198, 108, 0.92); stroke-width: 0.038; stroke-linecap: round; }
+.combat-reflection-trail.is-free { stroke: rgba(54, 146, 231, 0.8); filter: drop-shadow(0 0 1.5px rgba(36, 124, 208, 0.35)); }
+.combat-reflection-core.is-free { stroke: rgba(220, 242, 255, 0.8); }
+.combat-reflection-chevron.is-free { stroke: rgba(232, 247, 255, 0.88); }
+.combat-reflection-node.is-free { stroke: rgba(54, 146, 231, 0.68); }
+.combat-bounce-ring.is-free .combat-bounce-ripple { stroke: var(--accent-info); }
+.combat-bounce-ring.is-free .combat-bounce-tick { stroke: #8AC8FA; }
 .combat-moving-piece > .piece-image { width: 88%; height: 88%; object-fit: contain; filter: drop-shadow(0 3px 3px #242c1a77); }
 .combat-vanish-piece { position: absolute; width: 12.5%; height: 12.5%; display: grid; place-items: center; animation: combat-vanish .18s ease-out both; }
 .combat-vanish-piece > .piece-image { width: 88%; height: 88%; object-fit: contain; }
@@ -12,17 +25,65 @@
 .combat-shotgun-flash { fill: #fff2bf; opacity: .65; filter: drop-shadow(0 0 8px #ffc367); }
 .combat-shotgun-flame { fill: #ffc657; stroke: #ffecb2; stroke-width: .025; }
 .combat-shotgun-core { fill: #fffdf0; }
+.combat-penetrating-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.combat-penetrating-waiting-piece { position: absolute; width: 12.5%; height: 12.5%; display: grid; place-items: center; z-index: 2; }
+.combat-penetrating-waiting-piece > .piece-image { width: 88%; height: 88%; object-fit: contain; }
+.combat-penetrating-muzzle-flame { fill: #ff9c2a; stroke: #40210b; stroke-width: .022; }
+.combat-penetrating-muzzle-core { fill: #fffef6; }
+.combat-penetrating-afterimage { fill: #ffbe5c; stroke: none; }
+.combat-penetrating-bolt-glow { fill: rgba(124, 48, 8, 0.78); stroke: none; }
+.combat-penetrating-bolt-body { fill: #ff9422; stroke: none; }
+.combat-penetrating-bolt-core { fill: #fffef2; stroke: none; }
+.combat-penetrating-bolt.is-fragment .combat-penetrating-afterimage { fill: #ffcf72; }
+.combat-penetrating-bolt.is-fragment .combat-penetrating-bolt-body { fill: #ffa830; }
+.combat-penetrating-cell-impact { position: absolute; width: 12.5%; height: 12.5%; overflow: hidden; pointer-events: none; z-index: 5; }
+.combat-penetrating-cell-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+.combat-penetrating-hit-piece { position: absolute; inset: 0; display: grid; place-items: center; }
+.combat-penetrating-hit-piece > .piece-image { width: 88%; height: 88%; object-fit: contain; }
+.piece.combat-recoil > .piece-image { animation: combat-tank-recoil 160ms cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+.piece.combat-recoil-heavy > .piece-image { animation: combat-tank-recoil-heavy 190ms cubic-bezier(0.22, 1.35, 0.36, 1) both; }
+.combat-blast-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.combat-blast-cell-impact { position: absolute; width: 12.5%; height: 12.5%; overflow: hidden; pointer-events: none; z-index: 5; }
+.combat-he-smoke-tail { stroke: rgba(42, 36, 32, 0.56); stroke-width: 0.12; stroke-linecap: round; }
+.combat-he-shell-glow { fill: rgba(185, 58, 12, 0.65); }
+.combat-he-shell-body { fill: #ff6e1f; stroke: #4c1b06; stroke-width: 0.018; }
+.combat-he-shell-core { fill: #fff6c8; }
+.combat-arc-shadow { fill: rgba(20, 16, 12, 0.38); }
+.combat-arc-smoke-trail { fill: none; stroke: rgba(46, 40, 36, 0.45); stroke-width: 0.075; stroke-linecap: round; stroke-linejoin: round; }
+.combat-arc-shell-body { fill: #ff7a22; stroke: #3e1906; stroke-width: 0.018; }
+.combat-arc-shell-core { fill: #fff7d4; }
+.combat-blast-cross-pulse { stroke: #ffe89e; stroke-width: 0.14; stroke-linecap: round; filter: drop-shadow(0 0 2px #ff7b1c); }
+.combat-blast-crater-ring { fill: none; stroke: rgba(18, 14, 12, 0.52); stroke-width: 5.5; stroke-dasharray: 9 4; }
+.combat-penetrating-slipstream-wake { stroke: rgba(255, 250, 232, 0.55); stroke-linecap: round; filter: drop-shadow(0 0 1.5px rgba(45, 36, 28, 0.45)); }
+.combat-penetrating-slipstream-core { stroke: #ffffff; stroke-linecap: round; }
+.combat-penetrating-smoke-halo { fill: rgba(36, 31, 28, 0.46); }
+.combat-penetrating-smoke-ring { fill: none; stroke: rgba(34, 29, 26, 0.9); }
+.combat-penetrating-exit-flame { fill: #ff9c28; stroke: #401a06; stroke-width: 1.8; stroke-linejoin: round; }
+.combat-penetrating-core-yellow { fill: #ffe85c; }
+.combat-penetrating-core-flash { fill: #ffffff; }
+.combat-penetrating-shard { fill: #231d1a; stroke: #ff9a32; stroke-linejoin: round; }
+.combat-penetrating-scorch { fill: rgba(28, 24, 21, 0.42); }
+.combat-penetrating-scorch-core { fill: rgba(16, 13, 12, 0.58); }
+.combat-penetrating-residual-smoke { fill: rgba(58, 53, 49, 0.38); }
+.combat-penetrating-fire-burst { fill: rgba(255, 118, 22, 0.78); stroke: rgba(94, 30, 8, 0.65); stroke-width: 3; }
+.combat-penetrating-core-flare { fill: #ffaa2a; }
+.combat-penetrating-ring-rim { fill: none; stroke: rgba(74, 32, 8, 0.8); stroke-width: 8; }
+.combat-penetrating-ring { fill: none; stroke: #fff4c2; stroke-width: 4; }
+.combat-penetrating-spark { stroke: #fff6c9; stroke-width: 4.2; stroke-linecap: round; filter: drop-shadow(0 0 1.5px #5c2606); }
+.combat-penetrating-miss-puff { fill: #d6cbb9; stroke: #5a5145; stroke-width: 3; }
+.combat-penetrating-miss-spark { stroke: #fff2c4; stroke-width: 3.5; stroke-linecap: round; }
 .combat-chain { z-index: 3; }
 .combat-chain-link { fill: #372b2099; stroke: #e9d8ab; stroke-width: .038; filter: drop-shadow(0 1px 1px #211a15); }
 .combat-chain-link.edge { fill: #8d7850; stroke: #b6a175; stroke-width: .032; }
 .combat-chain-hook { fill: none; stroke: #fff0c7; stroke-width: .055; stroke-linecap: round; }
 .combat-chain-catch { fill: none; stroke: #ffe3a2; stroke-width: .045; stroke-dasharray: .12 .055; filter: drop-shadow(0 0 3px #f7b65b); animation: combat-chain-catch .27s ease-out both; }
-.combat-mortar-shell circle:first-child { fill: #3d4035; stroke: #ffdc7f; stroke-width: .045; }
-.combat-mortar-shell circle:last-child { fill: #ffbe4c; }
 .combat-impact, .combat-ward { position: absolute; transform: translate(-50%, -50%); }
 .combat-impact { width: 12%; aspect-ratio: 1; border-radius: 50%; background: #fff8d7; box-shadow: 0 0 15px 6px #ffb845, 0 0 2px 12px #fff4ac88; animation: combat-impact .18s ease-out both; }
 .combat-impact-miss { background: #d3c3a4; box-shadow: 0 0 8px 3px #8b7459; }
-.combat-mortar-impact { position: absolute; width: 12.5%; aspect-ratio: 1; transform: translate(-50%, -50%); border: 4px solid #ffe5ad; border-radius: 50%; box-shadow: 0 0 18px 8px #ffb850; animation: combat-impact .18s ease-out both; }
+.combat-plague-shell circle:first-child { fill: #42341d; stroke: #d4ff69; stroke-width: .045; }
+.combat-plague-shell circle:last-child { fill: #acff39; }
+.combat-effects .combat-plague-impact { border-color: #dbff8a; box-shadow: 0 0 18px 8px #95c942; background: #8abb4580; }
+.combat-plague-impact { position: absolute; width: 12.5%; aspect-ratio: 1; transform: translate(-50%, -50%); border: 4px solid #ffe5ad; border-radius: 50%; box-shadow: 0 0 18px 8px #ffb850; animation: combat-impact .18s ease-out both; }
 .combat-impact-corpse { box-shadow: 0 0 14px 5px #f0af5f, 0 0 2px 13px #f7dda980; }
 .combat-ward { width: 16%; aspect-ratio: 1; border-radius: 50% 50% 44% 44%; border: 3px solid #ffe6a2; background: radial-gradient(circle, #ffffffb5, #efd9856b 55%, #bb883540); box-shadow: 0 0 18px #ffe090, inset 0 0 12px #fff5cc; color: #fff5cf; font-size: clamp(25px, 4vw, 52px); display: grid; place-items: center; text-shadow: 0 0 8px #b98226; animation: combat-ward .23s ease-out both; }
 .combat-ward span { line-height: 1; }
@@ -81,4 +142,6 @@
 @keyframes combat-mushroom { from { opacity: 0; transform: translate(-50%, -25%) scale(.35); } 20% { opacity: .95; } 75% { opacity: .9; } to { opacity: 0; transform: translate(-50%, -95%) scale(1.45); } }
 @keyframes combat-stem { from { opacity: 0; transform: scaleY(.1); } to { opacity: 1; transform: scaleY(1); } }
 @keyframes combat-cap { from { opacity: 0; transform: scale(.25); } to { opacity: 1; transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .combat-effects { display: none; } }
+@keyframes combat-tank-recoil { 0% { transform: translate(0, 0); } 18% { transform: translate(var(--recoil-x, 0px), var(--recoil-y, 0px)); } 72% { transform: translate(calc(var(--recoil-x, 0px) * -0.18), calc(var(--recoil-y, 0px) * -0.18)); } 100% { transform: translate(0, 0); } }
+@keyframes combat-tank-recoil-heavy { 0% { transform: translate(0, 0); } 16% { transform: translate(calc(var(--recoil-x, 0px) * 0.85), calc(var(--recoil-y, 0px) * 0.85)); } 30% { transform: translate(calc(var(--recoil-x, 0px) * 0.55), calc(var(--recoil-y, 0px) * 0.55)); } 48% { transform: translate(var(--recoil-x, 0px), var(--recoil-y, 0px)); } 78% { transform: translate(calc(var(--recoil-x, 0px) * -0.2), calc(var(--recoil-y, 0px) * -0.2)); } 100% { transform: translate(0, 0); } }
+@media (prefers-reduced-motion: reduce) { .combat-effects { display: none; } .piece.combat-recoil > .piece-image, .piece.combat-recoil-heavy > .piece-image { animation: none; } }

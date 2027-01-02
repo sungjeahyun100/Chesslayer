@@ -527,3 +527,44 @@ fn relic_visual_state_classifies_passive_active_and_inactive_in_snapshot() {
     ambush.dispatch(Command::EndTurn).unwrap();
     assert_eq!(visual_state_of(&ambush, Relic::IrregularAmbush), Inactive);
 }
+
+#[test]
+fn pride_boosts_only_royals_and_sugar_recovers_after_restore() {
+    for (sugar, mana) in [(Relic::Sugar, 5), (Relic::DevilSugar, 6)] {
+        let mut game = Game::new(41).unwrap();
+        game.battle
+            .replace_roster_at_rest(Battle::standard_roster())
+            .unwrap();
+        game.grant_relic(Relic::Pride);
+        game.grant_relic(sugar);
+        game.debug_enter_node(NodeKind::Combat, Some(0)).unwrap();
+        let allies: Vec<_> = game
+            .battle
+            .player_pieces()
+            .iter()
+            .filter(|p| p.position.is_some())
+            .collect();
+        assert_eq!(allies.len(), if sugar == Relic::Sugar { 16 } else { 15 });
+        for p in allies {
+            let stats = game.battle.stats(p.id);
+            let expected = if game.battle.is_royal_piece(p.id) {
+                2
+            } else {
+                1
+            };
+            assert_eq!(
+                (stats.health, stats.max_health, stats.attack),
+                (expected, expected, expected)
+            );
+        }
+        assert_eq!(game.battle.mana(), Some(mana));
+        let mut restored = round_trip(&game);
+        for run in [&mut game, &mut restored] {
+            run.battle.set_mana(0).unwrap();
+            run.battle.end_turn().unwrap();
+            run.battle.end_turn().unwrap();
+            assert_eq!(run.battle.mana(), Some(mana));
+        }
+        assert_eq!(game.export_state(), restored.export_state());
+    }
+}

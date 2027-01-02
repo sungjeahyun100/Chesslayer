@@ -5,27 +5,29 @@
   z-index: 8;
   left: 7%; right: 3%; top: 13%;
   padding: 18px;
-  background: #faf6ed;
-  color: #263e36;
-  border: 1px solid #7e9681;
-  border-radius: 12px;
-  box-shadow: 0 12px 45px #172c3955;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-top: 3px solid var(--accent-amber);
+  border-radius: 10px;
+  box-shadow: var(--shadow-elevated);
 }
 .promotion-heading { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
-.promotion-heading p { font-size: 12px; margin: 6px 0 14px; }
+.promotion-heading p { font-size: 12px; margin: 6px 0 14px; color: var(--text-muted); }
 .promotion-options { display: flex; gap: 6px; }
-.promotion-options button { flex: 1; min-width: 0; padding: 10px 3px; border: 1px solid #c5ccbe; border-radius: 8px; background: #fffdf7; }
-.promotion-options button:hover, .promotion-options button:focus-visible { background: #e2ece0; border-color: #39765e; }
+.promotion-options button { flex: 1; min-width: 0; padding: 10px 3px; border: 1px solid var(--border-default); border-bottom: 3px solid var(--surface-edge); border-radius: 7px; background: var(--bg-surface-muted); color: var(--text-primary); box-shadow: var(--shadow-tactile); }
+.promotion-options button:hover, .promotion-options button:focus-visible { background: #EDF5E4; border-color: var(--accent-positive); border-bottom-color: var(--accent-positive-edge); }
+.promotion-options button:active { transform: translateY(1px); box-shadow: none; }
 .promotion-options img { display: block; width: 64px; height: 64px; max-width: 100%; margin: 0 auto 8px; }
-.promotion-options span { font-size: 12px; }
+.promotion-options span { font-size: 12px; font-weight: 600; }
 .promotion-picker.ambush-picker {
   position: fixed;
   inset: 0;
   width: min(390px, 92vw);
   margin: auto;
-  color: var(--green);
+  color: var(--text-primary);
 }
-.ambush-picker::backdrop { background: #10291e55; }
+.ambush-picker::backdrop { background: var(--backdrop-scrim); }
 .ambush-picker .promotion-heading { align-items: center; margin-bottom: 10px; }
 .ambush-picker .promotion-options { flex-direction: column; }
 .ambush-picker .promotion-options button {

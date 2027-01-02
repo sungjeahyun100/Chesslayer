@@ -63,3 +63,37 @@ test("빈 칸의 우클릭과 우드래그로 보드 표시를 켜고 끈다", a
   }
   await expect(page.locator(".square.selected")).toHaveCount(0);
 });
+
+test("층 전환 연출은 중앙 유지 구간을 거쳐 끝나며 보드 조작이 열린다", async ({ page }) => {
+  await page.goto("/");
+  await enterMainHub(page);
+  const hub = page.getByRole("main", { name: "메인 허브" });
+  for (const sq of ["f7", "f8", "f9", "f10", "f11"]) {
+    await hub.locator(`[data-lobby-square="${sq}"]`).click();
+  }
+  await expect(hub).toHaveAttribute("data-room-id", "expedition");
+
+  await page.getByRole("button", { name: "원정 시작", exact: true }).click();
+  const overlay = page.locator(".floor-transition");
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toHaveClass(/stage-hold/);
+  await expect(overlay).toHaveCount(0);
+  await expect(page.locator('.map-node:enabled[data-kind="combat"]').first()).toBeVisible();
+});
+
+test("층 전환 연출은 건너뛰기 버튼으로 즉시 종료할 수 있다", async ({ page }) => {
+  await page.goto("/");
+  await enterMainHub(page);
+  const hub = page.getByRole("main", { name: "메인 허브" });
+  for (const sq of ["f7", "f8", "f9", "f10", "f11"]) {
+    await hub.locator(`[data-lobby-square="${sq}"]`).click();
+  }
+  await expect(hub).toHaveAttribute("data-room-id", "expedition");
+
+  await page.getByRole("button", { name: "원정 시작", exact: true }).click();
+  const overlay = page.locator(".floor-transition");
+  await expect(overlay).toBeVisible();
+  await overlay.getByRole("button", { name: "층 전환 연출 건너뛰기" }).click();
+  await expect(overlay).toHaveCount(0);
+  await expect(page.locator(".act-map-screen")).toBeVisible();
+});

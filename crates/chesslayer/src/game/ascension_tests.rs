@@ -224,3 +224,64 @@ fn ascension_event_duel_has_its_own_clock_and_times_out_the_expedition() {
     assert!(restored.event_view().is_none());
     Game::restore_state(restored.export_state()).unwrap();
 }
+
+#[test]
+fn cumulative_shop_prices_and_floor_revival_survive_resume() {
+    let start = |level| Game::new_with_profile(19, &ready_profile(), None, level, true).unwrap();
+    let mut base = start(1);
+    base.debug_enter_node(NodeKind::Shop, None).unwrap();
+    for level in [2, 3] {
+        let rules = AscensionRules::for_level(level);
+        assert_eq!(rules.enemy_budget_bonus_percent, 15);
+        let mut game = start(level);
+        game.gold = 200;
+        game.debug_enter_node(NodeKind::Shop, None).unwrap();
+        for (offer, original) in game.shop_products().iter().zip(base.shop_products()) {
+            assert_eq!(offer.offer.product, original.offer.product);
+            assert_eq!(offer.offer.price, (original.offer.price * 120 + 50) / 100);
+        }
+        let reroll = (base.shop_reroll_cost().unwrap() * 120 + 50) / 100;
+        assert_eq!(game.shop_reroll_cost(), Some(reroll));
+        let save = game.export_state();
+        let mut restored = Game::restore_state(
+            GameSave::from_json(&serde_json::to_string(&save).unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(restored.export_state(), save);
+        for run in [&mut game, &mut restored] {
+            run.reroll_shop().unwrap();
+            assert_eq!(run.gold, 200 - reroll);
+        }
+        assert_eq!(game.export_state(), restored.export_state());
+
+        let mut game = start(level);
+        while game.map.nodes[game.available_nodes()[0]].kind != NodeKind::Boss {
+            let id = game.available_nodes()[0];
+            game.current_node = Some(id);
+            game.path.push(id);
+            game.complete_node();
+        }
+        game.dispatch(Command::SelectNode {
+            id: game.available_nodes()[0],
+        })
+        .unwrap();
+        let id = game
+            .battle
+            .player_pieces()
+            .iter()
+            .find(|p| !game.battle.is_royal_piece(p.id))
+            .unwrap()
+            .id;
+        game.battle.force_remove(&[id]).unwrap();
+        game.debug_finish_battle(PLAYER).unwrap();
+        let save = game.export_state();
+        let mut restored = Game::restore_state(save.clone()).unwrap();
+        assert_eq!(restored.export_state(), save);
+        for run in [&mut game, &mut restored] {
+            run.dispatch(Command::ContinueReward).unwrap();
+            assert_eq!(run.floor, 2);
+            assert_eq!(run.battle.piece_position(id).is_some(), level == 2);
+        }
+        assert_eq!(game.export_state(), restored.export_state());
+    }
+}

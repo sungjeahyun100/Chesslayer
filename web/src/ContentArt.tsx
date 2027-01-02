@@ -52,7 +52,7 @@ function TacticalIcon({ id, name, className }: { id: string; name: string; class
   const path = glyphs[id] ?? glyphs.generic;
   return <svg className={className} data-art-placeholder={path === glyphs.generic || undefined}
     viewBox="0 0 80 80" role="img" aria-label={`${name} 아이콘`}>
-    <circle cx="40" cy="40" r="37" fill="#e9e9d9" />
-    <path d={path} fill="none" stroke="#486244" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    <circle cx="40" cy="40" r="37" fill="#F7F6F5" stroke="#D9D7D5" strokeWidth="2" />
+    <path d={path} fill="none" stroke="#3C3C3C" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>;
 }

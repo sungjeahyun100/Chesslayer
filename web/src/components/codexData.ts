@@ -52,7 +52,7 @@ const CORE_KEYWORD_INFO: Record<string, { title: string; summary: string }> = {
   승격: { title: "승격", summary: "상대 진영 마지막 랭크에 도달하면 상위 기물로 형태를 전환합니다." },
   로얄: { title: "로얄", summary: "진영의 핵심 기물입니다. 로얄이 모두 처치되면 해당 전투의 승패가 결정됩니다." },
   소환: { title: "소환", summary: "전투 중 보드의 빈 칸에 새로운 기물을 배치합니다." },
-  이동: { title: "이동", summary: "마나 또는 행마권을 소비하여 보드 위 지정된 경로로 기물을 옮깁니다." },
+  이동: { title: "이동", summary: "기물과 이동 경로에 따라 마나를 소비합니다. 무료 이동은 마나를 소비하지 않습니다." },
   시체: { title: "시체", summary: "식재료 기물이 포획된 자리에 남는 중립 오브젝트입니다. 일부 기물이 흡수하거나 포획합니다." },
 };
 
@@ -267,7 +267,7 @@ function resolveUnlockCondition(
     return `${preview}${extra} 조우 시 도감에 등록됩니다.`;
   }
   if (!piece.monster_only) {
-    return "원정 휴식지 영입 또는 기본 병종으로 사용 가능";
+    return "원정 전투 보상 영입 또는 기본 병종으로 사용 가능";
   }
   return "원정 전투에서 조우 시 도감에 등록됩니다.";
 }

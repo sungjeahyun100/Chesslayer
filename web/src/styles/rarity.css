@@ -1,17 +1,17 @@
 /* The same rarity palette applies wherever cards and relics are shown. */
-[data-rarity="common"] { --rarity-color: #68766e; --rarity-glow: #dce4dc; }
-[data-rarity="rare"] { --rarity-color: #286ca8; --rarity-glow: #d6ebff; }
-[data-rarity="epic"] { --rarity-color: #8144a8; --rarity-glow: #efdafa; }
-[data-rarity="legendary"] { --rarity-color: #a56b10; --rarity-glow: #ffedbb; }
+[data-rarity="common"] { --rarity-color: #787878; --rarity-glow: #E9E7E5; }
+[data-rarity="rare"] { --rarity-color: #3692E7; --rarity-glow: #DCECF9; }
+[data-rarity="epic"] { --rarity-color: #7B5EA7; --rarity-glow: #EAE2F4; }
+[data-rarity="legendary"] { --rarity-color: #BF811D; --rarity-glow: #F8EBD2; }
 .reward-tile[data-rarity][data-rarity],
 .status-relic[data-rarity][data-rarity],
 .relic[data-rarity][data-rarity],
 .treasure-relic[data-rarity][data-rarity] {
   border: 2px solid var(--rarity-color);
-  box-shadow: inset 0 0 0 2px var(--rarity-glow), 0 2px 8px #14251a14;
+  box-shadow: inset 0 0 0 2px var(--rarity-glow), var(--shadow-tactile);
 }
 .reward-tile[data-rarity]:hover:not(:disabled) { border-color: var(--rarity-color); }
-.battle-rewards .reward-tile.is-claimed[data-rarity] { outline: 3px solid #548259; outline-offset: 2px; }
+.battle-rewards .reward-tile.is-claimed[data-rarity] { outline: 3px solid var(--accent-positive); outline-offset: 2px; }
 .relic[data-rarity] { padding: 8px; border-radius: 5px; }
 .relic-rarity { display: inline-block; margin-left: 7px; color: var(--rarity-color); font-size: 11px; font-weight: 800; }
 .treasure-relic[data-rarity] { display: grid; place-items: center; width: max-content; padding: 10px; border-radius: 6px; }

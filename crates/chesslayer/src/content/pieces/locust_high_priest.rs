@@ -16,12 +16,12 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     passive_abilities: &[super::PassiveAbility::MealImmunity],
     follower_jump: Some(super::intoxicated_priest::FOLLOWER_JUMP),
     abilities: &[crate::AbilityDefinition {
-        effects: &[crate::AbilityEffect::GrantMoveRights(2)],
+        effects: &[crate::AbilityEffect::GrantFreeMoves(2)],
         presentation: Some(super::presentation::LOCUST_HIGH_PRIEST_SHARE),
         ..super::feast_priest::SHARE_MOVE_RIGHT
     }],
     value: 55,
-    description: "향연의 사제 능력 계승. 시체 포획 시 선택한 아군에 행마권 2를 부여합니다.",
+    description: "향연의 사제 능력 계승. 시체 포획 시 선택한 아군에 이번 턴 무료 이동 2회를 부여합니다.",
     family: super::PieceFamily::Bishop,
     ..PieceDefinition::new(
         LOCUST_HIGH_PRIEST,

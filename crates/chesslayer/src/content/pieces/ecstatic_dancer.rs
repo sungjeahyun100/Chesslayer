@@ -21,10 +21,10 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     abilities: &[AbilityDefinition::corpse(
         "dancer_move_rights",
         AbilityTargeting::Actor,
-        &[AbilityEffect::GrantMoveRights(2)],
+        &[AbilityEffect::GrantFreeMoves(2)],
     ).with_presentation(super::presentation::ECSTATIC_DANCER_MOVE_RIGHT)],
     value: 55,
-    description: "나이트 행마와 주변 8칸 시체 포획. 시체 섭취의 부정적 효과를 받지 않고 포획 시 행마권 2를 얻습니다.",
+    description: "나이트 행마와 주변 8칸 시체 포획. 시체 섭취의 부정적 효과를 받지 않고 포획 시 이번 턴 무료 이동 2회를 얻습니다.",
     family: super::PieceFamily::Knight,
     ..PieceDefinition::new(ECSTATIC_DANCER, "ecstatic_dancer", "환희의 무희", movement)
 };

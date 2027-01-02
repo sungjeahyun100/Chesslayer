@@ -6,6 +6,7 @@ import { PieceInspectionScreen } from "../components/PieceInspectionScreen";
 import { buildSyntheticInspectPiece } from "../expedition/expeditionView";
 import { PieceImage } from "../PieceImage";
 import type { CraftView, DrawResult, LobbyPieceView, Piece, ProfileSnapshot, StartingSlotView } from "../types";
+import { HubAscensionPanel } from "./HubAscensionPanel";
 import { HubDialog, HubSettingsPanel } from "./HubControls";
 import { HubIcon } from "./HubIcon";
 import {
@@ -342,10 +343,19 @@ export function MainHubScreen({
   );
 
   // Expedition start rule: enabled when at least ONE royal piece stands inside the 8x2 zone
+  const formationCount = useMemo(
+    () =>
+      activeRoomId === "expedition"
+        ? roomEntities.filter((e) => isFormationZoneCoord(e.x, e.y)).length
+        : 0,
+    [activeRoomId, roomEntities],
+  );
   const royalInFormation = useMemo(
     () => activeRoomId === "expedition" && roomEntities.some((e) => e.royal && isFormationZoneCoord(e.x, e.y)),
     [activeRoomId, roomEntities],
   );
+  const showAscensionPanel =
+    activeRoomId === "expedition" && (snapshot?.ascension_entries.length ?? 0) > 0;
 
   // Enhance ritual slot detection (strictly physical pieces standing on the 3 top slots!)
   const enhanceAnvilEntity = entityAt("enhance", ENHANCE_ANVIL_SLOT.file, ENHANCE_ANVIL_SLOT.rank);
@@ -1631,11 +1641,11 @@ export function MainHubScreen({
         )}
 
         <div
-          className="hub-room-viewport"
+          className={`hub-room-viewport${showAscensionPanel ? " has-side-panel" : ""}`}
           onClick={(event) => {
             const target = event.target as HTMLElement | null;
             if (!target) return;
-            if (target.closest(".lobby-chess-board, .hub-anchored-popover, .hub-context-menu, button")) return;
+            if (target.closest(".lobby-chess-board, .hub-ascension-panel, .hub-anchored-popover, .hub-context-menu, button")) return;
             setContextMenu(null);
             setDropMode(false);
             if (selectedEntityId) {
@@ -1645,7 +1655,7 @@ export function MainHubScreen({
         >
           <div
             key={transition ? `${activeRoomId}-${transition.key}` : activeRoomId}
-            className="hub-room-stage"
+            className={`hub-room-stage${showAscensionPanel ? " has-side-panel" : ""}`}
             data-slide-dir={transition?.dir}
           >
             <LobbyRoomSurface
@@ -1700,6 +1710,22 @@ export function MainHubScreen({
               onHint={showHint}
               onAdjacentCellsChange={setAdjacentCells}
             />
+            {showAscensionPanel && snapshot && (
+              <HubAscensionPanel
+                entries={snapshot.ascension_entries}
+                selectedLevel={level}
+                maxUnlocked={snapshot.max_ascension_unlocked}
+                developerMode={developerMode}
+                locked={locked}
+                formationCount={formationCount}
+                formationCapacity={16}
+                royalInFormation={royalInFormation}
+                onSelectLevel={(next) => {
+                  setAscension(next);
+                  showToast(`승천 ${next}단계`);
+                }}
+              />
+            )}
           </div>
         </div>
 
@@ -1853,7 +1879,7 @@ export function MainHubScreen({
 
             {activeRoomId === "expedition" && (
               <>
-                <span className="hub-footer-pill">편성 {roomEntities.filter((e) => isFormationZoneCoord(e.x, e.y)).length}/16</span>
+                <span className="hub-footer-pill">편성 {formationCount}/16</span>
                 <span className="hub-footer-pill">승천 {level}</span>
                 <button
                   type="button"

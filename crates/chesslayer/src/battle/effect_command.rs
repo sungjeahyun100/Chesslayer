@@ -52,10 +52,6 @@ pub(crate) enum EffectCommand<'a> {
         health: i32,
         max_health: i32,
     },
-    AddScore {
-        target: PieceId,
-        amount: i32,
-    },
     SetAttack {
         target: PieceId,
         attack: i32,
@@ -64,6 +60,7 @@ pub(crate) enum EffectCommand<'a> {
     GrantResources {
         mana: i32,
     },
+    GrantFreeMoves { target: PieceId, count: u8 },
     GrantMoveRights {
         target: PieceId,
         count: u32,
@@ -159,16 +156,21 @@ impl Battle {
                     self.force_remove_batch(&[target], false)?;
                 }
             }
-            EffectCommand::AddScore { target, amount } => {
-                self.require_effect_target(target)?;
-                self.stats_mut(target).score_bonus += amount;
-            }
             EffectCommand::SetAttack { target, attack } => {
                 self.require_effect_target(target)?;
                 self.set_attack(target, attack);
             }
             EffectCommand::GrantResources { mana } => {
                 self.mechanics.pending_mana += mana;
+            }
+            EffectCommand::GrantFreeMoves { target, count } => {
+                if self.uses_mana_movement() {
+                    self.require_effect_target(target)?;
+                    let stats = self.stats_mut(target);
+                    stats.free_moves = stats.free_moves.saturating_add(count);
+                } else {
+                    self.grant_move_rights(target, count.into())?;
+                }
             }
             EffectCommand::GrantMoveRights { target, count } => {
                 self.grant_move_rights(target, count)?;

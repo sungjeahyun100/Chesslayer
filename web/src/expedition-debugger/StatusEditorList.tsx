@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { getStatusMeta, hungerStageName } from "./statusMetadata";
+import { getStatusMeta, hungerStageName, legacyStatuses } from "./statusMetadata";
 import type { DebugStatusEntry, DebugStatusScope } from "./types";
 
 type ScopeFilter = "all" | "active" | DebugStatusScope;
@@ -18,14 +18,16 @@ export function StatusEditorList({
   const [filter, setFilter] = useState<ScopeFilter>("all");
   const [search, setSearch] = useState("");
 
-  const activeCount = useMemo(
-    () => catalog.filter((entry) => getStacks(entry.id) > 0).length,
-    [catalog, getStacks],
+  const [showLegacy, setShowLegacy] = useState(false);
+  const visible = useMemo(
+    () => catalog.filter((entry) => showLegacy || !legacyStatuses.has(entry.id)),
+    [catalog, showLegacy],
   );
+  const activeCount = visible.filter((entry) => getStacks(entry.id) > 0).length;
 
   const items = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return catalog
+    return visible
       .map((entry) => ({
         entry,
         meta: getStatusMeta(entry),
@@ -39,7 +41,7 @@ export function StatusEditorList({
         }
         return true;
       });
-  }, [catalog, filter, getStacks, search]);
+  }, [visible, filter, getStacks, search]);
 
   return (
     <div className={`ed-status-editor${compact ? " is-compact" : ""}`}>
@@ -53,6 +55,10 @@ export function StatusEditorList({
           <button type="button" role="tab" aria-selected={filter === "floor"} className={filter === "floor" ? "is-active" : ""} onClick={() => setFilter("floor")}>층 유지</button>
           <button type="button" role="tab" aria-selected={filter === "expedition"} className={filter === "expedition" ? "is-active" : ""} onClick={() => setFilter("expedition")}>원정 유지</button>
         </div>
+        <label className="ed-inline-control">
+          <input type="checkbox" checked={showLegacy} onChange={(event) => setShowLegacy(event.target.checked)} />
+          레거시 상태 표시
+        </label>
         <input
           type="search"
           className="ed-search-input"

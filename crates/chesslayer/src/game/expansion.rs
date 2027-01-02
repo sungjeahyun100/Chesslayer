@@ -2,12 +2,6 @@ use super::*;
 
 impl Game {
     pub(super) fn configure_expansion(&mut self, opening: &RelicOpening) -> Result<(), String> {
-        if let Some(mana) = opening.initial_mana.filter(|_| self.battle.mana().is_some()) {
-            let bonus = self.battle.living_player_max_mana_bonus();
-            self.battle
-                .set_mana(mana.saturating_add_signed(bonus))
-                .map_err(engine_error)?;
-        }
         let allies: Vec<_> = self
             .battle
             .board
@@ -46,14 +40,6 @@ impl Game {
                     })
                     .map_err(engine_error)?;
             }
-            if opening.score != 0 {
-                self.battle
-                    .execute_effect_follow_up(EffectCommand::AddScore {
-                        target: *id,
-                        amount: opening.score,
-                    })
-                    .map_err(engine_error)?;
-            }
         }
         if opening.remove_random_nonroyal {
             let targets: Vec<_> = allies
@@ -66,6 +52,11 @@ impl Game {
                         targets: &[targets[self.rng.index(targets.len())]],
                     })
                     .map_err(engine_error)?;
+            }
+        }
+        if opening.mana_bonus > 0 {
+            if let Some(policy) = self.battle.effective_mana_policy() {
+                self.battle.set_mana(policy.initial).map_err(engine_error)?;
             }
         }
         Ok(())
@@ -113,6 +104,11 @@ impl Game {
             stats.attack = 1_i32.saturating_add(self.battle.piece_attack_bonus(id));
         }
         stats.attack = stats.attack.saturating_add(opening.attack);
+        if opening.royal_bonus > 0 && self.battle.is_royal_piece(id) {
+            stats.max_health = stats.max_health.saturating_add(opening.royal_bonus);
+            stats.health = stats.health.saturating_add(opening.royal_bonus);
+            stats.attack = stats.attack.saturating_add(opening.royal_bonus);
+        }
         stats
     }
 }

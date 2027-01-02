@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { enterMainHub } from "./helpers/uiRuns";
+import { enterMainHub, openCompendiumFromHub } from "./helpers/uiRuns";
 
 test("codex 3-part layout, filters, locked state, tier toggle, and interactive origin", async ({ page }) => {
   await page.goto("/");
-  await enterMainHub(page);
-  await page.getByRole("button", { name: /^도감/ }).click();
+  await openCompendiumFromHub(page);
 
   const codex = page.locator(".codex-shell");
   await expect(codex).toBeVisible();
@@ -13,7 +12,7 @@ test("codex 3-part layout, filters, locked state, tier toggle, and interactive o
 
   // Category tabs
   const tabs = codex.getByRole("navigation", { name: "도감 종류" });
-  await expect(tabs.getByRole("button")).toHaveText(["기물", "특수능력", "상태이상"]);
+  await expect(tabs.getByRole("button")).toHaveText(["기물", "유물", "특수능력", "상태이상"]);
   await expect(tabs.getByRole("button", { name: "기물" })).toHaveAttribute("aria-pressed", "true");
 
   // Left rail has locked items with ??? / 미발견
@@ -95,8 +94,7 @@ test("codex developer mode unlocks all entries, ability badges/keywords, lore, a
     localStorage.setItem("chesslayer.developer_mode.v1", "true");
   });
   await page.goto("/");
-  await enterMainHub(page);
-  await page.getByRole("button", { name: /^도감/ }).click();
+  await openCompendiumFromHub(page);
 
   const codex = page.locator(".codex-shell");
   const list = codex.getByRole("navigation", { name: "기물 선택" });
@@ -158,8 +156,7 @@ test("codex developer mode unlocks all entries, ability badges/keywords, lore, a
 
 test("codex layout fits cleanly at desktop and mobile viewports without horizontal overflow", async ({ page }) => {
   await page.goto("/");
-  await enterMainHub(page);
-  await page.getByRole("button", { name: /^도감/ }).click();
+  await openCompendiumFromHub(page);
 
   const codex = page.locator(".codex-shell");
   await expect(codex).toBeVisible();
@@ -186,7 +183,7 @@ test.describe("codex upgrade tree", () => {
     await enterMainHub(page);
     const savedProfile = () => page.evaluate(() => localStorage.getItem("chesslayer.profile.v1"));
     const profileBefore = await savedProfile();
-    await page.getByRole("button", { name: /^도감/ }).click();
+    await openCompendiumFromHub(page);
 
     const codex = page.locator(".codex-shell");
     const list = codex.getByRole("navigation", { name: "기물 선택" });
@@ -222,7 +219,7 @@ test.describe("codex upgrade tree", () => {
     await expect(codex.getByRole("region", { name: "승급 · 진화 경로" })).toHaveCount(0);
     await openTreeBtn.click();
     await expect(dialog).toBeVisible();
-    await expect(current).toHaveAccessibleName(/No\.\d+ 퀸 · 수집 완료/);
+    await expect(current).toHaveAccessibleName(/No\.\d+ 퀸 · 발견/);
     const amazon = tree.getByRole("button", { name: /아마존 · 발견$/ });
     await amazon.press("Enter");
     await expect(dialog).toHaveCount(0);
@@ -286,7 +283,7 @@ test.describe("codex upgrade tree", () => {
     await expect(heading).toHaveText("아마존");
     await expect(dialog).toBeVisible();
 
-    const predecessor = tree.getByRole("button", { name: /No\.\d+ 퀸 · 수집 완료/ });
+    const predecessor = tree.getByRole("button", { name: /No\.\d+ 퀸 · 발견/ });
     await zoom.getByRole("button", { name: "전체 보기" }).tap();
     await predecessor.tap();
     await expect(dialog).toHaveCount(0);

@@ -590,3 +590,73 @@ test("귀속 표식 표시, 계승 방 로얄 이전, 기존 기본 기물 희�
   await hub.getByRole("button", { name: /희생 타격/ }).click();
   await expect(board.locator('.piece[data-actor-id="owned:1"]')).toHaveCount(0);
 });
+
+test("원정 편성 방 오른쪽 승천 조건 패널은 선택 단계와 동기화되고 반응형으로 배치된다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.evaluate(async ({ profileKey }) => {
+    const { default: init, WebProfile } = await import("/src/wasm/chesslayer_web.js");
+    await init();
+    const profile = new WebProfile();
+    try {
+      const save = JSON.parse(profile.export_state());
+      save.max_ascension_unlocked = 3;
+      localStorage.setItem(profileKey, JSON.stringify(save));
+    } finally {
+      profile.free();
+    }
+  }, { profileKey });
+  await page.reload();
+  await enterMainHub(page);
+
+  const hub = page.getByRole("main", { name: "메인 허브" });
+  const board = hub.locator(".lobby-chess-board");
+
+  // Walk into expedition room via north door (5,0 -> cell 5)
+  await clickCells(page, [49, 38, 27, 16, 5]);
+  await expect(hub).toHaveAttribute("data-room-id", "expedition");
+
+  const panel = hub.getByRole("complementary", { name: "승천 단계 조건" });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "승천 단계 조건" })).toBeVisible();
+  await expect(panel).toContainText("제약 없음");
+
+  const levelButtons = panel.locator(".hub-ascension-item");
+  await expect(levelButtons).toHaveCount(4);
+  await expect(levelButtons.nth(0)).toHaveAttribute("aria-pressed", "true");
+
+  // Select level 1 via panel and confirm state syncs with footer pill and summary
+  await levelButtons.nth(1).click();
+  await expect(levelButtons.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(levelButtons.nth(1)).toContainText("전투 제한 시간");
+  await expect(levelButtons.nth(1)).toContainText("3분");
+  await expect(panel).toContainText("누적 제약 1개");
+  await expect(hub.locator(".hub-footer-pill-bar")).toContainText("승천 1");
+
+  // Select level 2 -> level 1 becomes cumulative ("적용 중")
+  await levelButtons.nth(2).click();
+  await expect(levelButtons.nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(levelButtons.nth(1)).toContainText("적용 중");
+  await expect(levelButtons.nth(2)).toContainText("+15%");
+  await expect(levelButtons.nth(2)).toContainText("+20%");
+  await levelButtons.nth(3).click();
+  await expect(levelButtons.nth(3)).toContainText("자동 부활");
+  await expect(levelButtons.nth(2)).toContainText("적용 중");
+
+  // Desktop: panel sits cleanly to the right of the board without overlap
+  const boardBox = await board.boundingBox();
+  const panelBox = await panel.boundingBox();
+  expect(boardBox).not.toBeNull();
+  expect(panelBox).not.toBeNull();
+  expect(panelBox!.x).toBeGreaterThanOrEqual(boardBox!.x + boardBox!.width - 1);
+
+  // Mobile: panel stacks below the board with no horizontal overflow
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileBoardBox = await board.boundingBox();
+  const mobilePanelBox = await panel.boundingBox();
+  expect(mobileBoardBox).not.toBeNull();
+  expect(mobilePanelBox).not.toBeNull();
+  expect(mobilePanelBox!.y).toBeGreaterThanOrEqual(mobileBoardBox!.y + mobileBoardBox!.height - 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

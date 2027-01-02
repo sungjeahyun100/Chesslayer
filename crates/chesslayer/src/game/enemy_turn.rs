@@ -197,21 +197,30 @@ impl Game {
         let intents = self.remaining_enemy_intents();
         let planned = intents.is_some();
         let slot = intents.and_then(|slots| slots.first().copied());
-        let allows = |battle: &Battle, action: &BattleAction| {
-            !planned || slot.is_some_and(|slot| slot.accepts(battle, action))
+        let allows = |battle: &Battle, candidate: &GeneratedBattleAction<'_>| -> Result<bool, Error> {
+            if !planned {
+                return Ok(true);
+            }
+            if slot.is_some_and(|slot| slot.intent != EnemyIntent::Wait && slot.accepts(battle, candidate.action())) {
+                return Ok(true);
+            }
+            if slot.is_some() && ai::is_immediate_enemy_win(candidate)? {
+                return Ok(true);
+            }
+            Ok(false)
         };
         let acted = self.perform_action(|battle| {
             if let Some(selection) = selected {
                 let candidate = selection.resolve(battle)?;
-                if allows(battle, candidate.action()) {
+                if allows(battle, &candidate)? {
                     return Ok(Some(candidate));
                 }
                 return Err(Error::IllegalAction);
             }
-            if (!planned || slot.is_some_and(|slot| slot.intent != EnemyIntent::Wait))
-                && ai::legal(battle)?.iter().any(|a| allows(battle, a.action()))
-            {
-                return Err(Error::IllegalAction);
+            for candidate in ai::legal(battle)? {
+                if allows(battle, &candidate)? {
+                    return Err(Error::IllegalAction);
+                }
             }
             Ok(None)
         })?;

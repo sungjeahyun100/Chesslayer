@@ -119,6 +119,73 @@ fn elastic_body_makes_actual_reflections_free_even_without_move_rights() {
 }
 
 #[test]
+fn elastic_body_makes_reflections_free_in_mana_movement() {
+    let mut players = Battle::standard_roster();
+    for piece in &mut players {
+        piece.position = None;
+    }
+    players[4].position = Some(Position::new(7, 7));
+    players[8].kind = pieces::BOUNCING_ROOK;
+    let from = square(PLAYER, 0, 0);
+    players[8].position = Some(from);
+    let wall_at = square(PLAYER, 0, 1);
+    players[9].kind = pieces::ELASTIC_BODY;
+    players[9].position = Some(wall_at);
+    let reflect_to = square(PLAYER, 1, 0);
+    let plain_to = square(PLAYER, 0, -1);
+
+    let mut battle = Battle::with_rules(
+        BattleStart {
+            players,
+            encounter: Encounter {
+                enemies: vec![EnemyPiece {
+                    id: 100,
+                    kind: KING,
+                    position: Position::new(7, 0),
+                    stats_override: None,
+                }],
+                royal_id: 100,
+                additional_royal_ids: vec![],
+            },
+        },
+        BattleOptions::default(),
+        &mut content::Rng::new(0),
+        pieces::registry(),
+        content::upgrades::upgrade_tree(),
+        BattleRules {
+            player_movement: PlayerMovement::ManaByKind(|kind| {
+                if kind == pieces::ELASTIC_BODY { 1 } else { 3 }
+            }),
+            mana: Some(ManaPolicy {
+                initial: 4,
+                turn_start: ManaRecovery::Reset(4),
+            }),
+            ability_mana_cost: None,
+        },
+    )
+    .unwrap();
+    battle.set_mana(0).unwrap();
+    let legal = battle.battle_actions(from).unwrap();
+    assert!(
+        legal
+            .iter()
+            .any(|action| action.destination() == reflect_to),
+        "reflection off ELASTIC_BODY must remain legal at 0 mana"
+    );
+    assert!(
+        !legal.iter().any(|action| action.destination() == plain_to),
+        "ordinary move must be unavailable at 0 mana"
+    );
+    let reflect = legal
+        .into_iter()
+        .find(|action| action.destination() == reflect_to)
+        .unwrap();
+    battle.apply_battle_action(&reflect).unwrap();
+    assert_eq!(battle.mana(), Some(0));
+    assert_eq!(battle.board.piece_at(reflect_to).unwrap().unwrap().id, 9);
+}
+
+#[test]
 fn typhoon_adjustment_swaps_either_side_without_capturing_or_promoting() {
     let mut battle = scene(pieces::TYPHOON_PAWN, PLAYER);
     let from = square(PLAYER, 0, 0);
@@ -482,4 +549,370 @@ fn assert_reflection_routes_terminate(kind: PieceType) {
             }
         }
     }
+}
+
+fn last_move_event(battle: &Battle) -> (Vec<Position>, Vec<BouncePoint>) {
+    battle
+        .combat_events()
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            CombatEvent::ActionResolved {
+                action_id: ActionId::Move,
+                path,
+                bounces,
+                ..
+            } => Some((path.clone(), bounces.clone())),
+            _ => None,
+        })
+        .expect("expected ActionResolved move event")
+}
+
+fn execute_and_get_event(battle: &mut Battle, from: Position, to: Position) -> (Vec<Position>, Vec<BouncePoint>) {
+    execute(battle, from, to);
+    last_move_event(battle)
+}
+
+#[test]
+fn all_nine_bouncing_pieces_record_edge_and_wall_bounce_metadata() {
+    struct Case {
+        kind: PieceType,
+        name: &'static str,
+        edge_to: (i32, i32),
+        edge_bounce_at: (i32, i32),
+        wall_at: (i32, i32),
+        wall_bounce_at: (i32, i32),
+        wall_to: (i32, i32),
+    }
+    let cases = [
+        Case {
+            kind: pieces::BOUNCING_ROOK,
+            name: "bouncing_rook",
+            edge_to: (2, 4),
+            edge_bounce_at: (0, 4),
+            wall_at: (0, 2),
+            wall_bounce_at: (0, 1),
+            wall_to: (2, 1),
+        },
+        Case {
+            kind: pieces::BOUNCING_BISHOP,
+            name: "bouncing_bishop",
+            edge_to: (-2, 4),
+            edge_bounce_at: (-3, 3),
+            wall_at: (2, 2),
+            wall_bounce_at: (1, 1),
+            wall_to: (0, 2),
+        },
+        Case {
+            kind: pieces::BOUNCING_QUEEN,
+            name: "bouncing_queen",
+            edge_to: (2, 4),
+            edge_bounce_at: (0, 4),
+            wall_at: (0, 2),
+            wall_bounce_at: (0, 1),
+            wall_to: (2, 1),
+        },
+        Case {
+            kind: pieces::BOUNCING_KNIGHTRIDER,
+            name: "bouncing_knightrider",
+            edge_to: (4, 3),
+            edge_bounce_at: (2, 4),
+            wall_at: (2, 4),
+            wall_bounce_at: (1, 2),
+            wall_to: (3, 1),
+        },
+        Case {
+            kind: pieces::BOUNCING_TEMPEST_ROOK,
+            name: "bouncing_tempest_rook",
+            edge_to: (-3, 2),
+            edge_bounce_at: (-3, -1),
+            wall_at: (4, 1),
+            wall_bounce_at: (3, 1),
+            wall_to: (3, 2),
+        },
+        Case {
+            kind: pieces::BOUNCING_TEMPEST_BISHOP,
+            name: "bouncing_tempest_bishop",
+            edge_to: (-1, 4),
+            edge_bounce_at: (-3, 2),
+            wall_at: (4, 3),
+            wall_bounce_at: (3, 2),
+            wall_to: (1, 4),
+        },
+        Case {
+            kind: pieces::BOUNCING_TEMPEST_QUEEN,
+            name: "bouncing_tempest_queen",
+            edge_to: (2, 4),
+            edge_bounce_at: (-1, 4),
+            wall_at: (3, 1),
+            wall_bounce_at: (2, 1),
+            wall_to: (2, 2),
+        },
+        Case {
+            kind: pieces::CARDINAL,
+            name: "cardinal",
+            edge_to: (-2, 4),
+            edge_bounce_at: (-3, 3),
+            wall_at: (2, 2),
+            wall_bounce_at: (1, 1),
+            wall_to: (2, 0),
+        },
+        Case {
+            kind: pieces::CULT_LEADER,
+            name: "cult_leader",
+            edge_to: (-3, -1),
+            edge_bounce_at: (-3, 0),
+            wall_at: (0, 2),
+            wall_bounce_at: (0, 1),
+            wall_to: (2, 1),
+        },
+    ];
+
+    for case in cases {
+        let from = square(PLAYER, 0, 0);
+
+        // Edge bounce
+        let mut battle = scene(case.kind, PLAYER);
+        let to = square(PLAYER, case.edge_to.0, case.edge_to.1);
+        let (path, bounces) = execute_and_get_event(&mut battle, from, to);
+        assert_eq!(path.first(), Some(&from), "{} edge path start", case.name);
+        assert_eq!(path.last(), Some(&to), "{} edge path end", case.name);
+        assert_eq!(
+            bounces,
+            vec![BouncePoint {
+                at: square(PLAYER, case.edge_bounce_at.0, case.edge_bounce_at.1),
+                wall: None,
+                surface: BounceSurface::Edge,
+            }],
+            "{} edge bounce mismatch (path={path:?})",
+            case.name
+        );
+
+        // Allied bouncing_pawn and elastic_body bounces
+        for (wall_kind, expected_surface) in [
+            (pieces::BOUNCING_PAWN, BounceSurface::WallPiece),
+            (pieces::ELASTIC_BODY, BounceSurface::FreeWallPiece),
+        ] {
+            let mut battle = scene(case.kind, PLAYER);
+            let wall_pos = square(PLAYER, case.wall_at.0, case.wall_at.1);
+            put(&mut battle, PLAYER, case.wall_at.0, case.wall_at.1, wall_kind, PLAYER);
+            let to = square(PLAYER, case.wall_to.0, case.wall_to.1);
+            let (path, bounces) = execute_and_get_event(&mut battle, from, to);
+            assert_eq!(path.first(), Some(&from), "{} wall path start", case.name);
+            assert_eq!(path.last(), Some(&to), "{} wall path end", case.name);
+            assert_eq!(
+                bounces,
+                vec![BouncePoint {
+                    at: square(PLAYER, case.wall_bounce_at.0, case.wall_bounce_at.1),
+                    wall: Some(wall_pos),
+                    surface: expected_surface,
+                }],
+                "{} {:?} bounce mismatch (path={path:?})",
+                case.name,
+                expected_surface
+            );
+        }
+    }
+}
+
+#[test]
+fn multi_bounce_routes_record_every_bounce_in_order() {
+    // Cardinal: d4 -> c5 -> b6 -> a7 (edge bounce) -> b8 (edge bounce) -> c7
+    let mut battle = scene(pieces::CARDINAL, PLAYER);
+    let from = square(PLAYER, 0, 0);
+    let to = square(PLAYER, -1, 3);
+    let (path, bounces) = execute_and_get_event(&mut battle, from, to);
+    assert_eq!(
+        path,
+        vec![
+            square(PLAYER, 0, 0),
+            square(PLAYER, -1, 1),
+            square(PLAYER, -2, 2),
+            square(PLAYER, -3, 3),
+            square(PLAYER, -2, 4),
+            square(PLAYER, -1, 3),
+        ]
+    );
+    assert_eq!(
+        bounces,
+        vec![
+            BouncePoint {
+                at: square(PLAYER, -3, 3),
+                wall: None,
+                surface: BounceSurface::Edge,
+            },
+            BouncePoint {
+                at: square(PLAYER, -2, 4),
+                wall: None,
+                surface: BounceSurface::Edge,
+            },
+        ]
+    );
+
+    // Cult leader: d4 -> e5 -> [bouncing_pawn at f6] -> d6 -> [bouncing_pawn at c7] -> e7
+    let mut battle = scene(pieces::CULT_LEADER, PLAYER);
+    block_other_casts(&mut battle, PLAYER, (1, 1));
+    put(&mut battle, PLAYER, 2, 0, PAWN, PLAYER);
+    put(&mut battle, PLAYER, 2, 2, pieces::BOUNCING_PAWN, PLAYER);
+    put(&mut battle, PLAYER, -1, 3, pieces::BOUNCING_PAWN, PLAYER);
+    let to = square(PLAYER, 1, 3);
+    let (path, bounces) = execute_and_get_event(&mut battle, from, to);
+    assert_eq!(
+        path,
+        vec![
+            square(PLAYER, 0, 0),
+            square(PLAYER, 1, 1),
+            square(PLAYER, 0, 2),
+            square(PLAYER, 1, 3),
+        ]
+    );
+    assert_eq!(
+        bounces,
+        vec![
+            BouncePoint {
+                at: square(PLAYER, 1, 1),
+                wall: Some(square(PLAYER, 2, 2)),
+                surface: BounceSurface::WallPiece,
+            },
+            BouncePoint {
+                at: square(PLAYER, 0, 2),
+                wall: Some(square(PLAYER, -1, 3)),
+                surface: BounceSurface::WallPiece,
+            },
+        ]
+    );
+}
+
+#[test]
+fn straight_moves_edge_starts_and_non_bouncing_turns_have_empty_bounces() {
+    // Non-bouncing bending pieces
+    for (kind, to_xy) in [
+        (pieces::HOOK, (2, 1)),
+        (pieces::TENGU, (2, 2)),
+        (pieces::TEMPEST_ROOK, (2, 1)),
+    ] {
+        let mut battle = scene(kind, PLAYER);
+        let from = square(PLAYER, 0, 0);
+        let to = square(PLAYER, to_xy.0, to_xy.1);
+        let (_, bounces) = execute_and_get_event(&mut battle, from, to);
+        assert!(bounces.is_empty(), "piece {kind} must have empty bounces");
+    }
+
+    // Bouncing piece stopping BEFORE bounce
+    let mut battle = scene(pieces::BOUNCING_ROOK, PLAYER);
+    let from = square(PLAYER, 0, 0);
+    let edge_square = square(PLAYER, 0, 4);
+    let (_, bounces) = execute_and_get_event(&mut battle, from, edge_square);
+    assert!(bounces.is_empty(), "stopping at edge without bouncing must have empty bounces");
+
+    // Bouncing piece starting ON a board edge moving straight along the file must prefer 0-bounce straight route
+    let mut players = Battle::standard_roster();
+    for piece in &mut players {
+        piece.position = None;
+    }
+    players[4].position = Some(Position::new(7, 7));
+    let edge_origin = Position::new(3, 0);
+    players[8].kind = pieces::BOUNCING_ROOK;
+    players[8].position = Some(edge_origin);
+    let mut battle = Battle::new(BattleStart {
+        players,
+        encounter: Encounter {
+            enemies: vec![EnemyPiece {
+                id: 100,
+                kind: KING,
+                position: Position::new(7, 0),
+                stats_override: None,
+            }],
+            royal_id: 100,
+            additional_royal_ids: vec![],
+        },
+    })
+    .unwrap();
+    let (_, bounces) = execute_and_get_event(&mut battle, edge_origin, Position::new(3, 3));
+    assert!(bounces.is_empty(), "straight move from board edge must have empty bounces");
+}
+
+#[test]
+fn emperor_absorbing_bouncing_piece_records_bounces_automatically() {
+    let mut battle = scene(pieces::EMPEROR, PLAYER);
+    battle.enable_move_rights();
+    battle.grant_move_rights(9, 2).unwrap();
+    let from = square(PLAYER, 0, 0);
+    let capture_at = square(PLAYER, 0, 1);
+    put(&mut battle, PLAYER, 0, 1, pieces::BOUNCING_ROOK, ENEMY);
+    execute(&mut battle, from, capture_at);
+    let to = square(PLAYER, 2, 4);
+    let (path, bounces) = execute_and_get_event(&mut battle, capture_at, to);
+    assert_eq!(path.last(), Some(&to));
+    assert_eq!(
+        bounces,
+        vec![BouncePoint {
+            at: square(PLAYER, 0, 4),
+            wall: None,
+            surface: BounceSurface::Edge,
+        }]
+    );
+}
+
+#[test]
+fn snapshot_serializes_bounce_surfaces_and_omits_empty_bounces() {
+    use chesslayer::game::{Command, Game, SimulatorConfig};
+
+    let config = SimulatorConfig {
+        encounter: 0,
+        seed: 17,
+        relics: vec![],
+        upgrades: vec![],
+    };
+    let mut game = Game::new_simulator(&config).unwrap();
+    let from = Position::new(3, 4);
+    let wall_pos = Position::new(3, 2);
+    let to = Position::new(5, 3);
+    game.battle.board.set_piece(from, Some(Piece { id: 90, kind: pieces::BOUNCING_ROOK, owner: PLAYER })).unwrap();
+    game.battle.board.set_piece(wall_pos, Some(Piece { id: 91, kind: pieces::ELASTIC_BODY, owner: PLAYER })).unwrap();
+    game.battle.board.set_piece(Position::new(3, 3), None).unwrap();
+    game.battle.board.set_piece(Position::new(4, 3), None).unwrap();
+    game.battle.board.set_piece(to, None).unwrap();
+    game.dispatch(Command::Move {
+        from: battle_cell(from),
+        to: battle_cell(to),
+        promotion: None,
+    })
+    .unwrap();
+    let snap = serde_json::to_value(game.snapshot()).unwrap();
+    let event = snap["combat_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["kind"] == "action_resolved" && e["action_id"] == "move")
+        .expect("action_resolved move event");
+    assert_eq!(
+        event["bounces"],
+        serde_json::json!([{
+            "cell": battle_cell(Position::new(3, 3)),
+            "wall": battle_cell(wall_pos),
+            "surface": "elastic_body",
+        }])
+    );
+
+    // Non-bouncing move omits `bounces`
+    let mut game2 = Game::new_simulator(&config).unwrap();
+    game2.battle.board.set_piece(Position::new(0, 6), None).unwrap();
+    let king_from = Position::new(4, 7);
+    let king_to = Position::new(4, 6);
+    game2.battle.board.set_piece(king_to, None).unwrap();
+    game2.dispatch(Command::Move {
+        from: battle_cell(king_from),
+        to: battle_cell(king_to),
+        promotion: None,
+    })
+    .unwrap();
+    let snap2 = serde_json::to_value(game2.snapshot()).unwrap();
+    let event2 = snap2["combat_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["kind"] == "action_resolved" && e["action_id"] == "move")
+        .expect("action_resolved move event");
+    assert!(event2.get("bounces").is_none(), "empty bounces should be skipped in JSON");
 }

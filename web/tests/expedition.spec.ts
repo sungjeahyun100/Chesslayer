@@ -6,7 +6,17 @@ test("선택 없이 시작하고 원정 현황과 마나 전투를 표시한다"
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  await startExpeditionFromHub(page);
+  await enterMainHub(page);
+  const hub = page.getByRole("main", { name: "메인 허브" });
+  // Carry the queen through the north door and deploy her beside the king.
+  for (const square of ["e5", "f6", "f7", "f8", "f9", "f10", "f11"]) {
+    await hub.locator(`[data-lobby-square="${square}"]`).click();
+  }
+  await expect(hub).toHaveAttribute("data-room-id", "expedition");
+  await hub.getByRole("button", { name: "내려놓기", exact: true }).click();
+  await hub.locator('[data-lobby-square="d2"]').click();
+  await expect(hub.locator('.piece[data-actor-id="owned:2"]')).toHaveAttribute("data-actor-square", "d2");
+  await hub.getByRole("button", { name: "원정 시작", exact: true }).click();
   await expect(page.locator('main.act-map-screen')).toBeVisible();
   await expect(page.getByRole("button", { name: "기물 성장" })).toHaveCount(0);
 
@@ -92,8 +102,12 @@ test("선택 없이 시작하고 원정 현황과 마나 전투를 표시한다"
   await expect(f1).not.toHaveAttribute("data-mana-cost", "3");
 
   await page.reload();
-  await enterMainHub(page);
-  await page.getByRole("button", { name: "저장된 원정 이어하기" }).click();
+  await page.getByRole("button", { name: "게스트 로그인" }).click();
+  await expect(hub).toHaveAttribute("data-room-id", "expedition");
+  for (const square of ["f3", "g4", "g5", "g6"]) {
+    await hub.locator(`[data-lobby-square="${square}"]`).click();
+  }
+  await hub.getByRole("button", { name: "이어하기" }).click();
   await expect(page.locator('.board .piece.owner-0[data-cell="51"]')).toBeVisible();
   await expect(mana).toHaveText("1");
 });
@@ -592,7 +606,8 @@ test("지도와 전투에서 원정 포기 취소·확정 및 저장 슬롯 정�
   await expect(page.locator('.outcome-result[data-outcome="defeat"]')).toBeVisible();
   await expect(abandonButton).toHaveCount(0);
   await expect(page.getByRole("region", { name: /원정 정산/ })).toContainText("+20 C");
-  await page.getByRole("button", { name: /메인 허브로 돌아가기/ }).click();
+  await page.getByRole("button", { name: /로비로 돌아가기/ }).click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("chesslayer.run.v2"))).toBeNull();
-  await expect(page.getByRole("button", { name: /저장된 원정 이어하기/ })).toHaveCount(0);
+  await expect(page.getByRole("main", { name: "메인 허브" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /이어하기/ })).toHaveCount(0);
 });

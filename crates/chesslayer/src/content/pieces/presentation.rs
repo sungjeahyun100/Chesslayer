@@ -85,7 +85,7 @@ pub(super) const SECOND_SIDE_ACTION: PassivePresentation = PassivePresentation::
     "second_side_action",
     "»",
     "이중 지휘",
-    "행동 횟제로 진행하는 턴에 자신의 진영의 기본 행동 횟수가 최소 2회입니다.",
+    "행동 횟수제로 진행하는 턴(적 턴 등)에 자신의 진영의 기본 행동 횟수가 최소 2회가 됩니다.",
     Some("자신의 진영 턴마다"),
 );
 
@@ -109,7 +109,7 @@ pub(super) const GLUTTON_REWARD: PassivePresentation = PassivePresentation::new(
     "glutton_reward",
     "↪",
     "탐식의 활력",
-    "시체를 포획할 때마다 행마권 1을 얻습니다.",
+    "시체를 포획할 때마다 이번 턴 무료 이동 1회를 얻습니다.",
     Some("시체 포획 시"),
 );
 
@@ -133,7 +133,7 @@ pub(super) const MASKED_DANCER_MOVE_RIGHT: PassivePresentation = PassivePresenta
     "masked_dancer_move_right",
     "↪",
     "쾌락의 스텝",
-    "시체를 포획하면 행마권 1을 얻습니다.",
+    "시체를 포획하면 이번 턴 무료 이동 1회를 얻습니다.",
     Some("시체 포획 시"),
 );
 
@@ -141,7 +141,7 @@ pub(super) const ECSTATIC_DANCER_MOVE_RIGHT: PassivePresentation = PassivePresen
     "ecstatic_dancer_move_right",
     "↪",
     "열광의 스텝",
-    "시체를 포획하면 행마권 2를 얻습니다.",
+    "시체를 포획하면 이번 턴 무료 이동 2회를 얻습니다.",
     Some("시체 포획 시"),
 );
 
@@ -157,7 +157,7 @@ pub(super) const INTOXICATED_PRIEST_SHARE: PassivePresentation = PassivePresenta
     "intoxicated_priest_share",
     "↪",
     "도취의 전도",
-    "시체 포획 시 무작위 아군 하나에 행마권 1을 부여합니다.",
+    "시체 포획 시 무작위 아군 하나에 이번 턴 무료 이동 1회를 부여합니다.",
     Some("시체 포획 시"),
 );
 
@@ -165,7 +165,7 @@ pub(super) const FEAST_PRIEST_SHARE: PassivePresentation = PassivePresentation::
     "feast_priest_share",
     "↪",
     "향연의 축복",
-    "시체 포획 시 직접 선택한 아군 하나에 행마권 1을 부여합니다.",
+    "시체 포획 시 직접 선택한 아군 하나에 이번 턴 무료 이동 1회를 부여합니다.",
     Some("시체 포획 시"),
 );
 
@@ -173,7 +173,7 @@ pub(super) const LOCUST_HIGH_PRIEST_SHARE: PassivePresentation = PassivePresenta
     "locust_high_priest_share",
     "↪",
     "대사제의 성찬",
-    "시체 포획 시 직접 선택한 아군 하나에 행마권 2를 부여합니다.",
+    "시체 포획 시 직접 선택한 아군 하나에 이번 턴 무료 이동 2회를 부여합니다.",
     Some("시체 포획 시"),
 );
 

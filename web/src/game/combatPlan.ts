@@ -1,10 +1,15 @@
 import {
+  cellCoords,
+  cellCenterPoint,
   cellSquareName,
   isSubspaceCell,
   SUBSPACE_RING,
   type SubspaceCellCoord,
 } from "../board/boardCoords";
+import { resolveRangedVfxProfile, type RangedVfxProfile } from "./rangedVfxProfile";
 import type {
+  BouncePoint,
+  BounceSurface,
   CombatEvent,
   CorpseChange,
   EffectHit,
@@ -13,6 +18,45 @@ import type {
   PieceRemoval,
   Snapshot,
 } from "../types";
+
+export const REFLECTION_MIN_MOVE_MS = 240;
+export const REFLECTION_MAX_MOVE_MS = 580;
+export const REFLECTION_TRAIL_FADE_MS = 180;
+export const BOUNCE_RING_MS = 220;
+export const BOUNCE_DWELL_MS = 68;
+export const BOUNCE_DWELL_MULTI_MS = 52;
+
+export type ReflectionSegment = {
+  from: number;
+  to: number;
+  startT: number;
+  endT: number;
+  length: number;
+  freeTinted: boolean;
+  startsAtBounce: boolean;
+  endsAtBounce: boolean;
+};
+
+export type ScheduledBounce = {
+  cell: number;
+  wall?: number;
+  surface: BounceSurface;
+  waypointIndex: number;
+  dwellStartT: number;
+  dwellEndT: number;
+  triggerProgress: number;
+  triggerMs: number;
+  wallNormal: { x: number; y: number };
+  contactPoint: { x: number; y: number };
+};
+
+export type ReflectionMotion = {
+  waypoints: number[];
+  segments: ReflectionSegment[];
+  bounces: ScheduledBounce[];
+  totalDistance: number;
+  moveDuration: number;
+};
 
 export const combatTiming = {
   move: 110,
@@ -62,18 +106,101 @@ export const combatTiming = {
   spaceErasureTotal: 460,
   annihilationCrack: 200,
   annihilationTotal: 520,
+  penetrationFlightMin: 75,
+  penetrationFlightMax: 105,
+  penetrationHitstop: 40,
+  penetrationRayDelay: 40,
+  penetrationCellStep: 60,
+  penetrationShatter: 220,
+  penetrationExplosion: 260,
+  penetrationTrailFade: 200,
+  penetrationScorch: 720,
+  penetrationTailFade: 85,
+  penetrationMaxTotal: 1050,
+  blastFlightMin: 75,
+  blastFlightMax: 105,
+  blastHitstop: 40,
+  blastCrossDelay: 70,
+  blastShatter: 220,
+  blastExplosion: 260,
+  blastScorch: 730,
+  blastDirectMaxTotal: 960,
+  blastArcFlightMin: 170,
+  blastArcFlightMax: 210,
+  blastArcMaxTotal: 1060,
+  blastDoubleArcFirstMin: 170,
+  blastDoubleArcFirstMax: 195,
+  blastDoubleArcStagger: 40,
+  blastDoubleArcImpactGap: 50,
+  blastDoubleArcHitstop: 50,
+  blastDoubleArcShatter: 230,
+  blastDoubleArcScorch: 740,
+  blastDoubleArcMaxTotal: 1120,
 } as const;
+
+export type ScheduledPenetrationContact = {
+  cell: number;
+  pieceId: number;
+  result: ImpactResult;
+  removed: boolean;
+  piece?: Piece;
+  hitAtMs: number;
+  stepIndex: number;
+};
+
+export type ScheduledPenetrationRay = {
+  direction: [number, number];
+  cells: number[];
+  contacts: ScheduledPenetrationContact[];
+  startAtMs: number;
+  endAtMs: number;
+  stepMs: number;
+};
+
+export type PenetrationPlanData = {
+  flightEndMs: number;
+  breachAtMs: number;
+  hitstopMs: number;
+  rayStartMs: number;
+  shatterMs: number;
+  explosionMs: number;
+  scorchMs: number;
+  trailFadeMs: number;
+  tailFadeMs: number;
+  rays: ScheduledPenetrationRay[];
+};
+
+export type ScheduledBlastCell = {
+  cell: number;
+  dir: { x: number; y: number };
+  piece?: Piece;
+  warded?: boolean;
+};
+
+export type BlastShotPlanData = {
+  mode: "direct" | "arc" | "double_arc";
+  firstHitAtMs: number;
+  centerHitAtMs: number;
+  shell2LaunchMs: number;
+  hitstopMs: number;
+  crossAtMs: number;
+  shatterMs: number;
+  explosionMs: number;
+  scorchMs: number;
+  armCells: ScheduledBlastCell[];
+};
 
 export type CombatPlan = {
   dragged?: boolean;
   sequence?: number;
-  kind: "move" | "return" | "tracer" | "mortar" | "blast" | "nuke" | "shotgun" | "chain"
+  kind: "move" | "return" | "tracer" | "penetrating_shot" | "blast_shot" | "plague" | "blast" | "nuke" | "shotgun" | "chain"
     | "plant_explosive" | "ignite_explosives" | "form_change"
     | "position_shift" | "unequal_exchange" | "vampirism" | "concealed_impact" | "concealed_shift"
     | "stealth_reveal" | "stealth_hide"
     | "space_expansion_open" | "space_expansion_close"
     | "time_stop_start" | "time_stop_end" | "space_erasure" | "annihilation";
   effectId?: string;
+  vfxProfile?: RangedVfxProfile;
   actor?: Piece;
   victim?: Piece;
   origin: number;
@@ -97,6 +224,11 @@ export type CombatPlan = {
   corpseChanges?: CorpseChange[];
   removals?: PieceRemoval[];
   path?: number[];
+  waypoints?: number[];
+  bounces?: ScheduledBounce[];
+  reflectionSegments?: ReflectionSegment[];
+  penetration?: PenetrationPlanData;
+  blastShot?: BlastShotPlanData;
   subspaceTransition?: "enter" | "exit";
   subspaceRemaining?: number;
   timeStopRemaining?: number;
@@ -110,6 +242,289 @@ type ShotgunEvent = Extract<CombatEvent, { kind: "shotgun" }>;
 type ConcealedImpactEvent = Extract<CombatEvent, { kind: "concealed_impact" }>;
 type SpaceExpansionEvent = Extract<CombatEvent, { kind: "space_expansion" }>;
 type TimeStopEvent = Extract<CombatEvent, { kind: "time_stop" }>;
+
+function unitVector(dx: number, dy: number): { x: number; y: number } {
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return { x: 0, y: -1 };
+  return { x: dx / len, y: dy / len };
+}
+
+function edgeWallNormal(
+  atCoord: { file: number; rank: number },
+  inStep: { x: number; y: number } | null,
+  outStep: { x: number; y: number } | null,
+): { x: number; y: number } {
+  // Check the cell reached if the incoming vector continued (handles knightrider jumps 1 square off-edge).
+  if (inStep) {
+    const nextFile = atCoord.file + inStep.x;
+    const nextRank = atCoord.rank + inStep.y;
+    const hitLeft = nextFile < 0;
+    const hitRight = nextFile > 7;
+    const hitTop = nextRank < 0;
+    const hitBottom = nextRank > 7;
+    const nx = hitLeft ? -1 : hitRight ? 1 : 0;
+    const ny = hitTop ? -1 : hitBottom ? 1 : 0;
+    if (nx !== 0 || ny !== 0) {
+      return unitVector(nx, ny);
+    }
+  }
+  // Check outgoing reflection vector if incoming vector stayed on-board or this is an origin bounce.
+  if (outStep && inStep) {
+    const diffX = inStep.x - outStep.x;
+    const diffY = inStep.y - outStep.y;
+    if (diffX !== 0 || diffY !== 0) {
+      const nx = Math.abs(diffX) >= Math.abs(diffY) ? Math.sign(diffX) : 0;
+      const ny = Math.abs(diffY) >= Math.abs(diffX) ? Math.sign(diffY) : 0;
+      if (nx !== 0 || ny !== 0) return unitVector(nx, ny);
+    }
+  }
+  // Origin or fallback: infer from actual board border adjacency.
+  const nx = atCoord.file === 0 ? -1 : atCoord.file === 7 ? 1 : 0;
+  const ny = atCoord.rank === 0 ? -1 : atCoord.rank === 7 ? 1 : 0;
+  if (nx !== 0 || ny !== 0) return unitVector(nx, ny);
+  if (outStep) return unitVector(-outStep.x, -outStep.y);
+  return { x: 0, y: -1 };
+}
+
+export function computeCombatBoardShake(
+  plan: CombatPlan,
+  elapsed: number,
+): { x: number; y: number; phase: "primary" | "secondary" | null } {
+  const fromPt = cellCenterPoint(plan.origin, plan.subspaceCells);
+  const toPt = cellCenterPoint(plan.target, plan.subspaceCells);
+  const shotDir = unitVector(toPt.x - fromPt.x, toPt.y - fromPt.y);
+
+  const impulses: { at: number; amp: number; dir: { x: number; y: number }; phase: "primary" | "secondary" }[] = [];
+
+  if (plan.kind === "penetrating_shot" && plan.penetration) {
+    const data = plan.penetration;
+    if (plan.result === "hit") {
+      impulses.push({ at: data.breachAtMs, amp: 5.5, dir: shotDir, phase: "primary" });
+    }
+    const seenSecondary = new Set<number>();
+    for (const ray of data.rays) {
+      for (const contact of ray.contacts) {
+        if (contact.result === "hit" && !seenSecondary.has(contact.hitAtMs)) {
+          seenSecondary.add(contact.hitAtMs);
+          impulses.push({ at: contact.hitAtMs, amp: 4.5, dir: shotDir, phase: "secondary" });
+        }
+      }
+    }
+  } else if (plan.kind === "blast_shot" && plan.blastShot && plan.result === "hit") {
+    const data = plan.blastShot;
+    if (data.mode === "double_arc") {
+      impulses.push({ at: data.firstHitAtMs, amp: 3.5, dir: { x: 0, y: 1 }, phase: "primary" });
+      impulses.push({
+        at: data.centerHitAtMs,
+        amp: 6.5,
+        dir: unitVector(shotDir.x * 0.28, 1),
+        phase: "primary",
+      });
+      if (data.armCells.length > 0) {
+        impulses.push({ at: data.crossAtMs, amp: 8.0, dir: { x: 0, y: 1 }, phase: "secondary" });
+      }
+    } else if (data.mode === "arc") {
+      impulses.push({
+        at: data.centerHitAtMs,
+        amp: 5.5,
+        dir: unitVector(shotDir.x * 0.25, 1),
+        phase: "primary",
+      });
+      if (data.armCells.length > 0) {
+        impulses.push({ at: data.crossAtMs, amp: 7.0, dir: { x: 0, y: 1 }, phase: "secondary" });
+      }
+    } else {
+      impulses.push({ at: data.centerHitAtMs, amp: 5.5, dir: shotDir, phase: "primary" });
+      if (data.armCells.length > 0) {
+        impulses.push({ at: data.crossAtMs, amp: 7.0, dir: shotDir, phase: "secondary" });
+      }
+    }
+  } else {
+    return { x: 0, y: 0, phase: null };
+  }
+
+  let x = 0;
+  let y = 0;
+  let phase: "primary" | "secondary" | null = null;
+  const impulseDur = 90;
+  for (const impulse of impulses) {
+    const dt = elapsed - impulse.at;
+    if (dt >= 0 && dt < impulseDur) {
+      const u = dt / impulseDur;
+      const offset = impulse.amp * Math.sin(u * Math.PI * 2.5) * Math.pow(1 - u, 1.4);
+      x += impulse.dir.x * offset;
+      y += impulse.dir.y * offset;
+      phase = impulse.phase;
+    }
+  }
+  return { x, y, phase };
+}
+
+export function buildReflectionMotion(
+  path: number[],
+  bounces: BouncePoint[],
+  subspaceCells?: SubspaceCellCoord[],
+): ReflectionMotion | null {
+  if (path.length < 2 || bounces.length === 0) return null;
+  const prefixLen = path.length - 1;
+  const matchedByPathIndex = new Map<number, BouncePoint[]>();
+  const matchedOrder: { pathIndex: number; bounce: BouncePoint }[] = [];
+  let cursor = 0;
+  for (const bounce of bounces) {
+    let found = -1;
+    for (let i = cursor; i < prefixLen; i++) {
+      if (path[i] === bounce.cell) {
+        found = i;
+        break;
+      }
+    }
+    if (found < 0) continue;
+    cursor = found;
+    matchedOrder.push({ pathIndex: found, bounce });
+    const list = matchedByPathIndex.get(found);
+    if (list) list.push(bounce);
+    else matchedByPathIndex.set(found, [bounce]);
+  }
+  if (matchedOrder.length === 0) return null;
+
+  const coords = path.map((cell) => cellCoords(cell, subspaceCells));
+  const waypointPathIndices: number[] = [0];
+  for (let i = 1; i < path.length - 1; i++) {
+    if (matchedByPathIndex.has(i)) {
+      waypointPathIndices.push(i);
+      continue;
+    }
+    const v1x = coords[i].file - coords[i - 1].file;
+    const v1y = coords[i].rank - coords[i - 1].rank;
+    const v2x = coords[i + 1].file - coords[i].file;
+    const v2y = coords[i + 1].rank - coords[i].rank;
+    const collinearSameDir = v1x * v2y === v1y * v2x && v1x * v2x + v1y * v2y > 0;
+    if (!collinearSameDir) {
+      waypointPathIndices.push(i);
+    }
+  }
+  waypointPathIndices.push(path.length - 1);
+
+  const waypoints = waypointPathIndices.map((idx) => path[idx]);
+  const pathToWaypointIndex = new Map<number, number>();
+  waypointPathIndices.forEach((pathIdx, wpIdx) => {
+    pathToWaypointIndex.set(pathIdx, wpIdx);
+  });
+
+  const segmentLengths: number[] = [];
+  let totalDistance = 0;
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = cellCenterPoint(waypoints[i], subspaceCells);
+    const b = cellCenterPoint(waypoints[i + 1], subspaceCells);
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    segmentLengths.push(length);
+    totalDistance += length;
+  }
+  const safeTotal = totalDistance > 1e-6 ? totalDistance : 1;
+
+  const bounceWaypoints = new Set<number>(
+    matchedOrder.map(({ pathIndex }) => pathToWaypointIndex.get(pathIndex) ?? 0),
+  );
+  const rawTravelMs = Math.max(115, Math.min(340, Math.round(65 + totalDistance * 20)));
+  const dwellMs = bounceWaypoints.size <= 2 ? BOUNCE_DWELL_MS : BOUNCE_DWELL_MULTI_MS;
+  const totalDwellMs = bounceWaypoints.size * dwellMs;
+  const moveDuration = Math.max(
+    REFLECTION_MIN_MOVE_MS,
+    Math.min(REFLECTION_MAX_MOVE_MS, rawTravelMs + totalDwellMs),
+  );
+  const scaleFactor = rawTravelMs + totalDwellMs > 0 ? moveDuration / (rawTravelMs + totalDwellMs) : 1;
+  const scaledDwellMs = bounceWaypoints.size > 0
+    ? Math.max(55, Math.min(dwellMs * scaleFactor, (moveDuration * 0.65) / bounceWaypoints.size))
+    : 0;
+  const actualTotalDwellMs = bounceWaypoints.size * scaledDwellMs;
+  const travelBudgetMs = Math.max(0, moveDuration - actualTotalDwellMs);
+
+  const dwellRangeByWaypoint = new Map<number, { startT: number; endT: number }>();
+  const segRange: { startT: number; endT: number }[] = [];
+  let cursorMs = 0;
+  for (let w = 0; w < waypoints.length; w++) {
+    if (bounceWaypoints.has(w)) {
+      const startT = cursorMs / moveDuration;
+      cursorMs += scaledDwellMs;
+      const endT = cursorMs / moveDuration;
+      dwellRangeByWaypoint.set(w, { startT, endT });
+    }
+    if (w < waypoints.length - 1) {
+      const startT = cursorMs / moveDuration;
+      const segTravelMs = (segmentLengths[w] / safeTotal) * travelBudgetMs;
+      cursorMs += segTravelMs;
+      const endT = w === waypoints.length - 2 ? 1 : cursorMs / moveDuration;
+      segRange.push({ startT, endT });
+    }
+  }
+
+  const scheduledBounces: ScheduledBounce[] = matchedOrder.map(({ pathIndex, bounce }) => {
+    const waypointIndex = pathToWaypointIndex.get(pathIndex) ?? 0;
+    const dwell = dwellRangeByWaypoint.get(waypointIndex) ?? { startT: 0, endT: 0 };
+    const triggerProgress = dwell.startT;
+    const triggerMs = triggerProgress * moveDuration;
+    const atCenter = cellCenterPoint(bounce.cell, subspaceCells);
+    let wallNormal: { x: number; y: number };
+    let contactPoint: { x: number; y: number };
+    if (bounce.wall !== undefined) {
+      const wallCenter = cellCenterPoint(bounce.wall, subspaceCells);
+      const dx = wallCenter.x - atCenter.x;
+      const dy = wallCenter.y - atCenter.y;
+      const dist = Math.hypot(dx, dy);
+      wallNormal = unitVector(dx, dy);
+      const offset = Math.min(dist * 0.5, 0.46);
+      contactPoint = { x: atCenter.x + wallNormal.x * offset, y: atCenter.y + wallNormal.y * offset };
+    } else {
+      const inStep = pathIndex > 0
+        ? {
+            x: coords[pathIndex].file - coords[pathIndex - 1].file,
+            y: coords[pathIndex].rank - coords[pathIndex - 1].rank,
+          }
+        : null;
+      const outStep = pathIndex < path.length - 1
+        ? {
+            x: coords[pathIndex + 1].file - coords[pathIndex].file,
+            y: coords[pathIndex + 1].rank - coords[pathIndex].rank,
+          }
+        : null;
+      wallNormal = edgeWallNormal(coords[pathIndex], inStep, outStep);
+      contactPoint = { x: atCenter.x + wallNormal.x * 0.32, y: atCenter.y + wallNormal.y * 0.32 };
+    }
+    return {
+      cell: bounce.cell,
+      wall: bounce.wall,
+      surface: bounce.surface,
+      waypointIndex,
+      dwellStartT: dwell.startT,
+      dwellEndT: dwell.endT,
+      triggerProgress,
+      triggerMs,
+      wallNormal,
+      contactPoint,
+    };
+  });
+
+  const segments: ReflectionSegment[] = segmentLengths.map((length, segIndex) => ({
+    from: waypoints[segIndex],
+    to: waypoints[segIndex + 1],
+    startT: segRange[segIndex].startT,
+    endT: segRange[segIndex].endT,
+    length,
+    freeTinted: scheduledBounces.some(
+      (b) => b.surface === "elastic_body" && b.waypointIndex <= segIndex,
+    ),
+    startsAtBounce: bounceWaypoints.has(segIndex),
+    endsAtBounce: bounceWaypoints.has(segIndex + 1),
+  }));
+
+  return {
+    waypoints,
+    segments,
+    bounces: scheduledBounces,
+    totalDistance,
+    moveDuration,
+  };
+}
 
 function pieceAtCell(piece: Piece, cell: number, subspaceCells?: SubspaceCellCoord[]): Piece {
   return { ...piece, cell, square: cellSquareName(cell, subspaceCells) };
@@ -305,6 +720,13 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
   const base = { actor, origin: from, target, result, blast: event.area,
     count: 0, interval: 0, impactDone: false, subspaceCells };
 
+  if (event.effect_id === "plague") {
+    if (!firstTarget) return null; // Fog can redact the entire landing cell.
+    return {
+      ...base, kind: "plague", effectId: event.effect_id,
+      impact: combatTiming.mortar, duration: combatTiming.mortar + combatTiming.impactFlash,
+    };
+  }
   if (event.effect_id === "position_shift") {
     const relocations = mapRelocations(before, next, event.relocations ?? [], subspaceCells);
     if (!relocations.length) return null;
@@ -437,11 +859,208 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
       duration: nuke ? combatTiming.nuke : combatTiming.blast };
   }
   if (event.action_id === "shoot") {
-    const kind = actor.key === "mortar" ? "mortar" : "tracer";
-    const count = actor.key === "machine_gun_drone" ? 10 : ["pistol_infantry", "tribal_dictator"].includes(actor.key) ? 1 : 3;
-    const interval = actor.key === "machine_gun_drone" ? combatTiming.machineGun : combatTiming.burst;
-    const impact = kind === "mortar" ? combatTiming.mortar : (count - 1) * interval + combatTiming.projectile;
-    return { ...moveBase, kind, count, interval, impact, duration: impact + combatTiming.impactFlash };
+    const fromCoord = cellCoords(from, subspaceCells);
+    const toCoord = cellCoords(target, subspaceCells);
+    const isDiagonal = fromCoord.file !== toCoord.file && fromCoord.rank !== toCoord.rank;
+    const vfxProfile = resolveRangedVfxProfile(actor.key, event.effect_id, isDiagonal);
+
+    if (vfxProfile.kind === "ExplosivePenetrate") {
+      const a = cellCenterPoint(from, subspaceCells);
+      const b = cellCenterPoint(target, subspaceCells);
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      const flightEndMs = Math.round(
+        Math.max(
+          combatTiming.penetrationFlightMin,
+          Math.min(combatTiming.penetrationFlightMax, 65 + dist * 10),
+        ),
+      );
+      const breachAtMs = flightEndMs;
+      const hitstopMs = result === "hit" ? combatTiming.penetrationHitstop : 0;
+      const rayStartMs = breachAtMs + combatTiming.penetrationHitstop;
+      const rawRays = event.penetration_rays ?? [];
+      let rays: ScheduledPenetrationRay[] = [];
+      const victimMap = new Map<number, Piece>();
+      if (victim) victimMap.set(victim.id, victim);
+      let duration = breachAtMs + (result === "hit" ? combatTiming.penetrationScorch : combatTiming.penetrationExplosion);
+      if (rawRays.length > 0) {
+        const maxCells = Math.max(1, ...rawRays.map((ray) => ray.cells.length));
+        const travelBudget = Math.max(
+          45,
+          combatTiming.penetrationMaxTotal - rayStartMs - combatTiming.penetrationScorch,
+        );
+        const stepMs = Math.max(
+          45,
+          Math.min(combatTiming.penetrationCellStep, Math.floor(travelBudget / maxCells)),
+        );
+        rays = rawRays.map((ray) => {
+          const contacts: ScheduledPenetrationContact[] = ray.contacts.map((contact) => {
+            const idx = ray.cells.indexOf(contact.cell);
+            const stepIndex = idx >= 0 ? idx + 1 : 1;
+            const hitAtMs = rayStartMs + stepIndex * stepMs;
+            const rawPiece = before.pieces.find((entry) => entry.id === contact.piece_id);
+            const piece = rawPiece ? pieceAtCell(rawPiece, contact.cell, subspaceCells) : undefined;
+            if (contact.removed && piece && !victimMap.has(piece.id)) {
+              victimMap.set(piece.id, piece);
+            }
+            return {
+              cell: contact.cell,
+              pieceId: contact.piece_id,
+              result: contact.result,
+              removed: contact.removed,
+              piece,
+              hitAtMs,
+              stepIndex,
+            };
+          });
+          return {
+            direction: ray.direction,
+            cells: ray.cells,
+            contacts,
+            startAtMs: rayStartMs,
+            endAtMs: rayStartMs + ray.cells.length * stepMs,
+            stepMs,
+          };
+        });
+        const lastEventEndMs = Math.max(
+          breachAtMs + (result === "hit" ? combatTiming.penetrationScorch : combatTiming.penetrationExplosion),
+          ...rays.map((ray) => ray.endAtMs + Math.max(combatTiming.penetrationTailFade, combatTiming.penetrationTrailFade)),
+          ...rays.flatMap((ray) =>
+            ray.contacts.map((contact) =>
+              contact.hitAtMs + (contact.result === "hit" ? combatTiming.penetrationScorch : combatTiming.penetrationExplosion),
+            ),
+          ),
+        );
+        duration = Math.min(combatTiming.penetrationMaxTotal, lastEventEndMs);
+      }
+      return {
+        ...moveBase,
+        kind: "penetrating_shot",
+        effectId: event.effect_id,
+        vfxProfile,
+        impact: breachAtMs,
+        duration,
+        victims: [...victimMap.values()],
+        penetration: {
+          flightEndMs,
+          breachAtMs,
+          hitstopMs,
+          rayStartMs,
+          shatterMs: combatTiming.penetrationShatter,
+          explosionMs: combatTiming.penetrationExplosion,
+          scorchMs: combatTiming.penetrationScorch,
+          trailFadeMs: combatTiming.penetrationTrailFade,
+          tailFadeMs: combatTiming.penetrationTailFade,
+          rays,
+        },
+      };
+    }
+    if (vfxProfile.kind === "ExplosiveDirect" || vfxProfile.kind === "ExplosiveArc") {
+      const a = cellCenterPoint(from, subspaceCells);
+      const b = cellCenterPoint(target, subspaceCells);
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      const mode: BlastShotPlanData["mode"] = vfxProfile.kind === "ExplosiveDirect"
+        ? "direct"
+        : vfxProfile.shells === 2
+          ? "double_arc"
+          : "arc";
+      const isDoubleArc = mode === "double_arc";
+      const isSingleArc = mode === "arc";
+
+      const shell2LaunchMs = isDoubleArc ? combatTiming.blastDoubleArcStagger : 0;
+      const firstHitAtMs = isDoubleArc
+        ? Math.round(
+            Math.max(
+              combatTiming.blastDoubleArcFirstMin,
+              Math.min(combatTiming.blastDoubleArcFirstMax, 155 + dist * 8),
+            ),
+          )
+        : isSingleArc
+          ? Math.round(
+              Math.max(
+                combatTiming.blastArcFlightMin,
+                Math.min(combatTiming.blastArcFlightMax, 155 + dist * 8),
+              ),
+            )
+          : Math.round(
+              Math.max(
+                combatTiming.blastFlightMin,
+                Math.min(combatTiming.blastFlightMax, 65 + dist * 10),
+              ),
+            );
+      const centerHitAtMs = isDoubleArc
+        ? firstHitAtMs + combatTiming.blastDoubleArcImpactGap
+        : firstHitAtMs;
+      const hitstopMs = result === "hit"
+        ? (isDoubleArc ? combatTiming.blastDoubleArcHitstop : combatTiming.blastHitstop)
+        : 0;
+      const shatterMs = isDoubleArc ? combatTiming.blastDoubleArcShatter : combatTiming.blastShatter;
+      const scorchMs = isDoubleArc ? combatTiming.blastDoubleArcScorch : combatTiming.blastScorch;
+      const maxTotal = isDoubleArc
+        ? combatTiming.blastDoubleArcMaxTotal
+        : isSingleArc
+          ? combatTiming.blastArcMaxTotal
+          : combatTiming.blastDirectMaxTotal;
+      const crossAtMs = centerHitAtMs + combatTiming.blastCrossDelay;
+
+      const armCells: ScheduledBlastCell[] = [];
+      const victimMap = new Map<number, Piece>();
+      if (result === "hit" && victim) victimMap.set(victim.id, victim);
+      if (result === "hit" && event.area.length > 0) {
+        const seenArms = new Set<number>();
+        for (const cell of event.area) {
+          if (cell < 0 || cell >= 64 || cell === target || seenArms.has(cell)) continue;
+          seenArms.add(cell);
+          const armPt = cellCenterPoint(cell, subspaceCells);
+          const dir = unitVector(armPt.x - b.x, armPt.y - b.y);
+          const beforePiece = before.pieces.find((p) => p.cell === cell);
+          const removed = Boolean(beforePiece && !next.pieces.some((p) => p.id === beforePiece.id));
+          const warded = Boolean(
+            beforePiece
+            && !removed
+            && next.combat_events.some(
+              (e) => e.kind === "status_triggered" && e.status === "ward" && e.piece_id === beforePiece.id,
+            ),
+          );
+          const piece = removed && beforePiece ? pieceAtCell(beforePiece, cell, subspaceCells) : undefined;
+          if (piece && !victimMap.has(piece.id)) {
+            victimMap.set(piece.id, piece);
+          }
+          armCells.push({ cell, dir, piece, warded });
+        }
+      }
+
+      const duration = result !== "hit"
+        ? centerHitAtMs + combatTiming.blastExplosion
+        : armCells.length > 0
+          ? Math.min(maxTotal, crossAtMs + scorchMs)
+          : Math.min(maxTotal, centerHitAtMs + scorchMs);
+
+      return {
+        ...moveBase,
+        kind: "blast_shot",
+        effectId: event.effect_id,
+        vfxProfile,
+        impact: centerHitAtMs,
+        duration,
+        victims: [...victimMap.values()],
+        blastShot: {
+          mode,
+          firstHitAtMs,
+          centerHitAtMs,
+          shell2LaunchMs,
+          hitstopMs,
+          crossAtMs,
+          shatterMs,
+          explosionMs: combatTiming.blastExplosion,
+          scorchMs,
+          armCells,
+        },
+      };
+    }
+    const count = vfxProfile.count;
+    const interval = vfxProfile.intervalMs;
+    const impact = (count - 1) * interval + combatTiming.projectile;
+    return { ...moveBase, kind: "tracer", vfxProfile, count, interval, impact, duration: impact + combatTiming.impactFlash };
   }
   if (event.effect_id === "shift" || event.action_id === "king_reposition" || from === target) return null;
   if (destination !== null && destination !== from) {
@@ -450,6 +1069,27 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
     const subspaceTransition = isSubspaceCell(from) !== isSubspaceCell(destination)
       ? (isSubspaceCell(destination) ? "enter" : "exit")
       : undefined;
+    const reflection = event.bounces?.length && event.path.length > 1
+      ? buildReflectionMotion(event.path, event.bounces, subspaceCells)
+      : null;
+    if (reflection) {
+      const postImpact = (result === "none" ? 0 : combatTiming.impactFlash)
+        + (hasCreatedCorpse ? combatTiming.corpseSpawnHold : 0);
+      return {
+        ...moveBase,
+        kind: "move",
+        target: destination,
+        impactCell: target,
+        corpseChanges,
+        path: event.path.length > 1 ? event.path : undefined,
+        waypoints: reflection.waypoints,
+        bounces: reflection.bounces,
+        reflectionSegments: reflection.segments,
+        subspaceTransition,
+        impact: reflection.moveDuration,
+        duration: reflection.moveDuration + Math.max(REFLECTION_TRAIL_FADE_MS, postImpact),
+      };
+    }
     return {
       ...moveBase,
       kind: "move",
@@ -462,7 +1102,7 @@ function actionPlan(before: Snapshot, next: Snapshot, event: ActionEvent): Comba
       duration: combatTiming.move + (result === "none" ? 0 : combatTiming.impactFlash) + (hasCreatedCorpse ? combatTiming.corpseSpawnHold : 0),
     };
   }
-  if (destination === from && targetId !== null && actor.key !== "tribal_dictator") {
+  if (event.action_id === "move" && destination === from && targetId !== null && actor.key !== "tribal_dictator") {
     return { ...moveBase, kind: "return", impact: combatTiming.move, duration: combatTiming.move + combatTiming.return };
   }
   return null;

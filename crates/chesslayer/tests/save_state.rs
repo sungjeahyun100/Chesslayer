@@ -779,6 +779,7 @@ fn ability_cooldown_round_trips_and_advances_across_turns() {
         }
     }));
     enter(&mut game, NodeKind::Combat, Some(NodeSpec::Battle(BattleSpec {
+        custom_encounter: None,
         encounter: Some(0),
         rewards: None,
         rules_floor: None,
@@ -854,6 +855,7 @@ fn copied_shot_keeps_its_cooldown_metadata_after_use() {
         &mut game,
         NodeKind::Combat,
         Some(NodeSpec::Battle(BattleSpec {
+            custom_encounter: None,
             encounter: Some(25),
             rewards: None,
             rules_floor: None,
@@ -1065,4 +1067,90 @@ fn visit_limit_flags_round_trip_and_stay_enforced_after_restore() {
             .unwrap_err(),
         "이번 상점에서는 기물을 1기만 영입할 수 있습니다."
     );
+}
+
+#[test]
+fn free_move_charges_survive_resume_and_pay_for_one_move_each() {
+    let mut game = Game::new(31).unwrap();
+    game.dispatch(Command::SelectNode {
+        id: game.available_nodes()[0],
+    })
+    .unwrap();
+    let from = game.snapshot().moves[0].from;
+    let id = game
+        .snapshot()
+        .pieces
+        .iter()
+        .find(|p| p.cell == from)
+        .unwrap()
+        .id;
+    game.battle.stats_mut(id).free_moves = 2;
+    game.battle.set_mana(0).unwrap();
+    let view = game.snapshot();
+    let action = view.moves.iter().find(|m| m.from == from).unwrap();
+    assert_eq!(action.mana_cost, Some(0));
+    next(
+        &mut game,
+        Command::Move {
+            from,
+            to: action.to,
+            promotion: None,
+        },
+    );
+    assert_eq!(game.battle.stats(id).free_moves, 1);
+    next(&mut game, Command::EndTurn);
+    assert_eq!(game.battle.stats(id).free_moves, 0);
+}
+
+#[test]
+fn debugger_restores_timed_procedural_battle_and_instance_abilities() {
+    let mut game = debug(json!({
+        "ascension": 3,
+        "roster": {"upsert": [{"id": 7, "kind": pieces::PAWN,
+            "position": {"file": 0, "rank": 7},
+            "random_abilities": ["max_mana_plus_1", "move_mana_minus_1", "attack_plus_2"]}]},
+        "map": {"nodes": [{"id": 0, "kind": "combat", "row": 0, "lane": 3, "next": []}]}
+    }));
+    next(&mut game, Command::SelectNode { id: 0 });
+    let snapshot = game.snapshot();
+    assert_eq!(snapshot.ascension, 3);
+    assert_eq!(snapshot.pieces.iter().find(|p| p.id == 7).unwrap().random_abilities.len(), 3);
+    next(&mut game, Command::SyncBattleTimer { remaining_ms: 170_000 });
+}
+
+#[test]
+fn custom_playtest_openings_survive_the_next_turn() {
+    for id in ["pt-swaps-reposition", "pt-drones-fallout", "pt-slaughter-plague", "pt-nova-phoenix"] {
+        for enemy in [false, true] {
+            let mut game = Game::start_playtest_preset(id, enemy).unwrap();
+            next(&mut game, Command::EndTurn);
+        }
+    }
+}
+
+#[test]
+fn custom_deployment_restores_before_node_entry_and_applies_neutral_status() {
+    let mut game = debug(json!({
+        "map": { "nodes": [{
+            "id": 0, "row": 0, "lane": 0, "kind": "combat", "next": [],
+            "spec": { "type": "battle", "custom_encounter": {
+                "royal_id": 100, "additional_royal_ids": [101],
+                "enemies": [
+                    {"id": 100, "kind": pieces::KING, "position": {"file": 0, "rank": 0}},
+                    {"id": 101, "kind": pieces::ROOK, "position": {"file": 1, "rank": 0},
+                     "hp": 2, "max_health": 5, "attack": 3},
+                    {"id": 102, "kind": pieces::BARRIER, "position": {"file": 2, "rank": 0},
+                     "neutral": true}
+                ],
+                "enemy_statuses": [{"id": 102, "status": StatusId::Ward, "stacks": 1}]
+            }}
+        }]}
+    }));
+    next(&mut game, Command::SelectNode { id: 0 });
+    let stats = game.battle.stats(101);
+    assert_eq!((stats.health, stats.max_health, stats.attack), (2, 5, 3));
+    assert!(game.battle.is_royal_piece(101));
+    assert_eq!(game.battle.board.cells()[2].unwrap().owner, 2);
+    assert!(game.battle.has_ward(102));
+    next(&mut game, Command::EndTurn);
 }

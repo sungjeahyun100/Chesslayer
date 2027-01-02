@@ -294,6 +294,7 @@ pub enum AbilityTargeting {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AbilityEffect {
     GrantMoveRights(u32),
+    GrantFreeMoves(u8),
     RemovePiece,
     GrantStatus(StatusId, u8),
     ReduceStatus(StatusId, u8),
@@ -770,6 +771,12 @@ impl Battle {
                         continue;
                     }
                     EffectCommand::GrantMoveRights { target, count }
+                }
+                AbilityEffect::GrantFreeMoves(count) => {
+                    if !queued && self.phase != Phase::Active {
+                        continue;
+                    }
+                    EffectCommand::GrantFreeMoves { target, count }
                 }
                 AbilityEffect::RemovePiece => EffectCommand::RemoveWithReactions { target },
                 AbilityEffect::GrantStatus(id, n) => status_effect(StatusChange::Grant(id, n)),

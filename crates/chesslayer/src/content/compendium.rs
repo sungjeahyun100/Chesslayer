@@ -1,10 +1,40 @@
 //! Read-only views assembled from the same definitions used by a run.
+pub mod statuses;
+
 use super::{pieces, statuses::StatusId};
 use crate::battle::shooting_profile::compendium_shots;
 use crate::{ActiveAbilityDefinition, ActiveAbilityId, Board, Effect, Piece, PieceType, Position};
 use chessembly::Program;
 use serde::Serialize;
 use std::collections::BTreeSet;
+
+#[derive(Serialize)]
+pub struct RelicEntry {
+    pub id: super::Relic,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub rarity: super::relics::Rarity,
+    pub kind: &'static str,
+    pub activation: Option<&'static str>,
+}
+
+pub fn relic_catalog() -> Vec<RelicEntry> {
+    use super::relics::{RelicEffect, CATALOG_RELICS};
+    CATALOG_RELICS.iter().map(|&id| {
+        let ability = id.effects().iter().find_map(|effect| match effect {
+            RelicEffect::Active(definition) => Some(*definition),
+            _ => None,
+        });
+        RelicEntry {
+            id,
+            name: id.name(),
+            description: id.description(),
+            rarity: id.rarity(),
+            kind: if ability.is_some() { "active" } else { "passive" },
+            activation: ability.and_then(ActiveAbilityDefinition::presentation_condition),
+        }
+    }).collect()
+}
 
 /// Statuses supplied by an encounter at battle entry or when it spawns a piece.
 #[derive(Serialize)]

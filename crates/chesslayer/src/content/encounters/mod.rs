@@ -14,6 +14,7 @@ mod floor4;
 pub(crate) mod monopiece;
 mod plain;
 mod procedural;
+pub(crate) use procedural::generate_scaled_encounter;
 mod simulator_monopiece;
 
 pub use procedural::{

@@ -1,6 +1,6 @@
 import type { CompendiumPiece } from "../Compendium";
 import { isSubspaceCell } from "../board/boardCoords";
-import type { StatusCatalogEntry } from "../game/statusCatalog";
+import { statusByKind, type StatusCatalogEntry } from "../game/statusCatalog";
 import { statusDefinitions, statusVisuals, type StatusKind } from "../game/statusVisuals";
 import type { BossState, EnemyInspection, Piece, RandomAbilityView, Snapshot } from "../types";
 import type {
@@ -142,6 +142,10 @@ const STATUS_RULE_META: Partial<Record<StatusKind, StatusRuleMeta>> = {
   death_threshold: { permanent: true },
   bell: { permanent: false, remaining: () => "다음 종소리 시 발동" },
   temporary: { permanent: true },
+  desperation: { permanent: true },
+  frenzy: { permanent: false },
+  leap_discount: { permanent: false, remaining: () => "이번 턴 종료 시 소멸" },
+  free_move: { stackable: true, stackUnit: "회" },
   aimed: { stackable: true, stackUnit: "%p", permanent: false, remaining: () => "다음 사격 시 소모" },
   propellant: { stackable: true, stackUnit: "%p", permanent: false, remaining: () => "다음 관통 사격 시 소모" },
   entrenched_pending: { permanent: false, remaining: () => "턴 유지 중" },
@@ -396,7 +400,9 @@ export function buildPieceInspectionData({
     seenStatusIds.add(visual.kind);
     const rule = STATUS_RULE_META[visual.kind];
     const encounterEntry = encounterStatusByKind.get(visual.kind);
-    const description = encounterEntry?.effect ?? visual.description;
+    const reference = statusByKind.get(visual.kind);
+    const description = [encounterEntry?.effect ?? visual.description,
+      reference?.stacking, reference?.removal].filter(Boolean).join(" ");
     const isHarmful =
       HARMFUL_STATUS_KINDS.has(visual.kind) || (visual.kind === "hunger" && visual.count === 3);
     const stackLabel =
@@ -405,7 +411,7 @@ export function buildPieceInspectionData({
           ? `+${visual.count}${rule.stackUnit ?? ""}`
           : `${visual.count}${rule.stackUnit ?? ""}`
         : undefined;
-    const remaining = rule?.remaining?.(visual.count);
+    const remaining = rule?.remaining?.(visual.count) ?? reference?.duration;
 
     statuses.push({
       id: `status:${visual.kind}`,

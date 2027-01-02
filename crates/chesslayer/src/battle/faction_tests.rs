@@ -485,6 +485,11 @@ fn each_registered_active_ability_executes_on_both_sides() {
                 battle.actions_per_turn = 2;
                 battle.mechanics.enemy_actions = 2;
                 battle.reset_turn_budget();
+                if id == Feast {
+                    let profile = crate::save::BattleRulesSave::expedition(false);
+                    battle.rules = profile.rules();
+                    battle.save_rules = Some(profile);
+                }
                 match id {
                     BossReload => battle.bosses.get_mut(&ACTOR).unwrap().ammo = 0,
                     CorpseThrow | Feast => {
@@ -532,6 +537,11 @@ fn each_registered_active_ability_executes_on_both_sides() {
                 };
                 let targets: Vec<_> = targets.into_iter().map(|pos| orient(owner, pos)).collect();
                 execute_after_restore(&mut battle, |b| cast(b, owner, from, id, &targets));
+                if id == Feast {
+                    assert_eq!(battle.stats(ALLY).free_moves, 1);
+                    assert_eq!(battle.stats(17).free_moves, 0);
+                    assert_eq!(battle.status(ACTOR).corpse_bags, 0);
+                }
                 while let Some(choice) = battle.pending_choice() {
                     let target = choice
                         .targets
@@ -821,4 +831,76 @@ fn monster_capture_hits_both_sides_once_and_runs_defeat_reactions() {
         chain.apply_battle_action(&find_move(&chain, owner, from, target)).unwrap();
         assert!(chain.piece_position(16).is_none() && chain.piece_position(17).is_none());
     }
+}
+
+#[test]
+fn dancer_stacks_free_moves_until_its_owners_turn_ends() {
+    for owner in [PLAYER, ENEMY] {
+        let from = at(3, 3);
+        let mut battle = setup(
+            owner,
+            pieces::ECSTATIC_DANCER,
+            from,
+            &[
+                (CORPSE, pieces::CORPSE, false, at(4, 5)),
+                (16, pieces::CORPSE, false, at(5, 3)),
+            ],
+        );
+        let profile = crate::save::BattleRulesSave::expedition(false);
+        battle.rules = profile.rules();
+        battle.save_rules = Some(profile);
+        battle.actions_per_turn = 3;
+        battle.mechanics.enemy_actions = 3;
+        battle.reset_turn_budget();
+        let actor = battle.piece_position(ACTOR).unwrap().1;
+        battle
+            .set_mana(battle.move_mana_cost(actor).unwrap_or(0))
+            .unwrap();
+        for (start, end, remaining) in [
+            (from, at(4, 5), 2),
+            (at(4, 5), at(5, 3), 3),
+            (at(5, 3), at(6, 5), 2),
+        ] {
+            let action = find_move(&battle, owner, start, end);
+            execute_after_restore(&mut battle, |b| b.apply_battle_action(&action).unwrap());
+            if battle.turn == owner {
+                assert_eq!(battle.mana(), Some(0));
+                assert_eq!(battle.stats(ACTOR).free_moves, remaining);
+                assert_eq!(battle.move_mana_cost(actor), (owner == PLAYER).then_some(0));
+            }
+        }
+        if battle.turn == owner {
+            execute_after_restore(&mut battle, |b| b.end_turn().unwrap());
+        }
+        assert_eq!(battle.stats(ACTOR).free_moves, 0);
+    }
+}
+
+#[test]
+fn priest_choice_keeps_the_turn_and_grants_the_selected_ally_free_moves() {
+    let from = at(3, 3);
+    let corpse = at(4, 4);
+    let mut battle = setup(
+        PLAYER,
+        pieces::LOCUST_HIGH_PRIEST,
+        from,
+        &[
+            (CORPSE, pieces::CORPSE, false, corpse),
+            (ALLY, ROOK, true, at(1, 1)),
+        ],
+    );
+    let profile = crate::save::BattleRulesSave::expedition(false);
+    battle.rules = profile.rules();
+    battle.save_rules = Some(profile);
+    battle.set_mana(4).unwrap();
+    let capture = find_move(&battle, PLAYER, from, corpse);
+    battle.apply_battle_action(&capture).unwrap();
+    assert!(battle.pending_choice().unwrap().targets.contains(&ALLY));
+    execute_after_restore(&mut battle, |b| b.resolve_choice(ALLY).unwrap());
+    assert_eq!(battle.turn, PLAYER);
+    assert_eq!(battle.stats(ALLY).free_moves, 2);
+    assert_eq!(battle.stats(ACTOR).free_moves, 0);
+    let action = find_move(&battle, PLAYER, at(1, 1), at(1, 2));
+    execute_after_restore(&mut battle, |b| b.apply_battle_action(&action).unwrap());
+    assert_eq!(battle.stats(ALLY).free_moves, 1);
 }

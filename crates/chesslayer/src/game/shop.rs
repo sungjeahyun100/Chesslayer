@@ -81,7 +81,10 @@ fn default_shop_offers(game: &mut Game, rerolls: u32) -> Vec<ShopOffer> {
             price: get_item_price(item.id)?,
         })
     });
-    piece_offers.chain(item_offers).collect()
+    piece_offers.chain(item_offers).map(|mut offer| {
+        offer.price = game.shop_price(offer.price);
+        offer
+    }).collect()
 }
 
 impl Game {
@@ -162,11 +165,16 @@ impl Game {
         }
     }
 
+    fn shop_price(&self, base: u32) -> u32 {
+        let rules = AscensionRules::for_level(self.ascension);
+        economy::rounded_percent(base, 100 + rules.shop_markup_percent)
+    }
+
     pub(super) fn shop_reroll_cost(&self) -> Option<u32> {
-        Some(get_shop_reroll_cost(
+        Some(self.shop_price(get_shop_reroll_cost(
             self.economy_tier(),
             self.nodes.shop.rerolls?,
-        ))
+        )))
     }
 
     pub(super) fn reroll_shop(&mut self) -> Result<(), String> {

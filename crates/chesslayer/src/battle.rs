@@ -1,7 +1,7 @@
 //! Chesslayer battle rules and persistent player piece state.
 use crate::{
-    apply_default_action, ActionError, Board, BoardError, DefaultAction, GameResult, Piece,
-    PieceId, PieceType, PlayerId, Position, ResultReason,
+    apply_default_action, ActionError, Board, BoardError, BouncePoint, DefaultAction, GameResult,
+    Piece, PieceId, PieceType, PlayerId, Position, ResultReason,
 };
 use chessembly::{Error as DslError, Program};
 use crate::content::upgrades::{upgrade_tree, UpgradeTree};
@@ -42,7 +42,7 @@ mod presentation;
 use presentation::{ActionImpact, MoveResolution};
 pub use presentation::{
     ActionId, ActionResult, CombatEvent, CorpseChange, CorpseChangeKind, EffectHit, PieceRelocation,
-    PieceRemoval, ShotgunHit, ShotgunRay, ShotgunResult,
+    PenetrationContact, PenetrationRay, PieceRemoval, ShotgunHit, ShotgunRay, ShotgunResult,
 };
 pub(crate) mod shooting_profile;
 pub(crate) mod specials;
@@ -131,7 +131,8 @@ pub struct BattleRules {
     pub ability_mana_cost: Option<fn(&Battle, Piece, ActiveAbilityId) -> u32>,
 }
 
-pub(crate) enum BattleSetup {
+pub(crate) enum BattleSetup<'a> {
+    Custom(&'a [PieceId]),
     Combat,
     Roster,
     Sandbox,
@@ -603,7 +604,7 @@ impl Battle {
         piece_catalog: &'static PieceCatalog,
         upgrade_tree: UpgradeTree,
         rules: BattleRules,
-        setup: BattleSetup,
+        setup: BattleSetup<'_>,
     ) -> Result<Self, Error> {
         let sandbox = matches!(setup, BattleSetup::Sandbox);
         let requires_mana = rules.player_movement.uses_mana() || rules.ability_mana_cost.is_some();
@@ -700,12 +701,16 @@ impl Battle {
                 e.position,
                 Some(Piece {
                     kind: e.kind,
-                    owner: ENEMY,
+                    owner: if matches!(setup, BattleSetup::Custom(ids) if ids.contains(&e.id)) {
+                        2
+                    } else {
+                        ENEMY
+                    },
                     id: e.id,
                 }),
             )?
         }
-        if matches!(setup, BattleSetup::Combat) && found_royals.len() != required_royals.len() {
+        if matches!(setup, BattleSetup::Combat | BattleSetup::Custom(_)) && found_royals.len() != required_royals.len() {
             return Err(Error::InvalidSetup);
         }
         let (programs, initial_double_step) = Self::compile_programs(piece_catalog)
@@ -1392,13 +1397,16 @@ impl Battle {
         let BattleAction::Move(action) = action else {
             unreachable!()
         };
-        let mana_cost = self.move_mana_cost(piece);
+        let mana_cost = self
+            .move_mana_cost(piece)
+            .map(|cost| if action.free_move { 0 } else { cost });
         if mana_cost.is_some_and(|cost| !self.can_afford_mana(cost)) {
             return Err(Error::IllegalAction);
         }
         if self.mechanics.relic_state.free_rook == Some(piece.id) {
             self.mechanics.relic_state.free_rook = None;
         }
+        let had_free_move = self.combat_stats.get(&piece.id).is_some_and(|s| s.free_moves > 0);
         let arbiter_move = piece.owner == self.turn && self.status(piece.id).arbiter;
         let captures_before = self.capture_records.len();
         let ambush = self.ambush_victim(action)
@@ -1423,6 +1431,12 @@ impl Battle {
             )?;
             movement
         };
+        // A corpse eaten during this move grants charges for subsequent moves.
+        if had_free_move {
+            if let Some(stats) = self.combat_stats.get_mut(&piece.id) {
+                stats.free_moves = stats.free_moves.saturating_sub(1);
+            }
+        }
         let move_succeeded = victim.is_none() && movement.last_landing.is_some();
         if let Some(to) = movement.last_landing.filter(|_| piece.owner == ENEMY) {
             self.record_ambush_path(piece, action, to);
@@ -1686,6 +1700,12 @@ impl Battle {
         Ok(())
     }
 }
+fn should_replace_action(existing: &DefaultAction, candidate: &DefaultAction) -> bool {
+    if candidate.free_move != existing.free_move {
+        return candidate.free_move;
+    }
+    candidate.bounces.len() < existing.bounces.len()
+}
 fn push_unique_action(
     result: &mut Vec<DefaultAction>,
     seen: &mut Option<HashMap<u64, Vec<usize>>>,
@@ -1694,7 +1714,7 @@ fn push_unique_action(
     // Small move lists are cheaper to scan. Build the index only for crowded positions.
     if result.len() < 16 {
         if let Some(existing) = result.iter_mut().find(|existing| **existing == action) {
-            if action.free_move && !existing.free_move {
+            if should_replace_action(existing, &action) {
                 *existing = action;
             }
         } else {
@@ -1712,7 +1732,7 @@ fn push_unique_action(
     let hash = action_hash(&action);
     let indices = seen.entry(hash).or_default();
     if let Some(&i) = indices.iter().find(|&&i| result[i] == action) {
-        if action.free_move && !result[i].free_move {
+        if should_replace_action(&result[i], &action) {
             result[i] = action;
         }
         return;

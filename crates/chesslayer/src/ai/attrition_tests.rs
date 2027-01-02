@@ -53,7 +53,7 @@ fn standard_takes_an_equal_defended_exchange() {
     let h6 = Position::new(7, 2);
     let mut battle = scene(
         &[(KING, Position::new(0, 0)), (ROOK, d6), (ROOK, h6)],
-        &[(KING, Position::new(7, 7)), (ROOK, Position::new(3, 4))],
+        &[(KING, Position::new(6, 7)), (ROOK, Position::new(3, 4))],
     );
     let action = StandardTier::Elite
         .choose(&battle)
@@ -109,7 +109,8 @@ fn standard_values_permanent_attrition_when_its_royal_cannot_escape() {
     let mut unharmed = battle.clone();
     unharmed.end_turn().unwrap();
     let unchanged = evaluation.terminal(&finish(unharmed)).unwrap();
-    assert_eq!(unchanged.total(), 0);
+    assert_eq!(unchanged.total(), -super::evaluation::VICTORY_BONUS);
+    assert_eq!(unchanged.player_loss, 0);
 
     let mut with_capture = battle.clone();
     let action = StandardTier::Elite
@@ -121,9 +122,9 @@ fn standard_values_permanent_attrition_when_its_royal_cannot_escape() {
     let with_capture = finish(with_capture);
     let with_loss = evaluation.terminal(&with_capture).unwrap();
     assert!(with_loss.total() > unchanged.total());
-    assert_eq!(with_loss.total(), with_loss.persistent_player_loss);
+    assert_eq!(with_loss.total() - unchanged.total(), with_loss.persistent_player_loss);
     let with_revival = Evaluation::new(&battle, true, StandardTier::Normal).terminal(&with_capture).unwrap();
-    assert_eq!(with_revival.total(), 0);
+    assert_eq!(with_revival.total(), unchanged.total());
 
     let mut damaged = battle;
     damaged.set_health(3, 4, 4);
@@ -131,5 +132,42 @@ fn standard_values_permanent_attrition_when_its_royal_cannot_escape() {
     damaged.set_health(3, 1, 4);
     assert!(evaluation.player_loss(&damaged) > 0);
     damaged.end_turn().unwrap();
-    assert_eq!(evaluation.terminal(&finish(damaged)).unwrap().total(), 0);
+    assert_eq!(evaluation.terminal(&finish(damaged)).unwrap().total(), unchanged.total());
+}
+
+#[test]
+fn nonroyal_enemy_sacrifices_rook_for_defended_minor_piece() {
+    let d6 = Position::new(3, 2);
+    let h6 = Position::new(7, 2);
+    for tier in [StandardTier::Normal, StandardTier::Elite] {
+        let mut battle = scene(
+            &[(KING, Position::new(0, 0)), (KNIGHT, d6), (ROOK, h6)],
+            &[(KING, Position::new(6, 7)), (ROOK, Position::new(3, 4))],
+        );
+        let action = tier.choose(&battle).unwrap().unwrap();
+        battle.apply_battle_action(&action).unwrap();
+        assert!(
+            battle.piece_position(2).is_none(),
+            "{tier:?}: non-royal rook should sacrifice to capture defended knight, got {action:?}"
+        );
+        assert_eq!(battle.result, GameResult::Ongoing);
+    }
+}
+
+#[test]
+fn enemy_royal_avoids_suicidal_capture_into_immediate_recapture() {
+    let d6 = Position::new(3, 2);
+    let h6 = Position::new(7, 2);
+    let battle = scene(
+        &[(KING, Position::new(0, 0)), (ROOK, d6), (ROOK, h6)],
+        &[(ROOK, Position::new(3, 4))],
+    );
+    for tier in [StandardTier::Normal, StandardTier::Elite, StandardTier::Boss] {
+        let action = tier.choose(&battle).unwrap().unwrap();
+        assert_ne!(
+            action.target(),
+            d6,
+            "{tier:?}: sole enemy royal must not suicide into defended rook, got {action:?}"
+        );
+    }
 }

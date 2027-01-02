@@ -7,14 +7,14 @@ pub const WAREHOUSE: PieceType = 69;
 pub const DEFINITION: PieceDefinition = PieceDefinition {
     presentation: PiecePresentation {
         movement_note: Some("이동 및 일반 행동을 할 수 없습니다."),
-        quick_special: Some("파괴 시 인접 상하좌우 폭발 · 포병대 목표"),
+        quick_special: Some("파괴 시 인접 상하좌우 폭발 · 로얄 지정 시 승패 목표"),
         passive_abilities: &[
             PassivePresentation::new(
                 "warehouse_supply",
                 "▣",
-                "폭발 · 포병 목표",
-                "파괴 시 상하좌우 기물이 폭사합니다. 포병대에서는 목표 창고를 모두 잃으면 패배합니다.",
-                Some("상시 / 파괴 시"),
+                "창고 폭발",
+                "파괴 시 상하좌우 인접 칸의 기물이 폭사합니다. 로얄로 지정된 창고가 모두 파괴되면 해당 진영이 패배합니다.",
+                Some("파괴 시"),
             ),
         ],
         ..PiecePresentation::new("이동 불가")
@@ -23,7 +23,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     can_act: false,
     on_defeat: Some(explode),
     value: 100,
-    description: "이동 불가. 파괴 시 상하좌우 기물이 폭사합니다. 포병대에서는 목표 창고를 모두 잃으면 패배합니다.",
+    description: "이동 불가. 파괴 시 상하좌우 인접 칸의 기물이 폭사합니다. 로얄로 지정된 창고가 모두 파괴되면 해당 진영이 패배합니다.",
     ..PieceDefinition::new(WAREHOUSE, "warehouse", "창고", movement)
 };
 

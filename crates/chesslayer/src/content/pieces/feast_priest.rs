@@ -9,9 +9,9 @@ pub const FEAST_PRIEST: PieceType = 56;
 pub(super) const SHARE_MOVE_RIGHT: AbilityDefinition = AbilityDefinition::corpse(
     "priest_share_move_rights",
     AbilityTargeting::Ally {
-        player_prompt: "사제: 행마권을 받을 아군 선택",
+        player_prompt: "사제: 이번 턴 무료 이동을 받을 아군 선택",
     },
-    &[AbilityEffect::GrantMoveRights(1)],
+    &[AbilityEffect::GrantFreeMoves(1)],
 )
 .with_presentation(super::presentation::FEAST_PRIEST_SHARE);
 
@@ -29,7 +29,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     abilities: &[SHARE_MOVE_RIGHT],
     value: 45,
     description:
-        "도취의 사제 능력 계승. 시체 포획 시 직접 선택한 아군 하나에 행마권 1을 부여합니다.",
+        "도취의 사제 능력 계승. 시체 포획 시 직접 선택한 아군 하나에 이번 턴 무료 이동 1회를 부여합니다.",
     family: super::PieceFamily::Bishop,
     ..PieceDefinition::new(FEAST_PRIEST, "feast_priest", "향연의 사제", movement)
 };

@@ -31,8 +31,8 @@
 @import "./styles/hub.css";
 @import "./styles/hub-rooms.css";
 
-.build-info-bar { position: sticky; top: 76px; z-index: 83; padding: 3px 5%; border-bottom: 1px solid var(--line); background: #faf9f4; }
-.build-info { display: inline-flex; flex-wrap: wrap; gap: 3px 10px; max-width: 100%; color: #687967; font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.build-info-bar { position: sticky; top: 76px; z-index: 83; padding: 3px 5%; border-bottom: 1px solid var(--border-default); background: var(--bg-surface-muted); }
+.build-info { display: inline-flex; flex-wrap: wrap; gap: 3px 10px; max-width: 100%; color: var(--text-muted); font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .build-info > * { min-width: 0; }
 .build-info code { overflow-wrap: anywhere; font: inherit; }
 @media (max-width: 850px) { .build-info-bar { top: 65px; padding: 3px 25px; } }

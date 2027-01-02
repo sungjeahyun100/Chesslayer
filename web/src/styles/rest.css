@@ -64,7 +64,7 @@
     position: sticky;
     top: 0;
     z-index: 4;
-    background: #f5f3ec;
+    background: var(--bg-canvas);
   }
   .game-layout[data-phase="rest"] .board-frame {
     max-width: min(100%, 44svh);

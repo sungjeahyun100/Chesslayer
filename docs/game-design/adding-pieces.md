@@ -17,6 +17,7 @@
 - [ ] **행마 비용 등록**. 몬스터 전용 기물을 포함한 모든 기물의 비용을 등록한다. [행마 비용표](../../crates/chesslayer/src/battle/movement_costs.rs)
 - [ ] **SVG 에셋 추가**: `web/src/assets/pieces/<image_key>-white.svg`와 `<image_key>-black.svg`를 추가하고(레이어가 별도 `image_key`를 쓰면 함께 추가) `web/src/assets/pieces/provenance.json`에 출처를 기록한다.
 - [ ] **강화 경로 연결**. 강화형이면 `content/upgrades.rs`에 `UpgradeEdge`를 추가한다. 이미 등록된 기물끼리 연결할 때도 같은 테이블을 사용한다.
+- [ ] **특수능력 전용 시나리오 등록 필수**. 능동·패시브·반응·레이어·고유 규칙이 있는 기물은 [special_abilities.rs](../../crates/chesslayer/tests/special_abilities.rs)에 실행할 시나리오와 함께 등록한다. 양 진영에서 비용, 점유·빈 칸 대상, 실제 결과와 턴 경과, 저장 직후와 같은 다음 명령 이후를 검증한다. 새 능동 효과의 연출도 [special-abilities.spec.ts](../../web/tests/special-abilities.spec.ts)에 등록한다. `cargo test -p chesslayer --test special_abilities`로 누락을 확인한다.
 - [ ] **계약 검증**. `cargo test -p chesslayer --lib battle::faction_tests`, `cargo test -p chesslayer --test content_contracts`, `cargo test -p chesslayer --test content`를 실행한다.
 
 일반 기물과 능력은 `content/pieces/`에 선언형으로 정의한다. 보드 구조나 턴 규칙을 다루는 예외 기믹은 [`battle/specials/`](../../crates/chesslayer/src/battle/specials/mod.rs)에 둔다.

@@ -2,16 +2,16 @@
   position: absolute;
   left: 8%;
   bottom: 5%;
-  color: #ffce6b;
+  color: #FFD97D;
   font-size: clamp(12px, 1.8vw, 20px);
   line-height: 1;
-  text-shadow: 0 1px 3px #000, 0 0 5px #000;
+  text-shadow: 0 1px 3px rgba(60, 60, 60, 0.9), 0 0 4px rgba(60, 60, 60, 0.9);
 }
-.self-defense-info { color: var(--gold); }
+.self-defense-info { color: var(--accent-amber-edge); }
 
 .relic-status {
   display: block;
-  color: var(--green);
+  color: var(--accent-positive-edge);
   line-height: 1.5;
   margin-top: 5px;
 }
@@ -31,25 +31,25 @@
 .relic-reward .reward-tile-art {
   height: 104px;
   margin: 8px 0 11px;
-  border: 1px solid #d9dfd0;
+  border: 1px solid #E2C693;
   border-radius: 4px;
   overflow: hidden;
-  background: #f0e6cf;
+  background: #FBF4E6;
 }
 .relic-reward .reward-tile-art > .relic-icon { width: 86px; height: 86px; }
-.relic-type { color: #88692f; font-size: 11px; font-weight: 700; }
+.relic-type { color: var(--accent-amber-edge); font-size: 11px; font-weight: 700; }
 .treasure-relic > .relic-icon { width: 90px; height: 90px; }
 .reward-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
 .reward-cards .reward-tile { width: 100%; min-width: 0; min-height: 344px; }
 .reward-tile h3, .reward-tile p { overflow-wrap: anywhere; }
-.empty-hand { padding: 16px 10px; font-size: 12px; color: #7b8978; }
-.effect-panel { padding: 12px 5px; border-top: 1px solid var(--line); }
-.effect-row { display: flex; gap: 9px; align-items: flex-start; margin-top: 10px; padding: 8px; background: #edf1e7; border-radius: 5px; }
+.empty-hand { padding: 16px 10px; font-size: 12px; color: var(--text-muted); }
+.effect-panel { padding: 12px 5px; border-top: 1px solid var(--border-default); }
+.effect-row { display: flex; gap: 9px; align-items: flex-start; margin-top: 10px; padding: 8px; background: var(--bg-surface-muted); border: 1px solid var(--border-default); border-radius: 5px; }
 .effect-row > .piece-image { width: 33px; height: 38px; }
 .effect-row strong { display: block; font-size: 11px; }
-.effect-row small { display: block; font-size: 10px; line-height: 1.55; color: #536c61; margin-top: 3px; }
-.effect-note { display: block; margin-top: 5px; color: #357369; line-height: 1.5; }
-.effect-note.danger { color: #a34d37; }
+.effect-row small { display: block; font-size: 10px; line-height: 1.55; color: var(--text-muted); margin-top: 3px; }
+.effect-note { display: block; margin-top: 5px; color: var(--accent-positive-edge); line-height: 1.5; }
+.effect-note.danger { color: var(--accent-danger); }
 
 @media (max-width: 850px) {
   .reward-cards { grid-template-columns: 1fr; }

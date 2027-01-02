@@ -3,6 +3,22 @@ use crate::content::pieces::{BARRIER, CORPSE, WAREHOUSE};
 use std::collections::HashSet;
 
 #[test]
+fn ascension_budget_applies_after_normal_and_elite_scaling() {
+    let bonus = crate::ascension::AscensionRules::for_level(2).enemy_budget_bonus_percent;
+    for kind in [NodeKind::Combat, NodeKind::Elite] {
+        let mut exceeds_base = false;
+        for seed in 0..16 {
+            let base = Parameters::sample(4, kind, &mut Rng::new(seed)).unwrap().budget;
+            let encounter = generate_scaled_encounter(4, kind, seed, bonus).unwrap();
+            let spent: u16 = encounter.enemies.iter().map(|enemy| cost(enemy.kind)).sum();
+            assert!(spent <= base * 115 / 100);
+            exceeds_base |= spent > base;
+        }
+        assert!(exceeds_base, "{kind:?}");
+    }
+}
+
+#[test]
 fn seeded_combat_elites_and_bosses_respect_formation_constraints() {
     for floor in 1..=10 {
         for kind in [NodeKind::Combat, NodeKind::Elite] {

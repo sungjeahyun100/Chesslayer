@@ -163,7 +163,6 @@ export function ResourcePanel({
 
           <div className="ed-flag-toggles">
             <button type="button" className={`ed-action-chip${flags.reinforcementUsed ? " is-selected" : ""}`} aria-pressed={flags.reinforcementUsed} onClick={() => onChangeFlags({ reinforcementUsed: !flags.reinforcementUsed })}>충원 사용됨</button>
-            <button type="button" className={`ed-action-chip${flags.hungerProtectionUsed ? " is-selected" : ""}`} aria-pressed={flags.hungerProtectionUsed} onClick={() => onChangeFlags({ hungerProtectionUsed: !flags.hungerProtectionUsed })}>허기 보호 사용됨</button>
           </div>
 
           {debugCatalog.events.length > 0 && (

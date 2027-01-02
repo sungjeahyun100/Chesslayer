@@ -143,10 +143,24 @@ export type EffectHit = { cell: number; piece_id: number; hp_before: number; hp_
 export type PieceRelocation = { piece_id: number; from: number; to: number };
 export type CorpseChange = { piece_id: number; cell: number; change: "created" | "consumed" };
 export type PieceRemoval = { piece_id: number; cell: number };
+export type BounceSurface = "edge" | "bouncing_pawn" | "elastic_body";
+export type BouncePoint = { cell: number; wall?: number; surface: BounceSurface };
+export type PenetrationContact = {
+  cell: number;
+  piece_id: number;
+  result: ImpactResult;
+  removed: boolean;
+};
+export type PenetrationRay = {
+  direction: [number, number];
+  cells: number[];
+  contacts: PenetrationContact[];
+};
 export type CombatEvent =
   | { kind: "action_resolved"; action_id: string; effect_id: string; actor_id: number;
       from: number; targets: ActionTarget[]; destination: number | null;
-      result: ImpactResult; path: number[]; area: number[]; hits?: EffectHit[];
+      result: ImpactResult; path: number[]; bounces?: BouncePoint[]; area: number[];
+      penetration_rays?: PenetrationRay[]; hits?: EffectHit[];
       relocations?: PieceRelocation[]; corpse_changes?: CorpseChange[]; removals?: PieceRemoval[] }
   | { kind: "concealed_impact"; targets: ActionTarget[]; result: ImpactResult;
       hits?: EffectHit[]; removals?: PieceRemoval[] }
@@ -468,6 +482,9 @@ export interface StartingSlotView {
 }
 
 export interface AscensionEntry {
+  enemy_budget_bonus_percent: number;
+  shop_markup_percent: number;
+  revive_on_floor_change: boolean;
   level: number;
   battle_time_limit_ms: number | null;
 }

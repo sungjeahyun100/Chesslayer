@@ -15,6 +15,16 @@ export async function enterMainHub(page: Page) {
   await expect(hub.locator('[data-room-id="main"]')).toBeVisible();
 }
 
+export async function openCompendiumFromHub(page: Page) {
+  await enterMainHub(page);
+  const board = page.getByRole("main", { name: "메인 허브" }).locator(".board");
+  // Deselect King (cell 60), select Queen (cell 70), move to e9 (cell 26), then strike compendium lectern (cell 24)
+  for (const cell of [60, 70, 26, 24]) {
+    await board.locator(`[data-cell="${cell}"]`).click();
+  }
+  await expect(page.locator(".codex-shell")).toBeVisible();
+}
+
 export async function startExpeditionFromHub(page: Page) {
   await enterMainHub(page);
   const hub = page.getByRole("main", { name: "메인 허브" });

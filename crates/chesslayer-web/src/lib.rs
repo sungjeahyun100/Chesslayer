@@ -48,6 +48,12 @@ impl WebGame {
         Ok(Self::with_game(game, false))
     }
 
+    pub fn start_playtest_preset(preset_id: &str, enemy_perspective: bool) -> Result<WebGame, JsValue> {
+        let game = Game::start_playtest_preset(preset_id, enemy_perspective)
+            .map_err(|e| JsValue::from_str(&e))?;
+        Ok(Self::with_game(game, true))
+    }
+
     /// Starts a debugger session whose state can be restored in its own slot.
     pub fn start_expedition_debugger(config: &str) -> Result<WebGame, JsValue> {
         let config: ExpeditionDebugConfig = serde_json::from_str(config)
@@ -389,8 +395,19 @@ pub fn expedition_debug_status_catalog() -> String {
 }
 
 #[wasm_bindgen]
+pub fn playtest_preset_catalog() -> String {
+    chesslayer::game::playtest_preset_catalog().to_string()
+}
+
+#[wasm_bindgen]
 pub fn expedition_debug_catalog() -> String {
     chesslayer::game::expedition_debug_catalog().to_string()
+}
+
+#[wasm_bindgen]
+pub fn expedition_debug_boss_lineup(seed: u32) -> String {
+    serde_json::to_string(&encounters::generate_boss_lineup(seed))
+        .expect("boss lineup is serializable")
 }
 
 #[wasm_bindgen]
@@ -430,6 +447,18 @@ pub fn lobby_movement_preview(
         &targets,
     ))
     .expect("lobby movement preview is serializable")
+}
+
+#[wasm_bindgen]
+pub fn status_catalog() -> String {
+    serde_json::to_string(chesslayer::content::compendium::statuses::STATUS_CATALOG)
+        .expect("status catalog is serializable")
+}
+
+#[wasm_bindgen]
+pub fn relic_catalog() -> String {
+    serde_json::to_string(&chesslayer::content::compendium::relic_catalog())
+        .expect("relic catalog is serializable")
 }
 
 #[wasm_bindgen]

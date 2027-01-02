@@ -11,7 +11,7 @@ mod treasure;
 pub(crate) use event::EventState;
 pub(in crate::game) use spec::node_content;
 pub use spec::{
-    BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer,
+    BattleSpec, CustomEncounterSpec, DebugCellEffect, DebugEnemyPiece, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer,
     DebugShopProduct, NodeSpec,
 };
 

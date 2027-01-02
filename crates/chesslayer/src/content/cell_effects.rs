@@ -11,6 +11,7 @@ pub(crate) const PLAGUE: CellEffectId = PLAGUE_DEFINITION.id;
 const FALLOUT_DEFINITION: CellEffectDefinition = CellEffectDefinition {
     id: CellEffectId("fallout"),
     trigger: CellEffectTrigger::OccupantTurnEnd,
+    apply_to_current_occupant: false,
     duration: CellEffectDuration {
         rounds: 2,
         skip_creation_round_boundary: true,
@@ -33,6 +34,7 @@ const FALLOUT_DEFINITION: CellEffectDefinition = CellEffectDefinition {
 const PLAGUE_DEFINITION: CellEffectDefinition = CellEffectDefinition {
     id: CellEffectId("plague"),
     trigger: CellEffectTrigger::Enter,
+    apply_to_current_occupant: true,
     duration: CellEffectDuration {
         rounds: 2,
         skip_creation_round_boundary: true,
@@ -50,10 +52,12 @@ const PLAGUE_DEFINITION: CellEffectDefinition = CellEffectDefinition {
                 change,
             })?;
         }
-        battle.events.push(format!(
-            "역병: {}에 식재료와 페스트 3.",
-            piece_name(piece.kind)
-        ));
+        if !battle.fog_of_war().hides_piece(piece.id) {
+            battle.events.push(format!(
+                "역병: {}에 식재료와 페스트 3.",
+                piece_name(piece.kind)
+            ));
+        }
         Ok(())
     },
 };

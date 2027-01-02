@@ -1,10 +1,12 @@
 import { squareName } from "../board/ChessBoard";
 import { PieceImage } from "../PieceImage";
 import { StatusEditorList } from "./StatusEditorList";
-import type { DebugPieceEntry, DebugStatusEntry, EditorRosterPiece } from "./types";
+import type { DebugCatalog, DebugPieceEntry, DebugStatusEntry, EditorRosterPiece } from "./types";
 
 export function PieceConfigPopover({
   piece,
+  debugCatalog,
+  onAbilities,
   pieceMeta,
   isRoyal,
   canRemove,
@@ -21,6 +23,8 @@ export function PieceConfigPopover({
   onClose,
 }: {
   piece: EditorRosterPiece;
+  debugCatalog: DebugCatalog;
+  onAbilities: (ids: string[]) => void;
   pieceMeta: DebugPieceEntry | undefined;
   isRoyal: boolean;
   canRemove: boolean;
@@ -36,6 +40,8 @@ export function PieceConfigPopover({
   onSetCarriedAttack: (next: number | undefined) => void;
   onClose: () => void;
 }) {
+  const ids = piece.random_abilities;
+  const limit = debugCatalog.max_random_abilities_per_piece;
   const cell = piece.rank * 8 + piece.file;
   const square = squareName(cell);
 
@@ -90,6 +96,29 @@ export function PieceConfigPopover({
         <p className="ed-inline-hint">다른 생존 기물을 로얄로 지정하면 이 기물도 사망 상태로 전환할 수 있어요.</p>
       )}
 
+      <div className="ed-popover-section ed-abilities">
+        <h4>랜덤 능력 · {ids.length}/{limit}</h4>
+        <select aria-label="랜덤 능력 추가" value="" disabled={ids.length >= limit}
+          onChange={(event) => onAbilities([...ids, event.target.value])}>
+          <option value="" disabled>{ids.length >= limit ? "최대 개수 도달" : "랜덤 능력 추가"}</option>
+          {debugCatalog.random_abilities.filter((ability) => !ids.includes(ability.id)).map((ability) => (
+            <option key={ability.id} value={ability.id}>{ability.icon} {ability.name}</option>
+          ))}
+        </select>
+        {ids.map((id) => {
+          const ability = debugCatalog.random_abilities.find((entry) => entry.id === id);
+          return (
+            <div className="ed-status-row is-assigned" key={id}>
+              <div className="ed-status-info">
+                <strong>{ability?.icon} {ability?.name ?? id}</strong>
+                <small>{ability?.description}</small>
+              </div>
+              <button type="button" className="ed-btn-ghost" aria-label={`${ability?.name ?? id} 제거`}
+                onClick={() => onAbilities(ids.filter((item) => item !== id))}>제거</button>
+            </div>
+          );
+        })}
+      </div>
       <div className="ed-popover-section">
         <h4>초기 상태이상</h4>
         <StatusEditorList

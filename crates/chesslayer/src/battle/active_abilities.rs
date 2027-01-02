@@ -607,7 +607,7 @@ impl ActiveAbilityDefinition {
     pub(crate) const CORPSE_THROW: Self = Self {
         id: ActiveAbilityId::CorpseThrow,
         name: "시체 투척",
-        description: "시체자루 1을 소모해 직선 경로의 한 칸에 2라운드 역병을 생성합니다.",
+        description: "시체자루 1을 소모해 직선 경로의 한 칸에 2라운드 역병을 생성합니다. 시체를 제외한 점유 기물과 이후 진입 기물에 식재료와 페스트 3을 부여합니다.",
         icon: "☣",
         presentation_condition: Some("시체자루 1 소모 · 2라운드 역병"),
         condition: Condition::Available,
@@ -624,7 +624,7 @@ impl ActiveAbilityDefinition {
         id: ActiveAbilityId::Feast,
         name: "고기다!",
         description:
-            "시체자루 1을 소모해 주변 8칸의 황충의 축복 아군 모두에 행마권 1을 부여합니다.",
+            "시체자루 1을 소모해 주변 8칸의 황충의 축복 아군 모두에 이번 턴 무료 이동 1회를 부여합니다.",
         icon: "♜",
         presentation_condition: Some("시체자루 1 소모 · 주변 8칸"),
         condition: Condition::Available,

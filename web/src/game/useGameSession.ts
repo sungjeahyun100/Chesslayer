@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import init, { WebGame, compendium, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
+import init, { WebGame, compendium, relic_catalog, status_catalog, encounter_catalog, encounter_status_catalog } from "../wasm/chesslayer_web";
 import type {
   Command,
   EnemyInspection,
@@ -7,9 +7,9 @@ import type {
   ExpeditionSummary,
   Snapshot,
 } from "../types";
-import type { CompendiumPiece } from "../Compendium";
+import type { CompendiumPiece, CompendiumRelic } from "../Compendium";
 import type { EncounterEntry } from "../encounters";
-import type { StatusCatalogEntry } from "./statusCatalog";
+import { loadStatusCatalog, type StatusCatalogEntry } from "./statusCatalog";
 import { useRunStorage } from "./useRunStorage";
 import { useProfileStorage } from "./useProfileStorage";
 import { useGamePresentation } from "./useGamePresentation";
@@ -39,6 +39,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
   const [storageLoadFailed, setStorageLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const retryStorage = useCallback(() => setLoadAttempt((n) => n + 1), []);
+  const [relicEntries, setRelicEntries] = useState<CompendiumRelic[]>([]);
   const [entries, setEntries] = useState<CompendiumPiece[]>([]);
   const [encounters, setEncounters] = useState<EncounterEntry[]>([]);
   const [encounterStatuses, setEncounterStatuses] = useState<StatusCatalogEntry[]>([]);
@@ -62,9 +63,12 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
     let mounted = true;
     initializeWasm().then(() => {
       if (!mounted) return;
+      const encounterEntries = JSON.parse(encounter_status_catalog());
+      loadStatusCatalog([...JSON.parse(status_catalog()), ...encounterEntries]);
+      setRelicEntries(JSON.parse(relic_catalog()));
       setEntries(JSON.parse(compendium()));
       setEncounters(JSON.parse(encounter_catalog()));
-      setEncounterStatuses(JSON.parse(encounter_status_catalog()));
+      setEncounterStatuses(encounterEntries);
       setWasmReady(true);
     }).catch((cause) => { if (mounted) setError(`게임 엔진을 불러오지 못했습니다. ${String(cause)}`); });
     return () => { mounted = false; };
@@ -279,7 +283,7 @@ export function useGameSession(active: boolean, onEnterGame: () => void, userId:
   }, [storage.developerMode, resetPresentation, factoryResetProfile, factoryResetRun]);
 
   return {
-    ready, storageLoadFailed, retryStorage, entries, encounters, encounterStatuses, snapshot, expeditionSummary, settlement, lastDispatch, runId, error, setError,
+    ready, storageLoadFailed, retryStorage, entries, relicEntries, encounters, encounterStatuses, snapshot, expeditionSummary, settlement, lastDispatch, runId, error, setError,
     send, developerSetResources, startExpedition, resume, inspectEnemy, retrySettlement, factoryReset, storage, profileStorage, presentation,
   };
 }

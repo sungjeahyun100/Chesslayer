@@ -117,7 +117,7 @@ pub fn get_shop_reroll_cost(floor: u32, rerolls: u32) -> u32 {
         .saturating_add(rerolls.saturating_mul(REROLL_PRICE_INCREASE))
 }
 
-fn rounded_percent(price: u32, percent: u32) -> u32 {
+pub(super) fn rounded_percent(price: u32, percent: u32) -> u32 {
     ((u64::from(price) * u64::from(percent) + 50) / 100) as u32
 }
 

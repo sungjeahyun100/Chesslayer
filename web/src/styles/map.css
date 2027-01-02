@@ -7,29 +7,29 @@
   align-items: center;
   gap: 20px;
   padding: 14px var(--map-gutter);
-  background: #faf9f4;
-  border-bottom: 1px solid var(--line);
-  box-shadow: 0 3px 12px #244e4008;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-default);
+  box-shadow: var(--shadow-tactile);
   font-variant-numeric: tabular-nums;
 }
 .ed-run .map-heading {
   top: 48px;
 }
 .map-heading h1 {
-  color: var(--green);
+  color: var(--text-primary);
   font: 700 26px/1.2 "Noto Serif KR", Georgia, serif;
   white-space: nowrap;
 }
 .map-heading h1 span {
   font: 600 16px/1.2 "Noto Sans KR", system-ui, sans-serif;
   letter-spacing: 0;
-  color: #64765f;
+  color: var(--text-muted);
 }
 .map-progress {
   padding-left: 20px;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--border-default);
   font-size: 13px;
-  color: #586b55;
+  color: var(--text-muted);
 }
 .map-heading .expedition-toolbar {
   position: static;
@@ -52,7 +52,7 @@
   position: relative;
   height: 720px;
   margin: 10px 0;
-  background: radial-gradient(ellipse at 50% 50%, #e8eddf66, transparent 75%);
+  background: transparent;
 }
 .map-connections {
   position: absolute;
@@ -61,10 +61,10 @@
   width: 100%;
   overflow: visible;
 }
-.map-connections .road-point { fill: #789073; }
-.map-connections g.taken .road-point { fill: #285e43; }
-.map-connections g.next .road-point { fill: #5d873e; }
-.map-connections g.skipped .road-point { fill: #c7cfc1; }
+.map-connections .road-point { fill: var(--border-strong); }
+.map-connections g.taken .road-point { fill: var(--accent-positive-edge); }
+.map-connections g.next .road-point { fill: var(--accent-positive); }
+.map-connections g.skipped .road-point { fill: var(--bg-surface-sunken); }
 .map-node-slot {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -76,13 +76,14 @@
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  border: 1px solid #9daf96;
-  background: #f3f3e9;
-  color: #567451;
+  border: 1px solid var(--border-strong);
+  border-bottom: 3px solid var(--surface-edge);
+  background: var(--bg-surface);
+  color: var(--text-primary);
   display: grid;
   place-items: center;
   margin: auto;
-  box-shadow: 0 0 0 5px #f5f3ec;
+  box-shadow: 0 0 0 5px var(--bg-canvas);
   padding: 0;
 }
 .map-node span {
@@ -92,15 +93,17 @@
   line-height: 1;
 }
 .kind-elite .map-node {
-  color: #a56c51;
-  border-color: #cfb5a2;
+  color: var(--accent-danger);
+  border-color: #DCAAAA;
+  border-bottom-color: #C78C8C;
 }
 .kind-treasure .map-node {
-  color: #9b884d;
-  border-color: #cfc7a6;
+  color: var(--accent-amber);
+  border-color: #E2C693;
+  border-bottom-color: #C9A66B;
 }
 .kind-rest .map-node {
-  color: #5f8b70;
+  color: var(--accent-positive);
 }
 .map-node-slot.kind-boss {
   width: 140px;
@@ -109,10 +112,11 @@
 .kind-boss .map-node {
   height: 74px;
   width: 74px;
-  color: #936b2f;
-  border: 2px solid #be9f64;
-  background: #eee5ce;
-  box-shadow: 0 0 0 6px #f5f3ec;
+  color: var(--accent-amber-edge);
+  border: 2px solid var(--accent-amber);
+  border-bottom: 4px solid var(--accent-amber-edge);
+  background: #FFFBF2;
+  box-shadow: 0 0 0 6px var(--bg-canvas);
 }
 .kind-boss .map-node .piece-image.map-boss-icon {
   width: 50px;
@@ -125,9 +129,9 @@
   margin-top: 8px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid #cbb586;
-  background: #faf6ea;
-  color: #6b4e1e;
+  border: 1px solid #E2C693;
+  background: var(--bg-surface);
+  color: var(--accent-amber-edge);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.3;
@@ -136,9 +140,9 @@
 }
 .map-boss-label:hover,
 .map-boss-label:focus-visible {
-  background: #f2e8cc;
-  border-color: #a6823f;
-  outline: 2px solid #be9f6466;
+  background: #FBF4E6;
+  border-color: var(--accent-amber);
+  outline: 2px solid rgba(191, 129, 29, 0.35);
   outline-offset: 1px;
 }
 .map-boss-tooltip {
@@ -150,17 +154,17 @@
   width: min(260px, 80vw);
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid var(--line, #c8cbbd);
-  background: var(--paper, #faf9f4);
-  color: #2f3b2e;
-  box-shadow: 0 8px 24px #1f2e2022;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-elevated);
   text-align: left;
   pointer-events: none;
 }
 .map-boss-tooltip strong {
   display: block;
   font-size: 13px;
-  color: var(--green, #285e43);
+  color: var(--text-primary);
   margin-bottom: 4px;
 }
 .map-boss-tooltip p {
@@ -172,36 +176,38 @@
   display: block;
   margin-top: 6px;
   font-size: 10px;
-  color: #6c7a69;
+  color: var(--text-muted);
 }
 .is-available .map-node {
-  background: #e7efd8;
-  border: 2px solid #829b61;
-  color: #365e35;
+  background: #EDF5E4;
+  border: 2px solid var(--accent-positive);
+  border-bottom: 3px solid var(--accent-positive-edge);
+  color: var(--accent-positive-edge);
   box-shadow:
-    0 0 0 5px #f5f3ec,
-    0 0 0 7px #dae3c9;
+    0 0 0 5px var(--bg-canvas),
+    0 0 0 7px #BDD89C;
 }
 .is-available .map-node:hover {
-  transform: translateY(-3px);
-  background: #d7e7bf;
+  transform: translateY(-2px);
+  background: #E1EED3;
 }
 .is-visited .map-node {
-  background: #dce7d5;
-  border-color: #9ab28a;
-  color: #628455;
+  background: var(--bg-surface-muted);
+  border-color: var(--border-strong);
+  color: var(--accent-positive);
 }
 .is-visited .map-node span {
   font-family: inherit;
   font-size: 20px;
 }
 .is-current .map-node {
-  background: #2d5843;
-  border: 2px solid #234a37;
-  color: #fff7d4;
+  background: var(--accent-positive);
+  border: 2px solid var(--accent-positive-edge);
+  border-bottom: 3px solid var(--accent-positive-edge);
+  color: #FFFFFF;
   box-shadow:
-    0 0 0 5px #f5f3ec,
-    0 0 0 7px #90a57c;
+    0 0 0 5px var(--bg-canvas),
+    0 0 0 7px #BDD89C;
 }
 .is-skipped {
   opacity: 0.4;
@@ -212,19 +218,20 @@
   left: 0;
   right: 0;
   font-size: 9px;
-  color: #315c43;
+  color: var(--accent-positive-edge);
   font-weight: 700;
 }
 .treasure-relic {
   font-size: 65px;
-  color: #a18b45;
+  color: var(--accent-amber);
   margin: 20px 0;
 }
 .outcome .elite-reward {
-  background: #e7dccb;
+  background: #FBF4E6;
+  border: 1px solid #E2C693;
   padding: 12px 15px;
   margin-top: 15px;
-  color: #806741;
+  color: #7C510E;
   border-radius: 4px;
 }
 @media (max-width: 750px) {
@@ -259,7 +266,7 @@
   .map-node {
     width: clamp(30px, 9vw, 38px);
     height: clamp(30px, 9vw, 38px);
-    box-shadow: 0 0 0 2px #f5f3ec;
+    box-shadow: 0 0 0 2px var(--bg-canvas);
   }
   .map-node-slot {
     width: clamp(32px, 10vw, 44px);

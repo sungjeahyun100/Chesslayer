@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Piece } from "../types";
 import type { StatusKind } from "../game/statusVisuals";
 import { PieceImage } from "../PieceImage";
@@ -16,6 +17,7 @@ export function BoardPiece({
   inspectHidden = false,
   subspaceCells,
   positionStyle,
+  recoil,
 }: {
   piece: Piece;
   usesMoveRights: boolean;
@@ -28,14 +30,23 @@ export function BoardPiece({
   inspectHidden?: boolean;
   subspaceCells?: SubspaceCellCoord[];
   positionStyle?: { left: string; top: string };
+  recoil?: { x: number; y: number; heavy?: boolean };
 }) {
   const overhealed = Boolean(piece.stats && piece.stats.health > piece.stats.max_health);
   const inSubspace = isSubspaceCell(piece.cell);
   const activeCooldowns = (piece.ability_cooldowns ?? []).filter((cd) => cd.remaining > 0);
+  const baseStyle = positionStyle ?? cellTopLeftPercent(piece.cell, subspaceCells);
+  const style: CSSProperties = recoil
+    ? ({
+        ...baseStyle,
+        "--recoil-x": `${recoil.x.toFixed(1)}px`,
+        "--recoil-y": `${recoil.y.toFixed(1)}px`,
+      } as CSSProperties)
+    : baseStyle;
   return (
     <span
-      className={`piece owner-${piece.owner} ${piece.royal ? "royal-piece" : ""} ${piece.ward ? "warded" : ""} ${focused ? "rest-focused" : ""} ${dragGhost ? "drag-ghost" : ""} ${noTransition ? "no-transition" : ""} ${inspectHidden ? "inspect-hidden" : ""} ${overhealed ? "overhealed" : ""}`}
-      style={positionStyle ?? cellTopLeftPercent(piece.cell, subspaceCells)}
+      className={`piece owner-${piece.owner} ${piece.royal ? "royal-piece" : ""} ${piece.ward ? "warded" : ""} ${focused ? "rest-focused" : ""} ${dragGhost ? "drag-ghost" : ""} ${noTransition ? "no-transition" : ""} ${inspectHidden ? "inspect-hidden" : ""} ${overhealed ? "overhealed" : ""} ${recoil ? (recoil.heavy ? "combat-recoil combat-recoil-heavy" : "combat-recoil") : ""}`}
+      style={style}
       data-piece-id={piece.id}
       data-piece-layer={piece.layer}
       data-cell={piece.cell}

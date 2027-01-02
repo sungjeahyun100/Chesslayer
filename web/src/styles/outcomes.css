@@ -2,21 +2,22 @@
   grid-column: 1 / -1;
   margin: 0 0 0 20px;
   padding: 28px 32px 32px;
-  background: linear-gradient(180deg, #fffef8 0%, #f4f1e8 100%);
-  border: 1px solid #d7dccc;
-  border-radius: 12px;
-  box-shadow: 0 10px 28px rgba(36, 78, 64, 0.06);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-top: 3px solid var(--accent-amber);
+  border-radius: 10px;
+  box-shadow: var(--shadow-tactile);
 }
 .outcome h2 {
   font-family: "Noto Serif KR", serif;
   font-size: 28px;
   margin: 6px 0 4px;
-  color: #1f3b2e;
+  color: var(--text-primary);
 }
 .outcome > p:not(.eyebrow) {
   font-size: 13px;
   line-height: 1.8;
-  color: #6b7a68;
+  color: var(--text-muted);
   max-width: 700px;
 }
 .outcome > .primary,
@@ -58,8 +59,8 @@
 .reward-select {
   margin-top: 18px;
   font-size: 11px;
-  color: #567648;
-  border-top: 1px solid #dde5d1;
+  color: var(--accent-positive-edge);
+  border-top: 1px solid var(--border-default);
   padding-top: 10px;
 }
 
@@ -76,11 +77,11 @@
 
 /* Top: 1~10 Floor Progress Track */
 .floor-track {
-  background: #fffef9;
-  border: 1px solid #d5dccb;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
   border-radius: 10px;
   padding: 82px 26px 20px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: var(--shadow-tactile);
 }
 .floor-track-stage {
   position: relative;
@@ -92,7 +93,7 @@
   right: 5%;
   height: 6px;
   border-radius: 999px;
-  background: #e3e7db;
+  background: var(--bg-surface-sunken);
   overflow: hidden;
   z-index: 0;
 }
@@ -100,17 +101,17 @@
   height: 100%;
   width: 0;
   border-radius: 999px;
-  background: linear-gradient(90deg, #4b8164 0%, #244e40 100%);
+  background: var(--accent-positive);
   transition: width 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .floor-track-fill.is-victory {
-  background: linear-gradient(90deg, #3c7b5c 0%, #b88a36 100%);
+  background: linear-gradient(90deg, var(--accent-positive) 0%, var(--accent-amber) 100%);
 }
 .floor-track-fill.is-defeat {
-  background: linear-gradient(90deg, #4b8164 0%, #a24938 100%);
+  background: linear-gradient(90deg, var(--accent-positive) 0%, var(--accent-danger) 100%);
 }
 .floor-track-fill.is-abandoned {
-  background: linear-gradient(90deg, #4b8164 0%, #c08a2d 100%);
+  background: linear-gradient(90deg, var(--accent-positive) 0%, var(--accent-amber) 100%);
 }
 
 /* Floating royal piece marker */
@@ -148,9 +149,9 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #fffef8;
-  border: 2px solid var(--green);
-  box-shadow: 0 4px 10px rgba(36, 78, 64, 0.2);
+  background: var(--bg-surface);
+  border: 2px solid var(--accent-positive);
+  box-shadow: var(--shadow-tactile);
 }
 .floor-track-marker-hop {
   animation: outcome-marker-hop 155ms cubic-bezier(0.28, 0.84, 0.42, 1);
@@ -160,16 +161,16 @@
   height: 24px;
 }
 .floor-track-marker.is-arrived.is-victory .floor-track-marker-inner {
-  border-color: var(--gold);
-  box-shadow: 0 0 0 4px rgba(184, 138, 54, 0.22), 0 6px 14px rgba(184, 138, 54, 0.3);
+  border-color: var(--accent-amber);
+  box-shadow: 0 0 0 4px rgba(191, 129, 29, 0.22);
 }
 .floor-track-marker.is-arrived.is-defeat .floor-track-marker-inner {
-  border-color: #9e3d2f;
-  background: #fdf3f1;
+  border-color: var(--accent-danger);
+  background: #FDF1F1;
 }
 .floor-track-marker.is-arrived.is-abandoned .floor-track-marker-inner {
-  border-color: #b88228;
-  background: #fdf8ea;
+  border-color: var(--accent-amber);
+  background: #FBF4E6;
 }
 
 .floor-track-node {
@@ -185,9 +186,9 @@
   height: 34px;
   margin-top: 3px;
   border-radius: 50%;
-  border: 2px solid #cfd7c4;
-  background: #f5f3ec;
-  color: #828e7f;
+  border: 2px solid var(--border-strong);
+  background: var(--bg-surface-muted);
+  color: var(--text-muted);
   display: grid;
   place-items: center;
   font-size: 12px;
@@ -208,33 +209,33 @@
   width: 38px;
   height: 38px;
   margin-top: 1px;
-  border-color: #b9a473;
-  background: #faf6e9;
-  color: #8c6b27;
+  border-color: var(--accent-amber);
+  background: #FFFBF2;
+  color: var(--accent-amber-edge);
 }
 .floor-track-node.is-final-boss .floor-node-dot {
   width: 40px;
   height: 40px;
   margin-top: 0;
-  border-color: #c29b45;
-  background: #fcf6e3;
-  color: #9c7220;
+  border-color: var(--accent-amber);
+  background: #FBF4E6;
+  color: var(--accent-amber-edge);
 }
 .floor-track-node.is-reached .floor-node-dot {
-  background: var(--green);
-  border-color: var(--green);
-  color: #fffef8;
-  box-shadow: 0 3px 8px rgba(36, 78, 64, 0.2);
+  background: var(--accent-positive);
+  border-color: var(--accent-positive-edge);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-tactile);
 }
 .floor-track-node.is-reached.is-mid-boss .floor-node-dot {
-  background: #2c624e;
-  border-color: var(--gold);
-  color: #ffe9aa;
+  background: var(--accent-positive-edge);
+  border-color: var(--accent-amber);
+  color: #FFF7DF;
 }
 .floor-track-node.is-reached.is-final-boss .floor-node-dot {
-  background: linear-gradient(135deg, #c99a3f 0%, #a17222 100%);
-  border-color: #f3d78a;
-  color: #fffef4;
+  background: var(--accent-amber);
+  border-color: var(--accent-amber-edge);
+  color: #FFFFFF;
 }
 .floor-track-node.is-current .floor-node-dot {
   transform: scale(1.1);
@@ -243,30 +244,30 @@
   animation: outcome-victory-glow 1.8s ease-in-out infinite;
 }
 .floor-track-node.is-arrival.is-defeat .floor-node-dot {
-  background: #9e3d2f;
-  border-color: #d69386;
-  color: #fff6f4;
-  box-shadow: 0 0 0 4px rgba(158, 61, 47, 0.18);
+  background: var(--accent-danger);
+  border-color: var(--accent-danger-edge);
+  color: #FFFFFF;
+  box-shadow: 0 0 0 4px rgba(204, 51, 51, 0.18);
 }
 .floor-track-node.is-arrival.is-abandoned .floor-node-dot {
-  background: #b88228;
-  border-color: #ebd094;
-  color: #fffdf5;
-  box-shadow: 0 0 0 4px rgba(184, 130, 40, 0.18);
+  background: var(--accent-amber);
+  border-color: var(--accent-amber-edge);
+  color: #FFFFFF;
+  box-shadow: 0 0 0 4px rgba(191, 129, 29, 0.18);
 }
 .floor-node-label {
   font-size: 11.5px;
   font-weight: 700;
-  color: #6b7768;
+  color: var(--text-muted);
   line-height: 1.2;
 }
 .floor-track-node.is-reached .floor-node-label {
-  color: #1f3b2e;
+  color: var(--text-primary);
 }
 .floor-node-sub {
   font-size: 10px;
   font-weight: 600;
-  color: #8c6b27;
+  color: var(--accent-amber-edge);
   line-height: 1.1;
   white-space: nowrap;
 }
@@ -296,19 +297,19 @@
   height: 13px;
 }
 .floor-arrival-badge.is-victory {
-  background: linear-gradient(135deg, #c99a3f 0%, #9f701d 100%);
-  color: #fffdf4;
-  box-shadow: 0 4px 12px rgba(184, 138, 54, 0.32);
+  background: var(--accent-amber);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-tactile);
 }
 .floor-arrival-badge.is-defeat {
-  background: #8f3326;
-  color: #fff5f2;
-  box-shadow: 0 4px 10px rgba(143, 51, 38, 0.24);
+  background: var(--accent-danger);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-tactile);
 }
 .floor-arrival-badge.is-abandoned {
-  background: #a97622;
-  color: #fffcf0;
-  box-shadow: 0 4px 10px rgba(169, 118, 34, 0.24);
+  background: var(--accent-amber-hover);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-tactile);
 }
 
 /* Header */
@@ -329,27 +330,27 @@
   font-weight: 800;
 }
 .outcome-badge.is-victory {
-  background: var(--green);
-  color: #faf3d8;
+  background: var(--accent-positive);
+  color: #FFFFFF;
 }
 .outcome-badge.is-defeat {
-  background: #8f3326;
-  color: #fceae5;
+  background: var(--accent-danger);
+  color: #FFFFFF;
 }
 .outcome-badge.is-abandoned {
-  background: #9f6f20;
-  color: #fff8e4;
+  background: var(--accent-amber-hover);
+  color: #FFFFFF;
 }
 .outcome-skip-hint {
   margin-left: auto;
   font-size: 11.5px;
-  color: #7b8077;
+  color: var(--text-muted);
   font-weight: 600;
 }
 .outcome-lead {
   font-size: 14px;
   line-height: 1.6;
-  color: #4f634f;
+  color: var(--text-muted);
   margin: 0;
   max-width: 720px;
 }
@@ -358,8 +359,8 @@
 .outcome-reward-box {
   padding: 18px 20px;
   border-radius: 10px;
-  border: 1px solid #d2dac8;
-  background: rgba(255, 254, 248, 0.92);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
   display: grid;
   gap: 12px;
   align-content: start;
@@ -368,13 +369,13 @@
   margin: 0;
   font-family: "Noto Serif KR", serif;
   font-size: 17px;
-  color: #214031;
+  color: var(--text-primary);
 }
 .outcome-reward-empty {
   margin: 0;
   font-size: 13px;
   line-height: 1.55;
-  color: #637562;
+  color: var(--text-muted);
 }
 
 /* Middle: Staggered settlement ledger */
@@ -385,13 +386,13 @@
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #e1e6d9;
+  border-bottom: 1px solid var(--border-default);
 }
 .outcome-settlement-sub {
   display: block;
   margin-top: 2px;
   font-size: 12px;
-  color: #6d7b6b;
+  color: var(--text-muted);
   font-weight: 600;
 }
 .outcome-total-counter {
@@ -400,14 +401,14 @@
   gap: 8px;
   padding: 8px 14px;
   border-radius: 999px;
-  border: 1px solid #d8caa2;
-  background: #fbf6e6;
-  color: #244e40;
+  border: 1px solid #E2C693;
+  background: #FFFBF2;
+  color: var(--text-primary);
   transform-origin: center;
 }
 .outcome-total-counter.is-complete {
-  border-color: #c59b43;
-  box-shadow: 0 4px 12px rgba(184, 138, 54, 0.16);
+  border-color: var(--accent-amber);
+  box-shadow: var(--shadow-tactile);
 }
 .outcome-total-counter.is-popped {
   animation: outcome-total-pop 340ms cubic-bezier(0.22, 1.45, 0.36, 1);
@@ -417,12 +418,12 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #7c6731;
+  color: var(--accent-amber-edge);
 }
 .outcome-total-counter strong {
   font: 800 1.25rem "Noto Sans KR", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
-  color: var(--green);
+  color: var(--accent-positive-edge);
 }
 
 .outcome-settlement-list {
@@ -440,19 +441,19 @@
   gap: 16px;
   padding: 11px 14px;
   border-radius: 8px;
-  border: 1px solid #dde3d5;
-  background: #f8f7f1;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-muted);
 }
 .outcome-settlement-row.is-animated {
   animation: outcome-row-snap 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .outcome-settlement-row.is-gold {
-  border-color: #dcc283;
-  background: #fcf6e3;
+  border-color: #E2C693;
+  background: #FFFBF2;
 }
 .outcome-settlement-row.is-penalty {
-  border-color: #dfb4ab;
-  background: #fdf2f0;
+  border-color: #EBC6C6;
+  background: #FDF1F1;
 }
 .outcome-settlement-meta {
   display: flex;
@@ -464,25 +465,25 @@
 .outcome-settlement-label {
   font-size: 14px;
   font-weight: 700;
-  color: #203d2c;
+  color: var(--text-primary);
 }
 .outcome-settlement-detail {
   font-size: 12.5px;
-  color: #667565;
+  color: var(--text-muted);
 }
 .outcome-settlement-value {
   font-size: 14.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: var(--green);
+  color: var(--accent-positive-edge);
   white-space: nowrap;
 }
 .outcome-settlement-row.is-gold .outcome-settlement-value {
-  color: #93691d;
+  color: var(--accent-amber-edge);
 }
 .outcome-settlement-row.is-penalty .outcome-settlement-label,
 .outcome-settlement-row.is-penalty .outcome-settlement-value {
-  color: #8f2d22;
+  color: var(--accent-danger-hover);
 }
 
 /* Bottom: Discovery horizontal card strip */
@@ -495,7 +496,7 @@
 .outcome-discovery-count {
   font-size: 12px;
   font-weight: 700;
-  color: #4f6b57;
+  color: var(--text-muted);
 }
 .outcome-discovery-strip {
   list-style: none;
@@ -511,8 +512,8 @@
   flex: 0 0 190px;
   padding: 13px 14px;
   border-radius: 9px;
-  border: 1px solid #d4dccb;
-  background: #f6f8f2;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-muted);
   display: grid;
   gap: 10px;
   overflow: hidden;
@@ -521,9 +522,9 @@
   animation: outcome-row-snap 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--card-delay, 0ms) both;
 }
 .outcome-discovery-card.is-unlocked {
-  border-color: #c99d43;
-  background: linear-gradient(155deg, #fffdf4 0%, #f8eed3 100%);
-  box-shadow: 0 4px 12px rgba(184, 138, 54, 0.16);
+  border-color: var(--accent-amber);
+  background: #FFFBF2;
+  box-shadow: var(--shadow-tactile);
 }
 .outcome-discovery-card.is-unlocked::after {
   content: "";
@@ -545,8 +546,8 @@
   right: 8px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #c99a3f 0%, #9c6e1b 100%);
-  color: #fffdf4;
+  background: var(--accent-amber);
+  color: #FFFFFF;
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.01em;
@@ -563,8 +564,8 @@
   width: 42px;
   height: 42px;
   border-radius: 8px;
-  background: #fffef9;
-  border: 1px solid #d9dfd1;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -580,7 +581,7 @@
 }
 .outcome-discovery-title strong {
   font-size: 14px;
-  color: #1f3b2e;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -588,7 +589,7 @@
 .outcome-discovery-gain {
   font-size: 12px;
   font-weight: 800;
-  color: var(--green);
+  color: var(--accent-positive-edge);
 }
 .outcome-discovery-progress {
   display: grid;
@@ -598,29 +599,29 @@
   font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: #4f634f;
+  color: var(--text-muted);
 }
 .outcome-gauge-track {
   width: 100%;
   height: 7px;
   border-radius: 999px;
-  background: #e1e6d8;
+  background: var(--bg-surface-sunken);
   overflow: hidden;
 }
 .outcome-gauge-fill {
   height: 100%;
   width: var(--to-pct, 0%);
   border-radius: 999px;
-  background: var(--green);
+  background: var(--accent-positive);
   animation: outcome-gauge-grow 420ms cubic-bezier(0.22, 1, 0.36, 1) var(--card-delay, 0ms) both;
 }
 .outcome-discovery-card.is-unlocked .outcome-gauge-fill {
-  background: linear-gradient(90deg, #244e40 0%, #c99a3f 100%);
+  background: linear-gradient(90deg, var(--accent-positive) 0%, var(--accent-amber) 100%);
 }
 .outcome-saving {
   margin: 0;
   font-size: 13px;
-  color: #556a56;
+  color: var(--text-muted);
   font-weight: 600;
 }
 

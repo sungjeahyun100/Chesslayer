@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import init, {
   WebGame,
+  WebProfile,
+  expedition_debug_boss_lineup,
   compendium,
   encounter_catalog,
   encounter_status_catalog,
+  status_catalog,
   expedition_debug_catalog,
+  playtest_preset_catalog,
   expedition_debug_piece_catalog,
   expedition_debug_status_catalog,
   expedition_total_floors,
@@ -13,15 +17,17 @@ import init, {
 import { FloorOverlay } from "../app/FloorOverlay";
 import type { CompendiumPiece } from "../Compendium";
 import type { EncounterEntry } from "../encounters";
-import type { StatusCatalogEntry } from "../game/statusCatalog";
+import { loadStatusCatalog, type StatusCatalogEntry } from "../game/statusCatalog";
+import { localProfileSaves } from "../game/profileSaveAdapter";
 import { localRunSaves } from "../game/runSaveAdapter";
 import { useEnemyTurn } from "../game/useEnemyTurn";
 import { useGamePresentation } from "../game/useGamePresentation";
 import { floorLabel } from "../progress";
 import { GameScreen } from "../screens/GameScreen";
-import type { Command, EnemyInspection, Snapshot } from "../types";
+import type { Command, EnemyInspection, ProfileSnapshot, Snapshot } from "../types";
 import {
   allocatePieceId,
+  lobbyRoster,
   createDefaultMapNodes,
   createDefaultRoster,
   createDefaultScenario,
@@ -29,6 +35,7 @@ import {
   validateEditorMap,
 } from "./configBuilder";
 import { FormationBoard } from "./FormationBoard";
+import { PlaytestPresetBoard, type PlaytestPreset } from "./PlaytestPresetBoard";
 import { InGameToolbar } from "./InGameToolbar";
 import { LiveStatusPopover } from "./LiveStatusPopover";
 import { MapBuilder } from "./MapBuilder";
@@ -58,7 +65,9 @@ export function ExpeditionDebugger() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [screen, setScreen] = useState<"setup" | "run">("setup");
-  const [activeTab, setActiveTab] = useState<"formation" | "map">("formation");
+  const [activeTab, setActiveTab] = useState<"formation" | "map" | "playtest">("formation");
+  const [catalog, setCatalog] = useState<PlaytestPreset[]>([]);
+  const [playtest, setPlaytest] = useState<{ entry: PlaytestPreset; enemy: boolean } | null>(null);
   const [presetDrawerOpen, setPresetDrawerOpen] = useState(false);
 
   const [entries, setEntries] = useState<CompendiumPiece[]>([]);
@@ -73,6 +82,7 @@ export function ExpeditionDebugger() {
   const [scenario, setScenario] = useState<ScenarioState | null>(null);
   const [presets, setPresets] = useState<ScenarioPreset[]>(() => loadPresets());
   const [hasSavedRun, setHasSavedRun] = useState(false);
+  const [formationNotice, setFormationNotice] = useState("");
   const [saveNotice, setSaveNotice] = useState("");
 
   const [selectedPieceId, setSelectedPieceId] = useState<number | null>(null);
@@ -93,10 +103,11 @@ export function ExpeditionDebugger() {
     init()
       .then(async () => {
         if (!active) return;
-        const simCatalog = JSON.parse(simulator_catalog()) as { pieces: StarterPiece[] };
+        const simCatalog = JSON.parse(simulator_catalog()) as { pieces: StarterPiece[]; encounters: Omit<EncounterEntry, "formations">[] };
         const compEntries = JSON.parse(compendium()) as CompendiumPiece[];
         const catalog: DebugCatalog = JSON.parse(expedition_debug_catalog());
         const encStatuses = JSON.parse(encounter_status_catalog()) as StatusCatalogEntry[];
+        loadStatusCatalog([...JSON.parse(status_catalog()), ...encStatuses]);
         const pieces = JSON.parse(expedition_debug_piece_catalog()) as DebugPieceEntry[];
         const statuses = JSON.parse(expedition_debug_status_catalog()) as DebugStatusEntry[];
 
@@ -106,7 +117,12 @@ export function ExpeditionDebugger() {
         setPieceCatalog(pieces);
         setStatusCatalog(statuses);
         setDebugCatalog(catalog);
-        setEncounters(JSON.parse(encounter_catalog()));
+        setCatalog(JSON.parse(playtest_preset_catalog()));
+        const authored: EncounterEntry[] = JSON.parse(encounter_catalog());
+        const indices = new Set(authored.map((entry) => entry.index));
+        setEncounters([...authored, ...simCatalog.encounters
+          .filter((entry) => !indices.has(entry.index))
+          .map((entry) => ({ ...entry, formations: [] }))]);
         setMaxFloors(expedition_total_floors());
         setScenario(loadDraft() ?? createDefaultScenario(simCatalog.pieces, catalog));
         try {
@@ -155,14 +171,27 @@ export function ExpeditionDebugger() {
     [scenario],
   );
 
-  const persist = useCallback((game: WebGame) => {
+  const saveDebugGame = useCallback((game: WebGame) => {
     void localRunSaves.save("debugger", { state: game.export_state(), developerRun: true }).then(() => {
       setHasSavedRun(true);
       setSaveNotice("");
     }, () => setSaveNotice("디버거 원정을 브라우저에 저장하지 못했습니다."));
   }, []);
 
-  function installGame(game: WebGame, source: "start" | "resume") {
+  const persist = useCallback((game: WebGame) => {
+    if (!playtest) saveDebugGame(game);
+  }, [playtest, saveDebugGame]);
+
+  function startPlaytest(entry: PlaytestPreset, enemy: boolean) {
+    try {
+      installGame(WebGame.start_playtest_preset(entry.id, enemy), "resume", { entry, enemy });
+    } catch (cause) {
+      setError(String(cause));
+    }
+  }
+
+  function installGame(game: WebGame, source: "start" | "resume", preset: typeof playtest = null) {
+    setPlaytest(preset);
     engine.current?.free();
     engine.current = game;
     const currentSnapshot = JSON.parse(game.snapshot()) as Snapshot;
@@ -174,7 +203,7 @@ export function ExpeditionDebugger() {
     present(currentSnapshot, null, source);
     setScreen("run");
     setError("");
-    if (source === "start") persist(game);
+    if (source === "start") saveDebugGame(game);
   }
 
   const send = useCallback(
@@ -184,10 +213,14 @@ export function ExpeditionDebugger() {
       const before = JSON.parse(game.snapshot()) as Snapshot;
       try {
         const next = JSON.parse(game.dispatch(JSON.stringify(command))) as Snapshot;
+        if (command.type === "sync_battle_timer" && next.phase === "combat") {
+          persist(game);
+          return true;
+        }
         setSnapshot(next);
         setLastDispatch({ sequence: ++sequence.current, before, next });
         present(next, before, command, directDrag);
-        if (command.type === "abandon_expedition") {
+        if (!playtest && command.type === "abandon_expedition") {
           void localRunSaves.clear("debugger").then(() => {
             setHasSavedRun(false);
             setSaveNotice("");
@@ -202,7 +235,7 @@ export function ExpeditionDebugger() {
         return false;
       }
     },
-    [persist, present],
+    [persist, present, playtest],
   );
 
   const debugDispatch = useCallback(
@@ -283,6 +316,39 @@ export function ExpeditionDebugger() {
     setScenario((current) => (current ? updater(current) : current));
   }
 
+  async function importLobby() {
+    try {
+      const saved = await localProfileSaves.load();
+      if (!saved) {
+        setFormationNotice("저장된 로비 프로필이 없어 현재 편성을 유지합니다.");
+        return;
+      }
+      const profile = WebProfile.restore_state(saved);
+      try {
+        const view: ProfileSnapshot = JSON.parse(profile.snapshot());
+        if (!view.starting_position.length) {
+          setFormationNotice("로비 출정 진형이 비어 있어 현재 편성을 유지합니다.");
+          return;
+        }
+        const formation = lobbyRoster(view, pieceCatalog);
+        updateScenario((cur) => ({
+          ...cur, ...formation, statuses: {}, carriedHealth: {}, carriedAttack: {},
+        }));
+        setSelectedPieceId(null);
+        setBrushKind(null);
+        setFormationNotice(`로비 출정 진형 ${formation.roster.length}기를 불러왔습니다.`);
+      } finally {
+        profile.free();
+      }
+    } catch (cause) {
+      setFormationNotice(`현재 편성을 유지합니다. ${String(cause)}`);
+    }
+  }
+
+  const seed = scenario?.seed;
+  const bossLineup = useMemo<number[]>(() => seed === undefined
+    ? [] : JSON.parse(expedition_debug_boss_lineup(seed >>> 0)), [seed]);
+  const ascension = debugCatalog?.ascension_entries.find((entry) => entry.level === scenario?.ascension);
   const pieceMap = useMemo(
     () => new Map(pieceCatalog.map((entry) => [entry.kind, entry])),
     [pieceCatalog],
@@ -326,7 +392,7 @@ export function ExpeditionDebugger() {
     };
 
     return (
-      <section className="ed-run" aria-label="실제 게임 화면" data-stage={isDarkPhase ? "dark" : "light"}>
+      <section className="ed-run" data-playtest={Boolean(playtest)} aria-label="실제 게임 화면" data-stage={isDarkPhase ? "dark" : "light"}>
         <FloorOverlay
           floorTransition={presentation.floorTransition}
           skipFloorTransition={presentation.skipFloorTransition}
@@ -374,6 +440,8 @@ export function ExpeditionDebugger() {
         />
 
         <InGameToolbar
+          key={`tools-${revision}`}
+          playtest={playtest && { ...playtest, catalog, start: startPlaytest }}
           snapshot={snapshot}
           debugCatalog={debugCatalog}
           isDarkPhase={isDarkPhase}
@@ -456,7 +524,7 @@ export function ExpeditionDebugger() {
         </div>
       )}
 
-      <section className="ed-start-settings" aria-label="출발 환경">
+      {activeTab !== "playtest" && <section className="ed-start-settings" aria-label="출발 환경">
         <div className="ed-env-controls">
           <div className="ed-env-item">
             <span>출발 층</span>
@@ -498,8 +566,28 @@ export function ExpeditionDebugger() {
               </button>
             </div>
           </div>
+          <div className="ed-env-item">
+            <span>승천</span>
+            <div className="ed-chip-tabs" role="group" aria-label="승천 단계 선택">
+              {debugCatalog.ascension_entries.map(({ level }) => (
+                <button key={level} type="button" aria-pressed={level === scenario.ascension}
+                  className={level === scenario.ascension ? "is-active" : ""}
+                  onClick={() => updateScenario((cur) => ({ ...cur, ascension: level }))}>
+                  {level}단계
+                </button>
+              ))}
+            </div>
+          </div>
+          {ascension && <p className="ed-ascension" aria-live="polite">
+            {[
+              ascension.battle_time_limit_ms && `아군 턴 누적 ${ascension.battle_time_limit_ms / 60000}분`,
+              ascension.enemy_budget_bonus_percent && `일반·정예 편성 예산 +${ascension.enemy_budget_bonus_percent}%`,
+              ascension.shop_markup_percent && `상점 가격·새로고침 +${ascension.shop_markup_percent}%`,
+              !ascension.revive_on_floor_change && "층 이동 시 자동 부활 없음",
+            ].filter(Boolean).join(" · ") || "승천 제약 없음"}
+          </p>}
         </div>
-      </section>
+      </section>}
 
       <nav className="ed-lobby-tabs" aria-label="원정 준비 단계">
         <button
@@ -508,7 +596,7 @@ export function ExpeditionDebugger() {
           aria-selected={activeTab === "formation"}
           onClick={() => setActiveTab("formation")}
         >
-          <span>1. 아군 편성 보드</span>
+          <span>1. 진형·자원 편성</span>
           <small>{scenario.roster.filter((p) => p.alive).length}기 배치 · 금화 {scenario.gold}</small>
         </button>
         <button
@@ -526,9 +614,16 @@ export function ExpeditionDebugger() {
               : "자동 생성 지도"}
           </small>
         </button>
+        <button type="button" className={activeTab === "playtest" ? "is-active" : ""}
+          aria-selected={activeTab === "playtest"} onClick={() => setActiveTab("playtest")}>
+          <span>3. 전투 프리셋 보드</span>
+          <small>{catalog.length}개 보드</small>
+        </button>
       </nav>
 
-      {activeTab === "formation" ? (
+      {activeTab === "playtest" ? (
+        <PlaytestPresetBoard catalog={catalog} start={startPlaytest} />
+      ) : activeTab === "formation" ? (
         <div className="ed-formation-layout">
           <PiecePalette
             pieces={pieceCatalog}
@@ -537,7 +632,9 @@ export function ExpeditionDebugger() {
           />
 
           <div className="ed-panel ed-board-center">
+            {formationNotice && <p className="ed-inline-hint" role="status">{formationNotice}</p>}
             <FormationBoard
+              onImportLobby={importLobby}
               roster={scenario.roster}
               kingId={scenario.kingId}
               statuses={scenario.statuses}
@@ -552,7 +649,7 @@ export function ExpeditionDebugger() {
                   if (cur.roster.some((p) => p.file === file && p.rank === rank)) return cur;
                   return {
                     ...cur,
-                    roster: [...cur.roster, { id: newId, kind, file, rank, alive: true }],
+                    roster: [...cur.roster, { id: newId, kind, file, rank, alive: true, random_abilities: [] }],
                   };
                 });
                 setSelectedPieceId(newId);
@@ -580,6 +677,7 @@ export function ExpeditionDebugger() {
                 }));
               }}
               onResetDefault={() => {
+                setFormationNotice("");
                 const { roster, kingId } = createDefaultRoster(starters);
                 updateScenario((cur) => ({
                   ...cur,
@@ -610,6 +708,12 @@ export function ExpeditionDebugger() {
             {selectedEditorPiece && (
               <PieceConfigPopover
                 piece={selectedEditorPiece}
+                debugCatalog={debugCatalog}
+                onAbilities={(random_abilities) => updateScenario((cur) => ({
+                  ...cur,
+                  roster: cur.roster.map((piece) => piece.id === selectedEditorPiece.id
+                    ? { ...piece, random_abilities } : piece),
+                }))}
                 pieceMeta={pieceMap.get(selectedEditorPiece.kind)}
                 isRoyal={scenario.kingId === selectedEditorPiece.id}
                 canRemove={
@@ -720,6 +824,7 @@ export function ExpeditionDebugger() {
           encounters={activeEncounters}
           pieceCatalog={pieceCatalog}
           roster={scenario.roster}
+          bossPreview={`${scenario.floor}층 · 시드 #${scenario.seed} · ${pieceMap.get(bossLineup[scenario.floor - 1])?.name ?? "미배정"}`}
           maxFloors={maxFloors}
           onToggleCustomMap={(useCustomMap) =>
             updateScenario((cur) => ({
@@ -757,6 +862,7 @@ export function ExpeditionDebugger() {
             const loaded = JSON.parse(JSON.stringify(preset.state)) as ScenarioState;
             setSelectedPieceId(null);
             setBrushKind(null);
+            setFormationNotice("");
             setScenario(loaded);
             setPresetDrawerOpen(false);
           }}

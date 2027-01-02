@@ -21,10 +21,10 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     abilities: &[AbilityDefinition::corpse(
         "dancer_move_rights",
         AbilityTargeting::Actor,
-        &[AbilityEffect::GrantMoveRights(1)],
+        &[AbilityEffect::GrantFreeMoves(1)],
     ).with_presentation(super::presentation::MASKED_DANCER_MOVE_RIGHT)],
     value: 45,
-    description: "나이트 행마와 주변 8칸 시체 포획. 시체 섭취의 부정적 효과를 받지 않고 포획 시 행마권 1을 얻습니다.",
+    description: "나이트 행마와 주변 8칸 시체 포획. 시체 섭취의 부정적 효과를 받지 않고 포획 시 이번 턴 무료 이동 1회를 얻습니다.",
     family: super::PieceFamily::Knight,
     ..PieceDefinition::new(MASKED_DANCER, "masked_dancer", "가면의 무희", movement)
 };

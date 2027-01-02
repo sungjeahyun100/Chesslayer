@@ -75,8 +75,17 @@ impl Battle {
                     movement.contact(step.take, victim, ActionResult::Hit);
                     apply_default_action(&mut self.board, &DefaultAction::one(step.clone()))?;
                     self.boss_on_death(victim, step.take);
+                    // A priest may still be waiting for the recipient to be chosen.
+                    // Check the reward definition before resolving the meal.
+                    let grants_free_moves = self.uses_mana_movement()
+                        && self.piece_abilities(captor).iter().any(|ability| {
+                            ability.trigger == crate::AbilityTrigger::AfterCorpseCapture
+                                && ability.effects.iter().any(|effect| {
+                                    matches!(effect, crate::AbilityEffect::GrantFreeMoves(_))
+                                })
+                        });
                     self.eat_corpse(captor.id)?;
-                    self.forced_turn_end = true;
+                    self.forced_turn_end |= !grants_free_moves;
                 } else {
                     let origin = self.movement_capture_origin(captor);
                     let mut health_after = 0;

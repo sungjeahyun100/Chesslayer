@@ -1,8 +1,12 @@
 use super::*;
+mod custom;
+pub use custom::{CustomEncounterSpec, DebugCellEffect, DebugEnemyPiece};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BattleSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_encounter: Option<CustomEncounterSpec>,
     #[serde(default)]
     pub encounter: Option<usize>,
     #[serde(default)]
@@ -231,20 +235,18 @@ pub(in crate::game) fn node_content(
                 Some(NodeSpec::Battle(battle)) => Some(battle),
                 _ => None,
             };
-            let encounter = if let Some(index) = battle.and_then(|battle| battle.encounter) {
+            let encounter = battle.and_then(|battle| battle.encounter);
+            if let Some(custom) = battle.and_then(|b| b.custom_encounter.as_ref()) {
+                if encounter.is_some() {
+                    return Err("전투 상대를 하나만 지정하세요.".into());
+                }
+                custom.validate()?;
+            }
+            if let Some(index) = encounter {
                 game.encounter_definition(index)
                     .filter(|encounter| NodeKind::from(encounter.tier) == kind)
-                    .ok_or("노드 종류와 전투 상대 등급이 다르거나 조우가 등록되지 않았습니다.")?
-            } else {
-                let choices = content::dungeons::registry()
-                    .by_position(game.floor.saturating_sub(1).min(2) as usize)
-                    .expect("three authored encounter groups")
-                    .encounters_for_kind(kind);
-                if choices.is_empty() {
-                    return Err("이 노드 종류에 맞는 전투 상대가 없습니다.".into());
-                }
-                &choices[rng.index(choices.len())]
-            };
+                    .ok_or("노드 종류와 전투 상대 등급이 다르거나 조우가 등록되지 않았습니다.")?;
+            }
             if battle
                 .and_then(|battle| battle.rules_floor)
                 .is_some_and(|floor| floor == 0 || u32::from(floor) > EXPEDITION_FLOORS)
@@ -256,7 +258,7 @@ pub(in crate::game) fn node_content(
                     reward.resolve(game)?;
                 }
             }
-            (Some(encounter.index), None)
+            (encounter, None)
         }
         (NodeKind::Rest, None | Some(NodeSpec::Rest))
         | (NodeKind::Event, None | Some(NodeSpec::Event { .. }))

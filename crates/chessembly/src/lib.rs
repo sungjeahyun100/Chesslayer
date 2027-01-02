@@ -1,7 +1,10 @@
 //! 보드를 변경하지 않고 체섬블리 액션 후보를 생성한다.
 mod action;
 mod board;
-pub use action::{apply_default_action, ActionError, ActionStep, DefaultAction, Effect};
+pub use action::{
+    apply_default_action, ActionError, ActionStep, BouncePoint, BounceSurface, DefaultAction,
+    Effect,
+};
 pub use board::{Board, BoardError, Piece, PieceId, PieceType, PlayerId, Position};
 use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -256,6 +259,11 @@ impl Program {
                     }
                     let mut child = frames[top].clone();
                     // 자식 블록은 현재 좌표를 이어받고 조건을 참으로 시작한다.
+                    if let Some(bounce) = child.pending_bounce.take() {
+                        if child.bounces.last() != Some(&bounce) {
+                            child.bounces.push(bounce);
+                        }
+                    }
                     child.state = true;
                     child.close = n.partner;
                     frames.push(child);
@@ -288,9 +296,15 @@ impl Program {
                     continue;
                 }
                 match op {
-                    "not" => frames[top].state = !frames[top].state,
+                    "not" => {
+                        frames[top].state = !frames[top].state;
+                        frames[top].pending_bounce = None;
+                    }
                     "true" => frames[top].state = true,
-                    "false" => frames[top].state = false,
+                    "false" => {
+                        frames[top].state = false;
+                        frames[top].pending_bounce = None;
+                    }
                     "write" => registers[slot(n)] = Some(frames[top].state),
                     "read" | "read-and" | "read-or" | "read-xor" => {
                         let value = registers[slot(n)]
@@ -351,6 +365,8 @@ impl Program {
                         frames[top].pos =
                             anchors[slot(n)].ok_or_else(|| Error::UninitializedAnchor(a(n, 0)))?;
                         frames[top].route = None;
+                        frames[top].bounces.clear();
+                        frames[top].pending_bounce = None;
                     }
                     "absolute" | "absolute-x" | "absolute-y" => {
                         let current = frames[top].pos;
@@ -369,8 +385,11 @@ impl Program {
                             frames[top].pos = q;
                             // Absolute coordinates may teleport; no traversed route is known.
                             frames[top].route = None;
+                            frames[top].bounces.clear();
+                            frames[top].pending_bounce = None;
                         } else {
-                            frames[top].state = false
+                            frames[top].state = false;
+                            frames[top].pending_bounce = None;
                         }
                     }
                     _ => {
@@ -391,8 +410,24 @@ impl Program {
                         let piece_wall = free_piece_wall
                             || (wall_name.is_some() && wall_name == wall_piece.as_deref());
                         if op == "barrier" {
-                            frames[top].free_move |= free_piece_wall;
-                            frames[top].state = w != Wall::None || piece_wall;
+                            if w != Wall::None || piece_wall {
+                                frames[top].free_move |= free_piece_wall;
+                                frames[top].state = true;
+                                frames[top].pending_bounce = Some(BouncePoint {
+                                    at: frames[top].pos,
+                                    wall: (w == Wall::None).then_some(q),
+                                    surface: if w != Wall::None {
+                                        BounceSurface::Edge
+                                    } else if free_piece_wall {
+                                        BounceSurface::FreeWallPiece
+                                    } else {
+                                        BounceSurface::WallPiece
+                                    },
+                                });
+                            } else {
+                                frames[top].state = false;
+                                frames[top].pending_bounce = None;
+                            }
                         } else if wall_op(op) {
                             frames[top].state = wall_test(op, w)
                         } else if w != Wall::None {
@@ -422,6 +457,8 @@ impl Program {
                                 "anchor" => {
                                     frames[top].pos = q;
                                     frames[top].route = None;
+                                    frames[top].bounces.clear();
+                                    frames[top].pending_bounce = None;
                                 }
                                 "peek" => {
                                     if occupant.is_some() {
@@ -429,6 +466,8 @@ impl Program {
                                     } else {
                                         frames[top].pos = q;
                                         frames[top].route = None;
+                                        frames[top].bounces.clear();
+                                        frames[top].pending_bounce = None;
                                     }
                                 }
                                 "move" => {
@@ -436,6 +475,7 @@ impl Program {
                                         frames[top].state = false
                                     } else {
                                         frames[top].pos = q;
+                                        frames[top].pending_bounce = None;
                                         extend_route(&mut frames[top].route, q);
                                         emit(
                                             out,
@@ -443,6 +483,7 @@ impl Program {
                                             trans,
                                             frames[top].route.as_deref(),
                                             frames[top].free_move,
+                                            &frames[top].bounces,
                                         )
                                     }
                                 }
@@ -451,6 +492,7 @@ impl Program {
                                         frames[top].state = false
                                     } else {
                                         frames[top].pos = q;
+                                        frames[top].pending_bounce = None;
                                         extend_route(&mut frames[top].route, q);
                                         emit(
                                             out,
@@ -458,6 +500,7 @@ impl Program {
                                             trans,
                                             frames[top].route.as_deref(),
                                             frames[top].free_move,
+                                            &frames[top].bounces,
                                         );
                                         if enemy {
                                             frames[top].state = false
@@ -469,6 +512,7 @@ impl Program {
                                         frames[top].state = false
                                     } else {
                                         frames[top].pos = q;
+                                        frames[top].pending_bounce = None;
                                         if enemy {
                                             let mut take_route = frames[top].route.clone();
                                             extend_route(&mut take_route, q);
@@ -478,6 +522,7 @@ impl Program {
                                                 trans,
                                                 take_route.as_deref(),
                                                 frames[top].free_move,
+                                                &frames[top].bounces,
                                             );
                                             frames[top].has_take = true;
                                             frames[top].take = q
@@ -494,11 +539,13 @@ impl Program {
                                             trans,
                                             None,
                                             frames[top].free_move,
+                                            &[],
                                         )
                                     }
                                 }
                                 "shift" => {
                                     frames[top].pos = q;
+                                    frames[top].pending_bounce = None;
                                     if occupant.is_some() {
                                         emit(
                                             out,
@@ -506,6 +553,7 @@ impl Program {
                                             trans,
                                             None,
                                             frames[top].free_move,
+                                            &[],
                                         )
                                     }
                                 }
@@ -518,6 +566,7 @@ impl Program {
                                     } else {
                                         let victim = frames[top].take;
                                         frames[top].pos = q;
+                                        frames[top].pending_bounce = None;
                                         extend_route(&mut frames[top].route, q);
                                         if let Some(i) = out.iter().position(|x: &DefaultAction| {
                                             x.continuation.is_empty()
@@ -533,6 +582,7 @@ impl Program {
                                             trans,
                                             frames[top].route.as_deref(),
                                             frames[top].free_move,
+                                            &frames[top].bounces,
                                         )
                                     }
                                 }
@@ -557,6 +607,8 @@ struct Frame {
     close: usize,
     route: Option<Vec<Position>>,
     free_move: bool,
+    bounces: Vec<BouncePoint>,
+    pending_bounce: Option<BouncePoint>,
 }
 struct ExecutionContext {
     frames: Vec<Frame>,
@@ -578,6 +630,8 @@ impl ExecutionContext {
                 close: 0,
                 route: Some(vec![origin]),
                 free_move: false,
+                bounces: Vec::new(),
+                pending_bounce: None,
             }],
             registers: [None; SLOT_COUNT],
             anchors: [None; SLOT_COUNT],
@@ -611,11 +665,13 @@ fn emit(
     t: &Option<String>,
     route: Option<&[Position]>,
     free_move: bool,
+    bounces: &[BouncePoint],
 ) {
     step.transition = t.clone();
     let mut action = DefaultAction::one(step);
     action.route = route.map(|r| r.to_vec());
     action.free_move = free_move;
+    action.bounces = bounces.to_vec();
     out.push(action)
 }
 

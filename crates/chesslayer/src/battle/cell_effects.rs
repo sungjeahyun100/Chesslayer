@@ -67,6 +67,7 @@ pub(crate) enum CellEffectStacking {
 pub(crate) struct CellEffectDefinition {
     pub id: CellEffectId,
     pub trigger: CellEffectTrigger,
+    pub apply_to_current_occupant: bool,
     pub duration: CellEffectDuration,
     pub stacking: CellEffectStacking,
     /// Optional event that consumes the instance before the effect runs. Round
@@ -137,17 +138,27 @@ impl Battle {
         };
         self.mechanics.next_cell_effect_sequence += 1;
         let effects = self.mechanics.cell_effects.entry(index).or_default();
-        if !matches!(definition.stacking, CellEffectStacking::Independent) {
-            if let Some(current) = effects.iter_mut().find(|effect| effect.id == id) {
-                if matches!(definition.stacking, CellEffectStacking::Replace)
-                    || current.expires_at_round < expires_at_round
+        match effects.iter_mut().find(|effect| effect.id == id) {
+            Some(current) if !matches!(definition.stacking, CellEffectStacking::Independent) => {
+                if matches!(definition.stacking, CellEffectStacking::KeepLongest)
+                    && current.expires_at_round >= expires_at_round
                 {
-                    *current = instance;
+                    return Ok(());
                 }
-                return Ok(());
+                *current = instance;
+            }
+            _ => effects.push(instance),
+        }
+        // Placement is not movement. Only activate the newly installed instance.
+        if definition.apply_to_current_occupant {
+            if let Some(piece) = self.board.piece_at(at)? {
+                if (definition.condition)(self, instance, piece, at) {
+                    self.with_capture_origin(CaptureOrigin::from_cell(source), |battle| {
+                        (definition.effect)(battle, instance, piece, at)
+                    })?;
+                }
             }
         }
-        effects.push(instance);
         Ok(())
     }
 

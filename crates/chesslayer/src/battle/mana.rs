@@ -16,6 +16,18 @@ pub struct ManaPolicy {
     pub turn_start: ManaRecovery,
 }
 
+impl ManaPolicy {
+    pub(crate) fn with_bonus(mut self, bonus: i32) -> Self {
+        self.initial = self.initial.saturating_add_signed(bonus);
+        match &mut self.turn_start {
+            ManaRecovery::Reset(amount) | ManaRecovery::Add(amount) => {
+                *amount = amount.saturating_add_signed(bonus);
+            }
+        }
+        self
+    }
+}
+
 /// Standard class costs. Modes may select their own cost function.
 pub fn class_mana_cost(battle: &Battle, piece: Piece) -> u32 {
     if battle.is_royal_piece(piece.id) {
@@ -76,14 +88,9 @@ impl Battle {
     }
 
     pub fn effective_mana_policy(&self) -> Option<ManaPolicy> {
-        let mut policy = self.rules.mana?;
-        let bonus = self.living_player_max_mana_bonus();
-        policy.initial = policy.initial.saturating_add_signed(bonus);
-        policy.turn_start = match policy.turn_start {
-            ManaRecovery::Reset(amount) => ManaRecovery::Reset(amount.saturating_add_signed(bonus)),
-            ManaRecovery::Add(amount) => ManaRecovery::Add(amount.saturating_add_signed(bonus)),
-        };
-        Some(policy)
+        let policy = self.rules.mana?;
+        let bonus = self.living_player_max_mana_bonus() + self.relic_mana_bonus();
+        Some(policy.with_bonus(bonus))
     }
 
     pub fn mana(&self) -> Option<u32> {
@@ -128,6 +135,15 @@ impl Battle {
         self.turn == PLAYER && self.uses_mana_movement()
     }
 
+    pub(super) fn free_moves(&self, id: crate::PieceId) -> u8 {
+        let charges = self.combat_stats.get(&id).map_or(0, |s| s.free_moves);
+        let relics = &self.mechanics.relic_state;
+        // Rook and frenzy waive the next move only, even when it is already free.
+        let next_free = relics.free_rook == Some(id)
+            || relics.frenzy.get(&id).is_some_and(|&moves| moves > 0);
+        charges.max(u8::from(next_free))
+    }
+
     pub fn move_mana_cost(&self, piece: Piece) -> Option<u32> {
         if piece.owner != PLAYER {
             return None;
@@ -137,10 +153,7 @@ impl Battle {
             movement => movement.mana_cost_for_kind(piece.kind)?,
         };
         let relics = &self.mechanics.relic_state;
-        if relics.split_pawns.contains(&piece.id)
-            || relics.free_rook == Some(piece.id)
-            || relics.frenzy.get(&piece.id).is_some_and(|&moves| moves > 0)
-        {
+        if self.free_moves(piece.id) > 0 || relics.split_pawns.contains(&piece.id) {
             return Some(0);
         }
         let cost = base.saturating_add_signed(self.piece_move_mana_delta(piece.id));

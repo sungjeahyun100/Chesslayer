@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RelicIcon } from "./ContentArt";
+import { rarityNames } from "./rarity";
+import type { Rarity } from "./types";
 import { ManaIcon } from "./components/ManaIcon";
 import { UnitDetailViewer } from "./components/UnitDetailViewer";
 import {
@@ -8,7 +11,7 @@ import {
   type CodexPieceRecord,
 } from "./components/codexData";
 import type { EncounterEntry } from "./encounters";
-import { mergeStatusCatalog, statusCatalog, type StatusCatalogEntry } from "./game/statusCatalog";
+import { statusCatalog } from "./game/statusCatalog";
 import { PieceImage } from "./PieceImage";
 import type { ActiveAbilityInfo, PiecePresentation, ProfileSnapshot } from "./types";
 
@@ -43,24 +46,34 @@ export interface CompendiumPiece {
   }[];
 }
 
-const categoryNames = { pieces: "기물", abilities: "특수능력", statuses: "상태이상" } as const;
+export interface CompendiumRelic {
+  id: string;
+  name: string;
+  description: string;
+  rarity: Rarity;
+  kind: "active" | "passive";
+  activation: string | null;
+}
+
+const relicKinds = { active: "액티브", passive: "패시브" };
+const categoryNames = { pieces: "기물", relics: "유물", abilities: "특수능력", statuses: "상태이상" } as const;
 type Category = keyof typeof categoryNames;
 type FactionFilter = "all" | "ally" | "enemy";
 type TierFilter = "all" | "base" | "upgraded";
 
 interface CompendiumProps {
+  relics: CompendiumRelic[];
   pieces: CompendiumPiece[];
   encounters: EncounterEntry[];
-  encounterStatuses?: StatusCatalogEntry[];
   profileSnapshot?: ProfileSnapshot | null;
   developerMode?: boolean;
   onBack: () => void;
 }
 
 export function Compendium({
+  relics,
   pieces,
   encounters,
-  encounterStatuses = [],
   profileSnapshot = null,
   developerMode = false,
   onBack,
@@ -74,11 +87,15 @@ export function Compendium({
   const [selectedPieceKind, setSelectedPieceKind] = useState<number | null>(null);
   const [tierOverrideKind, setTierOverrideKind] = useState<number | null>(null);
   const [selectedAbilityId, setSelectedAbilityId] = useState<string | null>(null);
-  const [selectedStatusKind, setSelectedStatusKind] = useState<string>(statusCatalog[0].kind);
+  const [selectedStatusKind, setSelectedStatusKind] = useState<string | null>(null);
+
+  const [rarity, setRarity] = useState("all");
+  const [relicKind, setRelicKind] = useState("all");
+  const [selectedRelicId, setSelectedRelicId] = useState<string | null>(null);
 
   const railRef = useRef<HTMLElement | null>(null);
 
-  const allStatuses = useMemo(() => mergeStatusCatalog(encounterStatuses), [encounterStatuses]);
+  const allStatuses = statusCatalog;
   const codexIndex = useMemo(
     () => buildCodexIndex({ pieces, encounters, profileSnapshot, developerMode }),
     [pieces, encounters, profileSnapshot, developerMode],
@@ -94,6 +111,13 @@ export function Compendium({
   );
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
+
+  const visibleRelics = useMemo(() => relics.filter((relic) =>
+    (rarity === "all" || relic.rarity === rarity)
+    && (relicKind === "all" || relic.kind === relicKind)
+    && [relic.name, relic.description].some((text) => text.toLowerCase().includes(trimmedQuery))
+  ), [relics, rarity, relicKind, trimmedQuery]);
+  const selectedRelic = visibleRelics.find((r) => r.id === selectedRelicId) ?? visibleRelics[0];
 
   // Filtered pieces for left rail
   const visiblePieceRecords = useMemo(() => {
@@ -309,6 +333,12 @@ export function Compendium({
         const nextKind = visiblePieceRecords[nextIdx].piece.kind;
         selectPieceFromRail(nextKind);
         scrollRailItemIntoView(`[data-codex-kind="${nextKind}"]`);
+      } else if (category === "relics" && selectedRelic) {
+        event.preventDefault();
+        const index = visibleRelics.indexOf(selectedRelic);
+        const next = visibleRelics[(index + delta + visibleRelics.length) % visibleRelics.length];
+        setSelectedRelicId(next.id);
+        scrollRailItemIntoView(`[data-codex-relic="${CSS.escape(next.id)}"]`);
       } else if (category === "abilities" && visibleAbilities.length > 0) {
         event.preventDefault();
         const curIdx = selectedAbility
@@ -341,6 +371,8 @@ export function Compendium({
     visiblePieceRecords,
     selectedRailRecord,
     selectPieceFromRail,
+    visibleRelics,
+    selectedRelic,
     visibleAbilities,
     selectedAbility,
     visibleStatuses,
@@ -392,7 +424,7 @@ export function Compendium({
               aria-label={`${categoryNames[category]} 찾기`}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="이름 검색"
+              placeholder={category === "relics" ? "이름·설명 검색" : "이름 검색"}
             />
           </div>
 
@@ -440,8 +472,26 @@ export function Compendium({
             </div>
           )}
 
+          {category === "relics" && (
+            <div className="codex-filters">
+              {[
+                { label: "희귀도 필터", options: rarityNames, value: rarity, change: setRarity },
+                { label: "유형 필터", options: relicKinds, value: relicKind, change: setRelicKind },
+              ].map(({ label, options, value, change }) => (
+                <div key={label} className="codex-filter-pills" role="group" aria-label={label}>
+                  {Object.entries({ all: "전체", ...options }).map(([id, name]) => (
+                    <button key={id} type="button" aria-pressed={value === id}
+                      className={value === id ? "selected" : ""} onClick={() => change(id)}>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+
           <span className="codex-collection-pill" data-testid="codex-collection-rate">
-            발견 {unlockedCount}/{codexIndex.records.length}
+            {category === "relics" ? `유물 ${visibleRelics.length}/${relics.length}` : `발견 ${unlockedCount}/${codexIndex.records.length}`}
           </span>
 
           <button
@@ -511,6 +561,28 @@ export function Compendium({
               {visiblePieceRecords.length === 0 && (
                 <p className="codex-rail-empty">조건에 맞는 기물이 없습니다.</p>
               )}
+            </nav>
+          )}
+
+          {category === "relics" && (
+            <nav className="codex-rail-list" aria-label="유물 선택">
+              <div className="codex-rail-group">
+                {visibleRelics.map((relic) => (
+                  <button key={relic.id} type="button" data-codex-relic={relic.id}
+                    data-rarity={relic.rarity} aria-pressed={selectedRelic === relic}
+                    className={`codex-rail-item${selectedRelic === relic ? " selected" : ""}`}
+                    onClick={() => setSelectedRelicId(relic.id)}>
+                    <span className="codex-rail-glyph" aria-hidden="true">
+                      <RelicIcon id={relic.id} name={relic.name} />
+                    </span>
+                    <span className="codex-rail-text">
+                      <strong>{relic.name}</strong>
+                      <small>{rarityNames[relic.rarity]} · {relicKinds[relic.kind]}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {!visibleRelics.length && <p className="codex-rail-empty">조건에 맞는 유물이 없습니다.</p>}
             </nav>
           )}
 
@@ -617,6 +689,28 @@ export function Compendium({
               </div>
             )
           )}
+
+          {category === "relics" && (selectedRelic ? (
+            <article className="codex-subtab-detail compendium-relic-detail"
+              data-rarity={selectedRelic.rarity} key={selectedRelic.id} aria-live="polite">
+              <header className="codex-subtab-head">
+                <span className="codex-subtab-icon" aria-hidden="true">
+                  <RelicIcon id={selectedRelic.id} name={selectedRelic.name} />
+                </span>
+                <div>
+                  <div className="inspection-item-title">
+                    <span className={`kind-tag ${selectedRelic.kind}`}>{relicKinds[selectedRelic.kind]}</span>
+                    <span className="relic-rarity">{rarityNames[selectedRelic.rarity]}</span>
+                  </div>
+                  <h2>{selectedRelic.name}</h2>
+                </div>
+              </header>
+              <dl className="codex-status-dl">
+                <div><dt>발동 조건</dt><dd>{selectedRelic.activation ?? "자동 발동"}</dd></div>
+                <div><dt>효과</dt><dd>{selectedRelic.description}</dd></div>
+              </dl>
+            </article>
+          ) : <div className="codex-empty-stage">표시할 유물이 없습니다.</div>)}
 
           {category === "abilities" && (
             selectedAbility ? (

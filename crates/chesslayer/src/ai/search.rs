@@ -1,5 +1,10 @@
 //! Iterative deepening, alpha-beta windows and a node-limited transposition table.
-use super::{legal, standard::Standard, Budget, EnemyIntent, IntentSlot, WIN};
+use super::{
+    evaluation::{CERTAIN_WIN_FLOOR, WIN_STEP_PENALTY},
+    legal,
+    standard::Standard,
+    Budget, EnemyIntent, IntentSlot, WIN,
+};
 use crate::{
     battle::{GeneratedBattleAction, ENEMY},
     Battle, BattleAction, Error, Phase,
@@ -7,6 +12,26 @@ use crate::{
 use serde::Serialize;
 use std::collections::HashMap;
 const INF: i32 = WIN + 100_000;
+
+fn decay_terminal(score: i32) -> i32 {
+    if score >= CERTAIN_WIN_FLOOR {
+        (score - WIN_STEP_PENALTY).max(CERTAIN_WIN_FLOOR)
+    } else if score <= -CERTAIN_WIN_FLOOR {
+        (score + WIN_STEP_PENALTY).min(-CERTAIN_WIN_FLOOR)
+    } else {
+        score
+    }
+}
+
+fn shift_bound(bound: i32) -> i32 {
+    if bound >= CERTAIN_WIN_FLOOR - WIN_STEP_PENALTY {
+        bound.saturating_add(WIN_STEP_PENALTY).min(INF)
+    } else if bound <= -(CERTAIN_WIN_FLOOR - WIN_STEP_PENALTY) {
+        bound.saturating_sub(WIN_STEP_PENALTY).max(-INF)
+    } else {
+        bound
+    }
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub(super) struct ActionRank {
@@ -114,14 +139,24 @@ impl<'policy> Search<'policy> {
         intent: Option<usize>,
     ) -> Result<Vec<GeneratedBattleAction<'a>>, Error> {
         if let Some(index) = intent {
-            let Some(slot) = self
-                .intents
-                .get(index)
-                .filter(|slot| slot.intent != EnemyIntent::Wait)
-            else {
+            let Some(slot) = self.intents.get(index) else {
                 return Ok(vec![]);
             };
             let mut actions = legal(battle)?;
+            if !battle.is_time_stopped(ENEMY) {
+                let mut wins = Vec::new();
+                for action in &actions {
+                    if super::is_immediate_enemy_win(action)? {
+                        wins.push(action.clone());
+                    }
+                }
+                if !wins.is_empty() {
+                    return Ok(wins);
+                }
+            }
+            if slot.intent == EnemyIntent::Wait {
+                return Ok(vec![]);
+            }
             actions.retain(|a| slot.accepts(battle, a.action()));
             if slot.intent == EnemyIntent::Move {
                 if let Some(prefer) = battle
@@ -264,11 +299,8 @@ impl<'policy> Search<'policy> {
             next.end_turn()?;
         }
         let changed = next.turn != battle.turn;
-        let (a, b) = if changed {
-            (-beta, -alpha)
-        } else {
-            (alpha, beta)
-        };
+        let (a, b) = (shift_bound(alpha), shift_bound(beta));
+        let (a, b) = if changed { (-b, -a) } else { (a, b) };
         Ok(self
             .score(
                 &next,
@@ -278,7 +310,7 @@ impl<'policy> Search<'policy> {
                 b,
                 intent.filter(|_| !changed).map(|index| index + 1),
             )?
-            .map(|score| if changed { -score } else { score }))
+            .map(|score| decay_terminal(if changed { -score } else { score })))
     }
     fn score(
         &mut self,
@@ -419,7 +451,7 @@ impl<'policy> Search<'policy> {
                 let (a, b) = if chance_node {
                     (-INF, INF)
                 } else {
-                    (alpha, beta)
+                    (shift_bound(alpha), shift_bound(beta))
                 };
                 let (a, b) = if changed { (-b, -a) } else { (a, b) };
                 let value = self.score(
@@ -430,7 +462,7 @@ impl<'policy> Search<'policy> {
                     b,
                     intent.filter(|_| !changed).map(|index| index + 1),
                 )?;
-                Ok(value.map(|score| if changed { -score } else { score }))
+                Ok(value.map(|score| decay_terminal(if changed { -score } else { score })))
             })
     }
     fn order(

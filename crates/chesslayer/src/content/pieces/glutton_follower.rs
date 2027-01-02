@@ -12,7 +12,7 @@ const CORPSE_REWARD: AbilityDefinition = AbilityDefinition {
     trigger: AbilityTrigger::AfterCorpseCapture,
     condition: AbilityCondition::Always,
     target: AbilityTargeting::Actor,
-    effects: &[AbilityEffect::GrantMoveRights(1)],
+    effects: &[AbilityEffect::GrantFreeMoves(1)],
     limit: AbilityLimit::Unlimited,
     presentation: Some(super::presentation::GLUTTON_REWARD),
 };
@@ -32,7 +32,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     pawn: true,
     abilities: &[super::procession_follower::LAST_RANK_REMOVAL, CORPSE_REWARD],
     value: 30,
-    description: "굶주린 신도 능력 계승. 시체를 포획할 때마다 행마권 1을 얻습니다.",
+    description: "굶주린 신도 능력 계승. 시체를 포획할 때마다 이번 턴 무료 이동 1회를 얻습니다.",
     initial_double_step: true,
     allows_ally_jump_over: true,
     ..PieceDefinition::new(

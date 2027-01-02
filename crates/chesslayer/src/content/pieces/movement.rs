@@ -1,5 +1,5 @@
 //! Shared directions, DSL fragments, and unlimited reflection movement.
-use crate::{ActionStep, Board, DefaultAction, Effect, Position};
+use crate::{ActionStep, Board, BouncePoint, BounceSurface, DefaultAction, Effect, Position};
 use chessembly::Error as MovementError;
 use std::collections::HashSet;
 
@@ -66,10 +66,10 @@ pub(super) fn unlimited_reflections(
     let facing = i32::from(board.direction(actor.owner)?);
     let mut actions = Vec::new();
     for &direction in directions {
-        let mut pending = vec![(origin, direction, vec![origin], false)];
+        let mut pending = vec![(origin, direction, vec![origin], false, Vec::<BouncePoint>::new())];
         // A route can revisit a square after a turn or after touching an elastic wall.
         let mut visited = HashSet::new();
-        while let Some((at, (dx, dy), mut route, free_move)) = pending.pop() {
+        while let Some((at, (dx, dy), mut route, free_move, bounces)) = pending.pop() {
             if !visited.insert((at, dx, dy, free_move)) {
                 continue;
             }
@@ -89,18 +89,34 @@ pub(super) fn unlimited_reflections(
                 || free_wall
                 || ally.is_some_and(|piece| piece.kind == super::BOUNCING_PAWN)
             {
+                let bounce = BouncePoint {
+                    at,
+                    wall: on_board.then_some(next),
+                    surface: if !on_board {
+                        BounceSurface::Edge
+                    } else if free_wall {
+                        BounceSurface::FreeWallPiece
+                    } else {
+                        BounceSurface::WallPiece
+                    },
+                };
+                let mut next_bounces = bounces;
+                if next_bounces.last() != Some(&bounce) {
+                    next_bounces.push(bounce);
+                }
                 let [first, second] = reflection_directions(dx, dy);
-                pending.push((at, first, route.clone(), free_move || free_wall));
-                pending.push((at, second, route, free_move || free_wall));
+                pending.push((at, first, route.clone(), free_move || free_wall, next_bounces.clone()));
+                pending.push((at, second, route, free_move || free_wall, next_bounces));
             } else if ally.is_none() {
                 route.push(next);
                 let mut action =
                     DefaultAction::one(ActionStep::new(origin, next, next, Effect::TakeMove));
                 action.route = Some(route.clone());
                 action.free_move = free_move;
+                action.bounces = bounces.clone();
                 actions.push(action);
                 if occupant.is_none() {
-                    pending.push((next, (dx, dy), route, free_move));
+                    pending.push((next, (dx, dy), route, free_move, bounces));
                 }
             }
         }

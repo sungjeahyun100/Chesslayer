@@ -188,13 +188,23 @@ impl Parameters {
 
 /// Generates a seeded encounter for a combat floor. The enemy deploys on ranks 8 through 5.
 pub fn generate_encounter(floor: u8, kind: NodeKind, seed: u32) -> Option<Encounter> {
+    generate_scaled_encounter(floor, kind, seed, 0)
+}
+
+pub(crate) fn generate_scaled_encounter(
+    floor: u8,
+    kind: NodeKind,
+    seed: u32,
+    bonus_percent: u32,
+) -> Option<Encounter> {
     if kind == NodeKind::Boss {
         return (u32::from(floor) == MID_BOSS_FLOOR)
             .then(|| generate_boss_encounter(floor, MID_BOSS, seed))
             .flatten();
     }
     let mut rng = Rng::new(seed);
-    let parameters = Parameters::sample(floor, kind, &mut rng)?;
+    let mut parameters = Parameters::sample(floor, kind, &mut rng)?;
+    parameters.budget = (u32::from(parameters.budget) * (100 + bonus_percent) / 100) as u16;
     generate_with_parameters(parameters, seed, &mut rng)
 }
 

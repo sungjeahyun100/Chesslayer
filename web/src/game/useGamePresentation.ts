@@ -35,7 +35,13 @@ function combatImpactSnapshot(step: CombatPresentationStep): Snapshot {
   return { ...step.after, phase: "combat" };
 }
 
-export type FloorTransition = { next: Snapshot; stage: "out" | "in" };
+export type FloorTransitionStage = "out" | "hold" | "in";
+export type FloorTransition = { next: Snapshot; stage: FloorTransitionStage };
+export const FLOOR_TRANSITION_TIMING = {
+  fadeInMs: 300,
+  holdMs: 520,
+  fadeOutMs: 350,
+} as const;
 export type BoardMove = { from: number; to: number };
 
 export function useGamePresentation(onEnterGame: () => void) {
@@ -109,7 +115,8 @@ export function useGamePresentation(onEnterGame: () => void) {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const steps = before && typeof source !== "string" && !reducedMotion
       ? combatPresentationSteps(before, next) : [];
-    if (directDrag && steps[0] && ["move", "return"].includes(steps[0].plan.kind)) {
+    const isReflectionMove = steps[0]?.plan.kind === "move" && (steps[0].plan.bounces?.length ?? 0) > 0;
+    if (directDrag && steps[0] && ["move", "return"].includes(steps[0].plan.kind) && !isReflectionMove) {
       const plan = steps[0].plan;
       plan.dragged = true;
       plan.impact = 0;
@@ -200,13 +207,23 @@ export function useGamePresentation(onEnterGame: () => void) {
 
   useEffect(() => {
     if (!floorTransition) return;
+    const delay =
+      floorTransition.stage === "out"
+        ? FLOOR_TRANSITION_TIMING.fadeInMs
+        : floorTransition.stage === "hold"
+          ? FLOOR_TRANSITION_TIMING.holdMs
+          : FLOOR_TRANSITION_TIMING.fadeOutMs;
     const timer = window.setTimeout(() => {
       if (floorTransition.stage === "out") {
         setDisplayState(floorTransition.next);
         onEnterGame();
+        setFloorTransition({ ...floorTransition, stage: "hold" });
+      } else if (floorTransition.stage === "hold") {
         setFloorTransition({ ...floorTransition, stage: "in" });
-      } else setFloorTransition(null);
-    }, floorTransition.stage === "out" ? 110 : 150);
+      } else {
+        setFloorTransition(null);
+      }
+    }, delay);
     return () => window.clearTimeout(timer);
   }, [floorTransition, onEnterGame]);
 

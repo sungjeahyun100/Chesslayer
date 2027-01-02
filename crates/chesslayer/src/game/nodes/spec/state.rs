@@ -40,6 +40,8 @@ pub enum NodeSpecSave {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BattleSpecSave {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_encounter: Option<super::CustomEncounterSpec>,
     #[serde(deserialize_with = "crate::save::required")]
     pub encounter: Option<EncounterKey>,
     #[serde(deserialize_with = "crate::save::required")]
@@ -126,6 +128,7 @@ impl NodeSpec {
     pub(in crate::game) fn export_state(&self, game: &Game) -> NodeSpecSave {
         match self {
             Self::Battle(spec) => NodeSpecSave::Battle(BattleSpecSave {
+                custom_encounter: spec.custom_encounter.clone(),
                 encounter: spec.encounter.map(|index| {
                     game.encounter_definition(index)
                         .expect("registered fixed encounter")
@@ -238,7 +241,15 @@ impl NodeSpec {
                             .collect::<Result<_, _>>()
                     })
                     .transpose()?;
+                if let Some(custom) = &spec.custom_encounter {
+                    if encounter.is_some() {
+                        return Err(ctx.invalid("conflicting encounters"));
+                    }
+                    custom.validate()
+                        .map_err(|e| ctx.field("custom_encounter").invalid(e))?;
+                }
                 Self::Battle(BattleSpec {
+                    custom_encounter: spec.custom_encounter,
                     encounter,
                     rewards,
                     rules_floor: spec.rules_floor,

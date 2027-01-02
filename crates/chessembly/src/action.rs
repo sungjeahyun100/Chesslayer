@@ -32,6 +32,20 @@ impl ActionStep {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BounceSurface {
+    Edge,
+    WallPiece,
+    FreeWallPiece,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BouncePoint {
+    pub at: Position,
+    pub wall: Option<Position>,
+    pub surface: BounceSurface,
+}
+
 #[derive(Debug, Clone)]
 pub struct DefaultAction {
     pub first: ActionStep,
@@ -40,6 +54,8 @@ pub struct DefaultAction {
     pub route: Option<Vec<Position>>,
     /// The route reflected off a piece declared as a free wall.
     pub free_move: bool,
+    /// Ordered reflection vertices traversed along `route`.
+    pub bounces: Vec<BouncePoint>,
 }
 
 // Routes with the same steps describe the same board change.
@@ -57,6 +73,7 @@ impl DefaultAction {
             continuation: Vec::new(),
             route: None,
             free_move: false,
+            bounces: Vec::new(),
         }
     }
 

@@ -5,9 +5,17 @@ use crate::{
     ActiveAbilityId, Battle, BattleAction, Error, GameResult, Phase,
 };
 
-pub(super) const CERTAIN_WIN_FLOOR: i32 = evaluation::VICTORY_BONUS - analysis::SCALE;
-const UNCERTAIN_WIN_BONUS: i32 = analysis::SCALE * 3 / 10;
+pub(super) use evaluation::CERTAIN_WIN_FLOOR;
+const UNCERTAIN_WIN_BONUS: i32 = analysis::SCALE * 2;
 const ROOT_REPLY_PROBES: usize = 8;
+
+fn temper_terminal(value: i32) -> i32 {
+    if value.abs() < CERTAIN_WIN_FLOOR {
+        return value;
+    }
+    let extra = ((value.abs() - CERTAIN_WIN_FLOOR) / 200).clamp(0, analysis::SCALE / 4);
+    value.signum() * (UNCERTAIN_WIN_BONUS + extra)
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Standard<'a> {
@@ -37,14 +45,20 @@ impl<'a> Standard<'a> {
         let before = self.evaluation.player_loss(battle);
         let before_power = self.evaluation.enemy_power(battle);
         let mut ranks = Vec::with_capacity(actions.len());
+        let mut meta = Vec::with_capacity(actions.len());
         for candidate in actions {
             let hint = analysis::action_hint(battle, candidate.action());
             let mut win = true;
             let mut defeat = true;
+            let mut win_weight = 0;
             let mut power_delta = 0;
             let loss = score_branches(candidate, false, |next, branch| {
-                win &= branch.exact && matches!(next.result, GameResult::Win { winner, .. } if winner == battle.turn);
-                defeat &= branch.exact && matches!(next.result, GameResult::Win { winner, .. } if winner != battle.turn);
+                let is_win = matches!(next.result, GameResult::Win { winner, .. } if winner == battle.turn);
+                win &= is_win;
+                defeat &= matches!(next.result, GameResult::Win { winner, .. } if winner != battle.turn);
+                if is_win {
+                    win_weight += branch.weight;
+                }
                 let retained = if next.phase == Phase::Active { self.evaluation.enemy_power(next) } else { 0 };
                 power_delta += branch.weight * (retained - before_power) * perspective;
                 Ok(Some(perspective * (self.evaluation.player_loss(next) - before)))
@@ -58,10 +72,12 @@ impl<'a> Standard<'a> {
             };
             let priority = if win {
                 ActionRank::WIN
-            } else if defeat && loss <= 0 {
+            } else if defeat {
                 0
-            } else if priority_gain >= analysis::SCALE / 20 {
+            } else if win_weight > 0 || priority_gain >= analysis::SCALE / 20 {
                 5
+            } else if loss >= analysis::SCALE / 20 {
+                4
             } else if priority_gain > 0 && material_gain > 0 {
                 3
             } else if hint.attack || matches!(candidate.action(), BattleAction::Ability(_)) {
@@ -72,9 +88,11 @@ impl<'a> Standard<'a> {
             let score = if win {
                 loss
             } else {
-                4 * material_gain + hint.priority.clamp(-999, 999)
+                let chance_bonus = win_weight * UNCERTAIN_WIN_BONUS / CHANCE_WEIGHT;
+                4 * material_gain + chance_bonus + hint.priority.clamp(-999, 999)
             };
             ranks.push(ActionRank { priority, score });
+            meta.push((defeat, hint.attack, loss));
         }
 
         // A few promising transitions get an engine-based reply/approach check.
@@ -107,7 +125,10 @@ impl<'a> Standard<'a> {
                     ranks[i].priority = 4;
                 }
                 if revised < -analysis::SCALE / 10 && ranks[i].priority < 5 {
-                    ranks[i].priority = 1;
+                    let (defeat, attack, loss) = meta[i];
+                    if defeat || !(attack && loss >= analysis::SCALE / 20) {
+                        ranks[i].priority = 1;
+                    }
                 }
                 ranks[i].score = revised * 4 + ranks[i].score / 4;
             }
@@ -130,7 +151,7 @@ impl Standard<'_> {
         battle.turn == PLAYER && battle.pending_choice().is_none()
     }
     pub(super) fn stop_after_depth(self, score: i32) -> bool {
-        score >= evaluation::VICTORY_BONUS + analysis::SCALE
+        score >= evaluation::VICTORY_BONUS - evaluation::WIN_STEP_PENALTY
     }
     pub(super) fn ordering_score(self, battle: &Battle, action: &BattleAction) -> i32 {
         analysis::action_hint(battle, action).priority
@@ -150,7 +171,6 @@ const CHANCE_WEIGHT: i32 = 600;
 
 struct Branch {
     chance: bool,
-    exact: bool,
     weight: i32,
 }
 
@@ -175,7 +195,6 @@ fn score_branches(
     let mut tempered = 0i64;
     let mut min = i32::MAX;
     let mut max = i32::MIN;
-    let mut exact = true;
     for (forced, fixed_weight) in outcomes {
         let weight = if let Some(chance) = shot {
             if *fixed_weight == 0 {
@@ -195,7 +214,6 @@ fn score_branches(
         }
         let mut first = candidate.project(*forced, None, 0)?;
         let arity = first.take_search_random_arity().unwrap_or(1);
-        exact &= arity <= 3;
         // Bell targets and corpse effects are exact for up to three results;
         // larger target sets use three evenly spaced samples.
         let indices = [0, arity / 2, arity - 1];
@@ -213,7 +231,6 @@ fn score_branches(
             };
             let branch = Branch {
                 chance: shot.is_some() || arity > 1,
-                exact: arity <= 3,
                 weight: weight * (CHANCE_WEIGHT / 100) / samples.len() as i32,
             };
             let Some(value) = score(&next, branch)? else {
@@ -223,21 +240,15 @@ fn score_branches(
             if temper_chance {
                 min = min.min(value);
                 max = max.max(value);
-                let limited = if value.abs() >= CERTAIN_WIN_FLOOR {
-                    value - value.signum() * (evaluation::VICTORY_BONUS - UNCERTAIN_WIN_BONUS)
-                } else {
-                    value
-                };
-                tempered_sum += i64::from(limited);
+                tempered_sum += i64::from(temper_terminal(value));
             }
         }
         weighted += branch_sum * i64::from(weight) / samples.len() as i64;
         tempered += tempered_sum * i64::from(weight) / samples.len() as i64;
     }
-    // Keep the full bonus only if all outcomes were verified and force a win (or loss).
-    // The sampled arithmetic mean remains meaningful inside either score band.
-    let sum = if temper_chance && (!exact || (min < CERTAIN_WIN_FLOOR && max > -CERTAIN_WIN_FLOOR))
-    {
+    // Keep the full bonus whenever all sampled outcomes force a win (or loss).
+    // Mixed bands temper terminal scores into a safe uncertain-win range.
+    let sum = if temper_chance && min < CERTAIN_WIN_FLOOR && max > -CERTAIN_WIN_FLOOR {
         tempered
     } else {
         weighted
@@ -259,7 +270,6 @@ fn score_shotgun(
     for (next, probability) in outcomes {
         let branch = Branch {
             chance,
-            exact,
             weight: (probability * f64::from(CHANCE_WEIGHT)).round() as i32,
         };
         let Some(value) = score(&next, branch)? else {
@@ -268,14 +278,9 @@ fn score_shotgun(
         min = min.min(value);
         max = max.max(value);
         weighted += f64::from(value) * probability;
-        let limited = if value.abs() >= CERTAIN_WIN_FLOOR {
-            value - value.signum() * (evaluation::VICTORY_BONUS - UNCERTAIN_WIN_BONUS)
-        } else {
-            value
-        };
-        tempered += f64::from(limited) * probability;
+        tempered += f64::from(temper_terminal(value)) * probability;
     }
-    let value = if temper_chance && (!exact || (min < CERTAIN_WIN_FLOOR && max > -CERTAIN_WIN_FLOOR)) {
+    let value = if temper_chance && min < CERTAIN_WIN_FLOOR && max > -CERTAIN_WIN_FLOOR {
         tempered
     } else {
         weighted

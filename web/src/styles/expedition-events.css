@@ -1,8 +1,10 @@
 /* Expedition events, board interactions, and shop */
 
 body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) {
-  background: radial-gradient(ellipse at 50% 24%, #2c3135 0%, #1d2023 55%, #141618 100%);
-  color: #e9ede6;
+  background:
+    radial-gradient(ellipse at 25% 18%, rgba(62, 134, 88, 0.34) 0%, transparent 56%),
+    linear-gradient(160deg, #173623 0%, #102619 52%, #0c1d13 100%);
+  color: #eef4ee;
   min-height: 100dvh;
 }
 
@@ -11,11 +13,12 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .topbar 
   top: 0;
   left: 0;
   right: 0;
-  height: 38px;
-  padding: 0 16px;
-  background: transparent;
-  border-bottom: 0;
-  color: #d6dad3;
+  height: 44px;
+  padding: 0 18px;
+  background: rgba(10, 24, 15, 0.72);
+  border-bottom: 1px solid rgba(135, 185, 148, 0.16);
+  color: #dce8de;
+  backdrop-filter: blur(8px);
   pointer-events: none;
   z-index: 84;
 }
@@ -28,7 +31,8 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .topbar 
 body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .topbar .brand {
   font-size: 12px;
   letter-spacing: 0.14em;
-  opacity: 0.85;
+  color: #eef4ee;
+  opacity: 0.92;
 }
 
 body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .topbar .brand > .piece-image {
@@ -43,82 +47,89 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) footer {
 }
 
 body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .topbar .text-button {
-  padding: 3px 8px;
+  padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(24, 25, 28, 0.72);
-  color: #dce0d8;
-  font-size: 10.5px;
-  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: #f6f4ec;
+  color: #24382a;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .topbar .text-button:hover {
+  background: #ffffff;
+  color: #16261b;
 }
 
 body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)):has(.expedition-toolbar) .top-right {
-  padding-right: 142px;
+  padding-right: 152px;
 }
 
 body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedition-toolbar {
-  top: 7px;
-  right: 14px;
+  top: 8px;
+  right: 16px;
 }
 
 body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedition-gold {
-  padding: 4px 8px;
+  padding: 4px 10px;
   font-size: 11px;
-  background: rgba(28, 29, 32, 0.86);
-  border-color: rgba(212, 174, 96, 0.45);
-  color: #f3dc9f;
+  background: rgba(235, 195, 92, 0.16);
+  border-color: rgba(235, 195, 92, 0.38);
+  color: #fae094;
 }
 
 body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedition-status-trigger {
-  padding: 5px 10px;
+  padding: 5px 11px;
   font-size: 11px;
-  background: rgba(38, 59, 49, 0.9);
-  border-color: rgba(154, 188, 165, 0.32);
+  background: rgba(45, 92, 62, 0.55);
+  border: 1px solid rgba(120, 185, 140, 0.3);
+  color: #eaf4ec;
 }
 
 .game-layout[data-phase="event"] {
   display: block;
-  max-width: 1240px;
+  max-width: 1320px;
   width: 100%;
   margin: 0 auto;
-  padding: 46px 24px 32px;
-  color: #e9ede6;
+  padding: 54px 28px 36px;
+  color: #eef4ee;
 }
 
 .game-layout[data-phase="event"] .node-navigation {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   padding: 0;
   border: 0;
-  font-size: 11px;
-  color: #9ba39a;
+  font-size: 11.5px;
+  color: #9cb8a4;
 }
 
 .event-scene {
-  --event-accent: #d4af64;
-  --event-glow: rgba(120, 196, 152, 0.24);
-  --event-surface: rgba(24, 34, 30, 0.92);
+  --event-accent: #6ecf98;
+  --event-glow: rgba(74, 168, 114, 0.16);
+  --event-surface: rgba(18, 36, 25, 0.92);
   position: relative;
-  border-radius: 10px;
-  padding: clamp(18px, 2.8vw, 30px);
-  background:
-    radial-gradient(ellipse at 18% 22%, var(--event-glow) 0%, transparent 56%),
-    linear-gradient(155deg, rgba(24, 28, 30, 0.96) 0%, rgba(16, 19, 21, 0.98) 100%);
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  overflow: hidden;
+  border: 0;
+  border-top: 0;
+  border-radius: 0;
+  padding: 8px 0 18px;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
 }
 
 .event-scene-backdrop {
-  position: absolute;
+  position: fixed;
   inset: 0;
   pointer-events: none;
-  background:
-    radial-gradient(circle at 82% 80%, rgba(212, 175, 100, 0.08) 0%, transparent 45%);
+  background: radial-gradient(ellipse at 22% 16%, var(--event-glow) 0%, transparent 56%);
+  z-index: 0;
 }
 
 .event-narrative-copy {
-  font-size: 14.5px;
-  line-height: 1.75;
-  color: #dce2da;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #c2d4c6;
   max-width: 66ch;
 }
 
@@ -133,63 +144,61 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #aeb7ad;
+  color: #9cb8a4;
 }
 
 .event-skip-button {
-  padding: 5px 11px;
+  padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(212, 175, 100, 0.45);
-  background: rgba(24, 28, 30, 0.85);
-  color: #f3dc9d;
+  border: 1px solid rgba(234, 184, 75, 0.55);
+  background: rgba(234, 184, 75, 0.14);
+  color: #f7db8a;
   font-size: 11.5px;
   font-weight: 600;
 }
 
 .event-skip-button:hover {
-  background: rgba(212, 175, 100, 0.18);
+  background: rgba(234, 184, 75, 0.24);
 }
 
 .event-result {
   padding: 14px 18px;
-  border-radius: 8px;
-  background: rgba(28, 66, 52, 0.55);
-  border: 1px solid rgba(124, 194, 152, 0.4);
-  color: #e8f3dc;
+  border-radius: 10px;
+  background: rgba(45, 114, 68, 0.26);
+  border: 1px solid rgba(110, 207, 152, 0.42);
+  color: #bdf3d1;
   font-size: 14px;
   font-weight: 600;
 }
 
 .expedition-event-scene {
   position: relative;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background:
-    radial-gradient(ellipse at 22% 16%, var(--event-glow) 0%, transparent 56%),
-    linear-gradient(155deg, var(--event-surface) 0%, rgba(14, 17, 19, 0.98) 100%);
+  border: 0;
+  background: transparent;
 }
 
 .expedition-event-scene[data-event-category="positive"] {
-  border-color: rgba(110, 207, 152, 0.24);
+  border-color: transparent;
 }
 
 .expedition-event-scene[data-event-category="neutral"] {
-  border-color: rgba(227, 184, 98, 0.22);
+  border-color: transparent;
 }
 
 .expedition-event-scene[data-event-category="negative"] {
-  border-color: rgba(229, 115, 106, 0.3);
+  border-color: transparent;
 }
 
 .expedition-event-shell {
   position: relative;
   z-index: 1;
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
 
 .expedition-event-header {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 
 .expedition-event-header-top {
@@ -202,16 +211,17 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
 
 .expedition-event-header-top .eyebrow {
   color: var(--event-accent);
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.16em;
   margin: 0;
 }
 
 .expedition-event-header h2 {
   font-family: "Noto Serif KR", Georgia, serif;
-  font-size: clamp(24px, 2.8vw, 32px);
+  font-size: clamp(28px, 3.2vw, 36px);
+  font-weight: 800;
   line-height: 1.2;
-  color: #f6f7f1;
+  color: #f6f9f6;
   margin: 0;
 }
 
@@ -297,36 +307,50 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
   align-content: start;
 }
 
-.expedition-event-roster-panel,
+.expedition-event-roster-panel {
+  display: grid;
+  gap: 10px;
+  padding: 15px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: #f4f2ea;
+  color: #1d2e22;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
+}
+
 .expedition-event-service-card {
   display: grid;
   gap: 10px;
-  padding: 13px 14px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(18, 22, 24, 0.72);
-  color: #e9ede6;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(135, 180, 145, 0.22);
+  background: rgba(15, 31, 21, 0.78);
+  color: #eaf2eb;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
 }
 
 .expedition-event-service-card.is-positive-tone {
-  border-color: rgba(110, 207, 152, 0.28);
+  border-color: rgba(110, 207, 152, 0.36);
+  border-top: 3px solid #6ecf98;
 }
 
 .expedition-event-service-card.is-sacrifice-tone {
-  border-color: rgba(214, 96, 76, 0.34);
-  background: rgba(34, 19, 19, 0.78);
+  border-color: rgba(229, 115, 106, 0.42);
+  border-top: 3px solid #e5736a;
+  background: rgba(46, 18, 18, 0.86);
 }
 
 .expedition-event-service-card.is-danger-tone {
-  border-color: rgba(229, 115, 106, 0.36);
-  background: rgba(38, 19, 19, 0.78);
+  border-color: rgba(229, 115, 106, 0.42);
+  border-top: 3px solid #e5736a;
+  background: rgba(46, 18, 18, 0.86);
 }
 
 .expedition-event-side-eyebrow {
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #a6b4a7;
+  color: #536958;
 }
 
 .expedition-event-service-head {
@@ -340,14 +364,14 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
 .expedition-event-service-head strong {
   font-family: "Noto Serif KR", Georgia, serif;
   font-size: 15px;
-  color: #f6f7f1;
+  color: #f3f7f2;
 }
 
 .expedition-event-count-pill {
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #eaeede;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e4ede5;
   font-size: 11px;
   font-weight: 700;
 }
@@ -378,36 +402,39 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
   flex: none;
 }
 
-/* Dark-tuned Hover Inspector inside Hero Event Scene */
+/* Warm Ivory Hover Inspector Card inside Event Sanctuary */
 .expedition-event-hover-card {
-  background: rgba(20, 25, 26, 0.85);
-  border-color: rgba(255, 255, 255, 0.12);
-  color: #e7ece4;
+  background: #f4f2ea;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 12px;
+  color: #1d2e22;
+  padding: 15px 16px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
 }
 
 .expedition-event-hover-card .expedition-rest-hover-head strong,
 .expedition-event-hover-card .expedition-rest-hover-idle strong {
-  color: #f4f5ee;
+  color: #1a2d20;
 }
 
 .expedition-event-hover-card .expedition-rest-hover-move,
 .expedition-event-hover-card .expedition-rest-hover-idle p {
-  color: #c2cbc0;
+  color: #3c5242;
 }
 
 .expedition-event-hover-card .expedition-rest-hover-hint,
 .expedition-event-hover-card .expedition-rest-hover-idle small {
-  color: #94a194;
+  color: #5e7363;
 }
 
 .expedition-event-hover-card .expedition-mini-tag {
-  background: rgba(255, 255, 255, 0.1);
-  color: #e4ebe1;
+  background: #e1ecdc;
+  color: #244a31;
 }
 
 .expedition-event-hover-card .expedition-mini-tag.is-royal {
-  background: rgba(227, 184, 98, 0.24);
-  color: #f7df9d;
+  background: #f3e4b8;
+  color: #674a15;
 }
 
 /* Prayer (Revive) List */
@@ -421,57 +448,58 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
   align-items: center;
   gap: 9px;
   padding: 7px 9px;
-  border-radius: 7px;
-  border: 1px solid rgba(122, 212, 198, 0.28);
-  background: rgba(34, 62, 58, 0.55);
-  color: #ecf4f0;
+  border-radius: 8px;
+  border: 1px solid rgba(135, 180, 145, 0.24);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eef4ee;
   text-align: left;
   transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
 }
 
 .expedition-prayer-option:hover {
-  border-color: #7ee3d2;
-  background: rgba(45, 84, 78, 0.72);
+  border-color: #6ad8c6;
+  background: rgba(106, 216, 198, 0.14);
   transform: translateY(-1px);
 }
 
 .expedition-prayer-option.is-selected {
-  border-color: #9ff7e7;
-  background: rgba(54, 108, 98, 0.82);
-  box-shadow: 0 0 0 2px rgba(130, 232, 214, 0.28);
+  border-color: #6ad8c6;
+  background: rgba(106, 216, 198, 0.2);
+  box-shadow: 0 0 0 2px rgba(106, 216, 198, 0.28);
 }
 
 .expedition-prayer-option .piece-image {
   width: 30px;
   height: 30px;
   flex: none;
-  opacity: 0.78;
+  opacity: 0.92;
 }
 
 .expedition-prayer-option strong {
   display: block;
   font-size: 13px;
+  color: #f4f9f4;
 }
 
 .expedition-prayer-option small {
   display: block;
   font-size: 11px;
-  color: #b4d8cf;
+  color: #a8c0b0;
 }
 
 .expedition-prayer-empty-notice {
   display: grid;
   gap: 5px;
   padding: 10px 12px;
-  border-radius: 7px;
-  border: 1px solid rgba(130, 178, 162, 0.28);
-  background: rgba(24, 42, 38, 0.56);
-  color: #dbe8e2;
+  border-radius: 8px;
+  border: 1px solid rgba(135, 180, 145, 0.24);
+  background: rgba(255, 255, 255, 0.05);
+  color: #eaf2eb;
 }
 
 .expedition-prayer-empty-notice strong {
   font-size: 13px;
-  color: #f1f7f4;
+  color: #f4f9f4;
 }
 
 .expedition-prayer-empty-notice p {
@@ -732,18 +760,77 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
   width: clamp(310px, min(540px, 60dvh, calc(100vw - 380px)), 560px);
 }
 
+.expedition-event-board-frame .board {
+  border: 4px solid rgba(120, 170, 134, 0.28);
+  border-radius: 4px;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.36);
+}
+
+.expedition-event-board-frame .square.light {
+  background-color: #e4e9d8;
+}
+
+.expedition-event-board-frame .square.dark {
+  background-color: #6e9376;
+}
+
+.expedition-event-board-frame .rank-labels,
+.expedition-event-board-frame .file-labels {
+  color: #9cb8a4;
+}
+
 .expedition-event-scene .expedition-recruit-dock {
-  background: linear-gradient(180deg, rgba(32, 42, 36, 0.94) 0%, rgba(22, 29, 25, 0.96) 100%);
-  border-color: rgba(182, 168, 118, 0.34);
-  color: #edf1e6;
+  background: rgba(17, 34, 24, 0.72);
+  border: 1px solid rgba(130, 178, 142, 0.22);
+  border-radius: 14px;
+  padding: 18px 16px;
+  backdrop-filter: blur(8px);
+  color: #edf3ed;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.26);
 }
 
 .expedition-event-scene .expedition-recruit-dock-head h3 {
-  color: #f3f1e3;
+  color: #f3f7f2;
+}
+
+.expedition-event-scene .expedition-recruit-badge {
+  background: rgba(74, 168, 114, 0.22);
+  border: 1px solid rgba(110, 207, 152, 0.34);
+  color: #9ce8bc;
+}
+
+.expedition-event-scene .expedition-recruit-icon-btn {
+  background: radial-gradient(circle at 50% 38%, #ffffff 0%, #f4f1e6 78%, #e6e0cc 100%);
+  border: 3px solid rgba(215, 224, 210, 0.55);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
+.expedition-event-scene .expedition-recruit-hover-card {
+  background: #f7f5ee;
+  border: 1px solid rgba(140, 175, 145, 0.45);
+  border-radius: 10px;
+  color: #1d2e22;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.34);
+}
+
+.expedition-event-scene .expedition-recruit-hover-card strong {
+  color: #1a2d20;
+}
+
+.expedition-event-scene .expedition-recruit-hover-stats {
+  color: #2f5b3a;
+}
+
+.expedition-event-scene .expedition-recruit-hover-card p {
+  color: #3c5242;
+}
+
+.expedition-event-scene .expedition-recruit-hover-card small {
+  color: #5e7363;
 }
 
 .expedition-event-scene .expedition-recruit-status-note {
-  color: #bbc8b9;
+  color: #b4cbb8;
 }
 
 .expedition-event-scene .expedition-recruit-status-note.is-done {
@@ -888,29 +975,29 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
   gap: 10px;
   padding: 18px 20px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(14, 18, 20, 0.84);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
   text-align: center;
-  color: #f4f6ef;
+  color: var(--text-primary);
 }
 
 .expedition-event-ceremony-card.is-stone-gain {
-  border-color: rgba(114, 220, 159, 0.45);
-  background: radial-gradient(circle at 50% 35%, rgba(84, 186, 128, 0.22), rgba(14, 22, 18, 0.92));
+  border-color: var(--accent-positive);
+  background: #EDF5E4;
 }
 
 .expedition-event-ceremony-card.is-sacrifice-burn,
 .expedition-event-ceremony-card.is-danger-ceremony,
 .expedition-event-ceremony-card.is-mine-explosion {
-  border-color: rgba(229, 106, 95, 0.45);
-  background: radial-gradient(circle at 50% 35%, rgba(196, 68, 56, 0.22), rgba(24, 14, 14, 0.92));
+  border-color: var(--accent-danger);
+  background: #FDF1F1;
 }
 
 .expedition-ceremony-kicker {
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.14em;
-  color: var(--event-accent);
+  color: var(--accent-amber-edge);
 }
 
 .expedition-event-ceremony-card strong {
@@ -920,7 +1007,7 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
 .expedition-event-ceremony-card p {
   margin: 0;
   font-size: 12.5px;
-  color: #c6d0c4;
+  color: var(--text-muted);
 }
 
 .expedition-stone-gain-orb {
@@ -936,7 +1023,7 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
   position: absolute;
   inset: -8px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(134, 232, 174, 0.48), transparent 72%);
+  background: radial-gradient(circle, rgba(98, 153, 36, 0.25), transparent 72%);
 }
 
 .expedition-stone-gain-orb .item-icon {
@@ -953,9 +1040,9 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
   z-index: 2;
   padding: 2px 7px;
   border-radius: 999px;
-  background: #276843;
-  border: 1px solid #96ebba;
-  color: #f4fbe8;
+  background: var(--accent-positive);
+  border: 1px solid var(--accent-positive-edge);
+  color: #FFFFFF;
   font-size: 12px;
   font-weight: 800;
 }
@@ -1078,6 +1165,20 @@ body:has(.game-layout[data-phase="event"]):not(:has(.sim-app, .ed-app)) .expedit
   justify-content: center;
   gap: 12px;
   padding-top: 4px;
+}
+
+.expedition-event-footer button.primary {
+  background: #2f6c3c;
+  border: 1px solid #4fa35e;
+  border-bottom: 3px solid #22522d;
+  border-radius: 8px;
+  color: #f4faf4;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
+.expedition-event-footer button.primary:hover:not(:disabled) {
+  background: #398249;
 }
 
 button.primary.large.expedition-event-choice-btn {

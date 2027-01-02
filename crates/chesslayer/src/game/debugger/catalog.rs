@@ -2,6 +2,8 @@ use super::*;
 
 pub fn expedition_debug_piece_catalog() -> serde_json::Value {
     let catalog = pieces::registry();
+    let starters = roster::starting_roster();
+    let tree = content::upgrades::upgrade_tree();
     serde_json::Value::Array(
         catalog
             .battle_definitions()
@@ -11,7 +13,9 @@ pub fn expedition_debug_piece_catalog() -> serde_json::Value {
                     "key": piece.key,
                     "name": piece.name,
                     "description": piece.description,
-                    "monster_only": catalog.is_monster_only(piece.kind),
+                    "monster_only": catalog.is_monster_only(piece.kind)
+                        && !starters.iter().any(|starter| starter.kind == piece.kind)
+                        && !tree.has_permanent_path(piece.kind),
                     "monopiece": catalog.is_monopiece(piece.kind),
                 })
             })
@@ -51,6 +55,9 @@ pub fn expedition_debug_catalog() -> serde_json::Value {
     serde_json::json!({
         "nodes": [NodeKind::Combat, NodeKind::Elite, NodeKind::Boss, NodeKind::Rest, NodeKind::Treasure, NodeKind::Event, NodeKind::Shop],
         "events": events,
+        "ascension_entries": (0..=MAX_ASCENSION).map(AscensionRules::for_level).collect::<Vec<_>>(),
+        "max_random_abilities_per_piece": MAX_RANDOM_ABILITIES_PER_PIECE,
+        "random_abilities": random_abilities::ALL.iter().map(|entry| entry.id.view()).collect::<Vec<_>>(),
         "items": growth::ITEMS.iter().map(|item| serde_json::json!({
             "id": item.id, "name": item.name, "description": item.description, "image": item.image,
         })).collect::<Vec<_>>(),

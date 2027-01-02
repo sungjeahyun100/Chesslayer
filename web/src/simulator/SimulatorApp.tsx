@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import init, { WebGame, compendium, expedition_debug_catalog, simulator_catalog } from "../wasm/chesslayer_web";
+import { loadStatusCatalog } from "../game/statusCatalog";
+import init, { status_catalog, encounter_status_catalog, WebGame, compendium, expedition_debug_catalog, simulator_catalog } from "../wasm/chesslayer_web";
 import { GameScreen } from "../screens/GameScreen";
 import { PieceImage } from "../PieceImage";
 import { UpgradeTree } from "../UpgradeTree";
@@ -67,6 +68,7 @@ export function SimulatorApp() {
     let active = true;
     init().then(() => {
       if (!active) return;
+      loadStatusCatalog([...JSON.parse(status_catalog()), ...JSON.parse(encounter_status_catalog())]);
       const data: Catalog = JSON.parse(simulator_catalog());
       const compendiumEntries: CompendiumPiece[] = JSON.parse(compendium());
       const { relics: relicCatalog } = JSON.parse(expedition_debug_catalog()) as DebugCatalog;

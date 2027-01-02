@@ -16,6 +16,7 @@ export function FormationBoard({
   onPlaceBrush,
   onMoveOrSwapPiece,
   onReplaceKind,
+  onImportLobby,
   onResetDefault,
   onKeepOnlyRoyal,
   onClearBrush,
@@ -31,6 +32,7 @@ export function FormationBoard({
   onPlaceBrush: (file: number, rank: number, kind: number) => void;
   onMoveOrSwapPiece: (pieceId: number, targetFile: number, targetRank: number) => void;
   onReplaceKind: (pieceId: number, nextKind: number) => void;
+  onImportLobby: () => void;
   onResetDefault: () => void;
   onKeepOnlyRoyal: () => void;
   onClearBrush: () => void;
@@ -66,6 +68,7 @@ export function FormationBoard({
           {royalMeta && <span>★ 로얄: <strong>{royalMeta.name}</strong></span>}
         </div>
         <div className="ed-board-actions">
+          <button type="button" className="ed-btn-soft" onClick={onImportLobby}>로비 출정 진형 불러오기</button>
           <button type="button" className="ed-btn-soft" onClick={onResetDefault}>기본 편성</button>
           <button type="button" className="ed-btn-soft" disabled={roster.length <= 1} onClick={onKeepOnlyRoyal}>로얄만 남기기</button>
         </div>
@@ -191,7 +194,7 @@ export function FormationBoard({
         </div>
       </div>
       <p className="ed-board-tip">
-        보드 기물을 클릭하면 생존·로얄·상태이상을 편집할 수 있고, 칸끼리 드래그해 자리를 옮기거나 맞바꿀 수 있습니다.
+        보드 기물을 클릭하면 생존·로얄·랜덤 능력·상태이상을 편집할 수 있고, 칸끼리 드래그해 자리를 옮기거나 맞바꿀 수 있습니다.
       </p>
     </div>
   );

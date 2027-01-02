@@ -186,8 +186,17 @@ impl PositionAnalysis {
         };
         let passes_to_loss = matches!(passed.result, GameResult::Win { winner: PLAYER, .. });
         let boss_exposed = battle
-            .piece_position(battle.royal_id)
-            .is_some_and(|(at, _)| player.targets & bit(battle, at) != 0);
+            .board
+            .cells()
+            .iter()
+            .enumerate()
+            .any(|(index, piece)| {
+                piece.is_some_and(|p| p.owner == ENEMY && battle.is_enemy_royal(p.id))
+                    && battle
+                        .board
+                        .position(index)
+                        .is_some_and(|at| player.targets & bit(battle, at) != 0)
+            });
         Ok(Self {
             tactical,
             access: enemy.access,
@@ -473,6 +482,7 @@ struct ObservedPiece {
     missing_health: i32,
     attack: i32,
     ward: bool,
+    is_objective: bool,
 }
 
 impl CombatPosition {
@@ -497,7 +507,8 @@ impl CombatPosition {
             .map(|piece| {
                 let stats = battle.stats(piece.id);
                 let side = usize::from(piece.owner);
-                let value = if objective(battle, piece) {
+                let is_objective = objective(battle, piece);
+                let value = if is_objective {
                     base_value(battle, piece.kind).max(totals[side] / royals[side].max(1))
                 } else {
                     base_value(battle, piece.kind)
@@ -509,6 +520,7 @@ impl CombatPosition {
                     missing_health: health_loss(value, stats.health, stats.max_health),
                     attack: stats.attack,
                     ward: battle.has_ward(piece.id),
+                    is_objective,
                 }
             })
             .collect::<Vec<_>>();
@@ -524,6 +536,8 @@ impl CombatPosition {
             return SCALE;
         }
         let mut loss = [0i32; 2];
+        let mut royal_loss = [0i32; 2];
+        let mut nonroyal_loss = [0i32; 2];
         for &ObservedPiece {
             piece,
             layer,
@@ -531,6 +545,7 @@ impl CombatPosition {
             missing_health,
             attack,
             ward,
+            is_objective,
         } in &self.pieces
         {
             let change = match next
@@ -564,17 +579,31 @@ impl CombatPosition {
                 }
                 None => value - missing_health,
             };
-            loss[usize::from(piece.owner)] += change.max(0);
+            let delta = change.max(0);
+            let side_idx = usize::from(piece.owner);
+            loss[side_idx] += delta;
+            if is_objective {
+                royal_loss[side_idx] += delta;
+            } else {
+                nonroyal_loss[side_idx] += delta;
+            }
         }
         let own = usize::from(side);
         let other = usize::from(1 - side);
         let inflicted = SCALE * loss[other] / self.totals[other].max(1);
+        let lost_match = matches!(next.result, GameResult::Win { winner, .. } if winner != side);
+        if side == ENEMY {
+            let royal_cost = SCALE * royal_loss[own] / self.totals[own].max(1);
+            let royal_cost = if lost_match {
+                royal_cost.max(SCALE)
+            } else {
+                royal_cost
+            };
+            let nonroyal_cost = SCALE * nonroyal_loss[own] / self.totals[own].max(1);
+            return (inflicted - royal_cost - nonroyal_cost / 4).clamp(0, SCALE);
+        }
         let cost = SCALE * loss[own] / self.totals[own].max(1);
-        let cost = if matches!(next.result, GameResult::Win { winner, .. } if winner != side) {
-            cost.max(SCALE)
-        } else {
-            cost
-        };
+        let cost = if lost_match { cost.max(SCALE) } else { cost };
         (inflicted - cost / 2).clamp(0, SCALE)
     }
 }

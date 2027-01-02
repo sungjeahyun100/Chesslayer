@@ -27,8 +27,12 @@ pub enum CombatEvent {
         result: ActionResult,
         /// Known movement waypoints or projectile endpoints, including the origin.
         path: Vec<Position>,
+        /// Ordered reflection vertices actually traversed along `path`.
+        bounces: Vec<BouncePoint>,
         /// Resolved effect cells. A blocked or missed shot has no secondary area.
         area: Vec<Position>,
+        /// Structured ray-by-ray penetration outcomes when `effect_id == "penetrating_shot"`.
+        penetration_rays: Vec<PenetrationRay>,
         /// Health changes observed while this effect was applied, in resolution order.
         hits: Vec<EffectHit>,
         relocations: Vec<PieceRelocation>,
@@ -119,6 +123,7 @@ pub enum ActionResult {
 pub(super) struct ActionImpact {
     pub(super) result: ActionResult,
     pub(super) area: Vec<Position>,
+    pub(super) penetration_rays: Vec<PenetrationRay>,
     pub(super) targets: Option<Vec<(Position, Option<PieceId>)>>,
     pub(super) hits: Vec<EffectHit>,
     pub(super) relocations: Vec<PieceRelocation>,
@@ -131,6 +136,7 @@ impl ActionImpact {
         Self {
             result,
             area: vec![],
+            penetration_rays: vec![],
             targets: None,
             hits: vec![],
             relocations: vec![],
@@ -138,6 +144,23 @@ impl ActionImpact {
             removals: vec![],
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PenetrationRay {
+    pub direction: (i32, i32),
+    /// Cells traversed by this ray after the primary target (including a stopping miss cell).
+    pub cells: Vec<Position>,
+    /// Piece contacts resolved along this ray in order.
+    pub contacts: Vec<PenetrationContact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PenetrationContact {
+    pub at: Position,
+    pub piece_id: PieceId,
+    pub result: ActionResult,
+    pub removed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -230,7 +253,8 @@ impl MoveResolution {
         if self.targets.is_empty() {
             self.targets.push((landed, None));
         }
-        let path = if self.landings.is_empty() {
+        let has_landings = !self.landings.is_empty();
+        let path = if !has_landings {
             vec![from]
         } else if let Some(route) = &action.route {
             // DSL routes carry intermediate ray/reflection points beyond the step landings.
@@ -239,6 +263,26 @@ impl MoveResolution {
                 .unwrap_or_else(|| vec![from, landed])
         } else {
             std::iter::once(from).chain(self.landings).collect()
+        };
+        let bounces = if !has_landings
+            || action.route.is_none()
+            || action.bounces.is_empty()
+            || path.len() < 2
+        {
+            vec![]
+        } else {
+            let prefix = &path[..path.len() - 1];
+            let mut cursor = 0usize;
+            let mut kept = Vec::new();
+            for &bounce in &action.bounces {
+                if let Some(rel) = prefix[cursor..].iter().position(|&cell| cell == bounce.at) {
+                    kept.push(bounce);
+                    cursor += rel;
+                } else {
+                    break;
+                }
+            }
+            kept
         };
         battle.combat_events.push(CombatEvent::ActionResolved {
             action_id: ActionId::Move,
@@ -256,7 +300,9 @@ impl MoveResolution {
             destination: battle.piece_position(actor.id).map(|(at, _)| at),
             result: self.result.unwrap_or(ActionResult::None),
             path,
+            bounces,
             area: vec![],
+            penetration_rays: vec![],
             hits: self.hits,
             relocations: vec![],
             corpse_changes: self.corpse_changes,

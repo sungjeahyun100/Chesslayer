@@ -34,9 +34,10 @@ mod expedition_tests;
 mod relic_tests;
 #[cfg(test)]
 mod events_tests;
+pub use debugger::{playtest_preset_catalog, PlaytestPresetEntry, PLAYTEST_PRESETS};
 pub use debugger::{expedition_debug_catalog, expedition_debug_piece_catalog, expedition_debug_status_catalog, DebugPosition, DebugResources, DebugRosterEdit, DebugRosterPiece, DebugStatus, ExpeditionDebugConfig, ExpeditionDebugOp};
 pub use nodes::event::*;
-pub use nodes::{BattleSpec, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer, DebugShopProduct, NodeSpec};
+pub use nodes::{BattleSpec, CustomEncounterSpec, DebugCellEffect, DebugEnemyPiece, CustomActMap, CustomBossPolicy, CustomMapNode, DebugReward, DebugShopOffer, DebugShopProduct, NodeSpec};
 pub use inventory::{Inventory, InventoryItemView, ItemDefinition, ItemTarget};
 pub use growth::{EvolutionStoneKind, GrowthView};
 pub use nodes::rest::RestHubView;
@@ -1312,6 +1313,41 @@ mod enemy_turn_tests {
             no_target.remaining_enemy_intents().unwrap().as_ref(),
             &[EnemyIntent::Move.into()]
         );
+    }
+
+    #[test]
+    fn monopiece_intent_override_executes_immediate_win_without_error() {
+        let from = Position::new(3, 3);
+        let king = Position::new(4, 4);
+        for slot in [
+            IntentSlot {
+                intent: EnemyIntent::Wait,
+                boss_movement: None,
+            },
+            IntentSlot {
+                intent: EnemyIntent::Ability {
+                    ability: ActiveAbilityId::PlantExplosive,
+                },
+                boss_movement: None,
+            },
+        ] {
+            let mut game = enemy_battle(content::pieces::KILLER_QUEEN, from, king, 1);
+            game.enemy_intent_policy = Some(IntentPolicy::Uniform);
+            game.enemy_intents = vec![slot];
+            game.dispatch(Command::EndTurn).unwrap();
+            assert!(game
+                .dispatch(Command::EnemyStepSelected {
+                    from: None,
+                    index: None,
+                })
+                .is_err());
+            let command = game.enemy_battle_recommendation().unwrap().unwrap();
+            game.dispatch(command).unwrap();
+            assert!(matches!(
+                game.battle.result,
+                GameResult::Win { winner: ENEMY, .. }
+            ));
+        }
     }
 
     fn enemy_battle(kind: PieceType, from: Position, king: Position, actions_per_turn: u8) -> Game {

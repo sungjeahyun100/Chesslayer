@@ -113,7 +113,8 @@ impl Game {
         let mut roster = self.battle.outcome();
         let mut occupied: HashSet<_> = roster.iter().filter_map(|p| p.position).collect();
         let mut revived = 0;
-        for piece in roster.iter_mut().filter(|p| p.position.is_none()) {
+        let revive = AscensionRules::for_level(self.ascension).revive_on_floor_change;
+        for piece in roster.iter_mut().filter(|p| revive && p.position.is_none()) {
             let position = if !occupied.contains(&piece.origin) {
                 piece.origin
             } else {

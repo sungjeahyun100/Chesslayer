@@ -67,7 +67,10 @@ impl Game {
             self.log(format!("{}: 시작 진형을 적용했습니다.", relic.name()));
         }
 
-        let encounter = if let Some(definition) = definition {
+        let custom = spec.and_then(|s| s.custom_encounter.as_ref());
+        let encounter = if let Some(board) = custom {
+            board.encounter(&players)?
+        } else if let Some(definition) = definition {
             let mut encounter = definition.encounter();
             definition.choose_random_royal(&mut encounter, &mut self.rng);
             let occupied: Vec<_> = players.iter().filter_map(|p| p.position).collect();
@@ -108,8 +111,13 @@ impl Game {
             }
         } else {
             let floor = u8::try_from(self.floor).map_err(|_| "전투 층이 범위를 벗어났습니다.")?;
-            let encounter = encounters::generate_encounter(floor, kind, generation_seed)
-                .ok_or("이 층에서 생성할 수 없는 전투입니다.")?;
+            let encounter = encounters::generate_scaled_encounter(
+                floor,
+                kind,
+                generation_seed,
+                AscensionRules::for_level(self.ascension).enemy_budget_bonus_percent,
+            )
+            .ok_or("이 층에서 생성할 수 없는 전투입니다.")?;
             let relocated = resolve_generated_deployment_overlap(&mut players, &encounter)?;
             if relocated > 0 {
                 self.log(format!("배치가 겹친 아군 기물 {relocated}기를 빈 칸에 배치했습니다."));
@@ -136,7 +144,7 @@ impl Game {
                 })
             }
         });
-        self.begin_combat(players, encounter, kind, options, opening)
+        self.begin_combat(players, encounter, kind, options, opening, custom)
     }
 
     fn begin_combat(
@@ -146,6 +154,7 @@ impl Game {
         policy_kind: NodeKind,
         options: BattleOptions,
         opening: RelicOpening,
+        custom: Option<&CustomEncounterSpec>,
     ) -> Result<(), String> {
         self.enemy_policy =
             EnemyPolicy::for_encounter(&encounter, policy_kind, pieces::registry());
@@ -166,9 +175,16 @@ impl Game {
             });
         (self.enemy_intent_source, self.enemy_intent_policy) = intent_source.unzip();
         let profile = self.battle_rules_profile();
+        let neutrals: Vec<_> = custom.iter().flat_map(|b| &b.enemies)
+            .filter(|p| p.neutral).map(|p| p.id).collect();
+        let setup = if neutrals.is_empty() {
+            BattleSetup::Combat
+        } else {
+            BattleSetup::Custom(&neutrals)
+        };
         let battle = Battle::with_registered_rules(
             BattleStart { players, encounter }, options, &mut self.rng, pieces::registry(), content::upgrades::upgrade_tree(),
-            profile, crate::battle::BattleSetup::Combat,
+            profile, setup,
         ).map_err(engine_error)?;
         self.battle = battle;
         if options.initiative && options.enemy_initiative {
@@ -190,6 +206,9 @@ impl Game {
         }
         self.debug_event("relic_setup", None, None, "보유 유물의 전투 설정 적용");
         self.configure_expansion(&opening)?;
+        if let Some(board) = custom {
+            board.apply(&mut self.battle)?;
+        }
         self.resource_effects();
         self.events();
         if self.battle.phase == Phase::Active { self.apply_debug_opening_statuses()?; }
@@ -242,7 +261,7 @@ impl Game {
             instance_id,
         });
         let options = BattleOptions { capture_duel: true, ..BattleOptions::default() };
-        self.begin_combat(vec![participant], encounter, NodeKind::Event, options, RelicOpening::default())
+        self.begin_combat(vec![participant], encounter, NodeKind::Event, options, RelicOpening::default(), None)
     }
 
     pub(super) fn perform_action<F>(&mut self, select: F) -> Result<bool, String>
@@ -371,7 +390,8 @@ impl Game {
     }
 
     pub(super) fn configured_mana_policy(&self) -> Option<ManaPolicy> {
-        self.battle_rules_profile().rules().mana
+        let policy = self.battle_rules_profile().rules().mana?;
+        Some(policy.with_bonus(RelicOpening::from_relics(&self.relics).mana_bonus))
     }
 
     fn battle_rules_profile(&self) -> crate::save::BattleRulesSave {

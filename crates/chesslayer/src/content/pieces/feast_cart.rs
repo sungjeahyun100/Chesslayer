@@ -17,7 +17,7 @@ pub const DEFINITION: PieceDefinition = PieceDefinition {
     abilities: &[super::butcher_cart::CORPSE_SUPPLIES, super::slaughter_cart::COLLECT_BAG],
     active_abilities: &[ActiveAbilityDefinition::FEAST],
     value: 70,
-    description: "운구 수레 능력 계승. 시체 포획 시 시체자루 1을 얻습니다. 고기다!: 시체자루 1을 소모해 주변 8칸의 황충의 축복 아군 모두에 행마권 1을 부여합니다.",
+    description: "운구 수레 능력 계승. 시체 포획 시 시체자루 1을 얻습니다. 고기다!: 시체자루 1을 소모해 주변 8칸의 황충의 축복 아군 모두에 이번 턴 무료 이동 1회를 부여합니다.",
     ..PieceDefinition::new(FEAST_CART, "feast_cart", "연회의 수레", movement)
 };
 

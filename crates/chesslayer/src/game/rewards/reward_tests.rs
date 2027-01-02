@@ -42,6 +42,7 @@ fn captures_are_recorded_and_converted_into_recruit_rewards_after_victory() {
 #[test]
 fn reward_offer_claim_rolls_back_on_error_and_reopens_from_map() {
     let config = ExpeditionDebugConfig {
+        ascension: 0,
         seed: 7,
         floor: 1,
         gold: 0,
@@ -65,6 +66,7 @@ fn reward_offer_claim_rolls_back_on_error_and_reopens_from_map() {
                     kind: NodeKind::Combat,
                     next: vec![1],
                     spec: Some(NodeSpec::Battle(BattleSpec {
+                        custom_encounter: None,
                         encounter: Some(0),
                         rewards: Some(vec![
                             DebugReward::Item {

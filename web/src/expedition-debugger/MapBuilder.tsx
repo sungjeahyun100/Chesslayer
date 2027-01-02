@@ -39,6 +39,7 @@ export function MapBuilder({
   encounters,
   pieceCatalog,
   roster,
+  bossPreview,
   maxFloors,
   onToggleCustomMap,
   onChangeMapRows,
@@ -53,6 +54,7 @@ export function MapBuilder({
   encounters: EncounterEntry[];
   pieceCatalog: DebugPieceEntry[];
   roster: EditorRosterPiece[];
+  bossPreview: string;
   maxFloors: number;
   onToggleCustomMap: (custom: boolean) => void;
   onChangeMapRows: (rows: number) => void;
@@ -528,6 +530,7 @@ export function MapBuilder({
                   encounters={encounters}
                   pieceCatalog={pieceCatalog}
                   roster={roster}
+                  bossPreview={bossPreview}
                   maxFloors={maxFloors}
                   linkingFromUid={linkingFromUid}
                   hasPeerInRow={nodes.some((peer) => peer.row === selectedNode.row && peer.uid !== selectedNode.uid)}
